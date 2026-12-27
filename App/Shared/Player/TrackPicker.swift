@@ -1,0 +1,201 @@
+import AetherEngine
+import JellyfinKit
+import SwiftUI
+
+/// Auswahl von Ton, Untertiteln, Hochskalierung und Tempo während der Wiedergabe.
+struct TrackPicker: View {
+    @ObservedObject var playback: PlaybackController
+    @ObservedObject var engine: AetherEngine
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Ton") {
+                    ForEach(engine.audioTracks) { track in
+                        row(track.audioTitle, isSelected: track.id == engine.activeAudioTrackIndex) {
+                            engine.selectAudioTrack(index: track.id)
+                        }
+                    }
+                }
+                Section {
+                    Toggle("Lossless", isOn: audioSetting(\.isLossless))
+                    Toggle("Höhenkanäle (TrueHD Atmos, DTS:X)", isOn: audioSetting(\.rendersHeightChannels))
+                } header: {
+                    Text("Tonqualität")
+                } footer: {
+                    Text(losslessStatus)
+                }
+                .disabled(isTranscoding)
+                Section("Untertitel") {
+                    row("Aus", isSelected: !engine.isSubtitleActive) { engine.clearSubtitle() }
+                    ForEach(engine.subtitleTracks) { track in
+                        row(
+                            track.subtitleTitle,
+                            isSelected: engine.isSubtitleActive && track.id == engine.activeSubtitleTrackIndex
+                        ) {
+                            engine.selectSubtitleTrack(index: track.id)
+                        }
+                    }
+                }
+                Section {
+                    ForEach(Upscaling.allCases) { option in
+                        row(option.title, isSelected: option == playback.upscaling) {
+                            Task { await playback.setUpscaling(option) }
+                        }
+                    }
+                } header: {
+                    Text("Hochskalierung")
+                } footer: {
+                    Text(upscalingStatus)
+                }
+                Section("Tempo") {
+                    ForEach(Self.speeds.filter { $0 <= engine.maxSupportedRate }, id: \.self) { speed in
+                        row(
+                            "\(speed.formatted(.number.precision(.fractionLength(0 ... 2))))×",
+                            isSelected: speed == engine.playbackRate
+                        ) {
+                            engine.setRate(speed)
+                        }
+                    }
+                }
+                Section("Wiedergabe") {
+                    LabeledContent("Bild", value: engine.videoFormat.title)
+                    LabeledContent("Ton", value: engine.activeAudioDecoder ?? "–")
+                    LabeledContent("Quelle", value: isTranscoding ? "Transcodiert" : "Original")
+                }
+            }
+            .navigationTitle("Wiedergabe")
+            .toolbar {
+                Button("Fertig") { dismiss() }
+            }
+        }
+    }
+
+    private func row(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Spacer()
+                if isSelected { Image(systemName: "checkmark") }
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var isTranscoding: Bool { playback.plan?.method == .transcode }
+
+    /// Schaltet sofort um und merkt sich die Wahl für den nächsten Film.
+    private func audioSetting(_ setting: WritableKeyPath<AudioOutput, Bool>) -> Binding<Bool> {
+        Binding {
+            playback.audioOutput[keyPath: setting]
+        } set: { isOn in
+            var output = playback.audioOutput
+            output[keyPath: setting] = isOn
+            Task {
+                await playback.setAudioOutput(output)
+                app.settings.values.audioOutput = playback.audioOutput
+            }
+        }
+    }
+
+    private var losslessStatus: String {
+        if isTranscoding { return "Der Server wandelt diesen Titel um. Lossless ist dabei nicht möglich." }
+        switch playback.losslessState {
+        case .active:
+            return "Lossless ist aktiv."
+        case .sourceIsLossy:
+            return "Diese Tonspur liegt schon in der Datei komprimiert vor. Lossless ändert daran nichts."
+        case .convertedToDolby:
+            return "Der Ton wird gerade in Dolby Digital Plus 5.1 umgewandelt. Mit Lossless bleibt er unverändert."
+        case .heightChannels:
+            return "Du hörst Raumklang mit Höhenkanälen, berechnet aus der verlustfreien Spur. "
+                + "Für das unveränderte 7.1 schalte die Höhenkanäle aus."
+        case nil:
+            return ""
+        }
+    }
+
+    private var upscalingStatus: String {
+        guard let status = engine.activeUpscale else {
+            return "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, "
+                + "die schon so groß wie das Display sind."
+        }
+        if status.disabledReason != nil { return "Abgeschaltet, weil das Gerät nicht hinterherkam." }
+        return "\(Self.dimensions(status.sourceSize)) → \(Self.dimensions(status.targetSize))"
+            + (status.degraded ? " (vereinfacht)" : "")
+    }
+
+    private static func dimensions(_ size: CGSize) -> String {
+        "\(Int(size.width))×\(Int(size.height))"
+    }
+}
+
+extension VideoFormat {
+    var title: String {
+        switch self {
+        case .sdr: "SDR"
+        case .hdr10: "HDR10"
+        case .hdr10Plus: "HDR10+"
+        case .dolbyVision: "Dolby Vision"
+        case .hlg: "HLG"
+        }
+    }
+}
+
+extension TrackInfo {
+    var audioTitle: String {
+        [
+            languageTitle, audioFormat, channelTitle,
+            LosslessAudio.isLossless(codec: codec, profile: profile) ? "Lossless" : nil,
+            isCommentary ? "Kommentar" : nil,
+        ]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var subtitleTitle: String {
+        [languageTitle, codecTitle, isForced ? "Erzwungen" : nil, isHearingImpaired ? "Für Hörgeschädigte" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var languageTitle: String {
+        language.flatMap { Locale.current.localizedString(forLanguageCode: $0) } ?? (name.isEmpty ? "Unbekannt" : name)
+    }
+
+    private var audioFormat: String {
+        let hasAtmos = isAtmos || trueHDAtmos == .atmos || profile?.contains("Atmos") == true
+        switch codec {
+        case "truehd": return hasAtmos ? "TrueHD Atmos" : "Dolby TrueHD"
+        case "eac3": return hasAtmos ? "Dolby Atmos" : "Dolby Digital+"
+        case "ac3": return "Dolby Digital"
+        case "dts", "dca": return isDTSX ? "DTS:X" : (profile ?? "DTS")
+        default: return codec.uppercased()
+        }
+    }
+
+    private var channelTitle: String? {
+        switch channels {
+        case 0: nil
+        case 1: "Mono"
+        case 2: "Stereo"
+        case 6: "5.1"
+        case 8: "7.1"
+        default: "\(channels) Kanäle"
+        }
+    }
+
+    private var codecTitle: String {
+        switch codec {
+        case "subrip", "srt": "SRT"
+        case "hdmv_pgs_subtitle", "pgssub": "PGS"
+        case "dvd_subtitle", "dvdsub": "DVD"
+        case "dvb_subtitle", "dvbsub": "DVB"
+        default: codec.uppercased()
+        }
+    }
+}

@@ -1,0 +1,21 @@
+# Wird von XcodeGen erzeugt
+*.xcodeproj
+Generated/
+
+# Build
+build/
+build-simulator/
+screenshots/
+*.log
+.build/
+Payload/
+*.ipa
+DerivedData/
+xcuserdata/
+
+# Signierung niemals einchecken
+*.p12
+*.p8
+*.mobileprovision
+
+.DS_Store

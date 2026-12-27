@@ -1,0 +1,66 @@
+import Foundation
+
+/// Kurze Qualitätsangaben für die Detailseite, zum Beispiel ["4K", "Dolby Vision", "TrueHD Atmos", "7.1"].
+public enum MediaBadges {
+    public static func badges(for source: JellyfinMediaSource) -> [String] {
+        let audio = source.audioStreams.first { $0.isDefault == true } ?? source.audioStreams.first
+        return (source.videoStream.map(video) ?? []) + (audio.map(self.audio) ?? [])
+    }
+
+    static func video(_ stream: JellyfinStream) -> [String] {
+        [resolution(width: stream.width ?? 0, height: stream.height ?? 0)].compactMap { $0 }
+            + dynamicRange(stream.videoRangeType ?? "")
+    }
+
+    /// Prüft Breite und Höhe, weil Kinofilme oft ohne schwarze Balken gespeichert sind (3840x1600).
+    private static func resolution(width: Int, height: Int) -> String? {
+        guard width > 0, height > 0 else { return nil }
+        if width >= 3200 || height >= 2000 { return "4K" }
+        if width >= 1800 || height >= 1000 { return "1080p" }
+        if width >= 1200 || height >= 700 { return "720p" }
+        return "SD"
+    }
+
+    private static func dynamicRange(_ type: String) -> [String] {
+        switch type {
+        case "DOVIInvalid": []
+        case "HDR10Plus": ["HDR10+"]
+        case "HDR10", "HLG": [type]
+        case _ where type.hasPrefix("DOVI"): type.hasSuffix("HDR10Plus") ? ["Dolby Vision", "HDR10+"] : ["Dolby Vision"]
+        default: []
+        }
+    }
+
+    static func audio(_ stream: JellyfinStream) -> [String] {
+        [audioFormat(stream), channelLayout(stream.channels ?? 0)].compactMap { $0 }
+    }
+
+    private static func audioFormat(_ stream: JellyfinStream) -> String? {
+        let profile = (stream.profile ?? "").lowercased()
+        let isAtmos = stream.audioSpatialFormat == "DolbyAtmos" || profile.contains("atmos")
+        let isDTSX = stream.audioSpatialFormat == "DTSX" || profile.contains("dts:x")
+
+        guard let codec = stream.codec?.lowercased() else { return nil }
+        switch codec {
+        case "truehd": return isAtmos ? "TrueHD Atmos" : "Dolby TrueHD"
+        case "eac3": return isAtmos ? "Dolby Atmos" : "Dolby Digital+"
+        case "ac3": return "Dolby Digital"
+        case "dts", "dca":
+            if isDTSX { return "DTS:X" }
+            if profile.contains("dts-hd ma") { return "DTS-HD MA" }
+            return profile.contains("dts-hd") ? "DTS-HD" : "DTS"
+        default: return codec.uppercased()
+        }
+    }
+
+    private static func channelLayout(_ channels: Int) -> String? {
+        switch channels {
+        case 1: "Mono"
+        case 2: "Stereo"
+        case 6: "5.1"
+        case 7: "6.1"
+        case 8: "7.1"
+        default: nil
+        }
+    }
+}

@@ -1,0 +1,78 @@
+import Foundation
+import JellyfinKit
+import Observation
+import UIKit
+
+struct PlayRequest: Identifiable {
+    let id = UUID()
+    let item: JellyfinItem
+    let fromBeginning: Bool
+}
+
+/// Zustand der ganzen App: Anmeldung, Einstellungen und der eine Player.
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var client: JellyfinClient?
+    private(set) var serverName = ""
+    /// Steigt, sobald sich der Fortschritt auf dem Server geändert hat. Ansichten laden dann neu.
+    private(set) var libraryVersion = 0
+    var playRequest: PlayRequest?
+
+    let clientInfo: ClientInfo
+    let settings = PlayerSettings()
+    /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
+    let playback: PlaybackController?
+
+    init() {
+        let clientInfo = Self.makeClientInfo()
+        self.clientInfo = clientInfo
+        playback = try? PlaybackController()
+        if let saved = SessionStore.load() {
+            client = JellyfinClient(baseURL: saved.baseURL, info: clientInfo, credentials: saved.credentials)
+            serverName = saved.serverName
+        }
+        playback?.onProgressSaved = { [weak self] in self?.libraryChanged() }
+        #if DEBUG
+        if let screen = Demo.screen {
+            client = screen == .login ? nil : Demo.startServer(info: clientInfo)
+            serverName = "Wohnzimmer"
+        }
+        #endif
+    }
+
+    func signedIn(_ client: JellyfinClient, serverName: String) {
+        guard let credentials = client.credentials else { return }
+        SessionStore.save(SavedSession(baseURL: client.baseURL, serverName: serverName, credentials: credentials))
+        self.serverName = serverName
+        self.client = client
+    }
+
+    func signOut() {
+        let oldClient = client
+        SessionStore.delete()
+        client = nil
+        serverName = ""
+        Task { try? await oldClient?.signOut() }
+    }
+
+    func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
+        playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
+    }
+
+    func libraryChanged() {
+        libraryVersion += 1
+    }
+
+    private static func makeClientInfo() -> ClientInfo {
+        let defaults = UserDefaults.standard
+        let deviceId = defaults.string(forKey: "deviceId") ?? UUID().uuidString
+        defaults.set(deviceId, forKey: "deviceId")
+        return ClientInfo(
+            client: "JellyPlayer",
+            device: UIDevice.current.name,
+            deviceId: deviceId,
+            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        )
+    }
+}

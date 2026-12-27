@@ -1,0 +1,66 @@
+# JellyPlayer
+
+Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom Server direkt ab, ohne Transcoding.
+„JellyPlayer“ ist ein Arbeitstitel. Name und Kennung stehen in `project.yml`.
+
+**Stand:** Erste Fassung. Der Code wurde auf Windows geschrieben und noch nicht kompiliert.
+
+## Aufbau
+
+| Ordner | Inhalt |
+| --- | --- |
+| `JellyfinKit/` | Verbindung zum Server: Anmeldung, Mediathek, Wiedergabeplan, Fortschritt. Mit Tests |
+| `App/Shared/` | App-Logik, Ansichten, Player, Untertitel, Einstellungen |
+| `App/iOS/` | Player-Bedienung per Touch (iPhone und iPad) |
+| `App/tvOS/` | Player-Bedienung mit der Siri Remote |
+| `Scripts/screenshots.sh` | Fotografiert alle Ansichten im Simulator mit Beispielinhalten |
+| `Vorschau/` | Gezeichnete Vorschaubilder, bis es echte Screenshots gibt |
+
+`project.yml` beschreibt das Xcode-Projekt, [XcodeGen](https://github.com/yonaskolb/XcodeGen) erzeugt es daraus.
+
+## Bauen ohne Mac
+
+Jeder Push auf `main` startet `.github/workflows/build.yml`. Unter **Actions → Build → Artifacts** liegen danach:
+
+- `JellyPlayer-iOS` und `JellyPlayer-tvOS`: unsignierte IPA-Dateien
+- `Screenshots-iOS` und `Screenshots-tvOS`: Bilder aus dem Simulator
+
+AetherEngine verlangt Xcode 27, deshalb läuft der Build auf dem GitHub-Image `xcode-27`.
+
+## Installieren
+
+- **iPhone und iPad:** IPA unter Windows mit einem Sideloading-Programm wie Sideloadly installieren. Mit kostenloser
+  Apple-ID läuft die Signatur nach 7 Tagen ab.
+- **Apple TV:** Für Sideloading von Windows aus ist kein verlässlicher Weg bekannt. Sicher geht es über TestFlight
+  (Apple Developer Program nötig).
+
+## Formate
+
+Die Wiedergabe übernimmt [AetherEngine](https://github.com/superuser404notfound/AetherEngine) 7.87.0.
+
+| Format | Verhalten laut AetherEngine |
+| --- | --- |
+| Dolby Vision 5, 8.1, 8.4 | Ja. Profil 7 (UHD-Blu-ray) wird nach 8.1 umgewandelt |
+| HDR10, HDR10+, HLG | Ja |
+| Dolby Digital, Digital Plus, Atmos in Digital Plus | Unverändert weitergegeben |
+| TrueHD, DTS, DTS-HD MA | Im Gerät decodiert. Schalter „Lossless“: an = verlustfrei bis 7.1, aus = Dolby Digital Plus 5.1 |
+| TrueHD Atmos, DTS:X | Höhenkanäle werden berechnet und als Raumklang ausgegeben, ab iOS/tvOS 26 |
+| Hochskalierung | Nur SDR, ab iOS/tvOS 26: Super Resolution, Lanczos oder Anime4K |
+
+Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver zeigt dafür also nicht „TrueHD“ oder
+„DTS:X“ an, sondern Atmos oder Mehrkanal-PCM.
+
+## Bekannte Lücken
+
+- ASS-Untertitel: Farben, Schnitt und Lage oben/Mitte/unten, aber keine freie Positionierung und keine Animationen
+- Untertitel fehlen im Bild-in-Bild-Fenster
+- Kein Musik-, Live-TV- oder Offline-Modus
+
+## Vor TestFlight und App Store
+
+- Eigene Bundle-ID in `project.yml`, App-Icons (für tvOS mehrschichtig), Signierung im Workflow
+- Vollständige Lizenztexte in die App aufnehmen, siehe
+  [Hinweise von AetherEngine](https://github.com/superuser404notfound/AetherEngine/blob/main/docs/licensing.md)
+- `TrueHDObjectAudio`, `DTSXObjectAudio` und `DolbyVisionFelCurves` können laut AetherEngine Patentlizenzen erfordern.
+  Klären oder in `project.yml` entfernen
+- `NSAllowsArbitraryLoads` erlaubt Server ohne HTTPS. Apple verlangt dafür eine Begründung

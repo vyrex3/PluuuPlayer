@@ -1,0 +1,78 @@
+import AetherEngine
+import Foundation
+import Observation
+
+/// Hochskalierung auf die Auflösung des Displays. Gilt nur für SDR: HDR und Dolby Vision gibt die
+/// Engine immer unverändert aus. Braucht iOS/tvOS 26.
+enum Upscaling: String, Codable, CaseIterable, Identifiable {
+    case off, lowResolution, fullHD, anime
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .off: "Aus"
+        case .lowResolution: "Bis 720p"
+        case .fullHD: "Bis 1080p"
+        case .anime: "Anime (Anime4K)"
+        }
+    }
+
+    func apply(to options: inout LoadOptions) {
+        options.upscalesLowResolutionVideo = self != .off
+        options.upscalesFullHDVideo = self == .fullHD
+        options.upscaleScaler = self == .anime ? .lineArt : .automatic
+    }
+}
+
+/// Wie der Player Tonspuren ausgibt, die Apple nicht selbst abspielt (TrueHD, DTS, DTS-HD).
+struct AudioOutput: Codable, Equatable {
+    /// An: verlustfrei bis 7.1. Aus: Dolby Digital Plus 5.1, das jeder Receiver versteht.
+    var isLossless = AudioOutput.losslessByDefault
+    /// Höhenkanäle aus TrueHD Atmos und DTS:X. Hat bei solchen Titeln Vorrang vor `isLossless`.
+    var rendersHeightChannels = true
+
+    /// Am Apple TV braucht verlustfreier Ton einen Receiver oder eine Soundbar an HDMI/eARC.
+    /// Über das ältere ARC käme sonst nur Stereo an, deshalb ist es dort anfangs aus.
+    private static var losslessByDefault: Bool {
+        #if os(tvOS)
+        return false
+        #else
+        return true
+        #endif
+    }
+
+    func apply(to options: inout LoadOptions) {
+        options.audioBridgeMode = isLossless ? .lossless : .surroundCompat
+        options.objectAudioRendering = rendersHeightChannels ? .render(.l714) : .off
+    }
+}
+
+@MainActor
+@Observable
+final class PlayerSettings {
+    struct Values: Codable {
+        var upscaling = Upscaling.lowResolution
+        /// Wählt für Titel mit dem Genre "Anime" automatisch Anime4K.
+        var detectsAnime = true
+        var audioOutput = AudioOutput()
+        /// Leer: Standardspur der Datei.
+        var audioLanguage = ""
+        /// Leer: keine Untertitel.
+        var subtitleLanguage = ""
+        var playsNextEpisode = true
+    }
+
+    private static let key = "playerSettings"
+
+    var values: Values {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(values), forKey: Self.key)
+        }
+    }
+
+    init() {
+        let data = UserDefaults.standard.data(forKey: Self.key)
+        values = data.flatMap { try? JSONDecoder().decode(Values.self, from: $0) } ?? Values()
+    }
+}

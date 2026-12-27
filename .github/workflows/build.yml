@@ -1,0 +1,105 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Läuft auf Linux: schnell und ohne macOS-Minuten zu verbrauchen.
+  tests:
+    name: JellyfinKit testen
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path JellyfinKit
+
+  app:
+    name: App bauen (${{ matrix.platform }})
+    needs: tests
+    # AetherEngine verlangt Xcode 27. Dieses Image bringt es mit.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            products: Release-iphoneos
+          - platform: tvOS
+            products: Release-appletvos
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: XcodeGen installieren
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Xcode-Projekt erzeugen
+        run: xcodegen generate
+
+      - name: Bauen (unsigniert)
+        run: |
+          xcodebuild build \
+            -project JellyPlayer.xcodeproj \
+            -scheme "JellyPlayer-${{ matrix.platform }}" \
+            -configuration Release \
+            -destination "generic/platform=${{ matrix.platform }}" \
+            -derivedDataPath build \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            > build.log 2>&1 || {
+              echo "::error::Build fehlgeschlagen"
+              grep -E "error:" build.log | sort -u | head -60
+              tail -20 build.log
+              exit 1
+            }
+          tail -3 build.log
+
+      - name: IPA packen
+        run: |
+          mkdir Payload
+          cp -R "build/Build/Products/${{ matrix.products }}/JellyPlayer.app" Payload/
+          zip -qry "JellyPlayer-${{ matrix.platform }}.ipa" Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: JellyPlayer-${{ matrix.platform }}
+          path: JellyPlayer-${{ matrix.platform }}.ipa
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: build-log-${{ matrix.platform }}
+          path: build.log
+
+  screenshots:
+    name: Screenshots (${{ matrix.platform }})
+    needs: tests
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iOS, tvOS]
+    steps:
+      - uses: actions/checkout@v7
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
+      - run: xcodegen generate
+      - run: bash Scripts/screenshots.sh ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Screenshots-${{ matrix.platform }}
+          path: screenshots/*.png
+          if-no-files-found: error

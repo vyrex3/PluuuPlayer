@@ -1,0 +1,68 @@
+import AetherEngine
+import JellyfinKit
+import SwiftUI
+
+/// Vollbild-Player. Die Bedienelemente (`PlayerControls`) gibt es je Gerät in eigener Fassung.
+struct PlayerScreen: View {
+    let request: PlayRequest
+    let client: JellyfinClient
+    @ObservedObject var playback: PlaybackController
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            ZStack {
+                Color.black
+                AetherPlayerSurface(engine: playback.engine)
+                SubtitleOverlay(engine: playback.engine, clock: playback.engine.clock, videoSize: videoSize)
+            }
+            .ignoresSafeArea()
+
+            if let failure = playback.failure {
+                failureView(failure)
+            } else {
+                PlayerControls(playback: playback, engine: playback.engine, close: { dismiss() })
+            }
+        }
+        .task { await play(request.item, fromBeginning: request.fromBeginning) }
+        .onDisappear { playback.stop() }
+        .onChange(of: playback.isFinished) { _, isFinished in
+            if isFinished { Task { await playNextOrClose() } }
+        }
+    }
+
+    private var videoSize: CGSize? {
+        guard let stream = playback.plan?.source.videoStream, let width = stream.width, let height = stream.height
+        else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    private func play(_ item: JellyfinItem, fromBeginning: Bool) async {
+        await playback.start(item, client: client, settings: app.settings.values, fromBeginning: fromBeginning)
+    }
+
+    private func playNextOrClose() async {
+        let next = app.settings.values.playsNextEpisode ? await playback.nextEpisode() : nil
+        // Wurde der Player inzwischen geschlossen, darf die nächste Folge nicht mehr starten.
+        guard playback.isFinished else { return }
+        if let next {
+            await play(next, fromBeginning: false)
+        } else {
+            dismiss()
+        }
+    }
+
+    private func failureView(_ message: String) -> some View {
+        VStack(spacing: 20) {
+            Image(systemName: "exclamationmark.triangle").font(.largeTitle)
+            Text("Wiedergabe nicht möglich").font(.title2.bold())
+            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("Schließen") { dismiss() }.buttonStyle(.borderedProminent)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.8))
+    }
+}
