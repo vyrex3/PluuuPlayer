@@ -7,6 +7,15 @@ public struct ExternalSubtitle: Hashable, Sendable {
     public let format: String?
     public let isForced: Bool
     public let isHearingImpaired: Bool
+
+    public init(url: URL, title: String?, language: String?, format: String?, isForced: Bool, isHearingImpaired: Bool) {
+        self.url = url
+        self.title = title
+        self.language = language
+        self.format = format
+        self.isForced = isForced
+        self.isHearingImpaired = isHearingImpaired
+    }
 }
 
 /// Ein möglicher Weg vom Film zum Player.
@@ -18,6 +27,8 @@ public struct StreamCandidate: Hashable, Sendable {
         case server
         /// Der Server wandelt den Film um.
         case transcode
+        /// Die Datei liegt schon auf dem Gerät.
+        case local
 
         var reportName: String { self == .transcode ? "Transcode" : "DirectPlay" }
     }
@@ -25,6 +36,15 @@ public struct StreamCandidate: Hashable, Sendable {
     public let method: Method
     public let url: URL
     public let headers: [String: String]
+
+    public init(method: Method, url: URL, headers: [String: String] = [:]) {
+        self.method = method
+        self.url = url
+        self.headers = headers
+    }
+
+    /// Playlist statt einer einzelnen Datei, etwa bei Internet-Sendern.
+    public var isPlaylist: Bool { url.path.lowercased().hasSuffix(".m3u8") }
 }
 
 /// Ergebnis einer kurzen Probe: Lässt sich aus der Mitte der Datei lesen? Nur dann kann man spulen.
@@ -42,10 +62,25 @@ public struct PlaybackPlan: Sendable {
     public let candidates: [StreamCandidate]
     public let externalSubtitles: [ExternalSubtitle]
 
+    public init(
+        itemId: String, source: JellyfinMediaSource, versions: [JellyfinMediaSource], playSessionId: String? = nil,
+        candidates: [StreamCandidate], externalSubtitles: [ExternalSubtitle] = []
+    ) {
+        self.itemId = itemId
+        self.source = source
+        self.versions = versions
+        self.playSessionId = playSessionId
+        self.candidates = candidates
+        self.externalSubtitles = externalSubtitles
+    }
+
     /// Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
     /// spulen kann. Sonst ist die umgewandelte Fassung besser, denn darin gehen Spulen und Tonspur-Wechsel.
     public func ordered(by support: [StreamCandidate: RangeSupport]) -> [StreamCandidate] {
+        // Ein Sender lässt sich nie ab der Mitte lesen. Hier gilt die Reihenfolge des Plans.
+        if source.isLive { return candidates }
         func rank(_ candidate: StreamCandidate) -> Int {
+            if candidate.method == .local { return 0 }
             if candidate.method == .transcode { return 1 }
             switch support[candidate] ?? .unreachable {
             case .supported: return 0
@@ -74,6 +109,7 @@ struct PlaybackReport: Encodable {
     let itemId: String
     let mediaSourceId: String?
     let playSessionId: String?
+    let liveStreamId: String?
     let playMethod: String
     let positionTicks: Int64
     let isPaused: Bool
@@ -127,7 +163,11 @@ extension JellyfinClient {
         }
 
         var candidates: [StreamCandidate] = []
-        if let remote = remoteCandidate(source) { candidates.append(remote) }
+        let remote = remoteCandidate(source)
+        // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter
+        // erlauben keine zweite Verbindung, deshalb ist der direkte Weg dort nur die Notlösung.
+        let prefersServer = source.isLive && remote?.isPlaylist != true
+        if let remote, !prefersServer { candidates.append(remote) }
         // Auch wenn der Server „kein Direct Play" meldet: Der Player kann mehr, als der Server annimmt.
         candidates.append(StreamCandidate(
             method: .server,
@@ -137,6 +177,7 @@ extension JellyfinClient {
                 URLQueryItem(name: "playSessionId", value: response.playSessionId),
                 URLQueryItem(name: "deviceId", value: info.deviceId),
                 URLQueryItem(name: "tag", value: source.eTag),
+                URLQueryItem(name: "liveStreamId", value: source.liveStreamId),
             ].filter { $0.value != nil }),
             headers: ["Authorization": authorizationHeader]
         ))
@@ -145,6 +186,7 @@ extension JellyfinClient {
                 method: .transcode, url: transcodingURL, headers: ["Authorization": authorizationHeader]
             ))
         }
+        if let remote, prefersServer { candidates.append(remote) }
 
         return PlaybackPlan(
             itemId: itemId,
@@ -209,6 +251,14 @@ extension JellyfinClient {
         )
     }
 
+    /// Trägt nach, wie weit ein Film ohne Verbindung geschaut wurde.
+    public func reportOffline(itemId: String, mediaSourceId: String?, seconds: Double) async throws {
+        try await sendWithoutResult("POST", "/Sessions/Playing/Stopped", body: PlaybackReport(
+            itemId: itemId, mediaSourceId: mediaSourceId, playSessionId: nil, liveStreamId: nil,
+            playMethod: "DirectPlay", positionTicks: Ticks.from(seconds: seconds), isPaused: true
+        ))
+    }
+
     private func report(
         _ plan: PlaybackPlan, _ method: StreamCandidate.Method, _ seconds: Double, isPaused: Bool
     ) -> PlaybackReport {
@@ -216,6 +266,7 @@ extension JellyfinClient {
             itemId: plan.itemId,
             mediaSourceId: plan.source.id,
             playSessionId: plan.playSessionId,
+            liveStreamId: plan.source.liveStreamId,
             playMethod: method.reportName,
             positionTicks: Ticks.from(seconds: seconds),
             isPaused: isPaused

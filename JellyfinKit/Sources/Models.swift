@@ -39,12 +39,12 @@ struct AuthenticationResult: Decodable {
 
 // MARK: - Mediathek
 
-public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
+public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public enum Kind: Sendable {
-        case movie, series, season, episode, video, collection, other
+        case movie, series, season, episode, video, channel, collection, other
     }
 
-    public struct UserData: Decodable, Hashable, Sendable {
+    public struct UserData: Codable, Hashable, Sendable {
         public let playbackPositionTicks: Int64?
         public let playedPercentage: Double?
         public let played: Bool?
@@ -57,6 +57,7 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
     public let collectionType: String?
     public let overview: String?
     public let genres: [String]?
+    public let tags: [String]?
     public let productionYear: Int?
     public let officialRating: String?
     public let communityRating: Double?
@@ -76,6 +77,9 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
     public let people: [JellyfinPerson]?
     /// Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.
     public let providerIds: [String: String?]?
+    /// Nur bei Sendern: Programmplatz und laufende Sendung.
+    public let channelNumber: String?
+    public let currentProgram: LiveProgram?
 
     public var title: String { name ?? "Ohne Titel" }
 
@@ -86,6 +90,7 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
         case "Season": .season
         case "Episode": .episode
         case "Video", "MusicVideo", "Trailer", "Recording": .video
+        case "TvChannel", "LiveTvChannel": .channel
         case "CollectionFolder", "UserView", "Folder", "BoxSet": .collection
         default: .other
         }
@@ -93,13 +98,21 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
 
     public var isPlayable: Bool {
         switch kind {
-        case .movie, .episode, .video: true
+        case .movie, .episode, .video, .channel: true
         default: false
         }
     }
 
     public var runtimeSeconds: Double? { runTimeTicks.map(Ticks.seconds) }
     public var resumeSeconds: Double { Ticks.seconds(userData?.playbackPositionTicks ?? 0) }
+
+    /// Anime erkennt man je nach Datenbank des Servers am Genre, am Schlagwort oder an der Herkunft der Daten.
+    public var isAnime: Bool {
+        let words = (genres ?? []) + (tags ?? [])
+        if words.contains(where: { $0.localizedCaseInsensitiveContains("anime") }) { return true }
+        let known = Set((providerIds ?? [:]).filter { $0.value?.isEmpty == false }.keys.map { $0.lowercased() })
+        return !known.isDisjoint(with: ["anilist", "anidb", "myanimelist"])
+    }
 
     /// "S2 E5" für Episoden, sonst nil.
     public var episodeLabel: String? {
@@ -114,7 +127,7 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-public struct JellyfinPerson: Decodable, Hashable, Identifiable, Sendable {
+public struct JellyfinPerson: Codable, Hashable, Identifiable, Sendable {
     public let id: String
     public let name: String?
     public let role: String?
@@ -124,6 +137,32 @@ public struct JellyfinPerson: Decodable, Hashable, Identifiable, Sendable {
     public var isActor: Bool { type == "Actor" || type == "GuestStar" }
 }
 
+/// Eine Sendung im Fernsehprogramm.
+public struct LiveProgram: Codable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let name: String?
+    public let episodeTitle: String?
+    public let overview: String?
+    public let startDate: String?
+    public let endDate: String?
+
+    public var title: String { name ?? "Ohne Titel" }
+    public var start: Date? { startDate.flatMap(Self.date) }
+    public var end: Date? { endDate.flatMap(Self.date) }
+
+    /// Wie viel der Sendung zu einem Zeitpunkt schon vorbei ist, von 0 bis 1.
+    public func progress(at now: Date) -> Double? {
+        guard let start, let end, end > start else { return nil }
+        return min(max(now.timeIntervalSince(start) / end.timeIntervalSince(start), 0), 1)
+    }
+
+    /// Der Server schreibt sieben Nachkommastellen, das versteht Foundation nicht.
+    static func date(_ text: String) -> Date? {
+        let whole = text.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression)
+        return try? Date(whole.hasSuffix("Z") || whole.contains("+") ? whole : whole + "Z", strategy: .iso8601)
+    }
+}
+
 public struct ItemsPage: Decodable, Sendable {
     public let items: [JellyfinItem]
     public let totalRecordCount: Int?
@@ -131,7 +170,7 @@ public struct ItemsPage: Decodable, Sendable {
 
 // MARK: - Medien
 
-public struct JellyfinMediaSource: Decodable, Hashable, Sendable {
+public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     public let id: String?
     public let name: String?
     public let container: String?
@@ -146,14 +185,19 @@ public struct JellyfinMediaSource: Decodable, Hashable, Sendable {
     public let supportsDirectPlay: Bool?
     public let supportsTranscoding: Bool?
     public let transcodingUrl: String?
+    /// Gesetzt, wenn der Server einen Sender geöffnet hat.
+    public let liveStreamId: String?
+    public let isInfiniteStream: Bool?
     public let mediaStreams: [JellyfinStream]?
+
+    public var isLive: Bool { liveStreamId != nil || isInfiniteStream == true }
 
     public var videoStream: JellyfinStream? { mediaStreams?.first { $0.type == "Video" } }
     public var audioStreams: [JellyfinStream] { mediaStreams?.filter { $0.type == "Audio" } ?? [] }
     public var subtitleStreams: [JellyfinStream] { mediaStreams?.filter { $0.type == "Subtitle" } ?? [] }
 }
 
-public struct JellyfinStream: Decodable, Hashable, Sendable {
+public struct JellyfinStream: Codable, Hashable, Sendable {
     public let index: Int?
     public let type: String?
     public let codec: String?
@@ -187,6 +231,17 @@ public enum Ticks {
     public static func from(seconds: Double) -> Int64 {
         guard seconds.isFinite, seconds > 0 else { return 0 }
         return Int64(seconds * 10_000_000)
+    }
+}
+
+extension JellyfinMediaSource {
+    /// Quelle ohne nähere Angaben, etwa für eine geladene Datei.
+    public static func named(_ name: String?, id: String?) -> JellyfinMediaSource {
+        JellyfinMediaSource(
+            id: id, name: name, container: nil, eTag: nil, path: nil, protocol: nil, isRemote: nil, requiredHttpHeaders: nil,
+            runTimeTicks: nil, size: nil, bitrate: nil, supportsDirectPlay: nil, supportsTranscoding: nil, transcodingUrl: nil,
+            liveStreamId: nil, isInfiniteStream: nil, mediaStreams: nil
+        )
     }
 }
 

@@ -40,6 +40,8 @@ jobs:
   app:
     name: App bauen (${{ matrix.platform }})
     needs: tests
+    # Ohne iPhone und ohne Apple TV laufen nur die schnellen Tests.
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.ios || inputs.appletv }}
     # AetherEngine verlangt Xcode 27. Dieses Image bringt es mit.
     runs-on: xcode-27
     timeout-minutes: 45

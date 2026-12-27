@@ -316,4 +316,92 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(Ticks.from(seconds: .nan), 0)
         XCTAssertEqual(Ticks.from(seconds: -3), 0)
     }
+
+    // MARK: - Kategorien
+
+    private func movie(_ id: String, _ name: String, extra: String = "") throws -> JellyfinItem {
+        try decode(JellyfinItem.self, "{\"Id\":\"\(id)\",\"Name\":\"\(name)\",\"Type\":\"Movie\"\(extra)}")
+    }
+
+    func testAnimeIsRecognised() throws {
+        XCTAssertTrue(try movie("1", "A", extra: #","Genres":["Drama","Anime"]"#).isAnime)
+        XCTAssertTrue(try movie("2", "B", extra: #","Tags":["based on anime"]"#).isAnime)
+        XCTAssertTrue(try movie("3", "C", extra: #","ProviderIds":{"AniList":"7"}"#).isAnime)
+        XCTAssertFalse(try movie("4", "D", extra: #","Genres":["Animation"],"ProviderIds":{"Imdb":"tt1"}"#).isAnime)
+    }
+
+    func testPagerWalksThroughAllQueriesWithoutDuplicates() async throws {
+        let first = TitleQuery(types: ["Movie"], genre: "Anime"), second = TitleQuery(types: ["Movie"], tag: "anime")
+        let pages = [
+            first: [try movie("1", "A"), try movie("2", "B"), try movie("3", "C")],
+            second: [try movie("2", "B"), try movie("4", "D")],
+        ]
+        var pager = TitlePager([first, second], limit: 2)
+        var found: [String] = []
+        while true {
+            let page = try await pager.next { query, start, limit in Array(pages[query]!.dropFirst(start).prefix(limit)) }
+            if page.isEmpty { break }
+            found += page.map(\.id)
+        }
+        XCTAssertEqual(found, ["1", "2", "3", "4"])
+        XCTAssertTrue(pager.isFinished)
+    }
+
+    func testPagerSkipsPagesWithoutMatches() async throws {
+        let all = try (0 ..< 6).map { try movie("\($0)", "T\($0)") }
+        var pager = TitlePager([TitleQuery(types: ["Movie"])], limit: 2) { $0.id == "5" }
+        let page = try await pager.next { _, start, limit in Array(all.dropFirst(start).prefix(limit)) }
+        XCTAssertEqual(page.map(\.id), ["5"])
+    }
+
+    // MARK: - Live-TV
+
+    func testProgramTimes() throws {
+        let program = try decode(LiveProgram.self, """
+        {"Id":"p","Name":"Tagesschau","StartDate":"2026-12-27T19:00:00.0000000Z","EndDate":"2026-12-27T19:15:00.0000000Z"}
+        """)
+        let start = try XCTUnwrap(program.start)
+        XCTAssertEqual(program.end?.timeIntervalSince(start), 900)
+        XCTAssertEqual(program.progress(at: start.addingTimeInterval(450)) ?? 0, 0.5, accuracy: 0.001)
+        XCTAssertEqual(program.progress(at: start.addingTimeInterval(9000)), 1)
+    }
+
+    func testChannelGoesThroughServerFirst() throws {
+        let response = try decode(PlaybackInfoResponse.self, """
+        {"PlaySessionId":"s","MediaSources":[{"Id":"c","Protocol":"Http","Path":"http://tv.example/1.ts","LiveStreamId":"live1",
+         "TranscodingUrl":"/videos/c/master.m3u8"}]}
+        """)
+        let plan = try makeClient().plan(itemId: "c", response: response)
+        XCTAssertTrue(plan.source.isLive)
+        XCTAssertEqual(plan.ordered(by: [:]).map(\.method), [.server, .transcode, .remote])
+        XCTAssertTrue(plan.candidates[0].url.absoluteString.contains("liveStreamId=live1"))
+    }
+
+    func testChannelPlaylistOpensDirectly() throws {
+        let response = try decode(PlaybackInfoResponse.self, """
+        {"MediaSources":[{"Id":"c","Protocol":"Http","Path":"https://tv.example/1/index.m3u8","IsInfiniteStream":true}]}
+        """)
+        XCTAssertEqual(try makeClient().plan(itemId: "c", response: response).ordered(by: [:]).first?.method, .remote)
+    }
+
+    // MARK: - Suchvorschläge
+
+    func testSuggestionsPreferTitleStart() throws {
+        let items = [try movie("1", "Der Neonregen"), try movie("2", "Neonregen"), try movie("3", "Salzwind")]
+        XCTAssertEqual(SearchRanking.matches(items, for: "neo", limit: 5).map(\.id), ["2", "1"])
+        XCTAssertTrue(SearchRanking.matches(items, for: " ", limit: 5).isEmpty)
+    }
+
+    func testCorrectionFindsTypos() throws {
+        let items = [try movie("1", "Neonregen"), try movie("2", "Föhnsturm")]
+        XCTAssertEqual(SearchRanking.correction(for: "Neonrgen", in: items), "Neonregen")
+        XCTAssertEqual(SearchRanking.correction(for: "fohnstrum", in: items), "Föhnsturm")
+        XCTAssertNil(SearchRanking.correction(for: "Kometenjahr", in: items))
+        XCTAssertNil(SearchRanking.correction(for: "Neo", in: items))
+    }
+
+    func testItemsSurviveSaving() throws {
+        let item = try movie("1", "A", extra: #","ImageTags":{"Primary":"t"},"RunTimeTicks":10,"UserData":{"Played":true}"#)
+        XCTAssertEqual(try JSONDecoder().decode(JellyfinItem.self, from: JSONEncoder().encode(item)), item)
+    }
 }

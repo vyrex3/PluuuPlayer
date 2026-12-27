@@ -168,16 +168,18 @@ public struct JellyfinClient: Sendable {
         return page.items
     }
 
-    public func resumeItems(limit: Int = 20) async throws -> [JellyfinItem] {
-        let page: ItemsPage = try await send("GET", "/UserItems/Resume", query: userQuery + [
+    public func resumeItems(types: [String] = [], limit: Int = 20) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/UserItems/Resume", query: userQuery + Self.lean + [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "mediaTypes", value: "Video"),
-        ])
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+        ] + types.map { URLQueryItem(name: "includeItemTypes", value: $0) })
         return page.items
     }
 
     public func nextUp(limit: Int = 20) async throws -> [JellyfinItem] {
-        let page: ItemsPage = try await send("GET", "/Shows/NextUp", query: userQuery + [
+        let page: ItemsPage = try await send("GET", "/Shows/NextUp", query: userQuery + Self.lean + [
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "enableResumable", value: "false"),
         ])
@@ -185,7 +187,7 @@ public struct JellyfinClient: Sendable {
     }
 
     public func latest(in libraryId: String, limit: Int = 20) async throws -> [JellyfinItem] {
-        try await send("GET", "/Items/Latest", query: userQuery + [
+        try await send("GET", "/Items/Latest", query: userQuery + Self.lean + [
             URLQueryItem(name: "parentId", value: libraryId),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
@@ -199,7 +201,7 @@ public struct JellyfinClient: Sendable {
         startIndex: Int = 0,
         limit: Int = 60
     ) async throws -> ItemsPage {
-        var query = userQuery + [
+        var query = userQuery + Self.lean + [
             URLQueryItem(name: "recursive", value: String(recursive)),
             URLQueryItem(name: "sortBy", value: "SortName"),
             URLQueryItem(name: "sortOrder", value: "Ascending"),
@@ -229,9 +231,107 @@ public struct JellyfinClient: Sendable {
         return try await items(in: library.id, recursive: false, startIndex: startIndex, limit: limit)
     }
 
+    /// Titel aus dem ganzen Server, zum Beispiel alle Filme eines Genres. Seitenweise und ohne Gesamtzahl, denn
+    /// das Zählen dauert auf großen Servern länger als das Suchen.
+    public func titles(_ query: TitleQuery, startIndex: Int = 0, limit: Int = 60) async throws -> [JellyfinItem] {
+        var items = userQuery + Self.lean + [
+            URLQueryItem(name: "recursive", value: "true"),
+            URLQueryItem(name: "startIndex", value: String(startIndex)),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+            URLQueryItem(name: "fields", value: "Genres"),
+            URLQueryItem(name: "fields", value: "Tags"),
+            URLQueryItem(name: "fields", value: "ProviderIds"),
+        ]
+        items += query.sort.parameters
+        items += query.types.map { URLQueryItem(name: "includeItemTypes", value: $0) }
+        if let parentId = query.parentId { items.append(URLQueryItem(name: "parentId", value: parentId)) }
+        if let genre = query.genre { items.append(URLQueryItem(name: "genres", value: genre)) }
+        if let tag = query.tag { items.append(URLQueryItem(name: "tags", value: tag)) }
+        let page: ItemsPage = try await send("GET", "/Items", query: items)
+        return page.items
+    }
+
+    public func genres(types: [String]) async throws -> [String] {
+        let page: ItemsPage = try await send("GET", "/Genres", query: userQuery + [
+            URLQueryItem(name: "sortBy", value: "SortName"),
+            URLQueryItem(name: "enableImages", value: "false"),
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+        ] + types.map { URLQueryItem(name: "includeItemTypes", value: $0) })
+        return page.items.compactMap(\.name)
+    }
+
+    /// Alle Filme und Serien in Kurzform, damit die Suche ohne Wartezeit Vorschläge machen kann.
+    public func titleIndex(limit: Int = 4000) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/Items", query: userQuery + [
+            URLQueryItem(name: "recursive", value: "true"),
+            URLQueryItem(name: "includeItemTypes", value: "Movie"),
+            URLQueryItem(name: "includeItemTypes", value: "Series"),
+            URLQueryItem(name: "enableUserData", value: "false"),
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+            URLQueryItem(name: "enableImageTypes", value: "Primary"),
+            URLQueryItem(name: "imageTypeLimit", value: "1"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return page.items
+    }
+
+    public func people(matching term: String, limit: Int = 8) async throws -> [JellyfinPerson] {
+        let page: ItemsPage = try await send("GET", "/Persons", query: userQuery + [
+            URLQueryItem(name: "searchTerm", value: term),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return page.items.map {
+            JellyfinPerson(id: $0.id, name: $0.name, role: nil, type: nil, primaryImageTag: $0.imageTag("Primary"))
+        }
+    }
+
+    // MARK: - Live-TV
+
+    /// Alle Sender mit der laufenden Sendung, nach Programmplatz sortiert.
+    public func channels() async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/LiveTv/Channels", query: userQuery + [
+            URLQueryItem(name: "addCurrentProgram", value: "true"),
+            URLQueryItem(name: "enableImageTypes", value: "Primary"),
+            URLQueryItem(name: "limit", value: "1000"),
+        ])
+        return page.items.enumerated().sorted {
+            let left = $0.element.channelNumber.flatMap(Double.init) ?? .infinity
+            let right = $1.element.channelNumber.flatMap(Double.init) ?? .infinity
+            return (left, $0.offset) < (right, $1.offset)
+        }.map(\.element)
+    }
+
+    /// Was auf einem Sender läuft und danach kommt.
+    public func programs(on channelId: String, from now: Date = .now, limit: Int = 30) async throws -> [LiveProgram] {
+        struct Page: Decodable { let items: [LiveProgram] }
+        let page: Page = try await send("GET", "/LiveTv/Programs", query: userQuery + [
+            URLQueryItem(name: "channelIds", value: channelId),
+            URLQueryItem(name: "minEndDate", value: now.formatted(.iso8601)),
+            URLQueryItem(name: "sortBy", value: "StartDate"),
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+            URLQueryItem(name: "fields", value: "Overview"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return page.items
+    }
+
+    // MARK: - Downloads
+
+    /// Ob der Verwalter des Servers diesem Benutzer Downloads erlaubt.
+    public func allowsDownloads() async throws -> Bool {
+        struct User: Decodable {
+            struct Policy: Decodable { let enableContentDownloading: Bool? }
+            let policy: Policy?
+        }
+        let user: User = try await send("GET", "/Users/Me")
+        return user.policy?.enableContentDownloading ?? true
+    }
+
     /// Vorschläge des Servers, passend zu dem, was der Benutzer schaut.
     public func suggestions(limit: Int = 12) async throws -> [JellyfinItem] {
         let page: ItemsPage = try await send("GET", "/Items/Suggestions", query: userQuery + [
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
             URLQueryItem(name: "type", value: "Movie"),
             URLQueryItem(name: "type", value: "Series"),
             URLQueryItem(name: "limit", value: String(limit)),
@@ -347,11 +447,20 @@ public struct JellyfinClient: Sendable {
         url("/Items/\(itemId)/Images/\(type)", query: [
             URLQueryItem(name: "tag", value: tag),
             URLQueryItem(name: "maxWidth", value: String(width)),
-            URLQueryItem(name: "quality", value: "90"),
+            // Kaum sichtbarer Unterschied zu 90, aber deutlich weniger Daten.
+            URLQueryItem(name: "quality", value: "80"),
         ])
     }
 
     // MARK: - Anfragen
+
+    /// Nur Bilder, die eine Kachel zeigen kann. Das hält die Antworten klein.
+    private static let lean = [
+        URLQueryItem(name: "imageTypeLimit", value: "1"),
+        URLQueryItem(name: "enableImageTypes", value: "Primary"),
+        URLQueryItem(name: "enableImageTypes", value: "Thumb"),
+        URLQueryItem(name: "enableImageTypes", value: "Backdrop"),
+    ]
 
     var userQuery: [URLQueryItem] {
         credentials.map { [URLQueryItem(name: "userId", value: $0.userId)] } ?? []

@@ -140,8 +140,6 @@ final class TrackerCenter {
     }
 
     private static func isAnime(_ item: JellyfinItem) -> Bool {
-        let known = ids(item)
-        return ["anilist", "anidb", "myanimelist"].contains { known[$0] != nil }
-            || (item.genres ?? []).contains { $0.localizedCaseInsensitiveContains("anime") }
+        item.isAnime
     }
 }
