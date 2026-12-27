@@ -2,42 +2,49 @@ import Foundation
 import JellyfinKit
 import Security
 
+/// Speichert Anmeldungen verschlüsselt im Schlüsselbund des Geräts.
+enum Keychain {
+    private static func query(_ account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            // Alter Name der App. Bleibt so, sonst müssten sich alle nach dem Update neu anmelden.
+            kSecAttrService as String: "JellyPlayer",
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    static func load<Value: Decodable>(_ account: String) -> Value? {
+        var request = query(account)
+        request[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(Value.self, from: data)
+    }
+
+    static func save(_ value: some Encodable, _ account: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        delete(account)
+        var attributes = query(account)
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    static func delete(_ account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+    }
+}
+
 struct SavedSession: Codable {
     let baseURL: URL
     let serverName: String
     let credentials: Credentials
 }
 
-/// Legt die Anmeldung im Schlüsselbund ab. Das Passwort wird nie gespeichert, nur das Token des Servers.
+/// Anmeldung beim Jellyfin-Server. Das Passwort wird nie gespeichert, nur das Token des Servers.
 enum SessionStore {
-    private static var query: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            // Alter Name der App. Bleibt so, sonst müssten sich alle nach dem Update neu anmelden.
-            kSecAttrService as String: "JellyPlayer",
-            kSecAttrAccount as String: "session",
-        ]
-    }
-
-    static func load() -> SavedSession? {
-        var request = query
-        request[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(SavedSession.self, from: data)
-    }
-
-    static func save(_ session: SavedSession) {
-        guard let data = try? JSONEncoder().encode(session) else { return }
-        delete()
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(attributes as CFDictionary, nil)
-    }
-
-    static func delete() {
-        SecItemDelete(query as CFDictionary)
-    }
+    static func load() -> SavedSession? { Keychain.load("session") }
+    static func save(_ session: SavedSession) { Keychain.save(session, "session") }
+    static func delete() { Keychain.delete("session") }
 }

@@ -23,6 +23,7 @@ final class AppModel {
     let settings = PlayerSettings()
     let design = DesignStore()
     let searches = SearchHistory()
+    let trackers = TrackerCenter()
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
     let playback: PlaybackController?
 
@@ -35,6 +36,9 @@ final class AppModel {
             serverName = saved.serverName
         }
         playback?.onProgressSaved = { [weak self] in self?.libraryChanged() }
+        playback?.onTracking = { [trackers] event, item, progress, client in
+            trackers.report(event, item: item, progress: progress, client: client)
+        }
         #if DEBUG
         if let screen = Demo.screen {
             client = screen == .login ? nil : Demo.startServer(info: clientInfo)

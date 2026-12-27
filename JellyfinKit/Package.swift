@@ -6,9 +6,11 @@ let package = Package(
     platforms: [.iOS(.v17), .tvOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "JellyfinKit", targets: ["JellyfinKit"]),
+        .library(name: "TrackerKit", targets: ["TrackerKit"]),
     ],
     targets: [
         .target(name: "JellyfinKit", path: "Sources"),
-        .testTarget(name: "JellyfinKitTests", dependencies: ["JellyfinKit"], path: "Tests"),
+        .target(name: "TrackerKit", path: "Trackers"),
+        .testTarget(name: "JellyfinKitTests", dependencies: ["JellyfinKit", "TrackerKit"], path: "Tests"),
     ]
 )

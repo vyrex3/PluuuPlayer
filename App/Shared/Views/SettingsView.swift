@@ -62,6 +62,15 @@ struct SettingsView: View {
             }
             .themedRows()
 
+            Section {
+                NavigationLink { TrackersView() } label: {
+                    Label("Tracker", systemImage: "list.bullet.clipboard.fill").font(.headline)
+                }
+            } footer: {
+                Text("Bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList anmelden.")
+            }
+            .themedRows()
+
             Section("Konto") {
                 LabeledContent("Server", value: app.serverName)
                 LabeledContent("Benutzer", value: app.client?.credentials?.userName ?? "")

@@ -57,6 +57,22 @@ Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver z
 - Online-Quellen ohne Unterstützung für Teilabrufe lassen sich nur in der umgewandelten Fassung des Servers spulen
 - Kein Musik-, Live-TV- oder Offline-Modus
 
+## Tracker
+
+Benutzer melden sich in der App direkt bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList an. Dafür muss Pluuu Player bei jedem
+Dienst **einmal** registriert sein. Die Kennungen (Client-IDs) sind öffentlich und stehen als Repository-Variablen unter
+**Settings → Secrets and variables → Actions → Variables**. Client Secrets braucht und benutzt die App nicht.
+
+| Dienst | Registrieren | Angaben | Variable |
+| --- | --- | --- | --- |
+| Trakt | app.trakt.tv/settings/apps/api/new | Redirect `https://trakt.tv` | `TRAKT_CLIENT_ID` |
+| Simkl | simkl.com/settings/developer | Typ „TV, devices & command line“ | `SIMKL_CLIENT_ID` |
+| WeTrakr | wetrakr.com, Einstellungen, App-Schlüssel | Client-ID | `WETRAKR_CLIENT_ID` |
+| AniList | anilist.co/settings/developer | Redirect `pluuuplayer://anilist` | `ANILIST_CLIENT_ID` |
+| MyAnimeList | myanimelist.net/apiconfig | Typ iOS, Redirect `pluuuplayer://myanimelist` | `MAL_CLIENT_ID` |
+
+Fehlt eine Variable, zeigt die App den Dienst als „Noch nicht freigeschaltet“.
+
 ## Vor TestFlight und App Store
 
 - Eigene Bundle-ID in `project.yml`, mehrschichtiges App-Icon für tvOS, Signierung im Workflow

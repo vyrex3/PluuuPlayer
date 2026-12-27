@@ -4,6 +4,7 @@ import Combine
 import Foundation
 import JellyfinKit
 import MediaPlayer
+import TrackerKit
 import UIKit
 #if os(tvOS)
 import AVKit
@@ -15,6 +16,9 @@ import AVKit
 final class PlaybackController: ObservableObject {
     let engine: AetherEngine
     var onProgressSaved: (() -> Void)?
+    /// Start, Pause und Stopp für die Tracker, mit dem Fortschritt in Prozent.
+    var onTracking: ((TrackingEvent, JellyfinItem, Double, JellyfinClient) -> Void)?
+    private var lastTracked = TrackingEvent.stop
 
     @Published private(set) var item: JellyfinItem?
     @Published private(set) var plan: PlaybackPlan?
@@ -77,6 +81,7 @@ final class PlaybackController: ObservableObject {
     func start(
         _ item: JellyfinItem, client: JellyfinClient, settings: PlayerSettings.Values, fromBeginning: Bool
     ) async {
+        track(.stop)
         finishReporting()
         self.client = client
         self.item = item
@@ -151,6 +156,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func stop() {
+        track(.stop)
         generation += 1
         finishReporting()
         engine.stop()
@@ -334,6 +340,14 @@ final class PlaybackController: ObservableObject {
         return info
     }
 
+    /// Meldet nur echte Wechsel. Spulen, Nachladen und ein Wechsel der Version zählen nicht.
+    private func track(_ event: TrackingEvent) {
+        guard event != lastTracked, let item, let client else { return }
+        lastTracked = event
+        let position = engine.state == .ended ? duration : engine.clock.currentTime
+        onTracking?(event, item, duration > 0 ? position / duration * 100 : 0, client)
+    }
+
     // MARK: - Fortschritt melden
 
     private func startReporting(_ plan: PlaybackPlan, method: StreamCandidate.Method, client: JellyfinClient) {
@@ -367,7 +381,11 @@ final class PlaybackController: ObservableObject {
 
     private func stateChanged(_ state: PlaybackState) {
         switch state {
-        case .ended: isFinished = true
+        case .playing: track(.start)
+        case .paused: if lastTracked == .start { track(.pause) }
+        case .ended:
+            track(.stop)
+            isFinished = true
         case .error(let message): if !isOpening { failure = message }
         default: break
         }

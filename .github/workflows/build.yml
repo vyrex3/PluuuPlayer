@@ -56,6 +56,12 @@ jobs:
         run: xcodegen generate
 
       - name: Bauen (unsigniert)
+        env:
+          TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
+          WETRAKR_CLIENT_ID: ${{ vars.WETRAKR_CLIENT_ID }}
+          ANILIST_CLIENT_ID: ${{ vars.ANILIST_CLIENT_ID }}
+          MAL_CLIENT_ID: ${{ vars.MAL_CLIENT_ID }}
         run: |
           xcodebuild build \
             -project PluuuPlayer.xcodeproj \
@@ -66,6 +72,11 @@ jobs:
             -skipMacroValidation \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO \
+            TRAKT_CLIENT_ID="$TRAKT_CLIENT_ID" \
+            SIMKL_CLIENT_ID="$SIMKL_CLIENT_ID" \
+            WETRAKR_CLIENT_ID="$WETRAKR_CLIENT_ID" \
+            ANILIST_CLIENT_ID="$ANILIST_CLIENT_ID" \
+            MAL_CLIENT_ID="$MAL_CLIENT_ID" \
             > build.log 2>&1 || {
               echo "::error::Build fehlgeschlagen"
               grep -E "error:" build.log | sort -u | head -60

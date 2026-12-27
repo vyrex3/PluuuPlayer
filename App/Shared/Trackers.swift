@@ -1,0 +1,147 @@
+import Foundation
+import JellyfinKit
+import Observation
+import TrackerKit
+
+/// Verwaltet die verbundenen Dienste und meldet ihnen, was gerade läuft.
+@MainActor
+@Observable
+final class TrackerCenter {
+    struct Account: Codable {
+        var token: TrackerToken?
+        var isEnabled = true
+    }
+
+    private static let storageKey = "trackers"
+
+    private(set) var accounts: [TrackerService: Account]
+    /// Letztes Ergebnis je Dienst, zur Anzeige in den Einstellungen.
+    private(set) var messages: [TrackerService: String] = [:]
+
+    private var current: (id: String, item: Task<TrackedItem?, Never>)?
+    /// Meldungen laufen nacheinander, damit „Stopp" nie „Start" überholt.
+    private var queue: Task<Void, Never>?
+
+    init() {
+        accounts = Keychain.load(Self.storageKey) ?? [:]
+    }
+
+    func account(_ service: TrackerService) -> Account { accounts[service] ?? Account() }
+
+    func isConnected(_ service: TrackerService) -> Bool { account(service).token != nil }
+
+    func setEnabled(_ isEnabled: Bool, for service: TrackerService) {
+        update(service) { $0.isEnabled = isEnabled }
+    }
+
+    func connect(_ service: TrackerService, with token: TrackerToken) {
+        update(service) {
+            $0.token = token
+            $0.isEnabled = true
+        }
+        messages[service] = nil
+    }
+
+    func disconnect(_ service: TrackerService) {
+        update(service) { $0.token = nil }
+        messages[service] = nil
+    }
+
+    func client(for service: TrackerService) -> TrackerClient {
+        TrackerClient(service: service, clientID: Self.clientID(service) ?? "", appVersion: Self.appVersion)
+    }
+
+    private func update(_ service: TrackerService, _ change: (inout Account) -> Void) {
+        var account = account(service)
+        change(&account)
+        accounts[service] = account
+        Keychain.save(accounts, Self.storageKey)
+    }
+
+    /// Kennung, unter der Pluuu Player beim Dienst registriert ist. Kommt beim Bauen aus den Repository-Variablen.
+    /// Sie ist öffentlich und kein Geheimnis. Fehlt sie, ist der Dienst in dieser Fassung nicht verfügbar.
+    static func clientID(_ service: TrackerService) -> String? {
+        let ids = Bundle.main.infoDictionary?["TrackerClientIDs"] as? [String: String]
+        return ids?[service.rawValue].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private static var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+
+    // MARK: - Melden
+
+    func report(_ event: TrackingEvent, item: JellyfinItem, progress: Double, client: JellyfinClient) {
+        let active = TrackerService.allCases.filter { account($0).isEnabled && isConnected($0) }
+        guard !active.isEmpty else { return }
+        if current?.id != item.id {
+            current = (item.id, Task { await Self.trackedItem(for: item, client: client) })
+        }
+        guard let details = current?.item else { return }
+        queue = Task { [previous = queue] in
+            await previous?.value
+            guard let tracked = await details.value else { return }
+            for service in active { await send(event, tracked, progress: progress, to: service) }
+        }
+    }
+
+    private func send(_ event: TrackingEvent, _ item: TrackedItem, progress: Double, to service: TrackerService) async {
+        guard var token = account(service).token else { return }
+        let client = client(for: service)
+        do {
+            if token.needsRefresh(), token.refreshToken != nil {
+                token = try await client.refresh(token)
+                update(service) { $0.token = token }
+            }
+            if service.tracksOnlyAnime {
+                // Diese Dienste kennen keinen laufenden Film, nur gesehene Folgen.
+                guard item.isAnime, event == .stop, progress >= 80 else { return }
+                let isNew = try await client.markWatched(item, token: token)
+                messages[service] = isNew ? "\(name(item)) eingetragen" : "\(name(item)) nicht geändert"
+            } else {
+                try await client.scrobble(event, item, progress: progress, token: token)
+                messages[service] = switch event {
+                case .start: "Läuft gerade: \(name(item))"
+                case .pause: "Pausiert: \(name(item))"
+                case .stop: progress >= 80 ? "\(name(item)) als gesehen eingetragen" : "\(name(item)) gemerkt bei \(Int(progress)) %"
+                }
+            }
+        } catch {
+            if error as? TrackerError == .signedOut { update(service) { $0.token = nil } }
+            messages[service] = error.localizedDescription
+        }
+    }
+
+    private func name(_ item: TrackedItem) -> String {
+        item.episode.map { "\(item.title) S\($0.season) E\($0.number)" } ?? item.title
+    }
+
+    /// Holt die Kennungen des Titels. Bei Folgen zählen die der Serie.
+    private static func trackedItem(for item: JellyfinItem, client: JellyfinClient) async -> TrackedItem? {
+        guard let details = try? await client.item(item.id) else { return nil }
+        guard details.kind == .episode else {
+            return TrackedItem(
+                title: details.title, year: details.productionYear, ids: ids(details), episode: nil,
+                isAnime: isAnime(details)
+            )
+        }
+        guard let seriesId = details.seriesId, let series = try? await client.item(seriesId),
+              let season = details.parentIndexNumber, let number = details.indexNumber else { return nil }
+        return TrackedItem(
+            title: series.title, year: series.productionYear, ids: ids(series),
+            episode: .init(season: season, number: number, ids: ids(details)), isAnime: isAnime(series)
+        )
+    }
+
+    private static func ids(_ item: JellyfinItem) -> [String: String] {
+        var result: [String: String] = [:]
+        for (name, value) in item.providerIds ?? [:] { result[name.lowercased()] = value }
+        return result
+    }
+
+    private static func isAnime(_ item: JellyfinItem) -> Bool {
+        let known = ids(item)
+        return ["anilist", "anidb", "myanimelist"].contains { known[$0] != nil }
+            || (item.genres ?? []).contains { $0.localizedCaseInsensitiveContains("anime") }
+    }
+}
