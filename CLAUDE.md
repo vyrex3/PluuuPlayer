@@ -4,6 +4,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 
 ## Umgang mit dem Nutzer
 - Deutsch, einfach und kurz erklären. Hat nur Windows, keinen Mac, und ein eigenes iPhone zum Testen (Sideloadly).
+  Kann auch auf dem eigenen Apple TV sideloaden.
 - Bei jeder sichtbaren Änderung Bilder schicken, am besten echte Simulator-Screenshots.
 - IPA und Bilder immer direkt in den Chat schicken, nicht nur verlinken.
 - Ziel: erst privat, dann TestFlight, dann App Store. Deshalb nur Bibliotheken mit passender Lizenz (kein GPL).
@@ -14,6 +15,9 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Ablauf: Commit mit `[skip ci]` in der Nachricht, `git push`, dann
   `gh workflow run build.yml --ref main -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
 - `screenshots=true` macht zusätzlich Bilder aller Stile (dauert etwa 15 statt 6 Minuten). Ein neuer Lauf bricht den alten ab.
+- Apple TV: `-f appletv=true`, dazu `-f ios=false`, um nur Apple TV zu bauen. Mit `screenshots=true` entstehen Bilder aus dem
+  Apple-TV-Simulator. Steht im Protokoll „ABGESTÜRZT", ist die App wirklich abgestürzt, der Absturzbericht liegt bei den Bildern.
+- Maße und Verhalten für den Fernseher stehen gesammelt in `Metrics` (`PosterViews.swift`).
 - Commit-Adresse ist die anonyme GitHub-Adresse aus der lokalen Git-Konfiguration.
 - AetherEngine ist auf 7.87.0 festgelegt. API-Fragen immer am Tag 7.87.0 nachsehen, nicht an `main`.
 
@@ -34,5 +38,6 @@ Noch nie auf einem echten Gerät bestätigt, hier zuerst nachfragen:
 2. „Quelle wählen" mit den echten Quellen seines Servers.
 3. Anmeldung und Eintragen bei Trakt, Simkl und AniList.
 4. Dolby Vision, Atmos, DTS und Hochskalierung auf dem Gerät.
+5. Apple TV: Alle Ansichten sind im Simulator geprüft, aber noch kein Film abgespielt und keine Fernbedienung benutzt.
 
-Offen: Apple-TV-Fassung nie gebaut, Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App Store" in `README.md`.
+Offen: App-Symbol für Apple TV fehlt, Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App Store" in `README.md`.

@@ -31,8 +31,8 @@ AetherEngine verlangt Xcode 27, deshalb läuft der Build auf dem GitHub-Image `x
 
 - **iPhone und iPad:** IPA unter Windows mit einem Sideloading-Programm wie Sideloadly installieren. Mit kostenloser
   Apple-ID läuft die Signatur nach 7 Tagen ab.
-- **Apple TV:** Für Sideloading von Windows aus ist kein verlässlicher Weg bekannt. Sicher geht es über TestFlight
-  (Apple Developer Program nötig).
+- **Apple TV:** `PluuuPlayer-tvOS` ist ebenfalls unsigniert und lässt sich sideloaden. Ohne Sideloading geht es über
+  TestFlight (Apple Developer Program nötig).
 
 ## Formate
 
