@@ -7,7 +7,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
   Kann auch auf dem eigenen Apple TV sideloaden.
 - Bei jeder sichtbaren Änderung Bilder schicken, am besten echte Simulator-Screenshots.
 - IPA und Bilder immer direkt in den Chat schicken, nicht nur verlinken.
-- Ziel: erst privat, dann TestFlight, dann App Store. Deshalb nur Bibliotheken mit passender Lizenz (kein GPL).
+- Ziel: erst privat, dann TestFlight, dann App Store, dazu eine Windows-App. Deshalb nur Bibliotheken mit passender Lizenz (kein GPL).
 
 ## Bauen
 - Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3x/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
@@ -32,17 +32,54 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Fehlen noch, macht der Nutzer später: `WETRAKR_CLIENT_ID`, `MAL_CLIENT_ID` (Typ iOS, Redirect `pluuuplayer://myanimelist`).
 - Client Secrets braucht die App nie.
 
-## Stand 27.12.2026, Version 0.5.0
-Fertig: 12 Stile (`StyleSpec.swift`), Player gestalten, „Quelle wählen" vor dem Abspielen, Staffeln und Folgen, Schauspieler,
-ähnliche Titel, Suchvorschläge, Formatanzeige, Lossless, Hochskalierung, 5 Tracker.
+## Branches
+- `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
+- Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
-Noch nie auf einem echten Gerät bestätigt, hier zuerst nachfragen:
+## Zweiter Weg zum Bauen: Codemagic
+- `codemagic.yaml`, Workflow „iPhone-IPA", kostenlos 250 Minuten im Monat, ein Build braucht etwa 6. Startet von Hand oder mit einem
+  Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
+- Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3x/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
+  Codemagic-Konto des Nutzers.
+- Am Abend des 27.12.2026 bekam das Repo bei GitHub keinen Mac („not acquired by Runner"), Linux-Tests liefen. GitHub bricht dann nach
+  15 Minuten ab.
+
+## Stand 27.12.2026
+**0.5.0 (iPhone läuft beim Nutzer, Apple TV als IPA übergeben):** 12 Stile (`StyleSpec.swift`), Player gestalten, „Quelle wählen" vor dem
+Abspielen, Staffeln und Folgen, Schauspieler, ähnliche Titel, Formatanzeige, Lossless, Hochskalierung, 5 Tracker, Apple-TV-Symbol.
+
+**0.6.0 (iPhone-IPA gebaut und übergeben, aber noch nirgends gelaufen, auch nicht im Simulator):**
+- Kategorien Filme, Serien, Anime, Live-TV (`App/Shared/Library/`). iPhone: Umschalter in der Mediathek und Knöpfe auf der Startseite.
+  iPad und Apple TV: eigene Bereiche.
+- Live-TV mit Programm, zehn Minuten Rückspulen und erneutem Verbinden (`PlaybackController.reviveChannel`).
+- Downloads im Hintergrund, Staffeln, Offline-Wiedergabe, Nachmelden der Stelle (`App/iOS/Downloads/`).
+- Bewegte Hintergründe, 14 Arten, Tempo und Menge wählbar (`BackdropMotion.swift`).
+- Suche mit sofortigen Vorschlägen aus der Titelliste, Genres, Personen, Tippfehler-Hilfe (`TitleIndex.swift`, `SearchRanking.swift`).
+- Schneller: gemerkte Listen (`DiskCache.swift`), Bilder nur einmal laden, Schatten ohne Weichzeichner, Quellenprobe bricht früh ab.
+
+**Als Nächstes prüfen:**
+1. Rückmeldung des Nutzers zu 0.6.0 auf dem iPhone, Fehler beheben.
+2. Die Apple-TV-Fassung mit dem Code von 0.6.0 wurde noch nie gebaut.
+3. Simulator-Bilder und das Video der bewegten Hintergründe fehlen (`screenshots=true`, legt `bewegung.mp4` an).
+4. Kleinigkeit Apple TV: Schalter in den Einstellungen haben eine andere Schriftfarbe als die übrigen Zeilen.
+
+Noch nie auf einem echten Gerät bestätigt, hier nachfragen:
 1. Spulen, Sprachen und Untertitel bei den Online-Quellen seines Servers. Vermutete Ursache: Jellyfin bis 10.10 meldet dort
    `Accept-Ranges: none`. Die App öffnet solche Quellen deshalb direkt (`Playback.swift`, `StreamProbe.swift`). Bei Problemen
    hilft das Player-Menü ganz unten: „Quelle" und „Spulen".
 2. „Quelle wählen" mit den echten Quellen seines Servers.
 3. Anmeldung und Eintragen bei Trakt, Simkl und AniList.
 4. Dolby Vision, Atmos, DTS und Hochskalierung auf dem Gerät.
-5. Apple TV: Alle Ansichten sind im Simulator geprüft, aber noch kein Film abgespielt und keine Fernbedienung benutzt.
+5. Apple TV: Alle Ansichten der 0.5.0 sind im Simulator geprüft, aber noch kein Film abgespielt und keine Fernbedienung benutzt.
 
 Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App Store" in `README.md`.
+
+## Geplant: Windows-App
+- Soll aussehen und können wie die iPhone-App: Stile, bewegte Hintergründe, Kategorien, Live-TV, „Quelle wählen", Downloads, Tracker,
+  Player gestalten. Noch nicht begonnen.
+- SwiftUI und AetherEngine laufen nicht unter Windows. Oberfläche und Player müssen neu gebaut werden. Vorlage sind `JellyfinKit/`
+  (Anfragen, Reihenfolge der Quellen, Suche, mit Tests), `StyleSpec.swift`, `Theme.swift`, `PatternArt.swift`, `BackdropMotion.swift`
+  und die Figuren in `Art.xcassets`.
+- Auch hier nur Bibliotheken ohne GPL, zum Beispiel libmpv nur in einer LGPL-Fassung.
+- Der PC des Nutzers kann Windows-Apps selbst bauen und starten. Vorhanden: Node 26, Python 3.14, WebView2, Windows App Runtime.
+  Es fehlen .NET SDK, Rust und Visual Studio. Bildschirm 4K, Grafik Intel HD 620, 16 GB RAM.
