@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+
+# Wird von Scripts/get-libmpv.ps1 geholt
+libs/
+
+# Ergebnisse
+Ausgabe/
+Bilder/

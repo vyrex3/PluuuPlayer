@@ -1,0 +1,124 @@
+using System.IO.Pipes;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using Microsoft.Win32;
+using PluuuPlayer.Core;
+using PluuuPlayer.Design;
+using PluuuPlayer.Trackers;
+using PluuuPlayer.Views;
+using Velopack;
+
+namespace PluuuPlayer;
+
+internal static class Program
+{
+    [STAThread]
+    public static void Main(string[] arguments)
+    {
+        VelopackApp.Build().OnBeforeUninstallFastCallback(_ => Links.Unregister()).Run();
+        // Läuft die App schon, übernimmt sie das Fenster und die Antwort von AniList.
+        if (Links.HandOver(arguments)) return;
+        Links.Register();
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(arguments);
+    }
+
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect()
+        .With(new Win32PlatformOptions { CompositionMode = [Win32CompositionMode.WinUIComposition, Win32CompositionMode.DirectComposition, Win32CompositionMode.RedirectionSurface] })
+        .LogToTrace();
+}
+
+internal sealed class App : Application
+{
+    public override void Initialize()
+    {
+        Styles.Add(new FluentTheme());
+        Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://PluuuPlayer")) { Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml") });
+        ApplyDesign();
+        AppModel.Shared.DesignChanged += ApplyDesign;
+    }
+
+    private void ApplyDesign()
+    {
+        var theme = AppModel.Shared.Theme;
+        RequestedThemeVariant = theme.Colors.Surface.IsDark ? ThemeVariant.Dark : ThemeVariant.Light;
+        ControlColors.Apply(Resources, theme);
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var window = new MainWindow();
+            desktop.MainWindow = window;
+            Links.Listen(() => window.BringToFront());
+            ImageStore.Trim();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+/// <summary>
+/// Sorgt dafür, dass die App nur einmal läuft, und nimmt Adressen wie pluuuplayer://anilist entgegen.
+/// Über sie kehrt die Anmeldung bei AniList und MyAnimeList aus dem Browser zurück.
+/// </summary>
+internal static class Links
+{
+    private const string Key = @"Software\Classes\" + TrackerServices.CallbackScheme;
+    // Mit eigenem Datenordner (für Tests) darf eine zweite App laufen.
+    private static readonly string Name = $"PluuuPlayer-{Environment.UserName}{(Environment.GetEnvironmentVariable("PLUUU_DATEN") is null ? "" : "-Test")}";
+    private static Mutex? _single;
+
+    public static event Action<string>? Opened;
+
+    /// <returns>true, wenn schon eine App läuft und alles übernommen hat.</returns>
+    public static bool HandOver(string[] arguments)
+    {
+        _single = new Mutex(true, Name, out var isFirst);
+        if (isFirst) return false;
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            pipe.Connect(3000);
+            using var writer = new StreamWriter(pipe);
+            writer.WriteLine(arguments.FirstOrDefault(argument => argument.StartsWith(TrackerServices.CallbackScheme + "://", StringComparison.OrdinalIgnoreCase)) ?? "");
+        }
+        catch (Exception error) when (error is IOException or TimeoutException or UnauthorizedAccessException) { }
+        return true;
+    }
+
+    public static async void Listen(Action activated)
+    {
+        while (true)
+        {
+            try
+            {
+                await using var pipe = new NamedPipeServerStream(Name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync();
+                using var reader = new StreamReader(pipe);
+                var link = await reader.ReadLineAsync();
+                activated();
+                if (!string.IsNullOrEmpty(link)) Opened?.Invoke(link);
+            }
+            catch (IOException) { await Task.Delay(500); }
+        }
+    }
+
+    public static void Register()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Key);
+            key.SetValue("", "URL:Pluuu Player");
+            key.SetValue("URL Protocol", "");
+            using var command = key.CreateSubKey(@"shell\open\command");
+            command.SetValue("", $"\"{Environment.ProcessPath}\" \"%1\"");
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or System.Security.SecurityException) { }
+    }
+
+    public static void Unregister() => Registry.CurrentUser.DeleteSubKeyTree(Key, throwOnMissingSubKey: false);
+}

@@ -1,0 +1,230 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using PluuuPlayer.Core;
+using PluuuPlayer.Design;
+using PluuuPlayer.JellyfinKit;
+using PluuuPlayer.Views;
+
+namespace PluuuPlayer.Player;
+
+/// <summary>Fläche, in die libmpv direkt zeichnet. Nur so kommen HDR und das Decodieren im Grafikchip ungebremst an.</summary>
+internal sealed class VideoHost : NativeControlHost
+{
+    public event Action<nint>? Created;
+
+    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
+    {
+        var handle = base.CreateNativeControlCore(parent);
+        Created?.Invoke(handle.Handle);
+        return handle;
+    }
+}
+
+/// <summary>
+/// Vollflächiger Player. Über einer Videofläche kann Windows nichts anderes im selben Fenster zeichnen. Die Bedienung
+/// liegt deshalb in einem zweiten, durchsichtigen Fenster, das genau über dem Video mitwandert.
+/// </summary>
+public sealed class PlayerView : Panel
+{
+    private readonly MainWindow _window;
+    private readonly JellyfinClient _client;
+    private readonly PlaybackController _playback = AppModel.Shared.Playback;
+    private readonly Action _close;
+    private readonly VideoHost _video = new();
+    private readonly Window _overlay;
+    private readonly PlayerControls _controls;
+    private readonly TextBlock _title = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Colors.White.Brush(0.75), IsHitTestVisible = false };
+    private bool _isClosed;
+    private bool _isStartingNext;
+
+    public PlayerView(MainWindow window, JellyfinClient client, PlayRequest request, Action close)
+    {
+        (_window, _client, _close) = (window, client, close);
+        Background = Brushes.Black;
+        // Oberhalb des Videos bleibt die Titelleiste mit den Fensterknöpfen frei.
+        var grip = new Border { Height = MainWindow.TitleBar, Background = Brushes.Black, VerticalAlignment = VerticalAlignment.Top, Child = _title.Center() };
+        grip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2) _window.WindowState = _window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            else _window.BeginMoveDrag(e);
+        };
+        Children.Add(grip);
+        Children.Add(_video);
+
+        _controls = new PlayerControls(this, _playback);
+        _overlay = new Window
+        {
+            Title = "Pluuu Player Bedienung", Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent], ShowInTaskbar = false,
+            ShowActivated = false, WindowDecorations = WindowDecorations.None, CanResize = false, Content = _controls, WindowStartupLocation = WindowStartupLocation.Manual,
+        };
+        _overlay.KeyDown += (_, e) => e.Handled = HandleKey(e);
+        ApplyLook();
+
+        _video.Created += handle =>
+        {
+            _playback.Attach(handle);
+            _playback.ApplyLook(AppModel.Shared.PlayerLook);
+            _playback.SetVolume(AppModel.Shared.Settings.Volume);
+            _ = _playback.Start(request.Item, request.VersionId, client, AppModel.Shared.Settings, request.FromBeginning);
+        };
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            Follow();
+            _overlay.Show(_window);
+            Follow();
+            _overlay.Activate();
+        }, DispatcherPriority.Loaded);
+        _video.LayoutUpdated += (_, _) => Follow();
+        _window.PositionChanged += WindowMoved;
+        _playback.Changed += PlaybackChanged;
+        AppModel.Shared.DesignChanged += ApplyLook;
+        Arrange();
+    }
+
+    private void ApplyLook()
+    {
+        var look = AppModel.Shared.PlayerLook;
+        _controls.Themed(look.ThemeFor(AppModel.Shared.Theme), look.ControlColor);
+        _controls.Look = look;
+        _playback.ApplyLook(look);
+    }
+
+    private void Arrange() => _video.Margin = new Thickness(0, _window.WindowState == WindowState.FullScreen ? 0 : MainWindow.TitleBar, 0, 0);
+
+    private void WindowMoved(object? sender, PixelPointEventArgs e) => Follow();
+
+    /// <summary>Hält das Fenster mit der Bedienung genau über dem Video.</summary>
+    private void Follow()
+    {
+        Arrange();
+        if (_isClosed || !_video.IsArrangeValid || TopLevel.GetTopLevel(_video) is null || _window.WindowState == WindowState.Minimized) return;
+        var corner = _video.PointToScreen(default);
+        if (_overlay.Position != corner) _overlay.Position = corner;
+        if (_overlay.Width != _video.Bounds.Width) _overlay.Width = _video.Bounds.Width;
+        if (_overlay.Height != _video.Bounds.Height) _overlay.Height = _video.Bounds.Height;
+    }
+
+    private async void PlaybackChanged()
+    {
+        _title.Text = _playback.Item is not { } item ? "" : item.SeriesName is { } series ? $"{series} – {item.Title}" : item.Title;
+        if (!_playback.IsFinished || _isStartingNext || _isClosed) return;
+        _isStartingNext = true;
+        var next = AppModel.Shared.Settings.PlaysNextEpisode ? await _playback.NextEpisode() : null;
+        // Wurde der Player inzwischen geschlossen oder zurückgespult, darf die nächste Folge nicht mehr starten.
+        if (!_isClosed && _playback.IsFinished)
+        {
+            if (next is null) _close();
+            else await _playback.Start(next, null, _client, AppModel.Shared.Settings, fromBeginning: false);
+        }
+        _isStartingNext = false;
+    }
+
+    public async void PlayNext()
+    {
+        if (_isStartingNext) return;
+        _isStartingNext = true;
+        if (await _playback.NextEpisode() is { } next && !_isClosed) await _playback.Start(next, null, _client, AppModel.Shared.Settings, fromBeginning: false);
+        _isStartingNext = false;
+    }
+
+    public void RequestClose() => _close();
+
+    /// <summary>Fertig, sobald libmpv das Fenster losgelassen hat.</summary>
+    public async Task Close()
+    {
+        if (_isClosed) return;
+        _isClosed = true;
+        if (IsMini) ToggleMini();
+        if (_window.WindowState == WindowState.FullScreen) _window.ToggleFullScreen();
+        _window.PositionChanged -= WindowMoved;
+        _playback.Changed -= PlaybackChanged;
+        AppModel.Shared.DesignChanged -= ApplyLook;
+        AppModel.Shared.Settings = AppModel.Shared.Settings with { Volume = _playback.Volume };
+        _playback.Stop();
+        _overlay.Close();
+        await _playback.Detach();
+    }
+
+    // Fenster
+
+    public bool IsFullScreen => _window.WindowState == WindowState.FullScreen;
+
+    public void ToggleFullScreen()
+    {
+        if (IsMini) ToggleMini();
+        _window.ToggleFullScreen();
+        Dispatcher.UIThread.Post(Follow, DispatcherPriority.Loaded);
+        _controls.Update();
+    }
+
+    private (PixelPoint Position, Size Size, WindowState State)? _before;
+    public bool IsMini => _before is not null;
+
+    /// <summary>Kleines Fenster, das über allen anderen bleibt. Das Gegenstück zu Bild-in-Bild auf dem iPhone.</summary>
+    public void ToggleMini()
+    {
+        if (_before is { } before)
+        {
+            _before = null;
+            (_window.Topmost, _window.MinWidth, _window.MinHeight) = (false, 480, 420);
+            (_window.Width, _window.Height, _window.Position) = (before.Size.Width, before.Size.Height, before.Position);
+            _window.WindowState = before.State;
+        }
+        else
+        {
+            if (IsFullScreen) _window.ToggleFullScreen();
+            var state = _window.WindowState;
+            _window.WindowState = WindowState.Normal;
+            _before = (_window.Position, _window.ClientSize, state);
+            (_window.MinWidth, _window.MinHeight, _window.Width, _window.Height, _window.Topmost) = (320, 220, 480, 310, true);
+            if (_window.Screens.ScreenFromWindow(_window) is { } screen)
+                _window.Position = screen.WorkingArea.BottomRight - PixelPoint.FromPoint(new Point(504, 334), screen.Scaling);
+        }
+        _controls.Update();
+    }
+
+    // Tastatur
+
+    public bool HandleKey(KeyEventArgs e)
+    {
+        var skip = AppModel.Shared.PlayerLook.SkipSeconds;
+        var isShift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return false;
+        switch (e.Key)
+        {
+            case Key.Space or Key.K or Key.MediaPlayPause: _playback.TogglePause(); break;
+            case Key.Left: _playback.Skip(isShift ? -60 : -skip); break;
+            case Key.Right: _playback.Skip(isShift ? 60 : skip); break;
+            case Key.Up: ChangeVolume(5); break;
+            case Key.Down: ChangeVolume(-5); break;
+            case Key.M: _playback.ToggleMute(); break;
+            case Key.F or Key.F11: ToggleFullScreen(); break;
+            case Key.P: ToggleMini(); break;
+            case Key.N or Key.MediaNextTrack: PlayNext(); break;
+            case Key.A: _controls.CycleAudio(); break;
+            case Key.U: _controls.CycleSubtitles(); break;
+            case Key.OemPlus or Key.Add: _playback.SetSpeed(Math.Min(_playback.Speed + 0.25, 3)); break;
+            case Key.OemMinus or Key.Subtract: _playback.SetSpeed(Math.Max(_playback.Speed - 0.25, 0.25)); break;
+            case >= Key.D0 and <= Key.D9: _playback.SeekTo(_playback.Duration * (e.Key - Key.D0) / 10); break;
+            case >= Key.NumPad0 and <= Key.NumPad9: _playback.SeekTo(_playback.Duration * (e.Key - Key.NumPad0) / 10); break;
+            case Key.Escape:
+                if (_controls.CloseMenu()) break;
+                if (IsMini) ToggleMini();
+                else if (IsFullScreen) ToggleFullScreen();
+                else _close();
+                return true;
+            default: return false;
+        }
+        _controls.Touch();
+        return true;
+    }
+
+    public void ChangeVolume(double change) => _playback.SetVolume(_playback.Volume + change);
+}

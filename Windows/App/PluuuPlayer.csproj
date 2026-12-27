@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>PluuuPlayer</AssemblyName>
+    <RootNamespace>PluuuPlayer</RootNamespace>
+    <Product>Pluuu Player</Product>
+    <AssemblyTitle>Pluuu Player</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Pluuu.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Weniger Speicher statt höchster Durchsatz: Die App zeigt vor allem Bilder. -->
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <!-- Kennungen, unter denen Pluuu Player bei den Trackern registriert ist. Sie sind öffentlich, siehe README. -->
+  <PropertyGroup>
+    <TraktClientId Condition="'$(TraktClientId)' == ''">XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs</TraktClientId>
+    <SimklClientId Condition="'$(SimklClientId)' == ''">c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7</SimklClientId>
+    <AniListClientId Condition="'$(AniListClientId)' == ''">61885</AniListClientId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
+    <ProjectReference Include="..\JellyfinKit\JellyfinKit.csproj" />
+    <ProjectReference Include="..\TrackerKit\TrackerKit.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="Tracker.Trakt" Value="$(TraktClientId)" />
+    <AssemblyMetadata Include="Tracker.Simkl" Value="$(SimklClientId)" />
+    <AssemblyMetadata Include="Tracker.AniList" Value="$(AniListClientId)" />
+    <AssemblyMetadata Include="Tracker.WeTrakr" Value="$(WeTrakrClientId)" />
+    <AssemblyMetadata Include="Tracker.MyAnimeList" Value="$(MalClientId)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Schrift\*.ttf" />
+    <AvaloniaResource Include="Assets\Pluuu.ico" />
+    <!-- Die Figuren kommen direkt aus der iPhone-App, damit es sie nur einmal gibt. -->
+    <AvaloniaResource Include="..\..\Art.xcassets\**\p.png" Link="Assets\Figuren\%(RecursiveDir)p.png" />
+    <Content Include="Assets\Shader\*.glsl" CopyToOutputDirectory="PreserveNewest" Link="Shader\%(Filename)%(Extension)" />
+    <Content Include="Assets\Lizenzen\*.txt" CopyToOutputDirectory="PreserveNewest" Link="Lizenzen\%(Filename)%(Extension)" />
+    <Content Include="..\libs\libmpv-2.dll" CopyToOutputDirectory="PreserveNewest" Link="libmpv-2.dll" Condition="Exists('..\libs\libmpv-2.dll')" />
+  </ItemGroup>
+</Project>

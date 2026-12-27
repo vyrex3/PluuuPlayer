@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PluuuPlayer.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="..\JellyfinKit\JellyfinKit.csproj" />
+    <ProjectReference Include="..\TrackerKit\TrackerKit.csproj" />
+  </ItemGroup>
+</Project>

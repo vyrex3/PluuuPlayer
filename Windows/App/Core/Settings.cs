@@ -1,0 +1,112 @@
+using System.Text.Json.Serialization;
+using PluuuPlayer.Design;
+using PluuuPlayer.JellyfinKit;
+
+namespace PluuuPlayer.Core;
+
+/// <summary>Wann vor dem Abspielen nach der Fassung gefragt wird.</summary>
+public enum SourceChoice { Always, WhenSeveral, Never }
+
+/// <summary>Hochskalierung auf die Auflösung des Bildschirms. Gilt nur für SDR, HDR bleibt unverändert.</summary>
+public enum Upscaling { Off, LowResolution, FullHd, Anime }
+
+/// <summary>Welche Fassung ein Download nimmt, wenn der Server mehrere kennt.</summary>
+public enum DownloadQuality { Ask, Best, FullHd, Small }
+
+public sealed record PlayerSettings
+{
+    public SourceChoice SourceChoice { get; init; } = SourceChoice.WhenSeveral;
+    public Upscaling Upscaling { get; init; } = Upscaling.Off;
+    /// <summary>Wählt für Titel mit dem Genre "Anime" automatisch Anime4K, wenn die Hochskalierung an ist.</summary>
+    public bool DetectsAnime { get; init; } = true;
+    /// <summary>Gibt Dolby und DTS unverändert an einen Receiver weiter, samt Atmos und DTS:X.</summary>
+    public bool PassesAudioThrough { get; init; }
+    /// <summary>Leer: Standardspur der Datei.</summary>
+    public string AudioLanguage { get; init; } = "";
+    /// <summary>Leer: keine Untertitel.</summary>
+    public string SubtitleLanguage { get; init; } = "";
+    public bool PlaysNextEpisode { get; init; } = true;
+    public DownloadQuality DownloadQuality { get; init; } = DownloadQuality.Ask;
+    /// <summary>Leer: Ordner „Videos".</summary>
+    public string DownloadFolder { get; init; } = "";
+    public double Volume { get; init; } = 100;
+
+    [JsonIgnore] public string Downloads => DownloadFolder.Length > 0 ? DownloadFolder : Folders.DefaultDownloads;
+}
+
+public static class SettingTitles
+{
+    public static string Title(this SourceChoice choice) => choice switch
+    {
+        SourceChoice.Always => "Immer", SourceChoice.WhenSeveral => "Bei mehreren", _ => "Nie",
+    };
+
+    public static string Title(this Upscaling upscaling) => upscaling switch
+    {
+        Upscaling.Off => "Aus", Upscaling.LowResolution => "Bis 720p", Upscaling.FullHd => "Bis 1080p", _ => "Anime (Anime4K)",
+    };
+
+    public static string Title(this DownloadQuality quality) => quality switch
+    {
+        DownloadQuality.Ask => "Jedes Mal fragen", DownloadQuality.Best => "Beste Qualität", DownloadQuality.FullHd => "Bis 1080p", _ => "Kleinste Datei",
+    };
+
+    /// <summary>Bei einer ganzen Staffel fragt die App nicht für jede Folge einzeln.</summary>
+    public static string SeasonTitle(this DownloadQuality quality) => (quality == DownloadQuality.Ask ? DownloadQuality.FullHd : quality).Title();
+
+    public static JellyfinMediaSource? Pick(this DownloadQuality quality, IReadOnlyList<JellyfinMediaSource> versions) => quality switch
+    {
+        DownloadQuality.Best => versions.MaxBy(source => source.Size ?? 0),
+        DownloadQuality.Small => versions.Where(source => source.Size > 0).MinBy(source => source.Size) ?? versions.LastOrDefault(),
+        _ => new[] { "1080p", "720p" }.Select(resolution => versions.FirstOrDefault(source => new VersionInfo(source).Resolution == resolution))
+            .FirstOrDefault(source => source is not null) ?? versions.FirstOrDefault(),
+    };
+
+    public static string Title(this TitleSort sort) => sort switch
+    {
+        TitleSort.Name => "Name", TitleSort.Newest => "Neu dazugekommen", TitleSort.Rating => "Bewertung", _ => "Erscheinungsjahr",
+    };
+
+    public static string Title(this BarStyle bar) => bar switch
+    {
+        BarStyle.Line => "Linie", BarStyle.Tube => "Comic-Röhre", BarStyle.Energy => "Energie", BarStyle.Candy => "Zuckerstange", _ => "Blöcke",
+    };
+
+    public static string Title(this ButtonSize size) => size switch { ButtonSize.Small => "Klein", ButtonSize.Medium => "Mittel", _ => "Groß" };
+    public static double Scale(this ButtonSize size) => size switch { ButtonSize.Small => 0.8, ButtonSize.Medium => 1, _ => 1.3 };
+}
+
+public enum ButtonSize { Small, Medium, Large }
+
+/// <summary>Aussehen und Verhalten des Players. Unabhängig vom Rest der App einstellbar.</summary>
+public sealed record PlayerLook
+{
+    public static readonly int[] SkipChoices = [5, 10, 15, 30];
+
+    /// <summary>null: derselbe Stil wie die App.</summary>
+    public AppStyle? Style { get; init; }
+    public bool UsesOwnColors { get; init; }
+    public Rgb Accent { get; init; } = new(0xFFD23F);
+    public Rgb Controls { get; init; } = new(0xFFFFFF);
+    public ButtonSize ButtonSize { get; init; } = ButtonSize.Medium;
+    public BarStyle Bar { get; init; } = BarStyle.Tube;
+    public int SkipSeconds { get; init; } = 10;
+    /// <summary>Wie stark das Bild hinter den Knöpfen abdunkelt.</summary>
+    public double Dimming { get; init; } = 0.45;
+    public bool ShowsFormats { get; init; } = true;
+    public double SubtitleSize { get; init; } = 1;
+    public Rgb SubtitleColor { get; init; } = new(0xFFFFFF);
+    public bool HasSubtitleBox { get; init; }
+
+    /// <summary>Design, mit dem der Player gezeichnet wird.</summary>
+    public AppTheme ThemeFor(AppTheme app)
+    {
+        var theme = Style is { } style ? AppTheme.Standard(style) : app;
+        return UsesOwnColors ? theme with { Colors = theme.Colors with { Accent = Accent } } : theme;
+    }
+
+    [JsonIgnore] public Avalonia.Media.Color ControlColor => UsesOwnColors ? Controls.Color : Avalonia.Media.Colors.White;
+
+    /// <summary>Stellt alles auf einen Stil ein, einschließlich der passenden Leiste. null übernimmt den Stil der App.</summary>
+    public PlayerLook WithStyle(AppStyle? style, AppStyle app) => this with { Style = style, Bar = StyleSpec.For(style ?? app).Bar };
+}

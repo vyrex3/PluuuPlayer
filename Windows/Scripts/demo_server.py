@@ -1,0 +1,290 @@
+"""Beispielserver für Tests und Screenshots. Spricht so viel Jellyfin, wie die App braucht, mit erfundenen Titeln.
+
+Aufruf: python demo_server.py [--port 8097] [--videos ORDNER]
+Anmelden mit beliebigem Namen und dem Passwort "test". Quick Connect bestätigt sich nach ein paar Sekunden selbst.
+Im Ordner dürfen film.mkv, ton.mka usw. liegen. Ohne Videos gehen alle Seiten, nur kein Abspielen.
+Die Inhalte entsprechen App/Shared/Demo/Demo.swift.
+"""
+import argparse, colorsys, datetime, functools, json, os, re, struct, time, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--port", type=int, default=8097)
+parser.add_argument("--videos", default="")
+parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
+options = parser.parse_args()
+TICKS = 10_000_000
+
+
+def title(id, name, year, type="Movie", images=True, **extra):
+    item = {"Id": id, "Name": name, "Type": type, "ProductionYear": year, **extra}
+    if images:
+        item |= {"ImageTags": {"Primary": "1", "Thumb": "1"}, "BackdropImageTags": ["1"]}
+    return item
+
+
+STREAMS = [
+    {"Index": 0, "Type": "Video", "Codec": "hevc", "Width": 3840, "Height": 1600, "VideoRangeType": "DOVIWithHDR10Plus"},
+    {"Index": 1, "Type": "Audio", "Codec": "truehd", "Profile": "Dolby TrueHD + Dolby Atmos", "Channels": 8, "IsDefault": True, "Language": "ger"},
+]
+PEOPLE = [
+    {"Id": "p1", "Name": "Mara Lindqvist", "Role": "Signe", "Type": "Actor", "PrimaryImageTag": "1"},
+    {"Id": "p2", "Name": "Jonas Feld", "Role": "Der Techniker", "Type": "Actor"},
+    {"Id": "p3", "Name": "Ada Okoro", "Role": "Dr. Hale", "Type": "Actor", "PrimaryImageTag": "1"},
+    {"Id": "p4", "Name": "Theo Brandt", "Role": "Stimme im Funk", "Type": "Actor", "PrimaryImageTag": "1"},
+]
+MOVIES = [
+    title("m1", "Nordlicht", 2025, RunTimeTicks=7920 * TICKS, OfficialRating="FSK-12", CommunityRating=8.1, People=PEOPLE,
+          Overview="Eine Funkerin auf einer abgelegenen Polarstation empfängt ein Signal, das es nicht geben dürfte. "
+                   "Während der Winter die Station einschließt, muss sie entscheiden, wem sie davon erzählt.",
+          UserData={"PlaybackPositionTicks": 2520 * TICKS, "PlayedPercentage": 32}, MediaSources=[{"Id": "s1", "MediaStreams": STREAMS}]),
+    title("m2", "Der letzte Zug", 2024, RunTimeTicks=90 * TICKS),
+    title("m3", "Salzwind", 2023, UserData={"Played": True}),
+    title("m4", "Neonregen", 2026), title("m5", "Stille Wasser", 2022), title("m6", "Kometenjahr", 2025),
+    title("m7", "Das Uhrwerk", 2021), title("m8", "Föhnsturm", 2024),
+]
+SERIES = [
+    title("t1", "Hafenviertel", 2024, "Series", CommunityRating=7.9, OfficialRating="FSK-16", People=PEOPLE[:3],
+          Overview="Zwischen Kränen und Containern sucht eine Zöllnerin nach einer verschwundenen Ladung. "
+                   "Doch im Hafen schuldet jeder jemandem einen Gefallen."),
+    title("t2", "Orbit Neun", 2025, "Series"), title("t3", "Die Kartografin", 2023, "Series"),
+    title("t4", "Waldgrenze", 2026, "Series"), title("t5", "Funkstille", 2022, "Series"),
+]
+ANIME = [title(f"a{n + 1}", name, year, "Series", Genres=["Anime"]) for n, (name, year) in enumerate([
+    ("Klingen im Nebel", 2025), ("Sternenpostamt", 2024), ("Mecha Garten", 2026), ("Die letzte Teezeremonie", 2023), ("Fuchsfeuer", 2025), ("Turbo Ramen", 2022)])]
+MANY = [title(f"v{n}", f"{word} {n // 24 + 1}", 1980 + n % 45) for n, word in enumerate(
+    ["Aurora", "Bernstein", "Chronik", "Dämmerung", "Echo", "Flutlicht", "Gezeiten", "Horizont", "Inselnacht", "Jahrhundert", "Kaleidoskop", "Leuchtfeuer",
+     "Mondfahrt", "Nebelhorn", "Ozean", "Polarstern", "Quelle", "Rückkehr", "Sturmflut", "Taucher", "Uferlos", "Vulkan", "Wanderer", "Zenit"] * 40)]
+
+
+def episode(number, name, played=0, seen=False):
+    data = {"PlayedPercentage": played, "PlaybackPositionTicks": int(90 * TICKS * played / 100), "Played": seen}
+    return title(f"x{number}", name, 2025, "Episode", SeriesName="Hafenviertel", SeriesId="t1", ParentIndexNumber=1, IndexNumber=number,
+                 RunTimeTicks=90 * TICKS, UserData=data, Overview="Eine Lieferung verschwindet, und plötzlich will niemand etwas gesehen haben.")
+
+
+EPISODES = [episode(n + 1, name, 61 if n == 3 else 0, n < 3) for n, name in enumerate(["Flut", "Strandgut", "Lotsen", "Ebbe", "Springtide", "Anker"])]
+LIBRARIES = [
+    title("l1", "Filme", 2025, "CollectionFolder", CollectionType="movies"), title("l2", "Serien", 2025, "CollectionFolder", CollectionType="tvshows"),
+    title("l3", "Beliebte Filme", 2025, "CollectionFolder", images=False), title("l4", "Neue Serien", 2025, "CollectionFolder", images=False),
+    title("l5", "Familienabend", 2025, "CollectionFolder", images=False),
+]
+VERSIONS = [
+    ("a", 24.8, "4K Fassung\nNordlicht.2025.2160p.German.DL.DV.HDR10+.HEVC\n🗣️ 🇩🇪 🇬🇧"), ("b", 11.3, "4K kompakt\nNordlicht.2025.2160p.German.HDR10.HEVC.Atmos\n🗣️ 🇩🇪"),
+    ("c", 6.4, "Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"), ("d", 2.1, "Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"),
+]
+REPORTS = []
+
+
+def program(id, name, start, minutes):
+    begin = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=start)
+    text = lambda moment: moment.strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+    return {"Id": id, "Name": name, "StartDate": text(begin), "EndDate": text(begin + datetime.timedelta(minutes=minutes))}
+
+
+def channels():
+    names = ["Nordfunk 1", "Kanal Blau", "Kino Eins", "Sport Direkt", "Kinderwelle", "Doku Plus", "Nachtmusik"]
+    shows = ["Abendnachrichten", "Küstenwache Ost", "Salzwind", "Handball: Finale", "Pluuu und die Sterne", "Unter dem Eis", "Klaviernacht"]
+    return [title(f"c{n}", name, 2026, "TvChannel", images=False, ChannelNumber=str(n + 1), CurrentProgram=program(f"g{n}", shows[n], -12 - n * 7, 60 + n * 10))
+            for n, name in enumerate(names)]
+
+
+@functools.lru_cache(200)
+def picture(id, width, height):
+    """Farbverlauf statt Filmplakat. Die Farbe hängt am Titel und bleibt deshalb immer gleich."""
+    # Der goldene Schnitt gibt benachbarten Titeln deutlich verschiedene Farben.
+    hue = functools.reduce(lambda value, letter: value * 31 + ord(letter), id, 0) * 0.618034 % 1
+    first, last = colorsys.hsv_to_rgb(hue, 0.55, 0.75), colorsys.hsv_to_rgb((hue + 0.12) % 1, 0.8, 0.25)
+    ramp = [bytes(int(255 * (a + (b - a) * step / 511)) for a, b in zip(first, last)) for step in range(512)]
+    rows = []
+    for y in range(height):
+        rows.append(b"\0" + b"".join(ramp[int((x / width + y / height) / 2 * 511)] for x in range(width)))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows), 3)) + chunk(b"IEND", b"")
+
+
+SUBTITLE = "".join(f"{n + 1}\n00:{n * 4 // 60:02}:{n * 4 % 60:02},500 --> 00:{(n * 4 + 3) // 60:02}:{(n * 4 + 3) % 60:02},800\nUntertitel Nummer {n + 1} mit Umlauten: äöüß\n\n" for n in range(22))
+
+
+class Server(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        pass
+
+    def reply(self, value, status=200, kind="application/json"):
+        data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def page(self, items, query=None):
+        start, limit = (int((query or {}).get(name, [default])[0]) for name, default in (("startIndex", 0), ("limit", 9999)))
+        self.reply({"Items": items[start:start + limit], "TotalRecordCount": len(items)})
+
+    def body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(length) or "{}") if length else {}
+
+    def video(self, name):
+        path = os.path.join(options.videos, name)
+        if not options.videos or not os.path.isfile(path):
+            return self.reply({}, 404)
+        size = os.path.getsize(path)
+        match = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        start = int(match[1]) if match else 0
+        end = min(int(match[2]), size - 1) if match and match[2] else size - 1
+        if start >= size:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        self.send_response(206 if match else 200)
+        self.send_header("Content-Type", "video/x-matroska")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", f'"{size}"')
+        self.send_header("Content-Length", str(end - start + 1))
+        if match:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with open(path, "rb") as file:
+            file.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0 and (data := file.read(min(1 << 18, left))):
+                    self.wfile.write(data)
+                    left -= len(data)
+                    if getattr(self.server, "bremse", 0):
+                        time.sleep(self.server.bremse)
+            except (ConnectionError, OSError):
+                self.close_connection = True
+
+    def signed_in(self):
+        return 'Token="demo"' in (self.headers.get("Authorization") or "")
+
+    def do_POST(self):
+        url, data = urlparse(self.path), self.body()
+        path = url.path.strip("/")
+        if path == "Users/AuthenticateByName":
+            if data.get("Pw") != "test":
+                return self.reply({}, 401)
+            return self.reply({"User": {"Id": "demo", "Name": data["Username"]}, "AccessToken": "demo"})
+        if path == "Users/AuthenticateWithQuickConnect":
+            return self.reply({"User": {"Id": "demo", "Name": "Demo"}, "AccessToken": "demo"})
+        if path == "QuickConnect/Initiate":
+            return self.reply({"Secret": str(time.time()), "Code": "482913", "Authenticated": False})
+        if not self.signed_in():
+            return self.reply({}, 401)
+        if path.endswith("/PlaybackInfo"):
+            id = path.split("/")[1]
+            if id.startswith("c"):
+                source = {"Id": id, "Name": "Sender", "Protocol": "File", "LiveStreamId": "live", "IsInfiniteStream": True, "MediaStreams": []}
+                return self.reply({"PlaySessionId": "p", "MediaSources": [source]})
+            subtitle = {"Index": 9, "Type": "Subtitle", "Codec": "subrip", "Language": "ger", "Title": "Deutsch", "IsExternal": True,
+                        "DeliveryUrl": f"/Videos/{id}/untertitel/Stream.srt"}
+            if id == "m1":
+                return self.reply({"PlaySessionId": "p", "MediaSources": [
+                    {"Id": key, "Name": name, "Size": int(size * 1e9), "Protocol": "File", "SupportsDirectPlay": True, "RunTimeTicks": 90 * TICKS,
+                     "MediaStreams": [subtitle]} for key, size, name in VERSIONS]})
+            path = os.path.join(options.videos, "film.mkv")
+            size = os.path.getsize(path) if os.path.isfile(path) else 0
+            source = {"Id": "s", "Name": "1080p German", "Size": size, "Protocol": "File", "SupportsDirectPlay": True, "Container": "mkv", "RunTimeTicks": 90 * TICKS,
+                      "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080, "VideoRangeType": "SDR"},
+                                       {"Index": 1, "Type": "Audio", "Codec": "ac3", "Channels": 6, "Language": "ger"}, subtitle]}
+            return self.reply({"PlaySessionId": "p", "MediaSources": [source]})
+        if path.startswith("Sessions/"):
+            REPORTS.append({"Pfad": path, "Zeit": round(time.time(), 1), **data})
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_DELETE(self):
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        time.sleep(options.langsam)
+        url = urlparse(self.path)
+        path, query = unquote(url.path).strip("/"), parse_qs(url.query)
+        parts, types = path.split("/"), query.get("includeItemTypes", [])
+        if "Images" in parts:
+            isPoster = parts[-1] == "Primary" and not parts[1].startswith("x")
+            return self.reply(picture(parts[1], *((240, 360) if isPoster else (640, 360))), kind="image/png")
+        if path == "System/Info/Public":
+            return self.reply({"Id": "demo", "ServerName": "Wohnzimmer", "Version": "10.11.0", "ProductName": "Jellyfin Server"})
+        if path == "QuickConnect/Enabled":
+            return self.reply(True)
+        if path == "QuickConnect/Connect":
+            secret = query["secret"][0]
+            return self.reply({"Secret": secret, "Code": "482913", "Authenticated": time.time() - float(secret) > 25})
+        if path == "berichte":
+            return self.reply(REPORTS)
+        if not self.signed_in():
+            return self.reply({}, 401)
+        if path.endswith("Stream.srt"):
+            return self.reply(SUBTITLE.encode(), kind="application/x-subrip")
+        if parts[0] == "Videos":
+            return self.video({"a": "hdr.mkv", "b": "hdr.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
+        everything = MOVIES + SERIES + ANIME + EPISODES
+        if path == "UserViews":
+            return self.page(LIBRARIES)
+        if path == "UserItems/Resume":
+            return self.page([item for item in [MOVIES[0], EPISODES[3], MOVIES[3]] if not types or item["Type"] in types])
+        if path == "Shows/NextUp":
+            return self.page([EPISODES[4]] + [title(f"n{n}", name, 2025, "Episode", SeriesName=series, ParentIndexNumber=1, IndexNumber=n + 2)
+                                              for n, (name, series) in enumerate([("Andocken", "Orbit Neun"), ("Weiße Flecken", "Die Kartografin")])])
+        if path == "Items/Latest":
+            return self.reply(SERIES if query["parentId"][0] == "l2" else MOVIES if query["parentId"][0] == "l1" else [])
+        if path == "Users/Me":
+            return self.reply({"Policy": {"EnableContentDownloading": True}})
+        if path == "Genres":
+            return self.page([title(name, name, 2025, "Genre", images=False) for name in ["Abenteuer", "Drama", "Familie", "Komödie", "Krimi", "Science-Fiction"]])
+        if path == "Persons":
+            wanted = query["searchTerm"][0].lower()
+            return self.page([title(id, name, 1990, "Person") for id, name in (("p1", "Nela Brandt"), ("p4", "Theo Nebel")) if wanted in name.lower()])
+        if path == "LiveTv/Channels":
+            return self.page(channels())
+        if path == "LiveTv/Programs":
+            return self.reply({"Items": [program(f"n{n}", name, -12 + n * 45, 45) for n, name in enumerate(["Abendnachrichten", "Wetter", "Küstenwache Ost", "Spätfilm: Neonregen"])]})
+        if path == "Items/Suggestions":
+            return self.page(SERIES[:3] + MOVIES[-3:])
+        if path == "Shows/t1/Seasons":
+            return self.page([title(f"s{n}", f"Staffel {n}", 2023 + n, "Season", IndexNumber=n) for n in (1, 2)])
+        if path.startswith("Shows/") and path.endswith("/Episodes"):
+            if "startItemId" in query:
+                index = next((n for n, item in enumerate(EPISODES) if item["Id"] == query["startItemId"][0]), 99)
+                return self.page(EPISODES[index:index + 2])
+            return self.page(EPISODES)
+        if path.endswith("/Seasons"):
+            return self.page([])
+        if path.endswith("/Similar"):
+            return self.page(MOVIES[3:])
+        if len(parts) == 2 and parts[0] == "Items":
+            found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
+            return self.reply(found[0] if found else {}, 200 if found else 404)
+        if path == "Items":
+            if "searchTerm" in query:
+                wanted = query["searchTerm"][0].lower()
+                return self.page([item for item in everything + MANY if wanted in item["Name"].lower() and item["Type"] in types], query)
+            if "personIds" in query:
+                return self.page([MOVIES[0], SERIES[0], MOVIES[5]])
+            if query.get("genres") == ["Anime"]:
+                return self.page(ANIME, query)
+            if "tags" in query:
+                return self.page([])
+            parent = query.get("parentId", [""])[0]
+            if parent == "l4" or types == ["Series"]:
+                return self.page(SERIES + ANIME if not parent else SERIES, query)
+            if types == ["Episode"]:
+                return self.page([])
+            return self.page(MOVIES + (MANY if not parent or parent == "l1" else []), query)
+        self.reply({}, 404)
+
+
+if __name__ == "__main__":
+    print(f"Beispielserver: http://127.0.0.1:{options.port}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", options.port), Server).serve_forever()

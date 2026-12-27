@@ -1,0 +1,235 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using PluuuPlayer.Core;
+using PluuuPlayer.Design;
+using PluuuPlayer.JellyfinKit;
+using PluuuPlayer.Player;
+
+namespace PluuuPlayer.Views;
+
+/// <summary>Das eine Fenster der App: Anmeldung oder Mediathek, darüber Auswahlfenster und der Player.</summary>
+public sealed class MainWindow : Window
+{
+    /// <summary>Höhe der Titelleiste, die in den Hintergrund der App übergeht.</summary>
+    public const double TitleBar = 40;
+
+    public sealed record Placement { public double Width { get; init; } = 1240; public double Height { get; init; } = 800; public bool IsMaximized { get; init; } }
+
+    private readonly AppModel _app = AppModel.Shared;
+    private readonly Panel _root = new();
+    private readonly Panel _library = new();
+    private readonly Panel _sheets = new();
+    private readonly Panel _stage = new();
+    private readonly Backdrop _backdrop = new();
+    private readonly DispatcherTimer _power;
+    private PlayerView? _player;
+    private Shell? _shell;
+
+    public MainWindow()
+    {
+        var placement = Preferences.Load<Placement>("fenster");
+        (Width, Height, MinWidth, MinHeight) = (placement.Width, placement.Height, 480, 420);
+        if (placement.IsMaximized) WindowState = WindowState.Maximized;
+        Title = "Pluuu Player";
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://PluuuPlayer/Assets/Pluuu.ico")));
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        ExtendClientAreaToDecorationsHint = true;
+        ExtendClientAreaTitleBarHeightHint = TitleBar;
+
+        var grip = new Border { Height = TitleBar, Background = Brushes.Transparent, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        grip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            else BeginMoveDrag(e);
+        };
+        _library.Children.Add(_backdrop);
+        _library.Children.Add(grip);
+        _library.Children.Add(_stage);
+        _library.Children.Add(_sheets);
+        _root.Children.Add(_library);
+        Content = _root;
+
+        Opened += (_, _) =>
+        {
+            // Auf kleinen oder stark vergrößerten Bildschirmen soll nichts über den Rand hinausragen.
+            if (WindowState != WindowState.Normal || Screens.ScreenFromWindow(this) is not { } screen) return;
+            var space = screen.WorkingArea.Size.ToSize(screen.Scaling);
+            if (Width <= space.Width && Height + TitleBar <= space.Height) return;
+            (Width, Height) = (Math.Min(Width, space.Width * 0.92), Math.Min(Height, space.Height * 0.92));
+            Position = screen.WorkingArea.CenterRect(new PixelRect(PixelSize.FromSize(new Size(Width, Height), screen.Scaling))).Position;
+        };
+        ApplyDesign();
+        ShowSession();
+        _app.DesignChanged += ApplyDesign;
+        _app.SessionChanged += ShowSession;
+        _app.PlayRequested += OpenPlayer;
+        _app.SourceRequested += request => ShowSheet(new SourcePicker(_app.Client!, request, CloseSheet));
+
+        Activated += (_, _) => UpdateBackdrop();
+        Deactivated += (_, _) => UpdateBackdrop();
+        _power = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => UpdateBackdrop());
+        _power.Start();
+        AddHandler(KeyDownEvent, HandleKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            // Die Daumentaste der Maus geht zurück, wie im Browser.
+            if (_player is null && e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed) e.Handled = GoBack();
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    public void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void ApplyDesign()
+    {
+        this.Themed(_app.Theme);
+        FontFamily = _app.Theme.Spec.FontFamily;
+        Foreground = _app.Theme.Colors.Background.Text.Brush();
+        Background = _app.Theme.Colors.Background.Brush;
+    }
+
+    private void UpdateBackdrop() => _backdrop.IsStill = _player is not null || !IsActive || WindowState == WindowState.Minimized || SystemState.SavesPower || SystemState.ReducesMotion;
+
+    private void ShowSession()
+    {
+        _sheets.Children.Clear();
+        _stage.Children.Clear();
+        _shell = _app.Client is { } client ? new Shell(client) : null;
+        _stage.Children.Add(_shell is null ? new LoginView() : _shell);
+    }
+
+    // Auswahlfenster
+
+    public void ShowSheet(Control sheet)
+    {
+        _sheets.Children.Clear();
+        var shade = new Border { Background = Colors.Black.Brush(0.5) };
+        shade.PointerPressed += (_, _) => CloseSheet();
+        _sheets.Children.Add(shade);
+        _sheets.Children.Add(sheet);
+        sheet.Focus();
+    }
+
+    public void CloseSheet() => _sheets.Children.Clear();
+
+    public static MainWindow? Of(Control control) => TopLevel.GetTopLevel(control) as MainWindow;
+
+    /// <summary>Kurze Rückfrage mit einem Knopf zum Bestätigen.</summary>
+    public void Ask(string title, string? message, string confirm, Action action) => ShowSheet(new Dialog(title, message, confirm, () =>
+    {
+        CloseSheet();
+        action();
+    }, CloseSheet));
+
+    // Player
+
+    private void OpenPlayer(PlayRequest request)
+    {
+        if (_app.Client is not { } client) return;
+        CloseSheet();
+        ClosePlayer();
+        _player = new PlayerView(this, client, request, ClosePlayer);
+        _root.Children.Add(_player);
+        _library.IsVisible = false;
+        UpdateBackdrop();
+    }
+
+    private async void ClosePlayer()
+    {
+        if (_player is null) return;
+        var player = _player;
+        _player = null;
+        var closing = player.Close();
+        player.IsVisible = false;
+        _library.IsVisible = true;
+        UpdateBackdrop();
+        Activate();
+        // Erst wenn libmpv fertig ist, darf seine Videofläche verschwinden.
+        await closing;
+        _root.Children.Remove(player);
+    }
+
+    // Tastatur
+
+    private bool GoBack()
+    {
+        if (_sheets.Children.Count > 0)
+        {
+            CloseSheet();
+            return true;
+        }
+        return _shell?.GoBack() == true;
+    }
+
+    private void HandleKey(object? sender, KeyEventArgs e)
+    {
+        if (_player is not null)
+        {
+            e.Handled = _player.HandleKey(e);
+            return;
+        }
+        var isTyping = e.Source is TextBox;
+        e.Handled = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.Escape, KeyModifiers.None) => GoBack(),
+            (Key.Left, KeyModifiers.Alt) or (Key.BrowserBack, _) => GoBack(),
+            (Key.Back, KeyModifiers.None) when !isTyping => GoBack(),
+            (Key.F, KeyModifiers.Control) => _shell?.Open(Area.Search) == true,
+            (Key.F5, _) => Reload(),
+            (Key.F11, _) => ToggleFullScreen(),
+            ( >= Key.D1 and <= Key.D9, KeyModifiers.Control) => _shell?.OpenAt(e.Key - Key.D1) == true,
+            _ => false,
+        };
+    }
+
+    private bool Reload()
+    {
+        _app.NotifyLibraryChanged();
+        return true;
+    }
+
+    private WindowState _before = WindowState.Normal;
+
+    public bool ToggleFullScreen()
+    {
+        if (WindowState == WindowState.FullScreen) WindowState = _before;
+        else (_before, WindowState) = (WindowState, WindowState.FullScreen);
+        return true;
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        if (_player?.IsMini != true && WindowState != WindowState.Minimized)
+        {
+            var isMaximized = WindowState != WindowState.Normal;
+            var known = Preferences.Load<Placement>("fenster");
+            Preferences.Save("fenster", isMaximized ? known with { IsMaximized = true } : new Placement { Width = Width, Height = Height });
+        }
+        ClosePlayer();
+        base.OnClosing(e);
+    }
+}
+
+/// <summary>Fragt Windows nach Stromsparmodus und reduzierter Bewegung.</summary>
+internal static partial class SystemState
+{
+    private struct PowerStatus { public byte Line; public byte Battery; public byte Percent; public byte Saver; public int Life; public int Full; }
+
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll")]
+    private static partial int GetSystemPowerStatus(out PowerStatus status);
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static partial int SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
+
+    public static bool SavesPower => GetSystemPowerStatus(out var status) != 0 && status.Saver == 1;
+    /// <summary>„Animationseffekte" in den Windows-Einstellungen ausgeschaltet.</summary>
+    public static bool ReducesMotion => SystemParametersInfo(0x1042, 0, out var isAnimated, 0) != 0 && isAnimated == 0;
+}
