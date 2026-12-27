@@ -27,7 +27,7 @@ struct DeviceProfile: Encodable {
         let method: String
     }
 
-    let name = "JellyPlayer"
+    let name = "Pluuu Player"
     let maxStreamingBitrate = DeviceProfile.maxBitrate
     let maxStaticBitrate = DeviceProfile.maxBitrate
     let directPlayProfiles = [

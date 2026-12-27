@@ -10,6 +10,15 @@ struct SettingsView: View {
         @Bindable var settings = app.settings
         Form {
             Section {
+                NavigationLink { DesignView() } label: {
+                    Label("Aussehen", systemImage: "paintpalette.fill").font(.headline)
+                }
+            } footer: {
+                Text("Farben, Knöpfe und Hintergrund selbst gestalten.")
+            }
+            .comicRows()
+
+            Section {
                 Picker("Hochskalierung", selection: $settings.values.upscaling) {
                     ForEach(Upscaling.allCases) { Text($0.title).tag($0) }
                 }
@@ -22,6 +31,7 @@ struct SettingsView: View {
                 und mehr Akku. HDR und Dolby Vision bleiben immer unverändert.
                 """)
             }
+            .comicRows()
 
             Section {
                 Toggle("Lossless", isOn: $settings.values.audioOutput.isLossless)
@@ -41,22 +51,27 @@ struct SettingsView: View {
                 Höhenkanäle brauchen iOS oder tvOS 26 und haben bei Atmos und DTS:X Vorrang vor Lossless.
                 """)
             }
+            .comicRows()
 
             Section("Untertitel und Wiedergabe") {
                 languagePicker("Untertitel", none: "Aus", selection: $settings.values.subtitleLanguage)
                 Toggle("Nächste Folge automatisch abspielen", isOn: $settings.values.playsNextEpisode)
             }
+            .comicRows()
 
             Section("Konto") {
                 LabeledContent("Server", value: app.serverName)
                 LabeledContent("Benutzer", value: app.client?.credentials?.userName ?? "")
                 Button("Abmelden", role: .destructive) { asksSignOut = true }
             }
+            .comicRows()
 
             Section {
                 NavigationLink("Open-Source-Lizenzen") { LicensesView() }
             }
+            .comicRows()
         }
+        .comicPage()
         .confirmationDialog("Von diesem Server abmelden?", isPresented: $asksSignOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { app.signOut() }
         }
@@ -109,10 +124,12 @@ private struct LicensesView: View {
                 Text(component.license)
                 Text(component.source).font(.caption).foregroundStyle(.secondary)
             }
+            .comicRows()
             #if os(tvOS)
             .focusable()
             #endif
         }
+        .comicPage()
         .navigationTitle("Lizenzen")
     }
 }

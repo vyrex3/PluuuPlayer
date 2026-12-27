@@ -1,22 +1,8 @@
 import JellyfinKit
 import SwiftUI
 
-struct RemoteImage: View {
-    let url: URL?
-
-    var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                Rectangle().fill(.quaternary)
-            }
-        }
-    }
-}
-
 /// Maße, die sich zwischen Sofa und Hand unterscheiden.
-enum Layout {
+enum Metrics {
     #if os(tvOS)
     static let posterWidth: CGFloat = 220
     static let landscapeWidth: CGFloat = 400
@@ -25,7 +11,7 @@ enum Layout {
     #else
     static let posterWidth: CGFloat = 120
     static let landscapeWidth: CGFloat = 220
-    static let spacing: CGFloat = 16
+    static let spacing: CGFloat = 18
     static let imageScale = 3
     #endif
 }
@@ -37,29 +23,25 @@ struct ItemCard: View {
     var shape = JellyfinClient.ImageShape.poster
     /// nil: füllt die Spalte eines Rasters.
     var width: CGFloat?
+    /// Auf der Seite einer Serie steht der Name der Folge vorn, sonst der Name der Serie.
+    var isInsideSeries = false
+
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             NavigationLink(value: item) {
-                Color.clear
+                RemoteImage(url: client.imageURL(for: item, shape: shape, width: imageWidth))
                     .aspectRatio(aspectRatio, contentMode: .fit)
-                    .overlay { RemoteImage(url: client.imageURL(for: item, shape: shape, width: imageWidth)) }
                     .overlay(alignment: .bottom) { progress }
                     .overlay(alignment: .topTrailing) { playedMark }
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .comicFrame()
+                    .contentShape(Rectangle())
             }
-            #if os(tvOS)
-            .buttonStyle(.card)
-            #else
-            .buttonStyle(.plain)
-            #endif
+            .cardButtonStyle()
             .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption.bold()).lineLimit(1)
-                Text(subtitle ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .accessibilityHidden(true)
+            CardCaption(title: title, subtitle: subtitle)
         }
         .frame(width: width)
     }
@@ -67,34 +49,75 @@ struct ItemCard: View {
     private var aspectRatio: CGFloat { shape == .poster ? 2.0 / 3.0 : 16.0 / 9.0 }
 
     private var imageWidth: Int {
-        Int(width ?? (shape == .poster ? Layout.posterWidth : Layout.landscapeWidth) * 1.4) * Layout.imageScale
+        Int(width ?? (shape == .poster ? Metrics.posterWidth : Metrics.landscapeWidth) * 1.4) * Metrics.imageScale
     }
 
-    private var title: String { item.seriesName ?? item.title }
+    private var title: String {
+        guard item.kind == .episode else { return item.title }
+        guard isInsideSeries else { return item.seriesName ?? item.title }
+        return item.indexNumber.map { "\($0). \(item.title)" } ?? item.title
+    }
 
     private var subtitle: String? {
-        if item.kind == .episode { return [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ") }
-        return item.productionYear.map(String.init)
+        guard item.kind == .episode else { return item.productionYear.map(String.init) }
+        if isInsideSeries { return item.runtimeSeconds.map(\.shortDuration) }
+        return [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder
     private var progress: some View {
         if let percentage = item.userData?.playedPercentage, percentage > 0, percentage < 100 {
-            ProgressView(value: percentage, total: 100)
-                .tint(.white)
-                .padding(8)
-                .background { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom) }
+            GeometryReader { geometry in
+                Capsule().fill(.white)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(theme.palette.accent.color).frame(width: geometry.size.width * percentage / 100)
+                    }
+                    .clipShape(Capsule())
+                    .overlay { Capsule().stroke(theme.outline, lineWidth: 2) }
+            }
+            .frame(height: 10)
+            .padding(10)
         }
     }
 
     @ViewBuilder
     private var playedMark: some View {
         if item.userData?.played == true {
-            Image(systemName: "checkmark.circle.fill")
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(.white, .black.opacity(0.6))
+            Image(systemName: "checkmark")
+                .font(.caption.weight(.black))
+                .foregroundStyle(theme.palette.accent.text)
                 .padding(6)
+                .background(theme.palette.accent.color, in: Circle())
+                .overlay { Circle().stroke(theme.outline, lineWidth: 2) }
+                .padding(7)
         }
+    }
+}
+
+struct CardCaption: View {
+    let title: String
+    var subtitle: String?
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(.footnote, design: .rounded, weight: .heavy)).lineLimit(1)
+            if let subtitle { Text(subtitle).font(.system(.caption2, design: .rounded, weight: .semibold)).lineLimit(1).opacity(0.75) }
+        }
+        .foregroundStyle(theme.palette.background.text)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func cardButtonStyle() -> some View {
+        #if os(tvOS)
+        buttonStyle(.card)
+        #else
+        buttonStyle(SquishButtonStyle())
+        #endif
     }
 }
 
@@ -106,18 +129,19 @@ struct ItemRow: View {
     var shape = JellyfinClient.ImageShape.poster
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.title3.bold()).padding(.horizontal)
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle(title).padding(.horizontal)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: Layout.spacing) {
+                LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                     ForEach(items) { item in
                         ItemCard(
                             client: client, item: item, shape: shape,
-                            width: shape == .poster ? Layout.posterWidth : Layout.landscapeWidth
+                            width: shape == .poster ? Metrics.posterWidth : Metrics.landscapeWidth
                         )
                     }
                 }
                 .padding(.horizontal)
+                .padding(.vertical, 4)
             }
             .scrollIndicators(.hidden)
             // Sonst schneidet tvOS die vergrößerte Kachel im Fokus ab.
@@ -134,12 +158,8 @@ struct FailureView: View {
     let retry: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Laden fehlgeschlagen", systemImage: "wifi.exclamationmark")
-        } description: {
-            Text(message)
-        } actions: {
-            Button("Erneut versuchen", action: retry)
+        MascotMessage(title: "Oh nein!", message: message) {
+            Button("Erneut versuchen", action: retry).buttonStyle(.comicProminent)
         }
     }
 }

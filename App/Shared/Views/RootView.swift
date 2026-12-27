@@ -19,7 +19,7 @@ struct RootView: View {
             } else {
                 VStack(spacing: 20) {
                     Text("Der Player konnte auf diesem Gerät nicht gestartet werden.")
-                    Button("Schließen") { app.playRequest = nil }
+                    Button("Schließen") { app.playRequest = nil }.buttonStyle(.comicProminent)
                 }
             }
         }
@@ -30,10 +30,12 @@ extension RootView {
     @ViewBuilder
     private func main(_ client: JellyfinClient) -> some View {
         #if DEBUG
-        if Demo.screen == .detail {
-            NavigationStack { ItemDetailView(client: client, item: Demo.movie) }
-        } else {
-            MainView(client: client, selection: Demo.screen?.area ?? .home)
+        switch Demo.screen {
+        case .detail: NavigationStack { ItemDetailView(client: client, item: Demo.movie) }
+        case .series: NavigationStack { ItemDetailView(client: client, item: Demo.series) }
+        case .search: NavigationStack { SearchView(client: client, term: "Ne") }
+        case .design: NavigationStack { DesignView() }
+        default: MainView(client: client, selection: Demo.screen?.area ?? .home)
         }
         #else
         MainView(client: client)

@@ -1,5 +1,5 @@
-# Beschreibt das Xcode-Projekt. Daraus erzeugt `xcodegen generate` die Datei JellyPlayer.xcodeproj.
-name: JellyPlayer
+# Beschreibt das Xcode-Projekt. Daraus erzeugt `xcodegen generate` die Datei PluuuPlayer.xcodeproj.
+name: PluuuPlayer
 
 options:
   minimumXcodeGenVersion: 2.46.0 # erste Version, die `traits` unterstützt
@@ -11,9 +11,9 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
-    PRODUCT_NAME: JellyPlayer
+    PRODUCT_NAME: PluuuPlayer
     # Vor TestFlight durch eine eigene, eindeutige Kennung ersetzen.
     PRODUCT_BUNDLE_IDENTIFIER: de.example.jellyplayer
 
@@ -29,27 +29,31 @@ packages:
     path: JellyfinKit
 
 targets:
-  JellyPlayer-iOS:
+  PluuuPlayer-iOS:
     type: application
     platform: iOS
     sources:
       - App/Shared
       - App/iOS
+      - Art.xcassets
+      - Icon.xcassets
     dependencies:
       - package: AetherEngine
       - package: JellyfinKit
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Generated/iOS-Info.plist
       properties:
-        CFBundleDisplayName: JellyPlayer
+        CFBundleDisplayName: Pluuu Player
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: Launch
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: JellyPlayer verbindet sich mit deinem Jellyfin-Server im Heimnetz.
+        NSLocalNetworkUsageDescription: Pluuu Player verbindet sich mit deinem Jellyfin-Server im Heimnetz.
         # Viele Jellyfin-Server laufen im Heimnetz ohne HTTPS.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -65,35 +69,40 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
 
-  JellyPlayer-tvOS:
+  PluuuPlayer-tvOS:
     type: application
     platform: tvOS
     sources:
       - App/Shared
       - App/tvOS
+      - Art.xcassets
     dependencies:
       - package: AetherEngine
       - package: JellyfinKit
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: "" # mehrschichtiges tvOS-Icon fehlt noch
     info:
       path: Generated/tvOS-Info.plist
       properties:
-        CFBundleDisplayName: JellyPlayer
+        CFBundleDisplayName: Pluuu Player
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: Launch
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: JellyPlayer verbindet sich mit deinem Jellyfin-Server im Heimnetz.
+        NSLocalNetworkUsageDescription: Pluuu Player verbindet sich mit deinem Jellyfin-Server im Heimnetz.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIBackgroundModes:
           - audio
 
 schemes:
-  JellyPlayer-iOS:
+  PluuuPlayer-iOS:
     build:
       targets:
-        JellyPlayer-iOS: all
-  JellyPlayer-tvOS:
+        PluuuPlayer-iOS: all
+  PluuuPlayer-tvOS:
     build:
       targets:
-        JellyPlayer-tvOS: all
+        PluuuPlayer-tvOS: all

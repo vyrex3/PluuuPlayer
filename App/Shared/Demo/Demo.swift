@@ -4,10 +4,10 @@ import JellyfinKit
 import UIKit
 
 /// Beispielinhalte für Screenshots ohne echten Server. Nur in Debug-Builds enthalten.
-/// Start im Simulator mit den Argumenten `-demo home` (oder login, libraries, detail, settings).
+/// Start im Simulator mit den Argumenten `-demo home` (weitere Ansichten siehe `Screen`).
 enum Demo {
     enum Screen: String {
-        case login, home, libraries, detail, settings
+        case login, home, libraries, detail, series, search, design, settings
 
         var area: AppArea {
             switch self {
@@ -30,6 +30,8 @@ enum Demo {
         )
     }
 
+    static var series: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.series[0].json) }
+
     static var movie: JellyfinItem {
         // Der eigene Beispieltext ist immer lesbar. Ein Fehler hier soll sofort auffallen.
         try! JellyfinItem(demoJSON: DemoServer.movies[0].json)
@@ -42,11 +44,15 @@ private struct DemoTitle {
     let year: Int
     var type = "Movie"
     var extra = ""
+    var hasImages = true
+
+    private var images: String {
+        hasImages ? #","ImageTags":{"Primary":"1","Thumb":"1"},"BackdropImageTags":["1"]"# : ""
+    }
 
     var json: String {
         """
-        {"Id":"\(id)","Name":"\(name)","Type":"\(type)","ProductionYear":\(year),"ImageTags":{"Primary":"1","Thumb":"1"},
-         "BackdropImageTags":["1"]\(extra)}
+        {"Id":"\(id)","Name":"\(name)","Type":"\(type)","ProductionYear":\(year)\(images)\(extra)}
         """
     }
 }
@@ -74,8 +80,11 @@ private final class DemoServer: URLProtocol {
         DemoTitle(id: "m8", name: "Föhnsturm", year: 2024),
     ]
 
-    private static let series = [
-        DemoTitle(id: "t1", name: "Hafenviertel", year: 2024, type: "Series"),
+    static let series = [
+        DemoTitle(id: "t1", name: "Hafenviertel", year: 2024, type: "Series", extra: """
+        ,"CommunityRating":7.9,"OfficialRating":"FSK-16","Overview":"Zwischen Kränen und Containern sucht eine \
+        Zöllnerin nach einer verschwundenen Ladung. Doch im Hafen schuldet jeder jemandem einen Gefallen."
+        """),
         DemoTitle(id: "t2", name: "Orbit Neun", year: 2025, type: "Series"),
         DemoTitle(id: "t3", name: "Die Kartografin", year: 2023, type: "Series"),
         DemoTitle(id: "t4", name: "Waldgrenze", year: 2026, type: "Series"),
@@ -84,13 +93,17 @@ private final class DemoServer: URLProtocol {
 
     private static func episode(_ id: String, _ name: String, _ series: String, _ number: Int, played: Int) -> DemoTitle {
         DemoTitle(id: id, name: name, year: 2025, type: "Episode", extra: """
-        ,"SeriesName":"\(series)","ParentIndexNumber":1,"IndexNumber":\(number),"UserData":{"PlayedPercentage":\(played)}
+        ,"SeriesName":"\(series)","ParentIndexNumber":1,"IndexNumber":\(number),"RunTimeTicks":27600000000,"UserData":{"PlayedPercentage":\(played)}
         """)
     }
 
     private static let libraries = [
         DemoTitle(id: "l1", name: "Filme", year: 2025, type: "CollectionFolder", extra: #","CollectionType":"movies""#),
         DemoTitle(id: "l2", name: "Serien", year: 2025, type: "CollectionFolder", extra: #","CollectionType":"tvshows""#),
+        // Ohne eigenes Bild, wie bei Mediatheken aus Plugins.
+        DemoTitle(id: "l3", name: "Beliebte Filme", year: 2025, type: "CollectionFolder", hasImages: false),
+        DemoTitle(id: "l4", name: "Neue Serien", year: 2025, type: "CollectionFolder", hasImages: false),
+        DemoTitle(id: "l5", name: "Familienabend", year: 2025, type: "CollectionFolder", hasImages: false),
     ]
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }
@@ -125,6 +138,26 @@ private final class DemoServer: URLProtocol {
         case "Items/Latest":
             let isSeries = url.query()?.contains("parentId=l2") == true
             return Data("[\((isSeries ? series : movies).map(\.json).joined(separator: ","))]".utf8)
+        case "Items/Suggestions":
+            return page(Array(series.prefix(3) + movies.suffix(3)))
+        case "Shows/t1/Seasons":
+            return page([
+                DemoTitle(id: "s1", name: "Staffel 1", year: 2024, type: "Season", extra: #","IndexNumber":1"#),
+                DemoTitle(id: "s2", name: "Staffel 2", year: 2025, type: "Season", extra: #","IndexNumber":2"#),
+            ])
+        case "Shows/t1/Episodes":
+            let names = ["Flut", "Strandgut", "Lotsen", "Ebbe", "Springtide", "Anker"]
+            return page(names.enumerated().map { index, name in
+                episode("x\(index)", name, "Hafenviertel", index + 1, played: index == 3 ? 61 : 0)
+            })
+        case "Items/t1":
+            return Data(series[0].json.utf8)
+        case "Items" where url.query()?.contains("searchTerm") == true:
+            return page([movies[3], series[0], movies[0], movies[4]])
+        case "Items" where url.query()?.contains("parentId=l4") == true:
+            return page(series)
+        case "Items" where url.query()?.contains("parentId=l5") == true:
+            return page(Array(movies.reversed()))
         case "Items/m1":
             return Data(movies[0].json.utf8)
         default:

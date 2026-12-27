@@ -55,13 +55,10 @@ struct PlayerScreen: View {
     }
 
     private func failureView(_ message: String) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: "exclamationmark.triangle").font(.largeTitle)
-            Text("Wiedergabe nicht möglich").font(.title2.bold())
-            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("Schließen") { dismiss() }.buttonStyle(.borderedProminent)
+        MascotMessage(title: "Das klappt gerade nicht", message: message) {
+            Button("Schließen") { dismiss() }.buttonStyle(.comicProminent)
         }
-        .padding(40)
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.8))
     }

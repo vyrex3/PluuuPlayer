@@ -6,8 +6,12 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      alles:
-        description: Auch Apple-TV-App und Screenshots erstellen
+      appletv:
+        description: Auch für Apple TV
+        type: boolean
+        default: false
+      screenshots:
+        description: Screenshots im Simulator machen
         type: boolean
         default: false
 
@@ -39,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         # Normalerweise nur iOS, das spart macOS-Minuten.
-        platform: ${{ fromJSON(inputs.alles && '["iOS", "tvOS"]' || '["iOS"]') }}
+        platform: ${{ fromJSON(inputs.appletv && '["iOS", "tvOS"]' || '["iOS"]') }}
     env:
       PRODUCTS: build/Build/Products/${{ matrix.platform == 'iOS' && 'Release-iphoneos' || 'Release-appletvos' }}
     steps:
@@ -54,8 +58,8 @@ jobs:
       - name: Bauen (unsigniert)
         run: |
           xcodebuild build \
-            -project JellyPlayer.xcodeproj \
-            -scheme "JellyPlayer-${{ matrix.platform }}" \
+            -project PluuuPlayer.xcodeproj \
+            -scheme "PluuuPlayer-${{ matrix.platform }}" \
             -configuration Release \
             -destination "generic/platform=${{ matrix.platform }}" \
             -derivedDataPath build \
@@ -73,13 +77,13 @@ jobs:
       - name: IPA packen
         run: |
           mkdir Payload
-          cp -R "$PRODUCTS/JellyPlayer.app" Payload/
-          zip -qry "JellyPlayer-${{ matrix.platform }}.ipa" Payload
+          cp -R "$PRODUCTS/PluuuPlayer.app" Payload/
+          zip -qry "PluuuPlayer-${{ matrix.platform }}.ipa" Payload
 
       - uses: actions/upload-artifact@v7
         with:
-          name: JellyPlayer-${{ matrix.platform }}
-          path: JellyPlayer-${{ matrix.platform }}.ipa
+          name: PluuuPlayer-${{ matrix.platform }}
+          path: PluuuPlayer-${{ matrix.platform }}.ipa
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
@@ -91,13 +95,13 @@ jobs:
   screenshots:
     name: Screenshots (${{ matrix.platform }})
     needs: tests
-    if: ${{ inputs.alles }}
+    if: ${{ inputs.screenshots }}
     runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        platform: [iOS, tvOS]
+        platform: ${{ fromJSON(inputs.appletv && '["iOS", "tvOS"]' || '["iOS"]') }}
     steps:
       - uses: actions/checkout@v7
       - run: command -v xcodegen >/dev/null || brew install xcodegen

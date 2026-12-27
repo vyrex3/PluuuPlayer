@@ -7,6 +7,7 @@ struct ItemDetailView: View {
     let item: JellyfinItem
 
     @Environment(AppModel.self) private var app
+    @Environment(\.theme) private var theme
     @State private var details: JellyfinItem?
     @State private var seasons: [JellyfinItem] = []
     @State private var selectedSeason: String?
@@ -18,18 +19,22 @@ struct ItemDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 22) {
                 header
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 20) {
+                    stickers
                     if shown.isPlayable { playButtons }
-                    if let overview = shown.overview { Text(overview).frame(maxWidth: 800, alignment: .leading) }
-                    if let failure { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                    if let overview = shown.overview, !overview.isEmpty {
+                        Text(overview).frame(maxWidth: .infinity, alignment: .leading).comicPanel()
+                    }
+                    if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").comicPanel() }
+                    if shown.kind == .series { seriesContent }
                 }
                 .padding(.horizontal)
-                if shown.kind == .series { seriesContent }
             }
             .padding(.bottom, 40)
         }
+        .comicPage()
         .ignoresSafeArea(edges: .top)
         .task(id: app.libraryVersion) { await load() }
         .task(id: selectedSeason) { await loadEpisodes() }
@@ -41,22 +46,22 @@ struct ItemDetailView: View {
     private var header: some View {
         RemoteImage(url: client.backdropURL(for: shown, width: 1920)
             ?? client.imageURL(for: shown, shape: .landscape, width: 1920))
-            .frame(maxWidth: .infinity)
             .frame(height: headerHeight)
-            .clipped()
-            .overlay { LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom) }
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
                     if let series = shown.seriesName {
                         Text([series, shown.episodeLabel].compactMap { $0 }.joined(separator: " · "))
-                            .font(.headline).foregroundStyle(.secondary)
+                            .font(.system(.headline, design: .rounded, weight: .heavy))
                     }
-                    Text(shown.title).font(.largeTitle.bold())
-                    Text(facts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(.secondary)
-                    badges
+                    Text(shown.title)
+                        .font(.system(.largeTitle, design: .rounded, weight: .black))
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.6)
                 }
+                .comicLettering()
                 .padding()
             }
+            .overlay(alignment: .bottom) { Rectangle().fill(theme.outline).frame(height: theme.outlineWidth) }
     }
 
     private var headerHeight: CGFloat {
@@ -67,46 +72,40 @@ struct ItemDetailView: View {
         #endif
     }
 
+    private var stickers: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(facts + (shown.mediaSources?.first.map(MediaBadges.badges) ?? []), id: \.self) { Sticker($0) }
+        }
+    }
+
     private var facts: [String] {
         [
             shown.productionYear.map(String.init),
-            shown.runtimeSeconds.map { Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes], width: .narrow)) },
+            shown.kind == .series ? nil : shown.runtimeSeconds.map(\.shortDuration),
             shown.officialRating,
             shown.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) },
         ].compactMap { $0 }
     }
 
-    private var badges: some View {
-        HStack(spacing: 8) {
-            ForEach(shown.mediaSources?.first.map(MediaBadges.badges) ?? [], id: \.self) { badge in
-                Text(badge)
-                    .font(.caption.bold())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .overlay { RoundedRectangle(cornerRadius: 5).stroke(.secondary) }
-            }
-        }
-    }
-
     private var playButtons: some View {
-        HStack(spacing: 16) {
+        FlowLayout(spacing: 12) {
             let resume = shown.resumeSeconds
             Button {
                 app.play(shown)
             } label: {
                 Label(resume > 5 ? "Weiter ab \(resume.playbackTime)" : "Abspielen", systemImage: "play.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.comicProminent)
             if resume > 5 {
-                Button("Von vorn") { app.play(shown, fromBeginning: true) }.buttonStyle(.bordered)
+                Button("Von vorn") { app.play(shown, fromBeginning: true) }.buttonStyle(.comic)
             }
             let isPlayed = shown.userData?.played == true
             Button {
                 Task { await setPlayed(!isPlayed) }
             } label: {
-                Image(systemName: isPlayed ? "checkmark.circle.fill" : "checkmark.circle")
+                Image(systemName: isPlayed ? "eye.fill" : "eye")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.comic)
             .accessibilityLabel(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren")
         }
     }
@@ -116,27 +115,21 @@ struct ItemDetailView: View {
     @ViewBuilder
     private var seriesContent: some View {
         if seasons.count > 1 {
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
-                    ForEach(seasons) { season in
-                        Button(season.title) { selectedSeason = season.id }
-                            .buttonStyle(.bordered)
-                            .tint(season.id == selectedSeason ? Color.accentColor : Color.gray)
-                            .accessibilityAddTraits(season.id == selectedSeason ? .isSelected : [])
-                    }
+            FlowLayout {
+                ForEach(seasons) { season in
+                    let isSelected = season.id == selectedSeason
+                    Button(season.title) { selectedSeason = season.id }
+                        .buttonStyle(ComicButtonStyle(isProminent: isSelected))
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
-                .padding(.horizontal)
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
         }
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: Layout.landscapeWidth * 0.75), spacing: Layout.spacing, alignment: .top)],
-            spacing: Layout.spacing
+            columns: [GridItem(.adaptive(minimum: Metrics.landscapeWidth * 0.7), spacing: Metrics.spacing, alignment: .top)],
+            spacing: Metrics.spacing
         ) {
-            ForEach(episodes) { ItemCard(client: client, item: $0, shape: .landscape) }
+            ForEach(episodes) { ItemCard(client: client, item: $0, shape: .landscape, isInsideSeries: true) }
         }
-        .padding(.horizontal)
     }
 
     // MARK: - Laden

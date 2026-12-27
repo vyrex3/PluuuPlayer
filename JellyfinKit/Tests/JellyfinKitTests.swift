@@ -6,7 +6,7 @@ final class JellyfinKitTests: XCTestCase {
     private func makeClient(_ base: String = "https://media.example/jellyfin") -> JellyfinClient {
         JellyfinClient(
             baseURL: URL(string: base)!,
-            info: ClientInfo(client: "JellyPlayer", device: "Jürgens iPhone", deviceId: "abc", version: "0.1.0"),
+            info: ClientInfo(client: "Pluuu Player", device: "Jürgens iPhone", deviceId: "abc", version: "0.1.0"),
             credentials: Credentials(userId: "u1", userName: "test", accessToken: "token")
         )
     }
@@ -64,7 +64,7 @@ final class JellyfinKitTests: XCTestCase {
     func testAuthorizationHeaderIsASCII() {
         XCTAssertEqual(
             makeClient().authorizationHeader,
-            "MediaBrowser Client=\"JellyPlayer\", Device=\"J%C3%BCrgens%20iPhone\", DeviceId=\"abc\", "
+            "MediaBrowser Client=\"Pluuu%20Player\", Device=\"J%C3%BCrgens%20iPhone\", DeviceId=\"abc\", "
                 + "Version=\"0.1.0\", Token=\"token\""
         )
     }
@@ -91,6 +91,16 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(item.runtimeSeconds, 3600)
         XCTAssertEqual(item.resumeSeconds, 600)
         XCTAssertEqual(item.imageTag("Primary"), "tag1")
+    }
+
+    func testSearchRanking() throws {
+        let page = try decode(ItemsPage.self, """
+        {"Items":[{"Id":"1","Name":"Der Ninja","Type":"Movie"},{"Id":"2","Name":"Kaninjagd","Type":"Movie"},
+         {"Id":"3","Name":"Ninjago","Type":"Series"},{"Id":"4","Name":"NINJAGO","Type":"Series"},
+         {"Id":"5","Name":"Ünderdog","Type":"Movie"}]}
+        """)
+        XCTAssertEqual(SearchRanking.ranked(page.items, for: "ninja").map(\.id), ["3", "1", "2", "5"])
+        XCTAssertEqual(SearchRanking.ranked(page.items, for: "under").first?.id, "5")
     }
 
     // MARK: - Wiedergabe

@@ -162,7 +162,7 @@ private struct TimeBar: View {
         let time = min(max(clock.currentTime, 0), duration)
         HStack(spacing: 24) {
             Text(time.playbackTime)
-            ProgressView(value: time, total: duration).tint(.white)
+            ProgressView(value: time, total: duration)
             Text("-" + (duration - time).playbackTime)
         }
         .font(.callout.monospacedDigit())

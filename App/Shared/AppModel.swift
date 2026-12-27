@@ -21,6 +21,8 @@ final class AppModel {
 
     let clientInfo: ClientInfo
     let settings = PlayerSettings()
+    let design = DesignStore()
+    let searches = SearchHistory()
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
     let playback: PlaybackController?
 
@@ -69,7 +71,7 @@ final class AppModel {
         let deviceId = defaults.string(forKey: "deviceId") ?? UUID().uuidString
         defaults.set(deviceId, forKey: "deviceId")
         return ClientInfo(
-            client: "JellyPlayer",
+            client: "Pluuu Player",
             device: UIDevice.current.name,
             deviceId: deviceId,
             version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"

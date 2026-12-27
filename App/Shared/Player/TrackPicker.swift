@@ -14,13 +14,17 @@ struct TrackPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                audioTracks
-                audioQuality
-                subtitleTracks
-                upscaling
-                speed
-                details
+                Group {
+                    audioTracks
+                    audioQuality
+                    subtitleTracks
+                    upscaling
+                    speed
+                    details
+                }
+                .comicRows()
             }
+            .comicPage()
             .navigationTitle("Wiedergabe")
             .toolbar {
                 Button("Fertig") { dismiss() }
@@ -119,7 +123,7 @@ struct TrackPicker: View {
             }
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
+        .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

@@ -8,6 +8,7 @@ struct PlayerControls: View {
     @ObservedObject var engine: AetherEngine
     let close: () -> Void
 
+    @Environment(\.theme) private var theme
     @State private var isVisible = true
     @State private var showsTracks = false
     @State private var fillsScreen = false
@@ -97,12 +98,20 @@ struct PlayerControls: View {
                     button(isPlaying ? "Pause" : "Abspielen", isPlaying ? "pause.fill" : "play.fill") {
                         engine.togglePlayPause()
                     }
-                    .font(.system(size: 48))
+                    .font(.system(size: 36, weight: .black))
+                    .foregroundStyle(theme.palette.accent.text)
                 }
             }
-            .frame(width: 72, height: 72)
+            .frame(width: 84, height: 84)
+            .background { if !isBusy { playDisc } }
             button("10 Sekunden vor", "goforward.10") { playback.skip(10) }.font(.title)
         }
+    }
+
+    private var playDisc: some View {
+        Circle().fill(theme.palette.accent.color)
+            .overlay { Circle().stroke(theme.outline, lineWidth: theme.outlineWidth) }
+            .background { Circle().fill(theme.outline).offset(y: theme.depth) }
     }
 
     private func button(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -122,6 +131,7 @@ private struct Scrubber: View {
     let engine: AetherEngine
     @ObservedObject var clock: PlaybackClock
     let touched: () -> Void
+    @Environment(\.theme) private var theme
 
     @State private var target: Double?
 
@@ -141,6 +151,7 @@ private struct Scrubber: View {
                     }
                 }
             )
+            .tint(theme.palette.accent.color)
             .accessibilityLabel("Position")
             .accessibilityValue(time.playbackTime)
             Text("-" + (duration - time).playbackTime)

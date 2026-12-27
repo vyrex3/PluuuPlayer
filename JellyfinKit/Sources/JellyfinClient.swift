@@ -212,6 +212,33 @@ public struct JellyfinClient: Sendable {
         return try await send("GET", "/Items", query: query)
     }
 
+    /// Titel einer Mediathek oder Sammlung, seitenweise.
+    public func titles(
+        in library: JellyfinItem, startIndex: Int = 0, limit: Int = 60
+    ) async throws -> ItemsPage {
+        let types: [String] = switch library.collectionType ?? "" {
+        case "movies": ["Movie"]
+        case "tvshows": ["Series"]
+        default: []
+        }
+        if !types.isEmpty {
+            let page = try await items(in: library.id, types: types, startIndex: startIndex, limit: limit)
+            if !page.items.isEmpty || (page.totalRecordCount ?? 0) > 0 { return page }
+        }
+        // Mediatheken aus Plugins finden ihre Titel oft nur ohne Typfilter und ohne Unterordner.
+        return try await items(in: library.id, recursive: false, startIndex: startIndex, limit: limit)
+    }
+
+    /// Vorschläge des Servers, passend zu dem, was der Benutzer schaut.
+    public func suggestions(limit: Int = 12) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/Items/Suggestions", query: userQuery + [
+            URLQueryItem(name: "type", value: "Movie"),
+            URLQueryItem(name: "type", value: "Series"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return page.items
+    }
+
     public func item(_ id: String) async throws -> JellyfinItem {
         try await send("GET", "/Items/\(id)", query: userQuery)
     }

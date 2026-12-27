@@ -7,4 +7,9 @@ extension Double {
         let pattern: Duration.TimeFormatStyle.Pattern = self >= 3600 ? .hourMinuteSecond : .minuteSecond
         return Duration.seconds(self).formatted(.time(pattern: pattern))
     }
+
+    /// Spieldauer als "1h 42m".
+    var shortDuration: String {
+        Duration.seconds(self).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
+    }
 }

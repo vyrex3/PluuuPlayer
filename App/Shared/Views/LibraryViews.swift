@@ -5,26 +5,34 @@ struct LibrariesView: View {
     let client: JellyfinClient
 
     @State private var libraries: [JellyfinItem]?
+    @State private var posters: [String: [JellyfinItem]] = [:]
     @State private var failure: String?
 
     var body: some View {
         ScrollView {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: Layout.landscapeWidth * 0.7), spacing: Layout.spacing)],
-                spacing: Layout.spacing
+                columns: [GridItem(.adaptive(minimum: Metrics.landscapeWidth * 0.7), spacing: Metrics.spacing)],
+                spacing: Metrics.spacing + 4
             ) {
-                ForEach(libraries ?? []) { ItemCard(client: client, item: $0, shape: .landscape) }
+                ForEach(Array((libraries ?? []).enumerated()), id: \.element.id) { index, library in
+                    LibraryCard(client: client, library: library, posters: posters[library.id], colorIndex: index)
+                        .task { await loadPosters(for: library) }
+                }
             }
             .padding()
         }
+        .comicPage()
         .overlay {
             if let failure {
                 FailureView(message: failure) { Task { await load() } }
             } else if libraries == nil {
-                ProgressView()
+                ProgressView().controlSize(.large)
             }
         }
-        .task { await load() }
+        .task { if libraries == nil { await load() } }
+        #if os(iOS)
+        .refreshable { await load() }
+        #endif
     }
 
     private func load() async {
@@ -34,6 +42,73 @@ struct LibrariesView: View {
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
+    }
+
+    /// Hat eine Mediathek kein eigenes Bild, zeigt ihre Kachel Plakate daraus.
+    private func loadPosters(for library: JellyfinItem) async {
+        guard posters[library.id] == nil, client.imageURL(for: library, shape: .landscape, width: 1) == nil else { return }
+        let page = try? await client.titles(in: library, limit: 8)
+        guard !Task.isCancelled else { return }
+        posters[library.id] = (page?.items ?? []).filter { client.imageURL(for: $0, shape: .poster, width: 1) != nil }
+    }
+}
+
+private struct LibraryCard: View {
+    let client: JellyfinClient
+    let library: JellyfinItem
+    /// nil, solange noch geladen wird.
+    let posters: [JellyfinItem]?
+    let colorIndex: Int
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink(value: library) {
+                Color.clear
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .overlay {
+                        if let url = client.imageURL(for: library, shape: .landscape, width: 700) {
+                            RemoteImage(url: url)
+                        } else {
+                            GeometryReader { fan(in: $0.size) }
+                        }
+                    }
+                    .comicFrame()
+                    .contentShape(Rectangle())
+            }
+            .cardButtonStyle()
+            .accessibilityLabel(library.title)
+
+            CardCaption(title: library.title)
+        }
+    }
+
+    /// Bis zu drei Plakate, aufgefächert wie Spielkarten.
+    private func fan(in size: CGSize) -> some View {
+        let shown = Array((posters ?? []).prefix(3))
+        let height = size.height * 0.88
+        return ZStack {
+            background
+            if shown.isEmpty {
+                Image("Mascot").resizable().scaledToFit().padding(10).opacity(posters == nil ? 0.4 : 1)
+            }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                let position = CGFloat(index) - CGFloat(shown.count - 1) / 2
+                RemoteImage(url: client.imageURL(for: item, shape: .poster, width: 300))
+                    .frame(width: height * 2 / 3, height: height)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).stroke(theme.outline, lineWidth: 2) }
+                    .rotationEffect(.degrees(Double(position) * 11))
+                    .offset(x: position * height * 0.5, y: size.height * (0.12 + 0.05 * abs(position)))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private var background: Color {
+        let palette = theme.palette
+        return [palette.highlight, palette.accent, palette.surface][colorIndex % 3].color
     }
 }
 
@@ -50,8 +125,8 @@ struct ItemGrid: View {
     var body: some View {
         ScrollView {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: Layout.posterWidth * 0.85), spacing: Layout.spacing)],
-                spacing: Layout.spacing
+                columns: [GridItem(.adaptive(minimum: Metrics.posterWidth * 0.85), spacing: Metrics.spacing)],
+                spacing: Metrics.spacing
             ) {
                 ForEach(items) { item in
                     ItemCard(client: client, item: item)
@@ -62,13 +137,14 @@ struct ItemGrid: View {
             }
             .padding()
         }
+        .comicPage()
         .overlay {
             if let failure, items.isEmpty {
                 FailureView(message: failure) { Task { await loadMore() } }
             } else if total == nil {
-                ProgressView()
+                ProgressView().controlSize(.large)
             } else if items.isEmpty {
-                ContentUnavailableView("Hier ist noch nichts", systemImage: "film")
+                MascotMessage(title: "Hier ist noch nichts")
             }
         }
         .task { if items.isEmpty { await loadMore() } }
@@ -80,14 +156,7 @@ struct ItemGrid: View {
         failure = nil
         defer { isLoading = false }
         do {
-            let types: [String] = switch parent.collectionType ?? "" {
-            case "movies": ["Movie"]
-            case "tvshows": ["Series"]
-            default: []
-            }
-            let page = try await client.items(
-                in: parent.id, types: types, recursive: !types.isEmpty, startIndex: items.count
-            )
+            let page = try await client.titles(in: parent, startIndex: items.count)
             // Ändert sich die Mediathek beim Blättern, kann ein Titel doppelt kommen.
             let known = Set(items.map(\.id))
             items += page.items.filter { !known.contains($0.id) }
@@ -95,49 +164,5 @@ struct ItemGrid: View {
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
-    }
-}
-
-struct SearchView: View {
-    let client: JellyfinClient
-
-    @State private var term = ""
-    @State private var results: [JellyfinItem] = []
-    @State private var finishedTerm = ""
-
-    var body: some View {
-        ScrollView {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: Layout.posterWidth * 0.85), spacing: Layout.spacing)],
-                spacing: Layout.spacing
-            ) {
-                ForEach(results) { ItemCard(client: client, item: $0) }
-            }
-            .padding()
-        }
-        .overlay {
-            if results.isEmpty, !finishedTerm.isEmpty { ContentUnavailableView.search(text: finishedTerm) }
-        }
-        .searchable(text: $term, prompt: "Filme, Serien und Folgen")
-        .task(id: term) { await search() }
-        #if os(iOS)
-        .navigationTitle("Suche")
-        #endif
-    }
-
-    private func search() async {
-        let query = term.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else {
-            results = []
-            finishedTerm = ""
-            return
-        }
-        // Erst suchen, wenn kurz nichts mehr getippt wurde.
-        try? await Task.sleep(for: .milliseconds(350))
-        guard !Task.isCancelled else { return }
-        let page = try? await client.items(types: ["Movie", "Series", "Episode"], searchTerm: query)
-        guard !Task.isCancelled else { return }
-        results = page?.items ?? []
-        finishedTerm = query
     }
 }

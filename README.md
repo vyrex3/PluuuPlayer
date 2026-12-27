@@ -1,9 +1,7 @@
-# JellyPlayer
+# Pluuu Player
 
 Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom Server direkt ab, ohne Transcoding.
-„JellyPlayer“ ist ein Arbeitstitel. Name und Kennung stehen in `project.yml`.
-
-**Stand:** Erste Fassung. Der Code wurde auf Windows geschrieben und noch nicht kompiliert.
+Name und Kennung stehen in `project.yml`.
 
 ## Aufbau
 
@@ -11,20 +9,21 @@ Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom S
 | --- | --- |
 | `JellyfinKit/` | Verbindung zum Server: Anmeldung, Mediathek, Wiedergabeplan, Fortschritt. Mit Tests |
 | `App/Shared/` | App-Logik, Ansichten, Player, Untertitel, Einstellungen |
+| `App/Shared/Design/` | Themes, Comic-Stil und die Seite „Aussehen“ |
+| `Icon.xcassets/`, `Art.xcassets/` | App-Icon und Maskottchen |
 | `App/iOS/` | Player-Bedienung per Touch (iPhone und iPad) |
 | `App/tvOS/` | Player-Bedienung mit der Siri Remote |
 | `Scripts/screenshots.sh` | Fotografiert alle Ansichten im Simulator mit Beispielinhalten |
-| `Vorschau/` | Gezeichnete Vorschaubilder, bis es echte Screenshots gibt |
 
 `project.yml` beschreibt das Xcode-Projekt, [XcodeGen](https://github.com/yonaskolb/XcodeGen) erzeugt es daraus.
 
 ## Bauen ohne Mac
 
 Jeder Push auf `main` startet `.github/workflows/build.yml`. Unter **Actions → Build → Artifacts** liegt danach
-`JellyPlayer-iOS`, die unsignierte IPA für iPhone und iPad.
+`PluuuPlayer-iOS`, die unsignierte IPA für iPhone und iPad.
 
-Apple-TV-App und Simulator-Screenshots entstehen nur auf Wunsch: **Actions → Build → Run workflow** und den Haken bei
-„Auch Apple-TV-App und Screenshots erstellen“ setzen.
+Apple-TV-App und Simulator-Screenshots entstehen nur auf Wunsch: **Actions → Build → Run workflow** und dort die
+Haken setzen.
 
 AetherEngine verlangt Xcode 27, deshalb läuft der Build auf dem GitHub-Image `xcode-27`.
 
@@ -59,7 +58,7 @@ Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver z
 
 ## Vor TestFlight und App Store
 
-- Eigene Bundle-ID in `project.yml`, App-Icons (für tvOS mehrschichtig), Signierung im Workflow
+- Eigene Bundle-ID in `project.yml`, mehrschichtiges App-Icon für tvOS, Signierung im Workflow
 - Vollständige Lizenztexte in die App aufnehmen, siehe
   [Hinweise von AetherEngine](https://github.com/superuser404notfound/AetherEngine/blob/main/docs/licensing.md)
 - `TrueHDObjectAudio`, `DTSXObjectAudio` und `DolbyVisionFelCurves` können laut AetherEngine Patentlizenzen erfordern.

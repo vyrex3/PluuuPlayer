@@ -21,18 +21,28 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    VStack(spacing: 6) {
+                        Image("Mascot").resizable().scaledToFit().frame(height: 150).accessibilityHidden(true)
+                        Text("Pluuu Player")
+                            .font(.system(.largeTitle, design: .rounded, weight: .black))
+                            .comicLettering()
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .listRowBackground(Color.clear)
                 if let server {
                     signInSections(server)
                 } else {
                     serverSection
                 }
                 if let failure {
-                    Section { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                    Section { Label(failure, systemImage: "exclamationmark.triangle.fill") }.comicRows()
                 }
             }
             .disabled(isWorking)
-            .overlay { if isWorking { ProgressView() } }
-            .navigationTitle("JellyPlayer")
+            .overlay { if isWorking { ProgressView().controlSize(.large) } }
+            .comicPage()
         }
         .task(id: server?.client.baseURL) { await runQuickConnect() }
     }
@@ -48,6 +58,7 @@ struct LoginView: View {
         } header: {
             Text("Jellyfin-Server")
         }
+        .comicRows()
     }
 
     @ViewBuilder
@@ -65,6 +76,7 @@ struct LoginView: View {
                 Text("Die Verbindung ist unverschlüsselt. Im eigenen Heimnetz ist das üblich, unterwegs solltest du HTTPS verwenden.")
             }
         }
+        .comicRows()
         if server.offersQuickConnect {
             Section {
                 if let quickConnectCode {
@@ -80,6 +92,7 @@ struct LoginView: View {
             } footer: {
                 Text("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.")
             }
+            .comicRows()
         }
         Section("Mit Passwort") {
             TextField("Benutzername", text: $userName)
@@ -91,6 +104,7 @@ struct LoginView: View {
                 .onSubmit { signIn(server) }
             Button("Anmelden") { signIn(server) }.disabled(userName.isEmpty)
         }
+        .comicRows()
     }
 
     private func connect() {

@@ -13,6 +13,7 @@ enum SessionStore {
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
+            // Alter Name der App. Bleibt so, sonst müssten sich alle nach dem Update neu anmelden.
             kSecAttrService as String: "JellyPlayer",
             kSecAttrAccount as String: "session",
         ]
