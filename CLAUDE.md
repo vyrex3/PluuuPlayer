@@ -19,6 +19,10 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
   Apple-TV-Simulator. Steht im Protokoll „ABGESTÜRZT", ist die App wirklich abgestürzt, der Absturzbericht liegt bei den Bildern.
 - Maße und Verhalten für den Fernseher stehen gesammelt in `Metrics` (`PosterViews.swift`).
 - Symbol und Banner für Apple TV nicht von Hand ändern, sondern in `Scripts/appletv-icon.py` und neu erzeugen (braucht Edge).
+- **Kontingent:** GitHub Free enthält für private Repos 12 $ je Abrechnungsmonat, eine Mac-Minute kostet 0,062 $ (Stand 27.12.2026).
+  Das sind etwa 190 Mac-Minuten. Ein iPhone-Build braucht 6, Bilder aller Stile weitere 13. Vor jedem Lauf überlegen, ob er nötig
+  ist, und Änderungen sammeln. `-f ios=false -f appletv=false` führt nur die Linux-Tests aus und kostet fast nichts.
+  Startet ein Lauf nicht, zeigt `gh api repos/vyrex3x/JellyPlayer/check-runs/<Job-ID>/annotations` den Grund.
 - Commit-Adresse ist die anonyme GitHub-Adresse aus der lokalen Git-Konfiguration.
 - AetherEngine ist auf 7.87.0 festgelegt. API-Fragen immer am Tag 7.87.0 nachsehen, nicht an `main`.
 
