@@ -60,7 +60,7 @@ struct LoginView: View {
                 .disabled(address.isEmpty)
                 .frame(maxWidth: .infinity)
         } header: {
-            Text("Jellyfin-Server")
+            ListNote("Jellyfin-Server")
         }
         .themedRows()
     }
@@ -77,7 +77,7 @@ struct LoginView: View {
             }
         } footer: {
             if server.client.baseURL.scheme == "http" {
-                Text("Die Verbindung ist unverschlüsselt. Im eigenen Heimnetz ist das üblich, unterwegs solltest du HTTPS verwenden.")
+                ListNote("Die Verbindung ist unverschlüsselt. Im eigenen Heimnetz ist das üblich, unterwegs solltest du HTTPS verwenden.")
             }
         }
         .themedRows()
@@ -92,13 +92,13 @@ struct LoginView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 }
             } header: {
-                Text("Quick Connect")
+                ListNote("Quick Connect")
             } footer: {
-                Text("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.")
+                ListNote("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.")
             }
             .themedRows()
         }
-        Section("Mit Passwort") {
+        Section(title: "Mit Passwort") {
             TextField("Benutzername", text: $userName, prompt: prompt("Benutzername"))
                 .textContentType(.username)
                 .textInputAutocapitalization(.never)

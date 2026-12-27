@@ -9,7 +9,12 @@ for _ in $(seq 60); do
   sleep 15
 done
 "$GH" run view "$ID" --repo $R --json conclusion,jobs --jq '.conclusion, (.jobs[]|"\(.name): \(.conclusion)")'
-mkdir -p "$D"; "$GH" run download "$ID" --repo $R -D "$D" 2>&1 | tail -2; find "$D" -type f
+for _ in 1 2 3 4; do
+  rm -rf "$D"; mkdir -p "$D"
+  "$GH" run download "$ID" --repo $R -D "$D" > /dev/null && break
+  sleep 5
+done
+find "$D" -type f
 L=$(find "$D" -name build.log | head -1)
 [ -n "$L" ] && grep -hE "error:" "$L" | sort -u | cut -c1-340 | head -50
 "$GH" run view "$ID" --repo $R --log-failed 2>/dev/null | grep -E "error:|FAILED" | sort -u | cut -c1-300 | head -30

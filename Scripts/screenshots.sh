@@ -63,5 +63,7 @@ for device in "${devices[@]}"; do
   done
   limit 60 xcrun simctl shutdown "$udid" || true
 done
+# Full HD reicht zum Ansehen und lädt viel schneller.
+sips --resampleHeightWidthMax 1920 screenshots/*.png >/dev/null
 cp ~/Library/Logs/DiagnosticReports/PluuuPlayer*.ips screenshots/ 2>/dev/null || true
 ls screenshots

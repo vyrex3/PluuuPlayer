@@ -346,7 +346,7 @@ private struct ThemedRows: ViewModifier {
     func body(content: Content) -> some View {
         #if os(tvOS)
         // tvOS hebt die gewählte Zeile selbst hell hervor. Eigene Farben würden das überdecken.
-        content
+        content.tint(nil as Color?)
         #else
         content
             .foregroundStyle(theme.palette.surface.text)
@@ -557,6 +557,31 @@ struct SectionTitle: View {
             .font(.system(.headline, weight: .black))
             .clipShape(CutCornerShape(cut: 9))
         }
+    }
+}
+
+/// Überschrift oder Hinweis in einer Liste.
+struct ListNote: View {
+    let text: String
+    @Environment(\.theme) private var theme
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        // Das Grau des Systems geht auf farbigem Grund unter.
+        Text(text).foregroundStyle(theme.palette.background.text.opacity(0.8))
+        #else
+        Text(text)
+        #endif
+    }
+}
+
+extension Section where Parent == ListNote, Content: View, Footer == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { ListNote(title) })
     }
 }
 

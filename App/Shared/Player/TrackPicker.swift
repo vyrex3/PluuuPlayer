@@ -37,7 +37,7 @@ struct TrackPicker: View {
 
     @ViewBuilder
     private var audioTracks: some View {
-        Section("Sprache und Ton") {
+        Section(title: "Sprache und Ton") {
             if playback.isTranscoding {
                 // Der Server schickt nur eine Spur. Für eine andere muss er neu beginnen.
                 ForEach(playback.plan?.source.audioStreams ?? [], id: \.self) { stream in
@@ -69,7 +69,7 @@ struct TrackPicker: View {
     private var versions: some View {
         let versions = playback.plan?.versions ?? []
         if versions.count > 1 {
-            Section("Version") {
+            Section(title: "Version") {
                 ForEach(versions, id: \.self) { version in
                     Button { Task { await playback.selectVersion(version.id) } } label: {
                         HStack {
@@ -88,16 +88,16 @@ struct TrackPicker: View {
             Toggle("Lossless", isOn: audioSetting(\.isLossless))
             Toggle("Höhenkanäle (TrueHD Atmos, DTS:X)", isOn: audioSetting(\.rendersHeightChannels))
         } header: {
-            Text("Tonqualität")
+            ListNote("Tonqualität")
         } footer: {
-            Text(losslessStatus)
+            ListNote(losslessStatus)
         }
         .disabled(isTranscoding)
     }
 
     @ViewBuilder
     private var subtitleTracks: some View {
-        Section("Untertitel") {
+        Section(title: "Untertitel") {
             if playback.isTranscoding {
                 row("Aus", isSelected: playback.selection.subtitleIndex == nil) { selectServerSubtitle(nil) }
                 ForEach(playback.plan?.source.subtitleStreams ?? [], id: \.self) { stream in
@@ -134,14 +134,14 @@ struct TrackPicker: View {
                 }
             }
         } header: {
-            Text("Hochskalierung")
+            ListNote("Hochskalierung")
         } footer: {
-            Text(upscalingStatus)
+            ListNote(upscalingStatus)
         }
     }
 
     private var speed: some View {
-        Section("Tempo") {
+        Section(title: "Tempo") {
             ForEach(availableSpeeds, id: \.self) { speed in
                 row(Self.speedTitle(speed), isSelected: speed == playback.speed) {
                     playback.setSpeed(speed)
@@ -160,7 +160,7 @@ struct TrackPicker: View {
     }
 
     private var details: some View {
-        Section("Wiedergabe") {
+        Section(title: "Wiedergabe") {
             LabeledContent("Bild", value: playback.videoFormatLabel)
             LabeledContent("Ton", value: playback.audioFormat?.label ?? "–")
             LabeledContent("Quelle", value: sourceTitle)

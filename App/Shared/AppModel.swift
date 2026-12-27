@@ -63,6 +63,7 @@ final class AppModel {
         if let screen = Demo.screen {
             client = screen == .login ? nil : Demo.startServer(info: clientInfo)
             serverName = "Wohnzimmer"
+            if screen == .controls || screen == .menu { playback?.showDemo(Demo.movie) }
             if let style = Demo.style {
                 design.theme = .standard(for: style)
                 design.player.apply(nil, app: style)

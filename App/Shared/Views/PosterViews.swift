@@ -19,6 +19,8 @@ enum Metrics {
     static let bleedEdges: Edge.Set = [.top, .horizontal]
     /// Mit der Fernbedienung muss immer zu sehen sein, was gerade ausgewählt ist.
     static let showsFocusRing = true
+    /// Platz, damit der Rahmen am Anfang einer Reihe nicht abgeschnitten wird.
+    static let ringInset: CGFloat = 10
     #else
     static let posterWidth: CGFloat = 120
     static let landscapeWidth: CGFloat = 220
@@ -31,6 +33,7 @@ enum Metrics {
     static let safeEdge: CGFloat = 0
     static let bleedEdges: Edge.Set = .top
     static let showsFocusRing = false
+    static let ringInset: CGFloat = 0
     #endif
 }
 

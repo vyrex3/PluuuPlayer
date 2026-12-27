@@ -21,13 +21,13 @@ struct DesignView: View {
                     }
                 }
             } header: {
-                Text("Stil")
+                ListNote("Stil")
             } footer: {
-                Text("Ein neuer Stil bringt passende Farben und Knöpfe mit. Danach kannst du alles einzeln ändern.")
+                ListNote("Ein neuer Stil bringt passende Farben und Knöpfe mit. Danach kannst du alles einzeln ändern.")
             }
             .themedRows()
 
-            Section("Farbthema") {
+            Section(title: "Farbthema") {
                 ScrollView(.horizontal) {
                     HStack(spacing: 14 * Metrics.gapScale) {
                         ForEach(AppTheme.presets) { preset in
@@ -36,15 +36,15 @@ struct DesignView: View {
                             }
                         }
                     }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 4)
+                    .padding(.vertical, 8 + Metrics.ringInset)
+                    .padding(.horizontal, 4 + Metrics.ringInset)
                 }
                 .scrollIndicators(.hidden)
             }
             .themedRows()
 
             #if os(iOS)
-            Section("Eigene Farben") {
+            Section(title: "Eigene Farben") {
                 colorPicker("Hintergrund", \.background)
                 colorPicker("Kästen", \.surface)
                 colorPicker("Knöpfe", \.accent)
@@ -53,7 +53,7 @@ struct DesignView: View {
             .themedRows()
             #endif
 
-            Section("Knöpfe") {
+            Section(title: "Knöpfe") {
                 Picker("Form", selection: $design.theme.buttonShape) {
                     ForEach(AppTheme.ButtonShape.allCases) { Text($0.title).tag($0) }
                 }
@@ -63,7 +63,7 @@ struct DesignView: View {
             }
             .themedRows()
 
-            Section("Zeichenstil") {
+            Section(title: "Zeichenstil") {
                 Picker("Muster", selection: $design.theme.pattern) {
                     ForEach(AppTheme.Pattern.allCases) { Text($0.title).tag($0) }
                 }

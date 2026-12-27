@@ -15,7 +15,7 @@ struct TrackersView: View {
                     NavigationLink { TrackerView(service: service) } label: { row(service) }
                 }
             } footer: {
-                Text("Was du hier schaust, landet automatisch in deinem Verlauf. Als gesehen zählt es ab 80 %.")
+                ListNote("Was du hier schaust, landet automatisch in deinem Verlauf. Als gesehen zählt es ab 80 %.")
             }
             .themedRows()
         }
@@ -69,7 +69,7 @@ private struct TrackerView: View {
                     Text("Melde dich auf dem iPhone oder iPad bei \(service.title) an.")
                 }
             } footer: {
-                Text(service.tracksOnlyAnime
+                ListNote(service.tracksOnlyAnime
                     ? "Gesehene Folgen von Anime werden automatisch in deiner Liste eingetragen."
                     : "Filme und Folgen werden beim Schauen automatisch eingetragen.")
             }

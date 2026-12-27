@@ -11,14 +11,14 @@ struct PlayerDesignView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
 
-            Section("Stil") {
+            Section(title: "Stil") {
                 StylePicker(selection: design.player.style, includesAppStyle: true) { style in
                     withAnimation { design.player.apply(style, app: design.theme.style) }
                 }
             }
             .themedRows()
 
-            Section("Bedienung") {
+            Section(title: "Bedienung") {
                 Picker("Knopfgröße", selection: $design.player.buttonSize) {
                     ForEach(PlayerLook.ButtonSize.allCases) { Text($0.title).tag($0) }
                 }
@@ -33,7 +33,7 @@ struct PlayerDesignView: View {
             .themedRows()
 
             #if os(iOS)
-            Section("Farben") {
+            Section(title: "Farben") {
                 Toggle("Eigene Farben", isOn: $design.player.usesOwnColors.animation())
                 if design.player.usesOwnColors {
                     ColorPicker("Play-Knopf und Leiste", selection: color(\.accent), supportsOpacity: false)
@@ -43,7 +43,7 @@ struct PlayerDesignView: View {
             }
             .themedRows()
 
-            Section("Untertitel") {
+            Section(title: "Untertitel") {
                 LabeledContent("Größe") { Slider(value: $design.player.subtitleSize, in: 0.6 ... 1.8) }
                 ColorPicker("Farbe", selection: color(\.subtitleColor), supportsOpacity: false)
                 Toggle("Dunkler Kasten", isOn: $design.player.hasSubtitleBox)
@@ -118,8 +118,8 @@ struct StylePicker: View {
                     tile(style, title: style.title, theme: .standard(for: style))
                 }
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 6)
+            .padding(.vertical, 10 + Metrics.ringInset)
+            .padding(.horizontal, 6 + Metrics.ringInset)
         }
         .scrollIndicators(.hidden)
     }

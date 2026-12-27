@@ -17,7 +17,7 @@ struct SettingsView: View {
                     Label("Player gestalten", systemImage: "play.rectangle.fill").font(.headline)
                 }
             } footer: {
-                Text("Stil, Farben und Knöpfe für die App und den Player selbst gestalten.")
+                ListNote("Stil, Farben und Knöpfe für die App und den Player selbst gestalten.")
             }
             .themedRows()
 
@@ -26,9 +26,9 @@ struct SettingsView: View {
                     ForEach(SourceChoice.allCases) { Text($0.title).tag($0) }
                 }
             } header: {
-                Text("Vor dem Abspielen")
+                ListNote("Vor dem Abspielen")
             } footer: {
-                Text("Fragt nach, welche Fassung eines Films laufen soll, zum Beispiel 4K oder 1080p.")
+                ListNote("Fragt nach, welche Fassung eines Films laufen soll, zum Beispiel 4K oder 1080p.")
             }
             .themedRows()
 
@@ -38,9 +38,9 @@ struct SettingsView: View {
                 }
                 Toggle("Anime automatisch erkennen", isOn: $settings.values.detectsAnime)
             } header: {
-                Text("Bild")
+                ListNote("Bild")
             } footer: {
-                Text("""
+                ListNote("""
                 Rechnet niedrig aufgelöste Videos auf die Auflösung des Displays hoch. Braucht iOS oder tvOS 26 \
                 und mehr Akku. HDR und Dolby Vision bleiben immer unverändert.
                 """)
@@ -55,9 +55,9 @@ struct SettingsView: View {
                 )
                 languagePicker("Sprache", none: "Standard der Datei", selection: $settings.values.audioLanguage)
             } header: {
-                Text("Ton")
+                ListNote("Ton")
             } footer: {
-                Text("""
+                ListNote("""
                 Lossless gibt TrueHD, DTS-HD MA, FLAC und PCM ohne Qualitätsverlust aus. Am Apple TV braucht das \
                 einen Receiver oder eine Soundbar an HDMI oder eARC, sonst kommt nur Stereo an. Über Bluetooth \
                 wird jeder Ton komprimiert übertragen.
@@ -67,7 +67,7 @@ struct SettingsView: View {
             }
             .themedRows()
 
-            Section("Untertitel und Wiedergabe") {
+            Section(title: "Untertitel und Wiedergabe") {
                 languagePicker("Untertitel", none: "Aus", selection: $settings.values.subtitleLanguage)
                 Toggle("Nächste Folge automatisch abspielen", isOn: $settings.values.playsNextEpisode)
             }
@@ -78,11 +78,11 @@ struct SettingsView: View {
                     Label("Tracker", systemImage: "list.bullet.clipboard.fill").font(.headline)
                 }
             } footer: {
-                Text("Bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList anmelden.")
+                ListNote("Bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList anmelden.")
             }
             .themedRows()
 
-            Section("Konto") {
+            Section(title: "Konto") {
                 LabeledContent("Server", value: app.serverName)
                 LabeledContent("Benutzer", value: app.client?.credentials?.userName ?? "")
                 Button("Abmelden", role: .destructive) { asksSignOut = true }

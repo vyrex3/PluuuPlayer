@@ -64,7 +64,6 @@ extension RootView {
                         .background { LinearGradient(colors: [.teal, .indigo, .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
                 }
             }
-            .onAppear { playback.showDemo(Demo.movie) }
         }
     }
 }
