@@ -84,8 +84,8 @@ struct TrackPicker: View {
     private var speed: some View {
         Section("Tempo") {
             ForEach(availableSpeeds, id: \.self) { speed in
-                row(Self.speedTitle(speed), isSelected: speed == engine.playbackRate) {
-                    engine.setRate(speed)
+                row(Self.speedTitle(speed), isSelected: speed == playback.speed) {
+                    playback.setSpeed(speed)
                 }
             }
         }

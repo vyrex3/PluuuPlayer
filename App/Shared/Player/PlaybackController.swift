@@ -22,6 +22,8 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
     @Published private(set) var audioOutput = AudioOutput()
+    /// Die Engine verrät ihr Tempo nicht. Sie setzt es bei jedem neuen Titel auf 1 zurück, `start` auch hier.
+    @Published private(set) var speed: Float = 1
     #if os(iOS)
     @Published private(set) var isPictureInPicturePossible = false
     private let pictureInPicture: PictureInPictureSession
@@ -66,6 +68,7 @@ final class PlaybackController: ObservableObject {
         self.item = item
         failure = nil
         isFinished = false
+        speed = 1
 
         do {
             let plan = try await client.playbackPlan(itemId: item.id)
@@ -119,6 +122,11 @@ final class PlaybackController: ObservableObject {
     }
 
     private var pendingSkipTarget: Double?
+
+    func setSpeed(_ newValue: Float) {
+        speed = min(newValue, engine.maxSupportedRate)
+        engine.setRate(speed)
+    }
 
     func setUpscaling(_ newValue: Upscaling) async {
         await change(\.upscaling, to: newValue) { newValue.apply(to: &$0) }
