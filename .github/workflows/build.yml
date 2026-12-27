@@ -10,6 +10,10 @@ on:
         description: Auch für Apple TV
         type: boolean
         default: false
+      ios:
+        description: iPhone und iPad (abwählen, um nur Apple TV zu bauen)
+        type: boolean
+        default: true
       screenshots:
         description: Screenshots im Simulator machen
         type: boolean
@@ -43,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         # Normalerweise nur iOS, das spart macOS-Minuten.
-        platform: ${{ fromJSON(inputs.appletv && '["iOS", "tvOS"]' || '["iOS"]') }}
+        platform: ${{ fromJSON(inputs.appletv && (inputs.ios && '["iOS", "tvOS"]' || '["tvOS"]') || '["iOS"]') }}
     env:
       PRODUCTS: build/Build/Products/${{ matrix.platform == 'iOS' && 'Release-iphoneos' || 'Release-appletvos' }}
     steps:
@@ -112,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.appletv && '["iOS", "tvOS"]' || '["iOS"]') }}
+        platform: ${{ fromJSON(inputs.appletv && (inputs.ios && '["iOS", "tvOS"]' || '["tvOS"]') || '["iOS"]') }}
     steps:
       - uses: actions/checkout@v7
       - run: command -v xcodegen >/dev/null || brew install xcodegen

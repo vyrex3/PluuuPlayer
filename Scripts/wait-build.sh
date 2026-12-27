@@ -2,7 +2,12 @@
 # Wartet unter Windows (Git Bash) auf einen Cloud-Build und lädt IPA, Screenshots oder Fehlerprotokoll nach Builds/<Run-ID>.
 # Aufruf: bash Scripts/wait-build.sh <Run-ID>
 GH="/c/Program Files/GitHub CLI/gh.exe"; R=vyrex3x/JellyPlayer; ID=$1; D="Builds/$ID"
-"$GH" run watch "$ID" --repo $R --exit-status --interval 15 > /dev/null 2>&1
+# Bricht die Verbindung kurz ab, endet `watch` zu früh. Deshalb zählt erst ein bestätigtes "completed".
+for _ in $(seq 60); do
+  "$GH" run watch "$ID" --repo $R --interval 15 > /dev/null 2>&1
+  [ "$("$GH" run view "$ID" --repo $R --json status --jq .status 2>/dev/null)" = completed ] && break
+  sleep 15
+done
 "$GH" run view "$ID" --repo $R --json conclusion,jobs --jq '.conclusion, (.jobs[]|"\(.name): \(.conclusion)")'
 mkdir -p "$D"; "$GH" run download "$ID" --repo $R -D "$D" 2>&1 | tail -2; find "$D" -type f
 L=$(find "$D" -name build.log | head -1)

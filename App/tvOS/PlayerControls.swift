@@ -108,7 +108,7 @@ struct PlayerControls: View {
             TimeBar(playback: playback, clock: engine.clock, bar: look.bar)
             if showsBar {
                 HStack(spacing: 32) {
-                    button("30 Sekunden zurück", "gobackward.30") { playback.skip(-30) }
+                    button("\(look.skipSeconds) Sekunden zurück", "gobackward.\(look.skipSeconds)") { skip(-Double(look.skipSeconds)) }
                         .focused($focus, equals: .back)
                     button(
                         engine.state == .playing ? "Pause" : "Abspielen",
@@ -117,7 +117,7 @@ struct PlayerControls: View {
                         engine.togglePlayPause()
                     }
                     .focused($focus, equals: .playPause)
-                    button("30 Sekunden vor", "goforward.30") { playback.skip(30) }
+                    button("\(look.skipSeconds) Sekunden vor", "goforward.\(look.skipSeconds)") { skip(Double(look.skipSeconds)) }
                         .focused($focus, equals: .forward)
                     Spacer()
                     button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }

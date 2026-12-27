@@ -13,6 +13,9 @@ esac
 # Ansicht:Stil. Auf dem iPhone jeder Stil, auf den anderen Geräten eine Auswahl.
 styles=(cartoon anime manga modern glass retro cyber space cinema spooky candy sketch)
 few=(home:space series:candy sources:cartoon)
+# Auf dem Apple TV zusätzlich helle und dunkle Listen: Dort hebt das System die gewählte Zeile selbst hervor.
+tv=(home:cartoon home:space libraries:glass detail:cinema series:candy search:cartoon sources:cartoon sources:cyber
+  settings:cartoon settings:cyber design:cartoon player:space trackers:space login:cartoon)
 all=()
 for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
 all+=(sources:cartoon sources:glass sources:cyber player:candy player:space design:cartoon trackers:cartoon login:cartoon)
@@ -44,6 +47,7 @@ for device in "${devices[@]}"; do
   limit 120 xcrun simctl install "$udid" "$app"
   shots=("${few[@]}")
   [ "$name" = iPhone ] && shots=("${all[@]}")
+  [ "$name" = AppleTV ] && shots=("${tv[@]}")
   for shot in "${shots[@]}"; do
     screen=${shot%%:*} style=${shot#*:}
     limit 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -demo "$screen" -style "$style" >/dev/null \

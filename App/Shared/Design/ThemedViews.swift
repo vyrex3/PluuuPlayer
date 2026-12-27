@@ -431,8 +431,35 @@ private struct ThemedButtonBody: View {
 /// Drückt sich beim Antippen leicht ein. Für Kacheln, die ihren Rahmen selbst mitbringen.
 struct SquishButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
+        SquishButtonBody(configuration: configuration)
+    }
+}
+
+private struct SquishButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+
+    #if os(tvOS)
+    @Environment(\.theme) private var theme
+    @Environment(\.isFocused) private var isFocused
+    #endif
+
+    var body: some View {
         configuration.label
+            #if os(tvOS)
+            // Ohne Rahmen sähe man mit der Fernbedienung nicht, was gerade ausgewählt ist.
+            .overlay {
+                if isFocused {
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(theme.palette.highlight.color, lineWidth: 5)
+                        .shadow(color: .black.opacity(0.6), radius: 4)
+                        .padding(-8)
+                }
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : isFocused ? 1.03 : 1)
+            .animation(.spring(duration: 0.2), value: isFocused)
+            #else
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            #endif
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }
 }
