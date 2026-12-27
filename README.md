@@ -9,10 +9,11 @@ Name und Kennung stehen in `project.yml`.
 | --- | --- |
 | `JellyfinKit/` | Verbindung zum Server: Anmeldung, Mediathek, Wiedergabeplan, Fortschritt. Mit Tests |
 | `App/Shared/` | App-Logik, Ansichten, Player, Untertitel, Einstellungen |
-| `App/Shared/Design/` | Themes, Comic-Stil und die Seite „Aussehen“ |
+| `App/Shared/Library/` | Kategorien (Filme, Serien, Anime, Live-TV), Titelliste für die Suche, gemerkte Listen |
+| `App/Shared/Design/` | Themes, Muster, bewegte Hintergründe (`BackdropMotion.swift`) und die Seite „Aussehen“ |
 | `Icon.xcassets/`, `Art.xcassets/` | App-Icon und Maskottchen |
 | `IconTV.xcassets/` | Symbol in drei Ebenen und Banner für Apple TV, gezeichnet von `Scripts/appletv-icon.py` |
-| `App/iOS/` | Player-Bedienung per Touch (iPhone und iPad) |
+| `App/iOS/` | Player-Bedienung per Touch und Downloads (iPhone und iPad) |
 | `App/tvOS/` | Player-Bedienung mit der Siri Remote |
 | `Scripts/screenshots.sh` | Fotografiert alle Ansichten im Simulator mit Beispielinhalten |
 
@@ -56,7 +57,16 @@ Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver z
 - ASS-Untertitel: Farben, Schnitt und Lage oben/Mitte/unten, aber keine freie Positionierung und keine Animationen
 - Untertitel fehlen im Bild-in-Bild-Fenster
 - Online-Quellen ohne Unterstützung für Teilabrufe lassen sich nur in der umgewandelten Fassung des Servers spulen
-- Kein Musik-, Live-TV- oder Offline-Modus
+- Kein Musikmodus, keine Aufnahmen beim Live-TV
+- Downloads gibt es nur auf iPhone und iPad, nicht auf Apple TV
+
+## Kategorien, Live-TV und Downloads
+
+- **Anime** erkennt die App am Genre oder Schlagwort „Anime“, an Kennungen von AniList, AniDB oder MyAnimeList und an Mediatheken
+  mit „Anime“ im Namen. Unter Filme und Serien tauchen diese Titel nicht noch einmal auf, solange der Server Genre oder Schlagwort liefert.
+- **Live-TV** braucht einen eingerichteten Tuner oder eine Senderliste in Jellyfin. Zurückspulen geht bis zu zehn Minuten.
+- **Downloads** laden die Originaldatei und laufen im Hintergrund weiter. Quellen, die es nur als Stream (HLS) gibt, lassen sich
+  nicht laden. Ohne Verbindung merkt sich die App die Stelle und meldet sie dem Server später.
 
 ## Tracker
 
