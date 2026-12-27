@@ -14,59 +14,12 @@ struct TrackPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Ton") {
-                    ForEach(engine.audioTracks) { track in
-                        row(track.audioTitle, isSelected: track.id == engine.activeAudioTrackIndex) {
-                            engine.selectAudioTrack(index: track.id)
-                        }
-                    }
-                }
-                Section {
-                    Toggle("Lossless", isOn: audioSetting(\.isLossless))
-                    Toggle("Höhenkanäle (TrueHD Atmos, DTS:X)", isOn: audioSetting(\.rendersHeightChannels))
-                } header: {
-                    Text("Tonqualität")
-                } footer: {
-                    Text(losslessStatus)
-                }
-                .disabled(isTranscoding)
-                Section("Untertitel") {
-                    row("Aus", isSelected: !engine.isSubtitleActive) { engine.clearSubtitle() }
-                    ForEach(engine.subtitleTracks) { track in
-                        row(
-                            track.subtitleTitle,
-                            isSelected: engine.isSubtitleActive && track.id == engine.activeSubtitleTrackIndex
-                        ) {
-                            engine.selectSubtitleTrack(index: track.id)
-                        }
-                    }
-                }
-                Section {
-                    ForEach(Upscaling.allCases) { option in
-                        row(option.title, isSelected: option == playback.upscaling) {
-                            Task { await playback.setUpscaling(option) }
-                        }
-                    }
-                } header: {
-                    Text("Hochskalierung")
-                } footer: {
-                    Text(upscalingStatus)
-                }
-                Section("Tempo") {
-                    ForEach(Self.speeds.filter { $0 <= engine.maxSupportedRate }, id: \.self) { speed in
-                        row(
-                            "\(speed.formatted(.number.precision(.fractionLength(0 ... 2))))×",
-                            isSelected: speed == engine.playbackRate
-                        ) {
-                            engine.setRate(speed)
-                        }
-                    }
-                }
-                Section("Wiedergabe") {
-                    LabeledContent("Bild", value: engine.videoFormat.title)
-                    LabeledContent("Ton", value: engine.activeAudioDecoder ?? "–")
-                    LabeledContent("Quelle", value: isTranscoding ? "Transcodiert" : "Original")
-                }
+                audioTracks
+                audioQuality
+                subtitleTracks
+                upscaling
+                speed
+                details
             }
             .navigationTitle("Wiedergabe")
             .toolbar {
@@ -74,6 +27,88 @@ struct TrackPicker: View {
             }
         }
     }
+
+    // MARK: - Abschnitte
+
+    private var audioTracks: some View {
+        Section("Ton") {
+            ForEach(engine.audioTracks) { track in
+                row(track.audioTitle, isSelected: track.id == engine.activeAudioTrackIndex) {
+                    engine.selectAudioTrack(index: track.id)
+                }
+            }
+        }
+    }
+
+    private var audioQuality: some View {
+        Section {
+            Toggle("Lossless", isOn: audioSetting(\.isLossless))
+            Toggle("Höhenkanäle (TrueHD Atmos, DTS:X)", isOn: audioSetting(\.rendersHeightChannels))
+        } header: {
+            Text("Tonqualität")
+        } footer: {
+            Text(losslessStatus)
+        }
+        .disabled(isTranscoding)
+    }
+
+    private var subtitleTracks: some View {
+        Section("Untertitel") {
+            row("Aus", isSelected: !engine.isSubtitleActive) { engine.clearSubtitle() }
+            ForEach(engine.subtitleTracks) { track in
+                row(track.subtitleTitle, isSelected: isActiveSubtitle(track)) {
+                    engine.selectSubtitleTrack(index: track.id)
+                }
+            }
+        }
+    }
+
+    private func isActiveSubtitle(_ track: TrackInfo) -> Bool {
+        engine.isSubtitleActive && track.id == engine.activeSubtitleTrackIndex
+    }
+
+    private var upscaling: some View {
+        Section {
+            ForEach(Upscaling.allCases) { option in
+                row(option.title, isSelected: option == playback.upscaling) {
+                    Task { await playback.setUpscaling(option) }
+                }
+            }
+        } header: {
+            Text("Hochskalierung")
+        } footer: {
+            Text(upscalingStatus)
+        }
+    }
+
+    private var speed: some View {
+        Section("Tempo") {
+            ForEach(availableSpeeds, id: \.self) { speed in
+                row(Self.speedTitle(speed), isSelected: speed == engine.playbackRate) {
+                    engine.setRate(speed)
+                }
+            }
+        }
+    }
+
+    private var availableSpeeds: [Float] {
+        Self.speeds.filter { $0 <= engine.maxSupportedRate }
+    }
+
+    private static func speedTitle(_ speed: Float) -> String {
+        let number = Double(speed).formatted(.number.precision(.fractionLength(0 ... 2)))
+        return number + "×"
+    }
+
+    private var details: some View {
+        Section("Wiedergabe") {
+            LabeledContent("Bild", value: engine.videoFormat.title)
+            LabeledContent("Ton", value: engine.activeAudioDecoder ?? "–")
+            LabeledContent("Quelle", value: isTranscoding ? "Transcodiert" : "Original")
+        }
+    }
+
+    // MARK: - Bausteine
 
     private func row(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
