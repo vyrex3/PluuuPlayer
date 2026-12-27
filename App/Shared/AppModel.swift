@@ -35,6 +35,11 @@ final class AppModel {
     private(set) var libraryVersion = 0
     var playRequest: PlayRequest?
     var sourceRequest: SourceRequest?
+    /// Geöffneter Bereich und, auf dem iPhone, die Kategorie in der Mediathek. nil zeigt die Ordner des Servers.
+    var area = AppArea.home
+    var hubCategory: Category? = .movies
+    @ObservationIgnored private var categories: [Category: CategoryModel] = [:]
+    @ObservationIgnored private var live: LiveModel?
     /// Startet erst, wenn das Auswahlfenster ganz zu ist. Zwei Fenster zugleich kann iOS nicht wechseln.
     private var chosenRequest: PlayRequest?
     private var isPreparing = false
@@ -63,6 +68,8 @@ final class AppModel {
         if let screen = Demo.screen {
             client = screen == .login ? nil : Demo.startServer(info: clientInfo)
             serverName = "Wohnzimmer"
+            area = screen.area
+            hubCategory = screen.category
             if screen == .controls || screen == .menu { playback?.showDemo(Demo.movie) }
             if let style = Demo.style {
                 design.theme = .standard(for: style)
@@ -72,8 +79,41 @@ final class AppModel {
         #endif
     }
 
+    // MARK: - Kategorien
+
+    func model(for category: Category, client: JellyfinClient) -> CategoryModel {
+        if let known = categories[category] { return known }
+        let model = CategoryModel(category: category, client: client)
+        categories[category] = model
+        return model
+    }
+
+    func live(for client: JellyfinClient) -> LiveModel {
+        if let live { return live }
+        let model = LiveModel(client: client)
+        live = model
+        return model
+    }
+
+    /// Öffnet eine Kategorie: auf dem iPhone in der Mediathek, auf großen Bildschirmen als eigenen Bereich.
+    func open(_ category: Category) {
+        hubCategory = category
+        area = hasCategoryTabs ? .category(category) : .libraries
+    }
+
+    var hasCategoryTabs = false
+
+    private func forgetLibrary() {
+        categories = [:]
+        live = nil
+        area = .home
+    }
+
+    // MARK: - Anmeldung
+
     func signedIn(_ client: JellyfinClient, serverName: String) {
         guard let credentials = client.credentials else { return }
+        forgetLibrary()
         SessionStore.save(SavedSession(baseURL: client.baseURL, serverName: serverName, credentials: credentials))
         self.serverName = serverName
         self.client = client
@@ -82,6 +122,8 @@ final class AppModel {
     func signOut() {
         let oldClient = client
         SessionStore.delete()
+        DiskCache.clear()
+        forgetLibrary()
         client = nil
         serverName = ""
         Task { try? await oldClient?.signOut() }

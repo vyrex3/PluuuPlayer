@@ -6,35 +6,17 @@ struct HomeView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
-    @State private var rows: [Row]?
+    @State private var rows: [Shelf]?
     @State private var isComplete = false
     @State private var failure: String?
-
-    private struct Row: Identifiable, Sendable {
-        enum Kind: Sendable { case resume, nextUp, latest(String), library(String) }
-
-        let id: String
-        let kind: Kind
-        let items: [JellyfinItem]
-        var shape = JellyfinClient.ImageShape.poster
-    }
-
-    private func title(_ kind: Row.Kind) -> String {
-        let words = theme.style.spec.words
-        return switch kind {
-        case .resume: words.resume
-        case .nextUp: words.nextUp
-        case .latest(let name): words.latest.replacingOccurrences(of: "%@", with: name)
-        case .library(let name): name
-        }
-    }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
-                ForEach(rows ?? []) { row in
-                    ItemRow(client: client, title: title(row.kind), items: row.items, shape: row.shape)
-                }
+                #if os(iOS)
+                CategoryTiles()
+                #endif
+                ForEach(rows ?? []) { ShelfRow(client: client, shelf: $0) }
                 if rows != nil, !isComplete {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
@@ -57,15 +39,22 @@ struct HomeView: View {
         #endif
     }
 
+    private var cacheKey: String { client.cacheKey("start") }
+
     private func load() async {
         failure = nil
+        // Die Seite vom letzten Mal steht sofort da. Im Hintergrund holt die App den neuen Stand.
+        if rows == nil, let saved: [Shelf] = await DiskCache.load(cacheKey), rows == nil {
+            rows = saved
+            isComplete = true
+        }
         do {
             async let resume = client.resumeItems()
             async let nextUp = client.nextUp()
             let libraries = try await client.libraries().filter(\.isVideoLibrary)
             let top = [
-                Row(id: "resume", kind: .resume, items: try await resume, shape: .landscape),
-                Row(id: "nextUp", kind: .nextUp, items: try await nextUp, shape: .landscape),
+                Shelf(id: "resume", kind: .resume, items: try await resume, isWide: true),
+                Shelf(id: "nextUp", kind: .nextUp, items: try await nextUp, isWide: true),
             ].filter { !$0.items.isEmpty }
 
             // Beim ersten Öffnen erscheint jede Reihe, sobald sie da ist. Beim Auffrischen bleibt die alte
@@ -73,8 +62,8 @@ struct HomeView: View {
             let isFirstLoad = rows == nil
             if isFirstLoad { rows = top }
 
-            var loaded: [Int: Row] = [:]
-            await withTaskGroup(of: (Int, Row).self) { group in
+            var loaded: [Int: Shelf] = [:]
+            await withTaskGroup(of: (Int, Shelf).self) { group in
                 for (index, library) in libraries.enumerated() {
                     group.addTask { [client] in (index, await Self.row(for: library, client: client)) }
                 }
@@ -84,20 +73,22 @@ struct HomeView: View {
                 }
             }
             try Task.checkCancellation()
-            rows = top + loaded.sorted { $0.key < $1.key }.map(\.value)
+            let complete = top + loaded.sorted { $0.key < $1.key }.map(\.value)
+            rows = complete
             isComplete = true
+            DiskCache.save(complete, cacheKey)
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
     }
 
     /// Mediatheken aus Plugins kennen oft kein „Neu hinzugefügt". Dann zeigt die Reihe ihre ersten Titel.
-    private nonisolated static func row(for library: JellyfinItem, client: JellyfinClient) async -> Row {
+    private nonisolated static func row(for library: JellyfinItem, client: JellyfinClient) async -> Shelf {
         if let latest = try? await client.latest(in: library.id), !latest.isEmpty {
-            return Row(id: library.id, kind: .latest(library.title), items: latest)
+            return Shelf(id: library.id, kind: .latest(library.title), items: latest)
         }
         let titles = (try? await client.titles(in: library, limit: 20))?.items ?? []
-        return Row(id: library.id, kind: .library(library.title), items: titles)
+        return Shelf(id: library.id, kind: .library(library.title), items: titles)
     }
 }
 

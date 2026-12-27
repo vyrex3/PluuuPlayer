@@ -1,5 +1,6 @@
 import JellyfinKit
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -42,7 +43,8 @@ extension RootView {
         case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
         case .trackers: NavigationStack { TrackersView() }
         case .controls, .menu: demoPlayer
-        default: MainView(client: client, selection: Demo.screen?.area ?? .home)
+        case .motion: Color.clear.themedPage()
+        default: MainView(client: client)
         }
         #else
         MainView(client: client)
@@ -82,26 +84,55 @@ private extension View {
 }
 
 enum AppArea: Hashable {
-    case home, libraries, search, settings
+    case home, category(Category), libraries, downloads, search, settings
 }
 
-/// Auf dem iPad erscheinen die Bereiche wahlweise als Seitenleiste, auf dem iPhone als Leiste unten.
+/// Auf dem iPhone fünf Bereiche unten. Auf iPad und Apple TV ist Platz für jede Kategorie als eigenen Bereich.
 struct MainView: View {
     let client: JellyfinClient
-    @State var selection = AppArea.home
 
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var widthClass
 
     private var symbols: TabSymbols { theme.style.spec.tabs }
 
+    private var isWide: Bool {
+        #if os(tvOS)
+        true
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad && widthClass == .regular
+        #endif
+    }
+
     var body: some View {
-        TabView(selection: $selection) {
+        @Bindable var app = app
+        TabView(selection: $app.area) {
             Tab("Start", systemImage: symbols.home, value: AppArea.home) {
                 page { HomeView(client: client).areaTitle("Start") }
             }
-            Tab("Mediathek", systemImage: symbols.libraries, value: AppArea.libraries) {
-                page { LibrariesView(client: client).areaTitle("Mediathek") }
+            if isWide {
+                ForEach(Category.allCases) { category in
+                    Tab(category.title, systemImage: category.symbol, value: AppArea.category(category)) {
+                        page { CategoryPage(client: client, category: category).areaTitle(category.title) }
+                    }
+                }
             }
+            Tab(isWide ? "Ordner" : "Mediathek", systemImage: symbols.libraries, value: AppArea.libraries) {
+                page {
+                    if isWide {
+                        LibrariesView(client: client).areaTitle("Ordner")
+                    } else {
+                        LibraryHub(client: client).smallTitle("Mediathek")
+                    }
+                }
+            }
+            #if os(iOS)
+            Tab("Downloads", systemImage: "arrow.down.circle.fill", value: AppArea.downloads) {
+                page { DownloadsView(client: client).navigationTitle("Downloads") }
+            }
+            .badge(app.downloads.activeCount)
+            #endif
             Tab("Suche", systemImage: symbols.search, value: AppArea.search) {
                 page { SearchView(client: client) }
             }
@@ -112,18 +143,35 @@ struct MainView: View {
         #if os(iOS)
         .tabViewStyle(.sidebarAdaptable)
         #endif
+        .onChange(of: isWide, initial: true) { _, isWide in
+            app.hasCategoryTabs = isWide
+            // Wird das Fenster auf dem iPad schmal, gibt es die einzelnen Kategorien unten nicht mehr.
+            if !isWide, case .category(let category) = app.area { app.open(category) }
+        }
     }
 
     private func page(@ViewBuilder content: () -> some View) -> some View {
         NavigationStack {
             content().navigationDestination(for: JellyfinItem.self) { item in
-                if item.kind == .collection {
-                    ItemGrid(client: client, parent: item).navigationTitle(item.title)
-                } else {
-                    ItemDetailView(client: client, item: item)
+                switch item.kind {
+                case .collection: ItemGrid(client: client, parent: item).navigationTitle(item.title)
+                case .channel: ChannelView(client: client, channel: item)
+                default: ItemDetailView(client: client, item: item)
                 }
             }
             .navigationDestination(for: JellyfinPerson.self) { PersonView(client: client, person: $0) }
+            .navigationDestination(for: GenreLink.self) { GenreView(client: client, genre: $0.name) }
         }
+    }
+}
+
+private extension View {
+    /// Kleiner Titel, damit darunter mehr Platz bleibt.
+    func smallTitle(_ title: String) -> some View {
+        #if os(iOS)
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        #else
+        navigationTitle(title)
+        #endif
     }
 }
