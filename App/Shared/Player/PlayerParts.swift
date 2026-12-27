@@ -228,12 +228,12 @@ struct LiveBar: View {
         HStack(spacing: 14) {
             Button(action: backToLive) {
                 HStack(spacing: 7) {
-                    Circle().fill(isBehind ? .white.opacity(0.6) : .white).frame(width: 8, height: 8)
+                    Circle().fill(Color.white.opacity(isBehind ? 0.6 : 1)).frame(width: 8, height: 8)
                     Text(isBehind ? "Zurück zu Live" : "LIVE").font(.system(.footnote, weight: .black))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(isBehind ? Color.white.opacity(0.25) : .red, in: Capsule())
+                .background(isBehind ? Color.white.opacity(0.25) : Color.red, in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(SquishButtonStyle())

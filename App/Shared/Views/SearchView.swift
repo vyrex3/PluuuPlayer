@@ -201,7 +201,8 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
             hits = SearchRanking.ranked(page.items + known, for: query)
             people = (try? await foundPeople) ?? []
-            correction = hits.isEmpty ? await app.titles.correction(for: query) : nil
+            correction = nil
+            if hits.isEmpty { correction = await app.titles.correction(for: query) }
             guard !Task.isCancelled else { return }
             finishedQuery = query
         } catch {

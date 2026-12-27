@@ -110,7 +110,8 @@ final class PlaybackController: ObservableObject {
         liveRetries = 0
         let local = version == nil ? offline?.plan(for: item) : nil
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
-        upscaling = local == nil ? await preferredUpscaling(for: item, client: client, settings: settings) : settings.upscaling
+        upscaling = settings.upscaling
+        if local == nil { upscaling = await preferredUpscaling(for: item, client: client, settings: settings) }
         guard !Task.isCancelled else { return }
         let resume = (local == nil ? nil : offline?.position(of: item)) ?? item.resumeSeconds
         await open(
@@ -151,7 +152,8 @@ final class PlaybackController: ObservableObject {
             let plan = if let local { local } else {
                 try await client.playbackPlan(itemId: item.id, mediaSourceId: version, like: previous, selection: selection)
             }
-            let support = plan.source.isLive ? [:] : await StreamProbe.support(for: plan.candidates)
+            var support: [StreamCandidate: RangeSupport] = [:]
+            if !plan.source.isLive { support = await StreamProbe.support(for: plan.candidates) }
             guard current == generation, !Task.isCancelled else { return }
             self.plan = plan
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))

@@ -42,7 +42,7 @@ final class AppModel {
     var area = AppArea.home
     var hubCategory: Category? = .movies
     @ObservationIgnored private var categories: [Category: CategoryModel] = [:]
-    @ObservationIgnored private var live: LiveModel?
+    @ObservationIgnored private var liveModel: LiveModel?
     /// Startet erst, wenn das Auswahlfenster ganz zu ist. Zwei Fenster zugleich kann iOS nicht wechseln.
     private var chosenRequest: PlayRequest?
     private var isPreparing = false
@@ -101,9 +101,9 @@ final class AppModel {
     }
 
     func live(for client: JellyfinClient) -> LiveModel {
-        if let live { return live }
+        if let liveModel { return liveModel }
         let model = LiveModel(client: client)
-        live = model
+        liveModel = model
         return model
     }
 
@@ -117,7 +117,7 @@ final class AppModel {
 
     private func forgetLibrary() {
         categories = [:]
-        live = nil
+        liveModel = nil
         titles.close()
         area = .home
     }
