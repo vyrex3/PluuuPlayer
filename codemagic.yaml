@@ -1,0 +1,46 @@
+# Zweiter Weg zum Bauen, falls bei GitHub kein Mac frei ist. Kostenlos sind 250 Minuten im Monat.
+# Startet nur von Hand oder mit einem Tag wie "bau-1", damit nicht jede Änderung Minuten verbraucht.
+workflows:
+  iphone:
+    name: iPhone-IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: 27.2
+      vars:
+        # Öffentliche App-Kennungen, keine Geheimnisse. Sie stecken in jeder IPA.
+        TRAKT_CLIENT_ID: "XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs"
+        SIMKL_CLIENT_ID: "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7"
+        ANILIST_CLIENT_ID: "61885"
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'bau-*'
+          include: true
+    scripts:
+      - name: Xcode-Projekt erzeugen
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Bauen (unsigniert)
+        script: |
+          xcodebuild build -project PluuuPlayer.xcodeproj -scheme PluuuPlayer-iOS -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build \
+            -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
+            TRAKT_CLIENT_ID="$TRAKT_CLIENT_ID" SIMKL_CLIENT_ID="$SIMKL_CLIENT_ID" ANILIST_CLIENT_ID="$ANILIST_CLIENT_ID" \
+            > build.log 2>&1 || {
+              grep -E "error:" build.log | sed "s#$PWD/##g" | sort -u | tee fehler.txt | head -60
+              tail -15 build.log
+              exit 1
+            }
+          tail -3 build.log
+      - name: IPA packen
+        script: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PluuuPlayer.app Payload/
+          zip -qry PluuuPlayer-iPhone.ipa Payload
+    artifacts:
+      - PluuuPlayer-iPhone.ipa
+      - fehler.txt
+      - build.log
