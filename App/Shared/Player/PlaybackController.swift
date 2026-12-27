@@ -18,23 +18,32 @@ final class PlaybackController: ObservableObject {
 
     @Published private(set) var item: JellyfinItem?
     @Published private(set) var plan: PlaybackPlan?
+    /// Der Weg, über den der Film gerade läuft.
+    @Published private(set) var active: StreamCandidate?
+    @Published private(set) var selection = TranscodeSelection()
     @Published private(set) var failure: String?
+    /// Kurzer Hinweis über dem Bild, zum Beispiel wenn Spulen nicht geht.
+    @Published private(set) var notice: String?
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
     @Published private(set) var audioOutput = AudioOutput()
-    /// Die Engine verrät ihr Tempo nicht. Sie setzt es bei jedem neuen Titel auf 1 zurück, `start` auch hier.
+    /// Die Engine verrät ihr Tempo nicht. Sie setzt es bei jedem neuen Titel auf 1 zurück, `open` auch hier.
     @Published private(set) var speed: Float = 1
     #if os(iOS)
     @Published private(set) var isPictureInPicturePossible = false
     private let pictureInPicture: PictureInPictureSession
     #endif
 
+    private var settings = PlayerSettings.Values()
     private var client: JellyfinClient?
     /// Zählt jeden Start und Stopp mit. So erkennt ein laufender Start, dass er überholt ist.
     private var generation = 0
     private var hasReportedStart = false
     private var progressTask: Task<Void, Never>?
-    private var stateSubscription: AnyCancellable?
+    private var subscriptions: Set<AnyCancellable> = []
+    private var noticeTask: Task<Void, Never>?
+    /// Beim Durchprobieren der Quellen sind einzelne Fehler normal und werden nicht gezeigt.
+    private var isOpening = false
 
     init() throws {
         let engine = try AetherEngine()
@@ -53,7 +62,14 @@ final class PlaybackController: ObservableObject {
         pictureInPicture.onRestoreUserInterface = { done in done(true) }
         pictureInPicture.$isPossible.assign(to: &$isPictureInPicturePossible)
         #endif
-        stateSubscription = engine.$state.dropFirst().sink { [weak self] state in self?.stateChanged(state) }
+        engine.$state.dropFirst()
+            .sink { [weak self] state in self?.stateChanged(state) }
+            .store(in: &subscriptions)
+        engine.seekEvents
+            .sink { [weak self] event in
+                if case .rejected(.sourceNotSeekable) = event.outcome { self?.showSeekNotice() }
+            }
+            .store(in: &subscriptions)
     }
 
     // MARK: - Starten und stoppen
@@ -61,33 +77,73 @@ final class PlaybackController: ObservableObject {
     func start(
         _ item: JellyfinItem, client: JellyfinClient, settings: PlayerSettings.Values, fromBeginning: Bool
     ) async {
-        generation += 1
-        let current = generation
         finishReporting()
         self.client = client
         self.item = item
+        self.settings = settings
+        audioOutput = settings.audioOutput
+        upscaling = await preferredUpscaling(for: item, client: client, settings: settings)
+        guard !Task.isCancelled else { return }
+        await open(version: nil, selection: TranscodeSelection(), at: fromBeginning ? 0 : item.resumeSeconds)
+    }
+
+    /// Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.
+    func selectVersion(_ id: String?) async {
+        guard id != plan?.source.id else { return }
+        await open(version: id, selection: TranscodeSelection(), at: engine.clock.currentTime)
+    }
+
+    /// Wechselt Tonspur oder Untertitel, wenn der Server den Film umwandelt.
+    func select(_ newValue: TranscodeSelection) async {
+        guard newValue != selection else { return }
+        await open(version: plan?.source.id, selection: newValue, at: engine.clock.currentTime)
+    }
+
+    /// Öffnet den Film und probiert dabei alle Wege der Reihe nach, bis einer läuft.
+    private func open(version: String?, selection: TranscodeSelection, at position: Double) async {
+        guard let item, let client else { return }
+        generation += 1
+        let current = generation
+        finishReporting()
+        self.selection = selection
         failure = nil
+        notice = nil
         isFinished = false
         speed = 1
+        isOpening = true
+        defer { if current == generation { isOpening = false } }
 
         do {
-            let plan = try await client.playbackPlan(itemId: item.id)
-            let upscaling = await preferredUpscaling(for: item, client: client, settings: settings)
+            let plan = try await client.playbackPlan(itemId: item.id, mediaSourceId: version, selection: selection)
+            let support = await StreamProbe.support(for: plan.candidates)
             guard current == generation, !Task.isCancelled else { return }
             self.plan = plan
-            self.upscaling = upscaling
-            audioOutput = settings.audioOutput
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))
 
-            let resume = fromBeginning ? 0 : item.resumeSeconds
-            try await engine.load(
-                url: plan.url,
-                startPosition: resume > 5 ? resume : nil,
-                options: loadOptions(for: plan, client: client, settings: settings, upscaling: upscaling)
-            )
-            guard current == generation else { return }
-            UIApplication.shared.isIdleTimerDisabled = true
-            startReporting(plan, client: client)
+            var candidates = plan.ordered(by: support)
+            // Eine Auswahl für den Server gilt nur in dessen umgewandelter Fassung.
+            if selection != TranscodeSelection(), candidates.contains(where: { $0.method == .transcode }) {
+                candidates.removeAll { $0.method != .transcode }
+            }
+            var lastError: Error = JellyfinError.notPlayable(nil)
+            for candidate in candidates {
+                do {
+                    try await engine.load(
+                        url: candidate.url,
+                        startPosition: position > 5 ? position : nil,
+                        options: loadOptions(for: plan, candidate: candidate)
+                    )
+                    guard current == generation else { return }
+                    active = candidate
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    startReporting(plan, method: candidate.method, client: client)
+                    return
+                } catch {
+                    guard current == generation, !error.isCancellation else { return }
+                    lastError = error
+                }
+            }
+            failure = lastError.localizedDescription
         } catch {
             guard current == generation, !error.isCancellation else { return }
             failure = error.localizedDescription
@@ -101,7 +157,9 @@ final class PlaybackController: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         item = nil
         plan = nil
+        active = nil
         failure = nil
+        notice = nil
         isFinished = false
     }
 
@@ -112,16 +170,35 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Steuerung
 
+    /// Länge des Films. Kennt die Engine sie nicht, gilt die Angabe des Servers.
+    var duration: Double {
+        if engine.duration > 0 { return engine.duration }
+        return plan?.source.runTimeTicks.map(Ticks.seconds) ?? item?.runtimeSeconds ?? 0
+    }
+
     func skip(_ seconds: Double) {
-        let end = engine.duration > 0 ? engine.duration : .greatestFiniteMagnitude
         // Schnelle Sprünge hintereinander sollen sich addieren, auch wenn der letzte noch läuft.
-        let origin = engine.isSeeking ? (pendingSkipTarget ?? engine.clock.currentTime) : engine.clock.currentTime
-        let target = min(max(origin + seconds, 0), end)
-        pendingSkipTarget = target
+        let now = engine.clock.currentTime
+        seek(to: (engine.isSeeking ? pendingSeek ?? now : now) + seconds)
+    }
+
+    func seek(to seconds: Double) {
+        let end = duration > 0 ? duration : .greatestFiniteMagnitude
+        let target = min(max(seconds, 0), end)
+        pendingSeek = target
         Task { await engine.seek(to: target) }
     }
 
-    private var pendingSkipTarget: Double?
+    private var pendingSeek: Double?
+
+    private func showSeekNotice() {
+        notice = "Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version."
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { self?.notice = nil }
+        }
+    }
 
     func setSpeed(_ newValue: Float) {
         speed = min(newValue, engine.maxSupportedRate)
@@ -153,11 +230,41 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    // MARK: - Was gerade läuft
+
+    var isTranscoding: Bool { active?.method == .transcode }
+
+    private var activeAudioTrack: TrackInfo? {
+        engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex } ?? engine.audioTracks.first
+    }
+
     /// Ob gerade verlustfreier Ton ausgegeben wird. nil, solange kein Ton läuft.
     var losslessState: LosslessAudio.State? {
-        guard let pipeline = engine.activeAudioDecoder,
-              let track = engine.audioTracks.first(where: { $0.id == engine.activeAudioTrackIndex }) else { return nil }
+        guard let pipeline = engine.activeAudioDecoder, let track = activeAudioTrack else { return nil }
         return LosslessAudio.state(codec: track.codec, profile: track.profile, pipeline: pipeline)
+    }
+
+    var audioFormat: AudioFormat? {
+        guard let track = activeAudioTrack else { return nil }
+        return AudioFormat(
+            codec: track.codec, profile: track.profile,
+            isAtmos: track.isAtmos || track.trueHDAtmos == .atmos, isDTSX: track.isDTSX,
+            pipeline: engine.activeAudioDecoder ?? ""
+        )
+    }
+
+    /// Bildformat auf dem Display. Kann es das Format der Datei nicht zeigen, stehen beide da.
+    var videoFormatLabel: String {
+        let output = engine.videoFormat.title
+        let source = plan?.source.videoStream?.videoRangeType.map(MediaBadges.dynamicRange) ?? []
+        guard !isTranscoding, let best = source.first, !source.contains(output) else { return output }
+        return "\(best) → \(output)"
+    }
+
+    /// Kurze Angaben für den Player, zum Beispiel ["Dolby Vision", "Dolby Atmos"].
+    var formatLabels: [String] {
+        guard engine.hasFirstFrameReadyForDisplay else { return [] }
+        return [videoFormatLabel, audioFormat?.label].compactMap { $0 }
     }
 
     #if os(iOS)
@@ -168,23 +275,22 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Optionen für die Engine
 
-    private func loadOptions(
-        for plan: PlaybackPlan, client: JellyfinClient, settings: PlayerSettings.Values, upscaling: Upscaling
-    ) -> LoadOptions {
+    private func loadOptions(for plan: PlaybackPlan, candidate: StreamCandidate) -> LoadOptions {
         var options = LoadOptions()
-        options.httpHeaders = ["Authorization": client.authorizationHeader]
-        options.nativeRemoteHLS = plan.method == .transcode
-        settings.audioOutput.apply(to: &options)
+        options.httpHeaders = candidate.headers
+        options.nativeRemoteHLS = candidate.method == .transcode
+        audioOutput.apply(to: &options)
         options.confirmAtmos = true
         options.preferredAudioLanguages = settings.audioLanguage.isEmpty ? [] : [settings.audioLanguage]
         options.preferredSubtitleLanguages = settings.subtitleLanguage.isEmpty ? [] : [settings.subtitleLanguage]
-        options.externalSubtitles = plan.externalSubtitles.map {
+        options.externalSubtitles = plan.externalSubtitles.map { [client] in
             ExternalSubtitleTrack(
                 url: $0.url,
                 name: $0.title,
                 language: $0.language,
                 isForced: $0.isForced,
                 isHearingImpaired: $0.isHearingImpaired,
+                httpHeaders: Self.headers(for: $0.url, client: client),
                 formatHint: $0.format
             )
         }
@@ -202,6 +308,12 @@ final class PlaybackController: ObservableObject {
         return scenes.first?.windows.first?.avDisplayManager.isDisplayCriteriaMatchingEnabled ?? true
     }
     #endif
+
+    /// Das Jellyfin-Token geht nur an den eigenen Server, nie an fremde Untertitel-Quellen.
+    private static func headers(for url: URL, client: JellyfinClient?) -> [String: String] {
+        guard let client, url.host() == client.baseURL.host(), url.port == client.baseURL.port else { return [:] }
+        return ["Authorization": client.authorizationHeader]
+    }
 
     private func preferredUpscaling(
         for item: JellyfinItem, client: JellyfinClient, settings: PlayerSettings.Values
@@ -224,16 +336,17 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Fortschritt melden
 
-    private func startReporting(_ plan: PlaybackPlan, client: JellyfinClient) {
+    private func startReporting(_ plan: PlaybackPlan, method: StreamCandidate.Method, client: JellyfinClient) {
         hasReportedStart = true
         progressTask = Task { [weak self] in
             guard let start = self?.engine.clock.currentTime else { return }
-            try? await client.reportStart(plan, seconds: start)
+            try? await client.reportStart(plan, method: method, seconds: start)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled, let self else { return }
                 try? await client.reportProgress(
-                    plan, seconds: self.engine.clock.currentTime, isPaused: self.engine.state == .paused
+                    plan, method: method, seconds: self.engine.clock.currentTime,
+                    isPaused: self.engine.state == .paused
                 )
             }
         }
@@ -243,11 +356,11 @@ final class PlaybackController: ObservableObject {
     private func finishReporting() {
         progressTask?.cancel()
         progressTask = nil
-        guard hasReportedStart, let plan, let client else { return }
+        guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
-        let position = engine.state == .ended ? engine.duration : engine.clock.currentTime
+        let position = engine.state == .ended ? duration : engine.clock.currentTime
         Task { [weak self] in
-            try? await client.reportStop(plan, seconds: position)
+            try? await client.reportStop(plan, method: method, seconds: position)
             self?.onProgressSaved?()
         }
     }
@@ -255,7 +368,7 @@ final class PlaybackController: ObservableObject {
     private func stateChanged(_ state: PlaybackState) {
         switch state {
         case .ended: isFinished = true
-        case .error(let message): failure = message
+        case .error(let message): if !isOpening { failure = message }
         default: break
         }
     }

@@ -2,13 +2,13 @@ import AetherEngine
 import AVFoundation
 import SwiftUI
 
-/// Bedienung per Touch: Tippen blendet die Leisten ein und aus.
+/// Bedienung per Touch. Einmal tippen blendet die Leisten ein und aus, doppelt tippen links oder rechts springt.
 struct PlayerControls: View {
     @ObservedObject var playback: PlaybackController
     @ObservedObject var engine: AetherEngine
+    let look: PlayerLook
     let close: () -> Void
 
-    @Environment(\.theme) private var theme
     @State private var isVisible = true
     @State private var showsTracks = false
     @State private var fillsScreen = false
@@ -17,29 +17,41 @@ struct PlayerControls: View {
 
     var body: some View {
         ZStack {
-            Color.clear
-                .contentShape(Rectangle())
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.2)) { isVisible.toggle() }
-                    lastTouch = .now
-                }
+            if isVisible { Color.black.opacity(look.dimming).ignoresSafeArea().allowsHitTesting(false) }
+            HStack(spacing: 0) {
+                tapZone(-1)
+                tapZone(1)
+            }
+            .ignoresSafeArea()
 
             if isVisible {
-                Color.black.opacity(0.45).ignoresSafeArea().allowsHitTesting(false)
-                VStack {
+                TransportButtons(
+                    look: look, isPlaying: engine.state == .playing, isBusy: isBusy,
+                    skip: { touched(); playback.skip($0) },
+                    toggle: { touched(); engine.togglePlayPause() }
+                )
+                VStack(spacing: 14) {
                     topBar
+                    if look.showsFormats {
+                        FormatLabels(labels: playback.formatLabels).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     Spacer()
-                    Scrubber(engine: engine, clock: engine.clock, touched: { lastTouch = .now })
+                    Scrubber(playback: playback, clock: engine.clock, look: look, touched: touched)
                 }
                 .padding()
-                transport
             } else if isBusy {
-                ProgressView().controlSize(.large)
+                ProgressView().controlSize(.large).tint(look.controlColor)
+            }
+
+            if let notice = playback.notice {
+                Text(notice).font(.callout.bold()).multilineTextAlignment(.center).themedPanel()
+                    .padding(40)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 60)
+                    .allowsHitTesting(false)
             }
         }
-        .tint(.white)
-        .foregroundStyle(.white)
+        .foregroundStyle(look.controlColor)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task(id: lastTouch) {
@@ -47,10 +59,29 @@ struct PlayerControls: View {
             guard !Task.isCancelled, engine.state == .playing, !showsTracks else { return }
             withAnimation(.easeInOut(duration: 0.3)) { isVisible = false }
         }
-        .sheet(isPresented: $showsTracks, onDismiss: { lastTouch = .now }) {
+        .sheet(isPresented: $showsTracks, onDismiss: touched) {
             TrackPicker(playback: playback, engine: engine).presentationDetents([.medium, .large])
         }
         .onDisappear { engine.videoGravity = .resizeAspect }
+    }
+
+    private func touched() {
+        lastTouch = .now
+    }
+
+    private func tapZone(_ direction: Double) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                playback.skip(direction * Double(look.skipSeconds))
+                withAnimation { isVisible = true }
+                touched()
+            }
+            .onTapGesture {
+                withAnimation(.easeInOut(duration: 0.2)) { isVisible.toggle() }
+                touched()
+            }
+            .accessibilityHidden(true)
     }
 
     private var isBusy: Bool {
@@ -61,13 +92,13 @@ struct PlayerControls: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 14) {
             button("Schließen", "xmark", action: close)
             VStack(alignment: .leading) {
-                Text(playback.item?.title ?? "").font(.headline).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.caption).opacity(0.7).lineLimit(1) }
+                Text(playback.item?.title ?? "").font(.headline.weight(.heavy)).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.caption.bold()).opacity(0.8).lineLimit(1) }
             }
-            Spacer()
+            Spacer(minLength: 0)
             if playback.isPictureInPicturePossible {
                 button("Bild in Bild", "pip.enter") { playback.startPictureInPicture() }
             }
@@ -78,7 +109,7 @@ struct PlayerControls: View {
                 fillsScreen.toggle()
                 engine.videoGravity = fillsScreen ? .resizeAspectFill : .resizeAspect
             }
-            button("Ton, Untertitel und Bild", "slider.horizontal.3") { showsTracks = true }
+            button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
         }
     }
 
@@ -87,75 +118,78 @@ struct PlayerControls: View {
         return [series, item.episodeLabel].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private var transport: some View {
-        HStack(spacing: 48) {
-            button("10 Sekunden zurück", "gobackward.10") { playback.skip(-10) }.font(.title)
-            ZStack {
-                if isBusy {
-                    ProgressView().controlSize(.large)
-                } else {
-                    let isPlaying = engine.state == .playing
-                    button(isPlaying ? "Pause" : "Abspielen", isPlaying ? "pause.fill" : "play.fill") {
-                        engine.togglePlayPause()
-                    }
-                    .font(.system(size: 36, weight: .black))
-                    .foregroundStyle(theme.palette.accent.text)
-                }
-            }
-            .frame(width: 84, height: 84)
-            .background { if !isBusy { playDisc } }
-            button("10 Sekunden vor", "goforward.10") { playback.skip(10) }.font(.title)
-        }
-    }
-
-    private var playDisc: some View {
-        Circle().fill(theme.palette.accent.color)
-            .overlay { Circle().stroke(theme.outline, lineWidth: theme.outlineWidth) }
-            .background { Circle().fill(theme.outline).offset(y: theme.depth) }
-    }
-
     private func button(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button {
-            lastTouch = .now
+            touched()
             action()
         } label: {
-            Image(systemName: symbol).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            Image(systemName: symbol)
+                .font(.system(size: 18 * look.buttonSize.scale, weight: .bold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(SquishButtonStyle())
         .accessibilityLabel(label)
     }
 }
 
-/// Zeitleiste. Beobachtet die Uhr der Engine selbst, damit nicht der ganze Player zehnmal
-/// pro Sekunde neu gezeichnet wird.
+/// Zeitleiste zum Ziehen. Beobachtet die Uhr der Engine selbst, damit nicht der ganze Player zehnmal pro
+/// Sekunde neu gezeichnet wird.
 private struct Scrubber: View {
-    let engine: AetherEngine
+    let playback: PlaybackController
     @ObservedObject var clock: PlaybackClock
+    let look: PlayerLook
     let touched: () -> Void
-    @Environment(\.theme) private var theme
 
+    /// Stelle unter dem Finger. Bleibt nach dem Loslassen stehen, bis der Film dort angekommen ist.
     @State private var target: Double?
+    @State private var isDragging = false
 
     var body: some View {
-        let duration = max(engine.duration, 1)
-        let time = min(target ?? clock.currentTime, duration)
-        HStack(spacing: 12) {
-            Text(time.playbackTime)
-            Slider(
-                value: Binding(get: { time }, set: { target = $0; touched() }),
-                in: 0 ... duration,
-                onEditingChanged: { isEditing in
-                    guard !isEditing, let target else { return }
-                    Task {
-                        await engine.seek(to: target)
-                        self.target = nil
-                    }
+        let duration = max(playback.duration, 1)
+        let time = min(max(target ?? clock.currentTime, 0), duration)
+        VStack(spacing: 2) {
+            if isDragging {
+                Text(time.playbackTime).font(.title.weight(.black).monospacedDigit()).themedLettering()
+            }
+            HStack(spacing: 12) {
+                Text(time.playbackTime)
+                GeometryReader { geometry in
+                    SeekTrack(fraction: time / duration, bar: look.bar, isActive: isDragging)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { drag in
+                                    isDragging = true
+                                    target = duration * min(max(drag.location.x / geometry.size.width, 0), 1)
+                                    touched()
+                                }
+                                .onEnded { _ in finish() }
+                        )
                 }
-            )
-            .tint(theme.palette.accent.color)
-            .accessibilityLabel("Position")
-            .accessibilityValue(time.playbackTime)
-            Text("-" + (duration - time).playbackTime)
+                .frame(height: 44)
+                Text("-" + (duration - time).playbackTime)
+            }
+            .font(.footnote.bold().monospacedDigit())
         }
-        .font(.caption.monospacedDigit())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(time.playbackTime) von \(duration.playbackTime)")
+        .accessibilityAdjustableAction { direction in
+            playback.skip(Double(direction == .increment ? look.skipSeconds : -look.skipSeconds))
+        }
+    }
+
+    private func finish() {
+        isDragging = false
+        touched()
+        guard let target else { return }
+        playback.seek(to: target)
+        Task {
+            // Kurz halten, damit der Knopf nicht erst an die alte Stelle zurückspringt.
+            try? await Task.sleep(for: .milliseconds(700))
+            while playback.engine.isSeeking { try? await Task.sleep(for: .milliseconds(100)) }
+            if !isDragging { self.target = nil }
+        }
     }
 }

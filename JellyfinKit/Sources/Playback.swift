@@ -9,19 +9,65 @@ public struct ExternalSubtitle: Hashable, Sendable {
     public let isHearingImpaired: Bool
 }
 
-/// Alles, was der Player zum Starten braucht.
-public struct PlaybackPlan: Sendable {
+/// Ein möglicher Weg vom Film zum Player.
+public struct StreamCandidate: Hashable, Sendable {
     public enum Method: String, Sendable {
-        case directPlay = "DirectPlay"
-        case transcode = "Transcode"
+        /// Die App öffnet eine Online-Quelle selbst, ohne Umweg über den Server.
+        case remote
+        /// Der Server schickt die Originaldatei.
+        case server
+        /// Der Server wandelt den Film um.
+        case transcode
+
+        var reportName: String { self == .transcode ? "Transcode" : "DirectPlay" }
     }
 
-    public let itemId: String
-    public let source: JellyfinMediaSource
-    public let playSessionId: String?
     public let method: Method
     public let url: URL
+    public let headers: [String: String]
+}
+
+/// Ergebnis einer kurzen Probe: Lässt sich aus der Mitte der Datei lesen? Nur dann kann man spulen.
+public enum RangeSupport: Sendable {
+    case supported, unsupported, unreachable
+}
+
+/// Alles, was der Player zum Starten braucht.
+public struct PlaybackPlan: Sendable {
+    public let itemId: String
+    public let source: JellyfinMediaSource
+    /// Alle Fassungen des Titels, etwa 4K und 1080p.
+    public let versions: [JellyfinMediaSource]
+    public let playSessionId: String?
+    public let candidates: [StreamCandidate]
     public let externalSubtitles: [ExternalSubtitle]
+
+    /// Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
+    /// spulen kann. Sonst ist die umgewandelte Fassung besser, denn darin gehen Spulen und Tonspur-Wechsel.
+    public func ordered(by support: [StreamCandidate: RangeSupport]) -> [StreamCandidate] {
+        func rank(_ candidate: StreamCandidate) -> Int {
+            if candidate.method == .transcode { return 1 }
+            switch support[candidate] ?? .unreachable {
+            case .supported: return 0
+            case .unsupported: return 2
+            case .unreachable: return 3
+            }
+        }
+        return candidates.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
+    }
+}
+
+/// Auswahl für den Server, wenn er den Film umwandelt. Dann wechselt nur er die Tonspur.
+public struct TranscodeSelection: Hashable, Sendable {
+    public var audioIndex: Int?
+    public var subtitleIndex: Int?
+
+    public init(audioIndex: Int? = nil, subtitleIndex: Int? = nil) {
+        self.audioIndex = audioIndex
+        self.subtitleIndex = subtitleIndex
+    }
 }
 
 struct PlaybackReport: Encodable {
@@ -36,10 +82,15 @@ struct PlaybackReport: Encodable {
 }
 
 extension JellyfinClient {
-    public func playbackPlan(itemId: String, mediaSourceId: String? = nil) async throws -> PlaybackPlan {
+    public func playbackPlan(
+        itemId: String, mediaSourceId: String? = nil, selection: TranscodeSelection = TranscodeSelection()
+    ) async throws -> PlaybackPlan {
         struct Body: Encodable {
             let userId: String?
             let mediaSourceId: String?
+            let audioStreamIndex: Int?
+            let subtitleStreamIndex: Int?
+            let alwaysBurnInSubtitleWhenTranscoding: Bool
             let maxStreamingBitrate = DeviceProfile.maxBitrate
             let enableDirectPlay = true
             let enableDirectStream = true
@@ -49,44 +100,67 @@ extension JellyfinClient {
         }
         let response: PlaybackInfoResponse = try await send(
             "POST", "/Items/\(itemId)/PlaybackInfo", query: userQuery,
-            body: Body(userId: credentials?.userId, mediaSourceId: mediaSourceId)
+            body: Body(
+                userId: credentials?.userId,
+                mediaSourceId: mediaSourceId,
+                audioStreamIndex: selection.audioIndex,
+                subtitleStreamIndex: selection.subtitleIndex,
+                alwaysBurnInSubtitleWhenTranscoding: selection.subtitleIndex != nil
+            )
         )
-        return try plan(itemId: itemId, response: response)
+        return try plan(itemId: itemId, mediaSourceId: mediaSourceId, response: response)
     }
 
-    /// Bevorzugt immer die Originaldatei. Transcoding ist nur der Notnagel für Formate ohne Decoder.
-    func plan(itemId: String, response: PlaybackInfoResponse) throws -> PlaybackPlan {
+    func plan(itemId: String, mediaSourceId: String? = nil, response: PlaybackInfoResponse) throws -> PlaybackPlan {
         let sources = response.mediaSources ?? []
-        guard let source = sources.first(where: { $0.supportsDirectPlay == true }) ?? sources.first else {
+        guard let source = sources.first(where: { mediaSourceId != nil && $0.id == mediaSourceId })
+            ?? sources.first(where: { $0.supportsDirectPlay == true }) ?? sources.first
+        else {
             throw JellyfinError.notPlayable(response.errorCode)
         }
 
-        let method: PlaybackPlan.Method
-        let streamURL: URL
-        if source.supportsDirectPlay == true {
-            method = .directPlay
-            streamURL = url("/Videos/\(itemId)/stream", query: [
+        var candidates: [StreamCandidate] = []
+        if let remote = remoteCandidate(source) { candidates.append(remote) }
+        // Auch wenn der Server „kein Direct Play" meldet: Der Player kann mehr, als der Server annimmt.
+        candidates.append(StreamCandidate(
+            method: .server,
+            url: url("/Videos/\(itemId)/stream", query: [
                 URLQueryItem(name: "static", value: "true"),
                 URLQueryItem(name: "mediaSourceId", value: source.id),
                 URLQueryItem(name: "playSessionId", value: response.playSessionId),
                 URLQueryItem(name: "deviceId", value: info.deviceId),
                 URLQueryItem(name: "tag", value: source.eTag),
-            ].filter { $0.value != nil })
-        } else if let path = source.transcodingUrl, let transcodingURL = url(serverPath: path) {
-            method = .transcode
-            streamURL = transcodingURL
-        } else {
-            throw JellyfinError.notPlayable(response.errorCode)
+            ].filter { $0.value != nil }),
+            headers: ["Authorization": authorizationHeader]
+        ))
+        if let path = source.transcodingUrl, let transcodingURL = url(serverPath: path) {
+            candidates.append(StreamCandidate(
+                method: .transcode, url: transcodingURL, headers: ["Authorization": authorizationHeader]
+            ))
         }
 
         return PlaybackPlan(
             itemId: itemId,
             source: source,
+            versions: sources,
             playSessionId: response.playSessionId,
-            method: method,
-            url: streamURL,
+            candidates: candidates,
             externalSubtitles: source.subtitleStreams.compactMap(externalSubtitle)
         )
+    }
+
+    /// Online-Quellen öffnet die App wie die Jellyfin-Weboberfläche direkt. Ältere Server reichen sie nur durch
+    /// und verbieten dabei das Spulen. Das Jellyfin-Token geht nie an fremde Server.
+    private func remoteCandidate(_ source: JellyfinMediaSource) -> StreamCandidate? {
+        guard source.protocol == "Http", let path = source.path, let url = URL(string: path),
+              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host?.lowercased(), !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+        else { return nil }
+        var headers = (source.requiredHttpHeaders ?? [:]).compactMapValues { $0 }
+        if host == baseURL.host?.lowercased(), url.port == baseURL.port {
+            headers["Authorization"] = authorizationHeader
+        }
+        return StreamCandidate(method: .remote, url: url, headers: headers)
     }
 
     private func externalSubtitle(_ stream: JellyfinStream) -> ExternalSubtitle? {
@@ -106,24 +180,36 @@ extension JellyfinClient {
 
     // MARK: - Fortschritt melden
 
-    public func reportStart(_ plan: PlaybackPlan, seconds: Double) async throws {
-        try await sendWithoutResult("POST", "/Sessions/Playing", body: report(plan, seconds, isPaused: false))
+    public func reportStart(
+        _ plan: PlaybackPlan, method: StreamCandidate.Method, seconds: Double
+    ) async throws {
+        try await sendWithoutResult("POST", "/Sessions/Playing", body: report(plan, method, seconds, isPaused: false))
     }
 
-    public func reportProgress(_ plan: PlaybackPlan, seconds: Double, isPaused: Bool) async throws {
-        try await sendWithoutResult("POST", "/Sessions/Playing/Progress", body: report(plan, seconds, isPaused: isPaused))
+    public func reportProgress(
+        _ plan: PlaybackPlan, method: StreamCandidate.Method, seconds: Double, isPaused: Bool
+    ) async throws {
+        try await sendWithoutResult(
+            "POST", "/Sessions/Playing/Progress", body: report(plan, method, seconds, isPaused: isPaused)
+        )
     }
 
-    public func reportStop(_ plan: PlaybackPlan, seconds: Double) async throws {
-        try await sendWithoutResult("POST", "/Sessions/Playing/Stopped", body: report(plan, seconds, isPaused: true))
+    public func reportStop(
+        _ plan: PlaybackPlan, method: StreamCandidate.Method, seconds: Double
+    ) async throws {
+        try await sendWithoutResult(
+            "POST", "/Sessions/Playing/Stopped", body: report(plan, method, seconds, isPaused: true)
+        )
     }
 
-    private func report(_ plan: PlaybackPlan, _ seconds: Double, isPaused: Bool) -> PlaybackReport {
+    private func report(
+        _ plan: PlaybackPlan, _ method: StreamCandidate.Method, _ seconds: Double, isPaused: Bool
+    ) -> PlaybackReport {
         PlaybackReport(
             itemId: plan.itemId,
             mediaSourceId: plan.source.id,
             playSessionId: plan.playSessionId,
-            playMethod: plan.method.rawValue,
+            playMethod: method.reportName,
             positionTicks: Ticks.from(seconds: seconds),
             isPaused: isPaused
         )

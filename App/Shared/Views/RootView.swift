@@ -19,7 +19,7 @@ struct RootView: View {
             } else {
                 VStack(spacing: 20) {
                     Text("Der Player konnte auf diesem Gerät nicht gestartet werden.")
-                    Button("Schließen") { app.playRequest = nil }.buttonStyle(.comicProminent)
+                    Button("Schließen") { app.playRequest = nil }.buttonStyle(.themedProminent)
                 }
             }
         }
@@ -35,6 +35,7 @@ extension RootView {
         case .series: NavigationStack { ItemDetailView(client: client, item: Demo.series) }
         case .search: NavigationStack { SearchView(client: client, term: "Ne") }
         case .design: NavigationStack { DesignView() }
+        case .player: NavigationStack { PlayerDesignView() }
         default: MainView(client: client, selection: Demo.screen?.area ?? .home)
         }
         #else
@@ -81,6 +82,7 @@ struct MainView: View {
                     ItemDetailView(client: client, item: item)
                 }
             }
+            .navigationDestination(for: JellyfinPerson.self) { PersonView(client: client, person: $0) }
         }
     }
 }

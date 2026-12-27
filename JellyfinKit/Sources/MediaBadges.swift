@@ -21,7 +21,8 @@ public enum MediaBadges {
         return "SD"
     }
 
-    private static func dynamicRange(_ type: String) -> [String] {
+    /// Bildformate einer Datei, das beste zuerst. Leer bei SDR.
+    public static func dynamicRange(_ type: String) -> [String] {
         switch type {
         case "DOVIInvalid": []
         case "HDR10Plus": ["HDR10+"]

@@ -243,6 +243,26 @@ public struct JellyfinClient: Sendable {
         try await send("GET", "/Items/\(id)", query: userQuery)
     }
 
+    public func similar(to itemId: String, limit: Int = 16) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/Items/\(itemId)/Similar", query: userQuery + [
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return page.items.filter { $0.id != itemId }
+    }
+
+    public func titles(with person: JellyfinPerson) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/Items", query: userQuery + [
+            URLQueryItem(name: "personIds", value: person.id),
+            URLQueryItem(name: "recursive", value: "true"),
+            URLQueryItem(name: "includeItemTypes", value: "Movie"),
+            URLQueryItem(name: "includeItemTypes", value: "Series"),
+            URLQueryItem(name: "sortBy", value: "PremiereDate"),
+            URLQueryItem(name: "sortOrder", value: "Descending"),
+            URLQueryItem(name: "limit", value: "100"),
+        ])
+        return page.items
+    }
+
     public func seasons(of seriesId: String) async throws -> [JellyfinItem] {
         let page: ItemsPage = try await send("GET", "/Shows/\(seriesId)/Seasons", query: userQuery)
         return page.items
@@ -251,6 +271,19 @@ public struct JellyfinClient: Sendable {
     public func episodes(of seriesId: String, seasonId: String) async throws -> [JellyfinItem] {
         let page: ItemsPage = try await send("GET", "/Shows/\(seriesId)/Episodes", query: userQuery + [
             URLQueryItem(name: "seasonId", value: seasonId),
+            URLQueryItem(name: "fields", value: "Overview"),
+        ])
+        return page.items
+    }
+
+    /// Alle Folgen einer Serie ohne den Umweg über Staffeln, sortiert. Manche Plugins liefern keine Staffeln.
+    public func allEpisodes(of seriesId: String) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/Items", query: userQuery + [
+            URLQueryItem(name: "parentId", value: seriesId),
+            URLQueryItem(name: "recursive", value: "true"),
+            URLQueryItem(name: "includeItemTypes", value: "Episode"),
+            URLQueryItem(name: "sortBy", value: "ParentIndexNumber"),
+            URLQueryItem(name: "sortBy", value: "IndexNumber"),
             URLQueryItem(name: "fields", value: "Overview"),
         ])
         return page.items
@@ -294,6 +327,10 @@ public struct JellyfinClient: Sendable {
             if let backdrop = backdropURL(for: item, width: width) { return backdrop }
             return item.imageTag("Primary").map { imageURL(itemId: item.id, type: "Primary", tag: $0, width: width) }
         }
+    }
+
+    public func imageURL(for person: JellyfinPerson, width: Int) -> URL? {
+        person.primaryImageTag.map { imageURL(itemId: person.id, type: "Primary", tag: $0, width: width) }
     }
 
     public func backdropURL(for item: JellyfinItem, width: Int) -> URL? {

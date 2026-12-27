@@ -16,22 +16,29 @@ struct PlayerScreen: View {
             ZStack {
                 Color.black
                 AetherPlayerSurface(engine: playback.engine)
-                SubtitleOverlay(engine: playback.engine, clock: playback.engine.clock, videoSize: videoSize)
+                SubtitleOverlay(
+                    engine: playback.engine, clock: playback.engine.clock, look: look, videoSize: videoSize
+                )
             }
             .ignoresSafeArea()
 
             if let failure = playback.failure {
                 failureView(failure)
             } else {
-                PlayerControls(playback: playback, engine: playback.engine, close: { dismiss() })
+                PlayerControls(playback: playback, engine: playback.engine, look: look, close: { dismiss() })
             }
         }
+        .environment(\.theme, playerTheme)
+        .fontDesign(playerTheme.style.fontDesign)
         .task { await play(request.item, fromBeginning: request.fromBeginning) }
         .onDisappear { playback.stop() }
         .onChange(of: playback.isFinished) { _, isFinished in
             if isFinished { Task { await playNextOrClose() } }
         }
     }
+
+    private var look: PlayerLook { app.design.player }
+    private var playerTheme: AppTheme { look.theme(for: app.design.theme) }
 
     private var videoSize: CGSize? {
         guard let stream = playback.plan?.source.videoStream, let width = stream.width, let height = stream.height
@@ -56,7 +63,7 @@ struct PlayerScreen: View {
 
     private func failureView(_ message: String) -> some View {
         MascotMessage(title: "Das klappt gerade nicht", message: message) {
-            Button("Schließen") { dismiss() }.buttonStyle(.comicProminent)
+            Button("Schließen") { dismiss() }.buttonStyle(.themedProminent)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

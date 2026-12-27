@@ -21,7 +21,7 @@ struct LibrariesView: View {
             }
             .padding()
         }
-        .comicPage()
+        .themedPage()
         .overlay {
             if let failure {
                 FailureView(message: failure) { Task { await load() } }
@@ -74,7 +74,7 @@ private struct LibraryCard: View {
                             GeometryReader { fan(in: $0.size) }
                         }
                     }
-                    .comicFrame()
+                    .themedFrame()
                     .contentShape(Rectangle())
             }
             .cardButtonStyle()
@@ -91,7 +91,7 @@ private struct LibraryCard: View {
         return ZStack {
             background
             if shown.isEmpty {
-                Image("Mascot").resizable().scaledToFit().padding(10).opacity(posters == nil ? 0.4 : 1)
+                ThemedFigure().padding(10).opacity(posters == nil ? 0.4 : 1)
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
                 let position = CGFloat(index) - CGFloat(shown.count - 1) / 2
@@ -137,7 +137,7 @@ struct ItemGrid: View {
             }
             .padding()
         }
-        .comicPage()
+        .themedPage()
         .overlay {
             if let failure, items.isEmpty {
                 FailureView(message: failure) { Task { await loadMore() } }

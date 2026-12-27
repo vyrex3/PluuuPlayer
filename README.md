@@ -54,6 +54,7 @@ Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver z
 
 - ASS-Untertitel: Farben, Schnitt und Lage oben/Mitte/unten, aber keine freie Positionierung und keine Animationen
 - Untertitel fehlen im Bild-in-Bild-Fenster
+- Online-Quellen ohne Unterstützung für Teilabrufe lassen sich nur in der umgewandelten Fassung des Servers spulen
 - Kein Musik-, Live-TV- oder Offline-Modus
 
 ## Vor TestFlight und App Store

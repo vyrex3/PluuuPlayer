@@ -9,9 +9,7 @@ struct ItemDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
     @State private var details: JellyfinItem?
-    @State private var seasons: [JellyfinItem] = []
-    @State private var selectedSeason: String?
-    @State private var episodes: [JellyfinItem] = []
+    @State private var similar: [JellyfinItem] = []
     @State private var failure: String?
 
     /// Bis die vollständigen Daten da sind, reicht die Kurzfassung aus der Liste.
@@ -25,20 +23,22 @@ struct ItemDetailView: View {
                     stickers
                     if shown.isPlayable { playButtons }
                     if let overview = shown.overview, !overview.isEmpty {
-                        Text(overview).frame(maxWidth: .infinity, alignment: .leading).comicPanel()
+                        Text(overview).frame(maxWidth: .infinity, alignment: .leading).themedPanel()
                     }
-                    if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").comicPanel() }
-                    if shown.kind == .series { seriesContent }
+                    if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
+                    if shown.kind == .series { SeriesSection(client: client, series: shown) }
+                    if !cast.isEmpty { CastRow(client: client, people: cast) }
                 }
                 .padding(.horizontal)
+                if !similar.isEmpty {
+                    ItemRow(client: client, title: shown.kind == .series ? "Ähnliche Serien" : "Ähnliche Filme", items: similar)
+                }
             }
             .padding(.bottom, 40)
         }
-        .comicPage()
+        .themedPage()
         .ignoresSafeArea(edges: .top)
         .task(id: app.libraryVersion) { await load() }
-        .task(id: selectedSeason) { await loadEpisodes() }
-        .onChange(of: app.libraryVersion) { Task { await loadEpisodes() } }
     }
 
     // MARK: - Kopfbereich
@@ -51,14 +51,14 @@ struct ItemDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if let series = shown.seriesName {
                         Text([series, shown.episodeLabel].compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(.headline, design: .rounded, weight: .heavy))
+                            .font(.system(.headline, weight: .heavy))
                     }
                     Text(shown.title)
-                        .font(.system(.largeTitle, design: .rounded, weight: .black))
+                        .font(.system(.largeTitle, weight: .black))
                         .lineLimit(3)
                         .minimumScaleFactor(0.6)
                 }
-                .comicLettering()
+                .themedLettering()
                 .padding()
             }
             .overlay(alignment: .bottom) { Rectangle().fill(theme.outline).frame(height: theme.outlineWidth) }
@@ -95,9 +95,9 @@ struct ItemDetailView: View {
             } label: {
                 Label(resume > 5 ? "Weiter ab \(resume.playbackTime)" : "Abspielen", systemImage: "play.fill")
             }
-            .buttonStyle(.comicProminent)
+            .buttonStyle(.themedProminent)
             if resume > 5 {
-                Button("Von vorn") { app.play(shown, fromBeginning: true) }.buttonStyle(.comic)
+                Button("Von vorn") { app.play(shown, fromBeginning: true) }.buttonStyle(.themed)
             }
             let isPlayed = shown.userData?.played == true
             Button {
@@ -105,59 +105,29 @@ struct ItemDetailView: View {
             } label: {
                 Image(systemName: isPlayed ? "eye.fill" : "eye")
             }
-            .buttonStyle(.comic)
+            .buttonStyle(.themed)
             .accessibilityLabel(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren")
-        }
-    }
-
-    // MARK: - Serien
-
-    @ViewBuilder
-    private var seriesContent: some View {
-        if seasons.count > 1 {
-            FlowLayout {
-                ForEach(seasons) { season in
-                    let isSelected = season.id == selectedSeason
-                    Button(season.title) { selectedSeason = season.id }
-                        .buttonStyle(ComicButtonStyle(isProminent: isSelected))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-        }
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: Metrics.landscapeWidth * 0.7), spacing: Metrics.spacing, alignment: .top)],
-            spacing: Metrics.spacing
-        ) {
-            ForEach(episodes) { ItemCard(client: client, item: $0, shape: .landscape, isInsideSeries: true) }
         }
     }
 
     // MARK: - Laden
 
+    private var cast: [JellyfinPerson] {
+        let people = shown.people ?? []
+        let actors = people.filter(\.isActor)
+        return Array((actors.isEmpty ? people : actors).prefix(30))
+    }
+
     private func load() async {
         failure = nil
         do {
             details = try await client.item(item.id)
-            guard shown.kind == .series else { return }
-            seasons = try await client.seasons(of: item.id)
-            if selectedSeason == nil {
-                // Mit der ersten Staffel beginnen, in der noch etwas offen ist.
-                let open = seasons.first { $0.userData?.played != true && ($0.indexNumber ?? 0) > 0 }
-                selectedSeason = (open ?? seasons.first)?.id
-            }
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
-    }
-
-    private func loadEpisodes() async {
-        guard let selectedSeason else { return }
-        do {
-            let loaded = try await client.episodes(of: item.id, seasonId: selectedSeason)
-            // Eine langsame Antwort darf die inzwischen gewählte Staffel nicht überschreiben.
-            if selectedSeason == self.selectedSeason { episodes = loaded }
-        } catch {
-            if !error.isCancellation { failure = error.localizedDescription }
+        // Zu einer einzelnen Folge gibt es nichts Ähnliches, wohl aber zu ihrer Serie.
+        if similar.isEmpty {
+            similar = (try? await client.similar(to: shown.kind == .episode ? shown.seriesId ?? item.id : item.id)) ?? []
         }
     }
 

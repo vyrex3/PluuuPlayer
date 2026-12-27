@@ -39,6 +39,7 @@ final class AppModel {
         if let screen = Demo.screen {
             client = screen == .login ? nil : Demo.startServer(info: clientInfo)
             serverName = "Wohnzimmer"
+            if let style = Demo.style { design.theme = .standard(for: style) }
         }
         #endif
     }

@@ -28,7 +28,7 @@ struct HomeView: View {
             }
             .padding(.vertical)
         }
-        .comicPage()
+        .themedPage()
         .overlay {
             if let failure, rows == nil {
                 FailureView(message: failure) { Task { await load() } }

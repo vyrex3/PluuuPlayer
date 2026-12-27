@@ -47,7 +47,7 @@ struct RemoteImage: View {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else if isMissing || url == nil {
-                    Image("Mascot").resizable().scaledToFit().padding(12).opacity(0.6)
+                    ThemedFigure().padding(12).opacity(0.6)
                 }
             }
             .clipped()

@@ -6,11 +6,15 @@ enum Metrics {
     #if os(tvOS)
     static let posterWidth: CGFloat = 220
     static let landscapeWidth: CGFloat = 400
+    static let episodeWidth: CGFloat = 300
+    static let personWidth: CGFloat = 170
     static let spacing: CGFloat = 40
     static let imageScale = 2
     #else
     static let posterWidth: CGFloat = 120
     static let landscapeWidth: CGFloat = 220
+    static let episodeWidth: CGFloat = 116
+    static let personWidth: CGFloat = 84
     static let spacing: CGFloat = 18
     static let imageScale = 3
     #endif
@@ -23,8 +27,6 @@ struct ItemCard: View {
     var shape = JellyfinClient.ImageShape.poster
     /// nil: füllt die Spalte eines Rasters.
     var width: CGFloat?
-    /// Auf der Seite einer Serie steht der Name der Folge vorn, sonst der Name der Serie.
-    var isInsideSeries = false
 
     @Environment(\.theme) private var theme
 
@@ -35,7 +37,7 @@ struct ItemCard: View {
                     .aspectRatio(aspectRatio, contentMode: .fit)
                     .overlay(alignment: .bottom) { progress }
                     .overlay(alignment: .topTrailing) { playedMark }
-                    .comicFrame()
+                    .themedFrame()
                     .contentShape(Rectangle())
             }
             .cardButtonStyle()
@@ -54,13 +56,11 @@ struct ItemCard: View {
 
     private var title: String {
         guard item.kind == .episode else { return item.title }
-        guard isInsideSeries else { return item.seriesName ?? item.title }
-        return item.indexNumber.map { "\($0). \(item.title)" } ?? item.title
+        return item.seriesName ?? item.title
     }
 
     private var subtitle: String? {
         guard item.kind == .episode else { return item.productionYear.map(String.init) }
-        if isInsideSeries { return item.runtimeSeconds.map(\.shortDuration) }
         return [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -102,8 +102,8 @@ struct CardCaption: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(.footnote, design: .rounded, weight: .heavy)).lineLimit(1)
-            if let subtitle { Text(subtitle).font(.system(.caption2, design: .rounded, weight: .semibold)).lineLimit(1).opacity(0.75) }
+            Text(title).font(.system(.footnote, weight: .heavy)).lineLimit(1)
+            if let subtitle { Text(subtitle).font(.system(.caption2, weight: .semibold)).lineLimit(1).opacity(0.75) }
         }
         .foregroundStyle(theme.palette.background.text)
         .accessibilityHidden(true)
@@ -159,7 +159,7 @@ struct FailureView: View {
 
     var body: some View {
         MascotMessage(title: "Oh nein!", message: message) {
-            Button("Erneut versuchen", action: retry).buttonStyle(.comicProminent)
+            Button("Erneut versuchen", action: retry).buttonStyle(.themedProminent)
         }
     }
 }

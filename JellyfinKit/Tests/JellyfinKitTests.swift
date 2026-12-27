@@ -105,35 +105,67 @@ final class JellyfinKitTests: XCTestCase {
 
     // MARK: - Wiedergabe
 
-    func testPlanPrefersOriginalFile() throws {
+    func testPlanForServerFile() throws {
         let response = try decode(PlaybackInfoResponse.self, """
-        {"PlaySessionId":"p1","MediaSources":[{"Id":"m1","ETag":"e1","Container":"mkv","SupportsDirectPlay":true,
-         "TranscodingUrl":"/videos/x/master.m3u8","MediaStreams":[
+        {"PlaySessionId":"p1","MediaSources":[{"Id":"m1","ETag":"e1","Protocol":"File","Path":"/filme/a.mkv",
+         "SupportsDirectPlay":true,"TranscodingUrl":"/videos/x/master.m3u8?a=1","MediaStreams":[
           {"Index":0,"Type":"Video","Codec":"hevc"},
           {"Index":2,"Type":"Subtitle","Codec":"ass","IsExternal":false},
           {"Index":3,"Type":"Subtitle","Codec":"subrip","Language":"ger","IsExternal":true,
            "DeliveryUrl":"/Videos/i1/m1/Subtitles/3/0/Stream.srt"}]}]}
         """)
         let plan = try makeClient().plan(itemId: "i1", response: response)
-        XCTAssertEqual(plan.method, .directPlay)
-        XCTAssertEqual(
-            plan.url.absoluteString,
+        XCTAssertEqual(plan.candidates.map(\.method), [.server, .transcode])
+        XCTAssertEqual(plan.candidates.map(\.url.absoluteString), [
             "https://media.example/jellyfin/Videos/i1/stream?static=true&mediaSourceId=m1&playSessionId=p1"
-                + "&deviceId=abc&tag=e1"
-        )
-        XCTAssertFalse(plan.url.absoluteString.contains("token"))
+                + "&deviceId=abc&tag=e1",
+            "https://media.example/jellyfin/videos/x/master.m3u8?a=1",
+        ])
+        XCTAssertFalse(plan.candidates[0].url.absoluteString.contains("token"))
         XCTAssertEqual(plan.externalSubtitles.map(\.url.absoluteString), [
             "https://media.example/jellyfin/Videos/i1/m1/Subtitles/3/0/Stream.srt",
         ])
     }
 
-    func testPlanFallsBackToTranscoding() throws {
+    func testRemoteSourceIsOpenedDirectlyWithoutToken() throws {
         let response = try decode(PlaybackInfoResponse.self, """
-        {"MediaSources":[{"Id":"m1","SupportsDirectPlay":false,"TranscodingUrl":"/videos/x/master.m3u8?a=1"}]}
+        {"MediaSources":[{"Id":"m1","Protocol":"Http","IsRemote":true,"Path":"https://cdn.example/film.mkv?k=1",
+         "RequiredHttpHeaders":{"User-Agent":"x"}}]}
         """)
         let plan = try makeClient().plan(itemId: "i1", response: response)
-        XCTAssertEqual(plan.method, .transcode)
-        XCTAssertEqual(plan.url.absoluteString, "https://media.example/jellyfin/videos/x/master.m3u8?a=1")
+        XCTAssertEqual(plan.candidates.map(\.method), [.remote, .server])
+        XCTAssertEqual(plan.candidates[0].url.absoluteString, "https://cdn.example/film.mkv?k=1")
+        XCTAssertEqual(plan.candidates[0].headers, ["User-Agent": "x"])
+    }
+
+    func testLoopbackSourceIsLeftToTheServer() throws {
+        let response = try decode(PlaybackInfoResponse.self, """
+        {"MediaSources":[{"Id":"m1","Protocol":"Http","IsRemote":true,"Path":"http://127.0.0.1:11470/a.mkv"}]}
+        """)
+        XCTAssertEqual(try makeClient().plan(itemId: "i1", response: response).candidates.map(\.method), [.server])
+    }
+
+    func testOrderPrefersSeekableOriginal() throws {
+        let response = try decode(PlaybackInfoResponse.self, """
+        {"MediaSources":[{"Id":"m1","Protocol":"Http","Path":"https://cdn.example/a.mkv","TranscodingUrl":"/t.m3u8"}]}
+        """)
+        let plan = try makeClient().plan(itemId: "i1", response: response)
+        let (remote, server) = (plan.candidates[0], plan.candidates[1])
+        func order(_ remoteSupport: RangeSupport, _ serverSupport: RangeSupport) -> [StreamCandidate.Method] {
+            plan.ordered(by: [remote: remoteSupport, server: serverSupport]).map(\.method)
+        }
+        XCTAssertEqual(order(.supported, .supported), [.remote, .server, .transcode])
+        XCTAssertEqual(order(.unreachable, .supported), [.server, .transcode, .remote])
+        XCTAssertEqual(order(.unreachable, .unsupported), [.transcode, .server, .remote])
+    }
+
+    func testPlanUsesChosenVersion() throws {
+        let response = try decode(PlaybackInfoResponse.self, """
+        {"MediaSources":[{"Id":"a","SupportsDirectPlay":true},{"Id":"b","SupportsDirectPlay":false}]}
+        """)
+        let client = makeClient()
+        XCTAssertEqual(try client.plan(itemId: "i1", response: response).source.id, "a")
+        XCTAssertEqual(try client.plan(itemId: "i1", mediaSourceId: "b", response: response).source.id, "b")
     }
 
     func testPlanWithoutSourceFails() throws {
@@ -141,6 +173,30 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertThrowsError(try makeClient().plan(itemId: "i1", response: response)) {
             XCTAssertEqual($0 as? JellyfinError, .notPlayable("NotAllowed"))
         }
+    }
+
+    func testAudioFormatLabels() {
+        func label(_ codec: String, _ profile: String?, _ pipeline: String, atmos: Bool = false) -> String {
+            AudioFormat(codec: codec, profile: profile, isAtmos: atmos, isDTSX: false, pipeline: pipeline).label
+        }
+        XCTAssertEqual(label("eac3", nil, "Stream-copy (EAC3+JOC Atmos)", atmos: true), "Dolby Atmos")
+        XCTAssertEqual(label("ac3", nil, "Stream-copy (AC3)"), "Dolby Digital")
+        XCTAssertEqual(label("dts", "DTS-HD MA", "DTS → FLAC bridge"), "DTS-HD MA → PCM")
+        XCTAssertEqual(label("dts", nil, "DTS → EAC3 bridge"), "DTS → Dolby Digital+")
+        XCTAssertEqual(
+            label("truehd", "Dolby TrueHD + Dolby Atmos", "TRUEHD Atmos → PCM 7.1.4"), "TrueHD Atmos → Raumklang 7.1.4"
+        )
+        XCTAssertEqual(label("pcm_s24le", nil, "PCM → FLAC bridge"), "PCM")
+    }
+
+    func testPeopleAndProviderIds() throws {
+        let item = try decode(JellyfinItem.self, """
+        {"Id":"m","ProviderIds":{"Tmdb":"274862","Imdb":null},
+         "People":[{"Id":"p","Name":"A","Role":"Lloyd","Type":"Actor","PrimaryImageTag":"t"},{"Id":"q","Type":"Director"}]}
+        """)
+        XCTAssertEqual(item.people?.filter(\.isActor).map(\.id), ["p"])
+        XCTAssertEqual(item.providerIds?["Tmdb"] ?? nil, "274862")
+        XCTAssertEqual(makeClient().imageURL(for: item.people![0], width: 100)?.path, "/jellyfin/Items/p/Images/Primary")
     }
 
     // MARK: - Qualitätsangaben

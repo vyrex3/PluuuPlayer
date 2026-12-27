@@ -53,7 +53,7 @@ struct SearchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .comicPage()
+        .themedPage()
         .overlay {
             if let failure, !query.isEmpty {
                 FailureView(message: failure) { Task { await search() } }
@@ -85,7 +85,7 @@ struct SearchView: View {
             FlowLayout {
                 ForEach(app.searches.terms, id: \.self) { recent in
                     Button { term = recent } label: { Label(recent, systemImage: "clock.arrow.circlepath") }
-                        .buttonStyle(.comic)
+                        .buttonStyle(.themed)
                 }
             }
         }
@@ -122,13 +122,13 @@ struct SearchView: View {
                 }
                 Button(action: showAll) {
                     Label("Alle Treffer für „\(query)“", systemImage: "magnifyingglass")
-                        .font(.system(.callout, design: .rounded, weight: .heavy))
+                        .font(.system(.callout, weight: .heavy))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(SquishButtonStyle())
             }
-            .comicPanel()
+            .themedPanel()
         } else if finishedQuery != query, failure == nil {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
@@ -176,7 +176,7 @@ private struct SuggestionRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7))
                 .overlay { RoundedRectangle(cornerRadius: 7).stroke(theme.outline, lineWidth: 2) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(highlightedTitle).font(.system(.body, design: .rounded, weight: .heavy)).lineLimit(2)
+                Text(highlightedTitle).font(.system(.body, weight: .heavy)).lineLimit(2)
                 Text(details).font(.caption.weight(.semibold)).opacity(0.75).lineLimit(1)
             }
             .multilineTextAlignment(.leading)

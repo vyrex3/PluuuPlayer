@@ -36,3 +36,40 @@ public enum LosslessAudio {
         return pipeline.contains("EAC3") ? .convertedToDolby : .active
     }
 }
+
+/// Was gerade zu hören ist: das Format der Tonspur und das, was wirklich an die Lautsprecher geht.
+public struct AudioFormat: Equatable, Sendable {
+    public let source: String
+    public let output: String
+
+    /// "Dolby Atmos" oder, wenn der Player umwandelt, "DTS-HD MA → PCM".
+    public var label: String { source == output ? source : "\(source) → \(output)" }
+
+    /// - Parameter pipeline: siehe `LosslessAudio.state`.
+    public init(codec: String, profile: String?, isAtmos: Bool, isDTSX: Bool, pipeline: String) {
+        let profile = (profile ?? "").lowercased()
+        let hasAtmos = isAtmos || profile.contains("atmos")
+        source = switch codec.lowercased() {
+        case "truehd": hasAtmos ? "TrueHD Atmos" : "Dolby TrueHD"
+        case "eac3": hasAtmos ? "Dolby Atmos" : "Dolby Digital+"
+        case "ac3": "Dolby Digital"
+        case "dts", "dca":
+            if isDTSX || profile.contains("dts:x") { "DTS:X" }
+            else if profile.contains("dts-hd ma") { "DTS-HD MA" }
+            else if profile.contains("dts-hd") { "DTS-HD" }
+            else { "DTS" }
+        case let other where other.hasPrefix("pcm_"): "PCM"
+        case let other: other.uppercased()
+        }
+
+        if pipeline.contains("Atmos →") || pipeline.hasPrefix("DTS:X →") {
+            output = pipeline.contains("7.1.4") ? "Raumklang 7.1.4" : "Raumklang"
+        } else if pipeline.contains("EAC3 bridge") {
+            output = "Dolby Digital+"
+        } else if pipeline.contains("bridge") || pipeline.contains("CoreAudio") {
+            output = "PCM"
+        } else {
+            output = source
+        }
+    }
+}

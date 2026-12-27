@@ -11,7 +11,18 @@ struct DesignView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
 
-            Section("Theme") {
+            Section {
+                StylePicker(selection: design.theme.style) { style in
+                    if let style { withAnimation { design.theme = .standard(for: style) } }
+                }
+            } header: {
+                Text("Stil")
+            } footer: {
+                Text("Ein neuer Stil bringt passende Farben und Knöpfe mit. Danach kannst du alles einzeln ändern.")
+            }
+            .themedRows()
+
+            Section("Farbthema") {
                 ScrollView(.horizontal) {
                     HStack(spacing: 14) {
                         ForEach(AppTheme.presets) { preset in
@@ -25,7 +36,7 @@ struct DesignView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .comicRows()
+            .themedRows()
 
             #if os(iOS)
             Section("Eigene Farben") {
@@ -34,7 +45,7 @@ struct DesignView: View {
                 colorPicker("Knöpfe", \.accent)
                 colorPicker("Aufkleber", \.highlight)
             }
-            .comicRows()
+            .themedRows()
             #endif
 
             Section("Knöpfe") {
@@ -45,7 +56,7 @@ struct DesignView: View {
                     ForEach(AppTheme.ButtonLook.allCases) { Text($0.title).tag($0) }
                 }
             }
-            .comicRows()
+            .themedRows()
 
             Section("Zeichenstil") {
                 Picker("Muster", selection: $design.theme.pattern) {
@@ -53,14 +64,14 @@ struct DesignView: View {
                 }
                 Toggle("Dicke Konturen", isOn: $design.theme.hasThickOutlines)
             }
-            .comicRows()
+            .themedRows()
 
             Section {
-                Button("Alles zurücksetzen", role: .destructive) { withAnimation { design.theme = .pluuu } }
+                Button("Alles zurücksetzen", role: .destructive) { withAnimation { design.theme = .standard(for: design.theme.style) } }
             }
-            .comicRows()
+            .themedRows()
         }
-        .comicPage()
+        .themedPage()
         .navigationTitle("Aussehen")
     }
 
@@ -69,13 +80,14 @@ struct DesignView: View {
             HStack {
                 SectionTitle("So sieht es aus")
                 Spacer()
-                Image("Mascot").resizable().scaledToFit().frame(width: 72, height: 72)
+                ThemedFigure().frame(width: 72, height: 72)
             }
             FlowLayout {
-                Button {} label: { Label("Abspielen", systemImage: "play.fill") }.buttonStyle(.comicProminent)
-                Button("Von vorn") {}.buttonStyle(.comic)
+                Button {} label: { Label("Abspielen", systemImage: "play.fill") }.buttonStyle(.themedProminent)
+                Button("Von vorn") {}.buttonStyle(.themed)
             }
-            Text("Texte stehen in Kästen wie diesem.").frame(maxWidth: .infinity, alignment: .leading).comicPanel()
+            FlowLayout(spacing: 8) { ForEach(["2025", "4K", "Dolby Vision"], id: \.self) { Sticker($0) } }
+            Text("Texte stehen in Kästen wie diesem.").frame(maxWidth: .infinity, alignment: .leading).themedPanel()
         }
         .padding(8)
     }
@@ -108,9 +120,9 @@ private struct PresetButton: View {
                     }
                 }
                 .frame(width: 92, height: 58)
-                .comicFrame(cornerRadius: 12)
+                .themedFrame(cornerRadius: 12)
                 Label(preset.name, systemImage: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(.caption, design: .rounded, weight: .bold))
+                    .font(.system(.caption, weight: .bold))
             }
         }
         .buttonStyle(SquishButtonStyle())

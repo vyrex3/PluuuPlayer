@@ -73,6 +73,9 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
     public let seriesPrimaryImageTag: String?
     public let userData: UserData?
     public let mediaSources: [JellyfinMediaSource]?
+    public let people: [JellyfinPerson]?
+    /// Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.
+    public let providerIds: [String: String?]?
 
     public var title: String { name ?? "Ohne Titel" }
 
@@ -111,6 +114,16 @@ public struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+public struct JellyfinPerson: Decodable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let name: String?
+    public let role: String?
+    public let type: String?
+    public let primaryImageTag: String?
+
+    public var isActor: Bool { type == "Actor" || type == "GuestStar" }
+}
+
 public struct ItemsPage: Decodable, Sendable {
     public let items: [JellyfinItem]
     public let totalRecordCount: Int?
@@ -123,6 +136,11 @@ public struct JellyfinMediaSource: Decodable, Hashable, Sendable {
     public let name: String?
     public let container: String?
     public let eTag: String?
+    public let path: String?
+    public let `protocol`: String?
+    public let isRemote: Bool?
+    public let requiredHttpHeaders: [String: String?]?
+    public let runTimeTicks: Int64?
     public let size: Int64?
     public let bitrate: Int?
     public let supportsDirectPlay: Bool?

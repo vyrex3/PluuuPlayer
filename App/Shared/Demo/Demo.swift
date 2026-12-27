@@ -7,7 +7,7 @@ import UIKit
 /// Start im Simulator mit den Argumenten `-demo home` (weitere Ansichten siehe `Screen`).
 enum Demo {
     enum Screen: String {
-        case login, home, libraries, detail, series, search, design, settings
+        case login, home, libraries, detail, series, search, design, player, settings
 
         var area: AppArea {
             switch self {
@@ -20,6 +20,9 @@ enum Demo {
 
     /// Startargumente der Form `-name wert` legt iOS in den UserDefaults ab.
     static let screen = UserDefaults.standard.string(forKey: "demo").flatMap(Screen.init)
+
+    /// `-style anime` zeigt die Beispielinhalte in einem anderen Stil.
+    static let style = UserDefaults.standard.string(forKey: "style").flatMap(AppStyle.init)
 
     static func startServer(info: ClientInfo) -> JellyfinClient {
         URLProtocol.registerClass(DemoServer.self)
@@ -67,6 +70,10 @@ private final class DemoServer: URLProtocol {
         "Overview":"Eine Funkerin auf einer abgelegenen Polarstation empfängt ein Signal, das es nicht geben dürfte. \
         Während der Winter die Station einschließt, muss sie entscheiden, wem sie davon erzählt.",
         "UserData":{"PlaybackPositionTicks":25200000000,"PlayedPercentage":32},
+        "People":[{"Id":"p1","Name":"Mara Lindqvist","Role":"Signe","Type":"Actor","PrimaryImageTag":"1"},
+         {"Id":"p2","Name":"Jonas Feld","Role":"Der Techniker","Type":"Actor"},
+         {"Id":"p3","Name":"Ada Okoro","Role":"Dr. Hale","Type":"Actor","PrimaryImageTag":"1"},
+         {"Id":"p4","Name":"Theo Brandt","Role":"Stimme im Funk","Type":"Actor","PrimaryImageTag":"1"}],
         "MediaSources":[{"Id":"s1","MediaStreams":[
           {"Type":"Video","Codec":"hevc","Width":3840,"Height":1600,"VideoRangeType":"DOVIWithHDR10Plus"},
           {"Type":"Audio","Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos","Channels":8,"IsDefault":true}]}]
@@ -125,6 +132,7 @@ private final class DemoServer: URLProtocol {
         func page(_ titles: [DemoTitle]) -> Data {
             Data("{\"Items\":[\(titles.map(\.json).joined(separator: ","))],\"TotalRecordCount\":\(titles.count)}".utf8)
         }
+        if path.last == "Similar" { return page(Array(movies.dropFirst(3))) }
         switch path.joined(separator: "/") {
         case "UserViews":
             return page(libraries)

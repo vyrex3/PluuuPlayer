@@ -6,6 +6,7 @@ import SwiftUI
 struct PlayerControls: View {
     @ObservedObject var playback: PlaybackController
     @ObservedObject var engine: AetherEngine
+    let look: PlayerLook
     let close: () -> Void
 
     private enum Field { case picture, back, playPause, forward, tracks }
@@ -69,8 +70,8 @@ struct PlayerControls: View {
 
     private func move(_ direction: MoveCommandDirection) {
         switch direction {
-        case .left: skip(-10)
-        case .right: skip(10)
+        case .left: skip(-Double(look.skipSeconds))
+        case .right: skip(Double(look.skipSeconds))
         default: show()
         }
     }
@@ -102,7 +103,9 @@ struct PlayerControls: View {
                 Text(playback.item?.title ?? "").font(.title3.bold())
                 if let subtitle { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
             }
-            TimeBar(engine: engine, clock: engine.clock)
+            if look.showsFormats { FormatLabels(labels: playback.formatLabels) }
+            if let notice = playback.notice { Text(notice).font(.callout.bold()) }
+            TimeBar(playback: playback, clock: engine.clock, bar: look.bar)
             if showsBar {
                 HStack(spacing: 32) {
                     button("30 Sekunden zurück", "gobackward.30") { playback.skip(-30) }
@@ -117,7 +120,7 @@ struct PlayerControls: View {
                     button("30 Sekunden vor", "goforward.30") { playback.skip(30) }
                         .focused($focus, equals: .forward)
                     Spacer()
-                    button("Ton, Untertitel und Bild", "slider.horizontal.3") { showsTracks = true }
+                    button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
                         .focused($focus, equals: .tracks)
                 }
                 .focusSection()
@@ -154,15 +157,16 @@ private struct InvisibleButtonStyle: ButtonStyle {
 }
 
 private struct TimeBar: View {
-    let engine: AetherEngine
+    let playback: PlaybackController
     @ObservedObject var clock: PlaybackClock
+    let bar: PlayerLook.BarStyle
 
     var body: some View {
-        let duration = max(engine.duration, 1)
+        let duration = max(playback.duration, 1)
         let time = min(max(clock.currentTime, 0), duration)
         HStack(spacing: 24) {
             Text(time.playbackTime)
-            ProgressView(value: time, total: duration)
+            SeekTrack(fraction: time / duration, bar: bar).frame(height: 40)
             Text("-" + (duration - time).playbackTime)
         }
         .font(.callout.monospacedDigit())

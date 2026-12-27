@@ -7,6 +7,7 @@ import SwiftUI
 struct SubtitleOverlay: View {
     @ObservedObject var engine: AetherEngine
     @ObservedObject var clock: PlaybackClock
+    let look: PlayerLook
     /// Seitenverhältnis des Videos, damit Bild-Untertitel an der richtigen Stelle sitzen.
     let videoSize: CGSize?
 
@@ -65,20 +66,14 @@ struct SubtitleOverlay: View {
     private func textStack(_ cues: [SubtitleCue], fontSize: CGFloat) -> some View {
         VStack(spacing: 4) {
             ForEach(cues) { cue in
-                Text(styledText(cue, fontSize: fontSize))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                    .shadow(color: .black, radius: 1)
-                    .shadow(color: .black, radius: 3)
+                SubtitleText(text: styledText(cue, fontSize: fontSize), look: look, size: fontSize)
             }
         }
     }
 
     private func styledText(_ cue: SubtitleCue, fontSize: CGFloat) -> AttributedString {
         guard case .richText(let runs) = cue.body else {
-            var text = AttributedString(cue.text ?? "")
-            text.font = Font.system(size: fontSize, weight: .semibold)
-            return text
+            return AttributedString(cue.text ?? "")
         }
         return runs.reduce(into: AttributedString()) { result, run in
             var piece = AttributedString(run.text)
@@ -96,7 +91,7 @@ struct SubtitleOverlay: View {
     }
 
     private func fontSize(for size: CGSize) -> CGFloat {
-        max(16, min(size.width, size.height) * 0.05)
+        max(16, min(size.width, size.height) * 0.05) * look.subtitleSize
     }
 
     // MARK: - Bilder
@@ -125,5 +120,24 @@ struct SubtitleOverlay: View {
             width: image.position.width * canvas.width,
             height: image.position.height * canvas.height
         )
+    }
+}
+
+/// Ein Untertitel in der eingestellten Farbe. Farben aus der Datei haben Vorrang.
+struct SubtitleText: View {
+    let text: AttributedString
+    let look: PlayerLook
+    let size: CGFloat
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: size, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(look.subtitleColor.color)
+            .shadow(color: .black, radius: 1)
+            .shadow(color: .black, radius: 3)
+            .padding(.horizontal, look.hasSubtitleBox ? 10 : 0)
+            .padding(.vertical, look.hasSubtitleBox ? 4 : 0)
+            .background(.black.opacity(look.hasSubtitleBox ? 0.65 : 0), in: RoundedRectangle(cornerRadius: 6))
     }
 }

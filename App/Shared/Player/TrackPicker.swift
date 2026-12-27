@@ -16,15 +16,16 @@ struct TrackPicker: View {
             List {
                 Group {
                     audioTracks
-                    audioQuality
                     subtitleTracks
+                    versions
+                    audioQuality
                     upscaling
                     speed
                     details
                 }
-                .comicRows()
+                .themedRows()
             }
-            .comicPage()
+            .themedPage()
             .navigationTitle("Wiedergabe")
             .toolbar {
                 Button("Fertig") { dismiss() }
@@ -34,11 +35,45 @@ struct TrackPicker: View {
 
     // MARK: - Abschnitte
 
+    @ViewBuilder
     private var audioTracks: some View {
-        Section("Ton") {
-            ForEach(engine.audioTracks) { track in
-                row(track.audioTitle, isSelected: track.id == engine.activeAudioTrackIndex) {
-                    engine.selectAudioTrack(index: track.id)
+        Section("Sprache und Ton") {
+            if playback.isTranscoding {
+                // Der Server schickt nur eine Spur. Für eine andere muss er neu beginnen.
+                ForEach(playback.plan?.source.audioStreams ?? [], id: \.self) { stream in
+                    row(stream.displayName(fallback: "Tonspur"), isSelected: stream.index == selectedServerAudio) {
+                        var selection = playback.selection
+                        selection.audioIndex = stream.index
+                        Task { await playback.select(selection) }
+                    }
+                }
+            } else if engine.audioTracks.isEmpty {
+                Text("Der Film enthält keine Tonspur, die sich auswählen lässt.")
+            } else {
+                ForEach(engine.audioTracks) { track in
+                    row(track.audioTitle, isSelected: track.id == engine.activeAudioTrackIndex) {
+                        engine.selectAudioTrack(index: track.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private var selectedServerAudio: Int? {
+        let streams = playback.plan?.source.audioStreams ?? []
+        return playback.selection.audioIndex ?? (streams.first { $0.isDefault == true } ?? streams.first)?.index
+    }
+
+    /// Andere Fassungen desselben Titels, etwa in 4K oder von einer anderen Quelle.
+    @ViewBuilder
+    private var versions: some View {
+        let versions = playback.plan?.versions ?? []
+        if versions.count > 1 {
+            Section("Version") {
+                ForEach(versions, id: \.self) { version in
+                    row(version.displayName, isSelected: version.id == playback.plan?.source.id) {
+                        Task { await playback.selectVersion(version.id) }
+                    }
                 }
             }
         }
@@ -56,15 +91,31 @@ struct TrackPicker: View {
         .disabled(isTranscoding)
     }
 
+    @ViewBuilder
     private var subtitleTracks: some View {
         Section("Untertitel") {
-            row("Aus", isSelected: !engine.isSubtitleActive) { engine.clearSubtitle() }
-            ForEach(engine.subtitleTracks) { track in
-                row(track.subtitleTitle, isSelected: isActiveSubtitle(track)) {
-                    engine.selectSubtitleTrack(index: track.id)
+            if playback.isTranscoding {
+                row("Aus", isSelected: playback.selection.subtitleIndex == nil) { selectServerSubtitle(nil) }
+                ForEach(playback.plan?.source.subtitleStreams ?? [], id: \.self) { stream in
+                    row(stream.displayName(fallback: "Untertitel"), isSelected: stream.index == playback.selection.subtitleIndex) {
+                        selectServerSubtitle(stream.index)
+                    }
+                }
+            } else {
+                row("Aus", isSelected: !engine.isSubtitleActive) { engine.clearSubtitle() }
+                ForEach(engine.subtitleTracks) { track in
+                    row(track.subtitleTitle, isSelected: isActiveSubtitle(track)) {
+                        engine.selectSubtitleTrack(index: track.id)
+                    }
                 }
             }
         }
+    }
+
+    private func selectServerSubtitle(_ index: Int?) {
+        var selection = playback.selection
+        selection.subtitleIndex = index
+        Task { await playback.select(selection) }
     }
 
     private func isActiveSubtitle(_ track: TrackInfo) -> Bool {
@@ -106,9 +157,10 @@ struct TrackPicker: View {
 
     private var details: some View {
         Section("Wiedergabe") {
-            LabeledContent("Bild", value: engine.videoFormat.title)
-            LabeledContent("Ton", value: engine.activeAudioDecoder ?? "–")
-            LabeledContent("Quelle", value: isTranscoding ? "Transcodiert" : "Original")
+            LabeledContent("Bild", value: playback.videoFormatLabel)
+            LabeledContent("Ton", value: playback.audioFormat?.label ?? "–")
+            LabeledContent("Quelle", value: sourceTitle)
+            LabeledContent("Spulen", value: engine.isSourceSeekable == false ? "Nicht möglich" : "Möglich")
         }
     }
 
@@ -127,7 +179,16 @@ struct TrackPicker: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var isTranscoding: Bool { playback.plan?.method == .transcode }
+    private var isTranscoding: Bool { playback.isTranscoding }
+
+    private var sourceTitle: String {
+        switch playback.active?.method {
+        case .remote: "Original, direkt"
+        case .server: "Original vom Server"
+        case .transcode: "Vom Server umgewandelt"
+        case nil: "–"
+        }
+    }
 
     /// Schaltet sofort um und merkt sich die Wahl für den nächsten Film.
     private func audioSetting(_ setting: WritableKeyPath<AudioOutput, Bool>) -> Binding<Bool> {
@@ -236,5 +297,21 @@ extension TrackInfo {
         case "dvb_subtitle", "dvbsub": "DVB"
         default: codec.uppercased()
         }
+    }
+}
+
+extension JellyfinStream {
+    func displayName(fallback: String) -> String {
+        if let displayTitle, !displayTitle.isEmpty { return displayTitle }
+        let languageName = language.flatMap { Locale.current.localizedString(forLanguageCode: $0) }
+        return [languageName ?? fallback, codec?.uppercased()].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension JellyfinMediaSource {
+    var displayName: String {
+        let badges = MediaBadges.badges(for: self).joined(separator: " · ")
+        let title = (self.name ?? "").replacingOccurrences(of: "\n", with: " ")
+        return [title, badges].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
