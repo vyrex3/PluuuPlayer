@@ -10,9 +10,12 @@ case $platform in
   *) echo "Unbekannte Plattform: $platform" >&2; exit 2 ;;
 esac
 
-# Ansicht:Stil
-shots=(home:cartoon home:anime home:modern home:retro home:cinema detail:cartoon detail:anime series:cartoon series:modern
-  libraries:cartoon search:cartoon design:cartoon player:anime settings:cartoon login:cartoon)
+# Ansicht:Stil. Auf dem iPhone jeder Stil, auf den anderen Geräten eine Auswahl.
+styles=(cartoon anime manga modern glass retro cyber space cinema spooky candy sketch)
+few=(home:space series:candy sources:cartoon)
+all=()
+for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
+all+=(sources:cartoon sources:glass sources:cyber player:candy player:space design:cartoon trackers:cartoon login:cartoon)
 
 say() { echo "$(date +%T) $*"; }
 # limit SEKUNDEN BEFEHL...: bricht hängende Simulator-Befehle ab, macOS hat kein `timeout`.
@@ -39,6 +42,8 @@ for device in "${devices[@]}"; do
   say "$name startet ($udid)"
   limit 300 xcrun simctl bootstatus "$udid" -b | tail -1
   limit 120 xcrun simctl install "$udid" "$app"
+  shots=("${few[@]}")
+  [ "$name" = iPhone ] && shots=("${all[@]}")
   for shot in "${shots[@]}"; do
     screen=${shot%%:*} style=${shot#*:}
     limit 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -demo "$screen" -style "$style" >/dev/null \

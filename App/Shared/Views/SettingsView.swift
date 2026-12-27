@@ -22,6 +22,17 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
+                Picker("Quelle wählen", selection: $settings.values.sourceChoice) {
+                    ForEach(SourceChoice.allCases) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("Vor dem Abspielen")
+            } footer: {
+                Text("Fragt nach, welche Fassung eines Films laufen soll, zum Beispiel 4K oder 1080p.")
+            }
+            .themedRows()
+
+            Section {
                 Picker("Hochskalierung", selection: $settings.values.upscaling) {
                     ForEach(Upscaling.allCases) { Text($0.title).tag($0) }
                 }

@@ -1,0 +1,154 @@
+import JellyfinKit
+import SwiftUI
+
+/// Fragt vor dem Abspielen, welche Fassung laufen soll, etwa 4K mit Dolby Vision oder 1080p.
+struct SourcePicker: View {
+    let client: JellyfinClient
+    let request: SourceRequest
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @State private var versions: [JellyfinMediaSource]?
+    @State private var resolution: String?
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    header
+                    if let failure {
+                        FailureView(message: failure) { app.choose(nil, for: request) }
+                    } else if let versions {
+                        if resolutions.count > 1 { filter }
+                        list(versions.filter { resolution == nil || VersionInfo($0).resolution == resolution })
+                    } else {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Quellen werden geladen …").font(.headline)
+                            Spacer(minLength: 0)
+                        }
+                        .themedPanel()
+                    }
+                }
+                .padding()
+            }
+            .background { backdrop }
+            .navigationTitle("Quelle wählen")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Schließen")
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            let found = try await request.versions.value
+            // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
+            if found.count < 2, app.settings.values.sourceChoice != .always {
+                app.choose(found.first, for: request)
+            } else {
+                withAnimation { versions = found }
+            }
+        } catch {
+            if !error.isCancellation { failure = error.localizedDescription }
+        }
+    }
+
+    // MARK: - Aufbau
+
+    private var backdrop: some View {
+        ZStack {
+            ThemedBackground()
+            RemoteImage(url: client.backdropURL(for: request.item, width: 800)
+                ?? client.imageURL(for: request.item, shape: .poster, width: 800))
+                .blur(radius: 50)
+                .opacity(0.45)
+                .ignoresSafeArea()
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 6) {
+            Text(request.item.seriesName ?? request.item.title)
+                .font(.system(.largeTitle, weight: .black))
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+            if let episode = request.item.episodeLabel {
+                Text("\(episode) · \(request.item.title)").font(.system(.headline, weight: .heavy))
+            }
+        }
+        .multilineTextAlignment(.center)
+        .themedLettering()
+        .padding(.vertical, 18)
+    }
+
+    private var resolutions: [String] {
+        var seen = Set<String>()
+        return (versions ?? []).compactMap { VersionInfo($0).resolution }.filter { seen.insert($0).inserted }
+    }
+
+    private var filter: some View {
+        FlowLayout {
+            Button("Alle") { withAnimation { resolution = nil } }
+                .buttonStyle(ThemedButtonStyle(isProminent: resolution == nil))
+            ForEach(resolutions, id: \.self) { value in
+                Button(value) { withAnimation { resolution = value } }
+                    .buttonStyle(ThemedButtonStyle(isProminent: resolution == value))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func list(_ shown: [JellyfinMediaSource]) -> some View {
+        LazyVStack(spacing: 16) {
+            ForEach(shown, id: \.self) { version in
+                Button { app.choose(version, for: request) } label: {
+                    HStack(spacing: 12) {
+                        VersionRow(version: version)
+                        Image(systemName: "play.circle.fill").font(.title.weight(.bold))
+                            .foregroundStyle(theme.palette.accent.color)
+                    }
+                    .themedPanel()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SquishButtonStyle())
+            }
+        }
+    }
+}
+
+/// Eine Fassung mit Namen, Format, Sprachen und Größe.
+struct VersionRow: View {
+    let version: JellyfinMediaSource
+
+    var body: some View {
+        let info = VersionInfo(version)
+        VStack(alignment: .leading, spacing: 7) {
+            Text(info.title).font(.system(.headline, weight: .heavy))
+            ForEach(Array(info.details.prefix(6).enumerated()), id: \.offset) { _, line in
+                Text(line).font(.caption.weight(.medium)).opacity(0.8).lineLimit(2)
+            }
+            if !info.badges.isEmpty {
+                FlowLayout(spacing: 6) { ForEach(info.badges, id: \.self) { Sticker($0) } }
+            }
+            if let facts = facts(info) { Text(facts).font(.caption.weight(.bold)) }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func facts(_ info: VersionInfo) -> String? {
+        let size = info.sizeInGigabytes.map { $0.formatted(.number.precision(.fractionLength(0 ... 2))) + " GB" }
+        let parts = [info.codec, size].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}

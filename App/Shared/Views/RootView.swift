@@ -13,6 +13,9 @@ struct RootView: View {
                 LoginView()
             }
         }
+        .sheet(item: $app.sourceRequest, onDismiss: { app.startChosenSource() }) { request in
+            if let client = app.client { SourcePicker(client: client, request: request) }
+        }
         .fullScreenCover(item: $app.playRequest) { request in
             if let client = app.client, let playback = app.playback {
                 PlayerScreen(request: request, client: client, playback: playback)
@@ -36,6 +39,8 @@ extension RootView {
         case .search: NavigationStack { SearchView(client: client, term: "Ne") }
         case .design: NavigationStack { DesignView() }
         case .player: NavigationStack { PlayerDesignView() }
+        case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
+        case .trackers: NavigationStack { TrackersView() }
         default: MainView(client: client, selection: Demo.screen?.area ?? .home)
         }
         #else
@@ -53,18 +58,22 @@ struct MainView: View {
     let client: JellyfinClient
     @State var selection = AppArea.home
 
+    @Environment(\.theme) private var theme
+
+    private var symbols: TabSymbols { theme.style.spec.tabs }
+
     var body: some View {
         TabView(selection: $selection) {
-            Tab("Start", systemImage: "house", value: AppArea.home) {
+            Tab("Start", systemImage: symbols.home, value: AppArea.home) {
                 page { HomeView(client: client).navigationTitle("Start") }
             }
-            Tab("Mediathek", systemImage: "square.grid.2x2", value: AppArea.libraries) {
+            Tab("Mediathek", systemImage: symbols.libraries, value: AppArea.libraries) {
                 page { LibrariesView(client: client).navigationTitle("Mediathek") }
             }
-            Tab("Suche", systemImage: "magnifyingglass", value: AppArea.search) {
+            Tab("Suche", systemImage: symbols.search, value: AppArea.search) {
                 page { SearchView(client: client) }
             }
-            Tab("Einstellungen", systemImage: "gearshape", value: AppArea.settings) {
+            Tab("Einstellungen", systemImage: symbols.settings, value: AppArea.settings) {
                 NavigationStack { SettingsView().navigationTitle("Einstellungen") }
             }
         }

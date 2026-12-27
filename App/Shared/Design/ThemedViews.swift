@@ -1,38 +1,5 @@
 import SwiftUI
 
-// MARK: - Formen
-
-/// Parallelogramm, wie bei Einblendungen in Anime.
-struct SlantedShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let slant = min(rect.height * 0.32, rect.width / 4)
-        var path = Path()
-        path.addLines([
-            CGPoint(x: rect.minX + slant, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
-            CGPoint(x: rect.maxX - slant, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY),
-        ])
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// Rechteck mit zwei abgeschnittenen Ecken.
-struct CutCornerShape: Shape {
-    let cut: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let cut = min(cut, rect.width / 3, rect.height / 3)
-        var path = Path()
-        path.addLines([
-            CGPoint(x: rect.minX + cut, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
-            CGPoint(x: rect.maxX, y: rect.maxY - cut), CGPoint(x: rect.maxX - cut, y: rect.maxY),
-            CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.minY + cut),
-        ])
-        path.closeSubpath()
-        return path
-    }
-}
-
 // MARK: - Hintergrund
 
 struct ThemedBackground: View {
@@ -43,42 +10,129 @@ struct ThemedBackground: View {
         ZStack {
             palette.background.color
             switch theme.pattern {
+            case .none:
+                EmptyView()
             case .glow:
                 RadialGradient(
                     colors: [palette.accent.color.opacity(0.28), .clear], center: .top, startRadius: 0, endRadius: 620
                 )
-            case .none:
-                EmptyView()
-            case .grid:
-                Canvas { context, size in
-                    context.stroke(grid(in: size), with: .color(palette.accent.color.opacity(0.35)), lineWidth: 1)
-                }
-            case .petals:
-                Canvas { context, size in
-                    context.fill(petals(in: size), with: .color(palette.highlight.color.opacity(0.16)))
-                }
-            case .dots, .stripes, .speedLines:
-                Canvas { context, size in
-                    context.fill(pattern(in: size), with: .color(palette.background.text.opacity(0.09)))
-                }
+            case .blobs:
+                RadialGradient(colors: [palette.accent.color.opacity(0.5), .clear], center: .topLeading, startRadius: 0, endRadius: 420)
+                RadialGradient(colors: [palette.highlight.color.opacity(0.45), .clear], center: .trailing, startRadius: 0, endRadius: 380)
+                RadialGradient(colors: [palette.surface.color, .clear], center: .bottomLeading, startRadius: 0, endRadius: 460)
+            case .dots, .stripes, .speedLines, .petals, .grid, .stars, .webs, .sprinkles, .paper, .circuit:
+                Canvas { context, size in draw(in: &context, size: size) }
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 
-    private func pattern(in size: CGSize) -> Path {
+    private func draw(in context: inout GraphicsContext, size: CGSize) {
+        let palette = theme.palette
+        let faint = GraphicsContext.Shading.color(palette.background.text.opacity(0.09))
         switch theme.pattern {
-        case .stripes: stripes(in: size)
-        case .speedLines: speedLines(in: size)
-        default: dots(in: size)
+        case .dots: context.fill(dots(in: size), with: faint)
+        case .stripes: context.fill(stripes(in: size), with: faint)
+        case .speedLines: context.fill(speedLines(in: size), with: faint)
+        case .petals: context.fill(petals(in: size), with: .color(palette.highlight.color.opacity(0.16)))
+        case .grid: context.stroke(grid(in: size), with: .color(palette.accent.color.opacity(0.35)), lineWidth: 1)
+        case .webs: context.stroke(webs(in: size), with: .color(palette.background.text.opacity(0.13)), lineWidth: 1.2)
+        case .paper:
+            context.stroke(ruledLines(in: size), with: .color(palette.accent.color.opacity(0.16)), lineWidth: 1)
+            context.fill(Path(CGRect(x: 30, y: 0, width: 1.5, height: size.height)), with: .color(.red.opacity(0.3)))
+        case .circuit:
+            context.stroke(circuit(in: size), with: .color(palette.highlight.color.opacity(0.22)), lineWidth: 1.5)
+        case .stars:
+            for layer in 0 ..< 3 {
+                context.fill(stars(in: size, layer: layer), with: .color(.white.opacity(0.25 + 0.3 * Double(layer))))
+            }
+        case .sprinkles:
+            let colors = [palette.accent, palette.highlight, RGB(0xFFD23F)]
+            for (layer, color) in colors.enumerated() {
+                context.stroke(
+                    sprinkles(in: size, layer: layer), with: .color(color.color.opacity(0.35)),
+                    style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                )
+            }
+        case .glow, .blobs, .none: break
         }
     }
 
-    /// Immer dieselben „zufälligen" Zahlen zwischen 0 und 1, damit das Muster nicht flackert.
-    private func noise(_ index: Int) -> CGFloat {
-        let value = sin(Double(index) * 12.9898) * 43758.5453
-        return CGFloat(value - value.rounded(.down))
+    private func stars(in size: CGSize, layer: Int) -> Path {
+        var path = Path()
+        for index in 0 ..< 70 / (layer + 1) {
+            let seed = index * 3 + layer * 500
+            let radius = 0.8 + CGFloat(layer) * 0.8 * (0.5 + noise(seed + 2))
+            let center = CGPoint(x: size.width * noise(seed), y: size.height * noise(seed + 1))
+            path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        }
+        return path
+    }
+
+    private func sprinkles(in size: CGSize, layer: Int) -> Path {
+        var path = Path()
+        for index in 0 ..< 24 {
+            let seed = index * 3 + layer * 300
+            let start = CGPoint(x: size.width * noise(seed), y: size.height * noise(seed + 1))
+            let angle = .pi * 2 * noise(seed + 2)
+            path.move(to: start)
+            path.addLine(to: CGPoint(x: start.x + cos(angle) * 14, y: start.y + sin(angle) * 14))
+        }
+        return path
+    }
+
+    private func ruledLines(in size: CGSize) -> Path {
+        var path = Path()
+        for y in stride(from: 60, through: size.height, by: 30) {
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: size.width, y: y))
+        }
+        return path
+    }
+
+    /// Spinnennetze in zwei gegenüberliegenden Ecken.
+    private func webs(in size: CGSize) -> Path {
+        var path = Path()
+        for (corner, start) in [(CGPoint(x: size.width, y: 0), CGFloat.pi / 2), (CGPoint(x: 0, y: size.height), -CGFloat.pi / 2)] {
+            let reach = min(size.width, size.height) * 0.75
+            func point(_ spoke: Int, _ distance: CGFloat) -> CGPoint {
+                let angle = start + CGFloat(spoke) / 5 * .pi / 2
+                return CGPoint(x: corner.x + cos(angle) * distance, y: corner.y + sin(angle) * distance)
+            }
+            for spoke in 0 ... 5 {
+                path.move(to: corner)
+                path.addLine(to: point(spoke, reach))
+            }
+            for ring in 1 ... 6 {
+                let distance = reach * CGFloat(ring) / 6.5
+                path.move(to: point(0, distance))
+                for spoke in 1 ... 5 {
+                    let angle = start + (CGFloat(spoke) - 0.5) / 5 * .pi / 2
+                    let control = CGPoint(x: corner.x + cos(angle) * distance * 0.88, y: corner.y + sin(angle) * distance * 0.88)
+                    path.addQuadCurve(to: point(spoke, distance), control: control)
+                }
+            }
+        }
+        return path
+    }
+
+    private func circuit(in size: CGSize) -> Path {
+        var path = Path()
+        for index in 0 ..< 26 {
+            let seed = index * 4
+            var position = CGPoint(x: size.width * noise(seed), y: size.height * noise(seed + 1))
+            path.addEllipse(in: CGRect(x: position.x - 3, y: position.y - 3, width: 6, height: 6))
+            path.move(to: position)
+            let direction: CGFloat = index.isMultiple(of: 2) ? 1 : -1
+            position.x += direction * (30 + 50 * noise(seed + 2))
+            path.addLine(to: position)
+            position = CGPoint(x: position.x + direction * 18, y: position.y + 18)
+            path.addLine(to: position)
+            position.x += direction * (30 + 60 * noise(seed + 3))
+            path.addLine(to: position)
+        }
+        return path
     }
 
     private func petals(in size: CGSize) -> Path {
@@ -106,12 +160,11 @@ struct ThemedBackground: View {
             let angle = CGFloat(index) / 70 * .pi * 2 + 0.05 * noise(index)
             let width = 0.006 + 0.022 * noise(index + 100)
             let start = 90 + 150 * noise(index + 200)
-            path.addLines([
+            path.addPath(Path(closed: [
                 CGPoint(x: center.x + cos(angle) * start, y: center.y + sin(angle) * start),
                 CGPoint(x: center.x + cos(angle - width) * reach, y: center.y + sin(angle - width) * reach),
                 CGPoint(x: center.x + cos(angle + width) * reach, y: center.y + sin(angle + width) * reach),
-            ])
-            path.closeSubpath()
+            ]))
         }
         return path
     }
@@ -153,13 +206,12 @@ struct ThemedBackground: View {
         let width: CGFloat = 26
         var path = Path()
         for x in stride(from: -size.height, through: size.width, by: width * 2) {
-            path.addLines([
+            path.addPath(Path(closed: [
                 CGPoint(x: x, y: size.height),
                 CGPoint(x: x + size.height, y: 0),
                 CGPoint(x: x + size.height + width, y: 0),
                 CGPoint(x: x + width, y: size.height),
-            ])
-            path.closeSubpath()
+            ]))
         }
         return path
     }
@@ -174,51 +226,60 @@ private struct ThemedFrame: ViewModifier {
     func body(content: Content) -> some View {
         content
             .clipShape(shape)
-            .overlay { shape.stroke(lineColor, lineWidth: lineWidth) }
+            .overlay { shape.stroke(line.color, lineWidth: line.width) }
             .background { shadow }
     }
 
+    private var frame: StyleSpec.Frame { theme.style.spec.frame }
+
     private var shape: AnyShape {
-        switch theme.style {
-        case .cartoon: AnyShape(RoundedRectangle(cornerRadius: cornerRadius))
-        case .anime: AnyShape(CutCornerShape(cut: cornerRadius))
-        case .modern: AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        case .retro: AnyShape(Rectangle())
-        case .cinema: AnyShape(RoundedRectangle(cornerRadius: 4))
+        switch frame {
+        case .comic: AnyShape(RoundedRectangle(cornerRadius: cornerRadius))
+        case .cut, .circuit: AnyShape(CutCornerShape(cut: cornerRadius))
+        case .soft: AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        case .glass, .orbit: AnyShape(RoundedRectangle(cornerRadius: cornerRadius + 8, style: .continuous))
+        case .bubble: AnyShape(RoundedRectangle(cornerRadius: cornerRadius + 12, style: .continuous))
+        case .pixel, .manga: AnyShape(Rectangle())
+        case .gold: AnyShape(RoundedRectangle(cornerRadius: 4))
+        case .drip: AnyShape(DripShape())
+        case .sketch: AnyShape(WobblyShape())
         }
     }
 
-    private var lineColor: Color {
+    private var line: (color: Color, width: CGFloat) {
         let palette = theme.palette
-        return switch theme.style {
-        case .cartoon: theme.outline
-        case .anime: palette.highlight.color
-        case .modern: palette.background.text.opacity(0.12)
-        case .retro: palette.highlight.color
-        case .cinema: palette.accent.color.opacity(0.7)
-        }
-    }
-
-    private var lineWidth: CGFloat {
-        switch theme.style {
-        case .cartoon: theme.outlineWidth
-        case .retro: theme.hasThickOutlines ? 2.5 : 1
-        case .anime: theme.hasThickOutlines ? 3 : 1.5
-        case .modern, .cinema: theme.hasThickOutlines ? 2 : 1
+        let isThick = theme.hasThickOutlines
+        return switch frame {
+        case .comic: (theme.outline, theme.outlineWidth)
+        case .cut: (palette.highlight.color, isThick ? 3 : 1.5)
+        case .soft: (palette.background.text.opacity(0.12), isThick ? 2 : 1)
+        case .pixel: (palette.highlight.color, isThick ? 2.5 : 1)
+        case .gold: (palette.accent.color.opacity(0.7), isThick ? 2 : 1)
+        case .manga: (theme.outline, isThick ? 5 : 2)
+        case .orbit: (palette.highlight.color.opacity(0.8), isThick ? 3 : 1.5)
+        case .drip: (palette.accent.color, isThick ? 3 : 1.5)
+        case .bubble: (.white, isThick ? 6 : 4)
+        case .glass: (.white.opacity(0.5), isThick ? 2.5 : 1)
+        case .sketch: (theme.outline, isThick ? 3 : 1.8)
+        case .circuit: (palette.accent.color, isThick ? 3 : 1.5)
         }
     }
 
     @ViewBuilder
     private var shadow: some View {
-        switch theme.style {
-        case .cartoon:
-            shape.fill(theme.outline).offset(x: theme.depth, y: theme.depth)
-        case .anime:
-            shape.fill(theme.palette.accent.color).offset(x: -3, y: 4)
-        case .retro:
-            shape.fill(theme.palette.accent.color).offset(x: 4, y: 4)
-        case .modern, .cinema:
-            shape.fill(.black.opacity(0.35)).blur(radius: 9).offset(y: 5)
+        let palette = theme.palette
+        switch frame {
+        case .comic: shape.fill(theme.outline).offset(x: theme.depth, y: theme.depth)
+        case .cut: shape.fill(palette.accent.color).offset(x: -3, y: 4)
+        case .pixel: shape.fill(palette.accent.color).offset(x: 4, y: 4)
+        case .soft, .gold: shape.fill(.black.opacity(0.35)).blur(radius: 9).offset(y: 5)
+        case .glass: shape.fill(.black.opacity(0.22)).blur(radius: 14).offset(y: 8)
+        case .orbit: shape.fill(palette.highlight.color.opacity(0.55)).blur(radius: 12)
+        case .drip: shape.fill(palette.accent.color.opacity(0.4)).blur(radius: 10)
+        case .bubble: shape.fill(palette.accent.color.opacity(0.35)).blur(radius: 5).offset(y: 6)
+        case .circuit: shape.fill(palette.highlight.color).offset(x: 3, y: 3)
+        case .manga: Rectangle().fill(.white).padding(-7)
+        case .sketch: shape.stroke(theme.outline.opacity(0.35), lineWidth: 1.5).offset(x: 2.5, y: 2)
         }
     }
 }
@@ -227,10 +288,19 @@ private struct ThemedPanel: ViewModifier {
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
+        let frame = theme.style.spec.frame
         content
             .foregroundStyle(theme.palette.surface.text)
             .padding(16)
-            .background(theme.palette.surface.color)
+            // Unten braucht der tropfende Rand etwas mehr Platz.
+            .padding(.bottom, frame == .drip ? 12 : 0)
+            .background {
+                if frame == .glass {
+                    Rectangle().fill(.ultraThinMaterial).overlay { theme.palette.surface.color.opacity(0.35) }
+                } else {
+                    theme.palette.surface.color
+                }
+            }
             .themedFrame(cornerRadius: 18)
     }
 }
@@ -241,24 +311,21 @@ private struct ThemedLettering: ViewModifier {
 
     func body(content: Content) -> some View {
         let ink = Color(.sRGB, red: 0.1, green: 0.04, blue: 0.18)
-        switch theme.style {
-        case .cartoon:
-            content
-                .foregroundStyle(.white)
+        let text = content.foregroundStyle(.white)
+        switch theme.style.spec.lettering {
+        case .outlined:
+            text
                 .shadow(color: ink, radius: 0, x: 2, y: 2)
                 .shadow(color: ink, radius: 0, x: -2, y: -2)
                 .shadow(color: ink, radius: 0, x: 2, y: -2)
                 .shadow(color: ink, radius: 0, x: -2, y: 2)
-        case .anime, .retro:
-            content
-                .foregroundStyle(.white)
-                .shadow(color: theme.palette.accent.color, radius: 0, x: 3, y: 3)
-                .shadow(color: .black, radius: 5)
-        case .modern, .cinema:
-            content
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.9), radius: 3)
-                .shadow(color: .black.opacity(0.6), radius: 14)
+        case .accent:
+            text.shadow(color: theme.palette.accent.color, radius: 0, x: 3, y: 3).shadow(color: .black, radius: 5)
+        case .glow:
+            text.shadow(color: .black, radius: 2).shadow(color: theme.palette.accent.color, radius: 9)
+                .shadow(color: .black.opacity(0.7), radius: 12)
+        case .soft:
+            text.shadow(color: .black.opacity(0.9), radius: 3).shadow(color: .black.opacity(0.6), radius: 14)
         }
     }
 }
@@ -324,17 +391,23 @@ private struct ThemedButtonBody: View {
         let press = configuration.isPressed ? depth : 0
 
         configuration.label
-            .font(.system(.headline, weight: theme.style == .modern ? .semibold : .heavy))
-            .italic(theme.style == .anime)
+            .font(.system(.headline, weight: theme.style.spec.lettering == .soft ? .semibold : .heavy))
+            .italic(theme.style.spec.isItalic)
             .foregroundStyle(look == .outline ? theme.palette.background.text : color.text)
             .padding(.horizontal, theme.buttonShape == .slanted ? 26 : 18)
             .frame(minHeight: 46)
-            .background { shape.fill(look == .outline ? color.color.opacity(0.18) : color.color) }
+            .background {
+                if look == .glass {
+                    shape.fill(.ultraThinMaterial).overlay { shape.fill(color.color.opacity(isProminent ? 0.75 : 0.25)) }
+                } else {
+                    shape.fill(look == .outline ? color.color.opacity(0.18) : color.color)
+                }
+            }
             .overlay {
                 switch look {
                 case .comic: shape.stroke(theme.outline, lineWidth: theme.outlineWidth)
                 case .outline: shape.stroke(outlineColor, lineWidth: theme.hasThickOutlines ? 2.5 : 1.5)
-                case .glow: shape.stroke(.white.opacity(0.7), lineWidth: 1.5)
+                case .glow, .glass: shape.stroke(.white.opacity(0.7), lineWidth: 1.5)
                 case .flat: EmptyView()
                 }
             }
@@ -376,45 +449,81 @@ struct SectionTitle: View {
     }
 
     var body: some View {
-        styled.lineLimit(1).accessibilityAddTraits(.isHeader)
+        styled.lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .ignore).accessibilityLabel(text)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
     private var styled: some View {
         let palette = theme.palette
-        switch theme.style {
-        case .cartoon:
-            Text(text)
-                .font(.system(.title3, weight: .black))
-                .foregroundStyle(palette.highlight.text)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+        let onPage = palette.background.text
+        switch theme.style.spec.heading {
+        case .sticker:
+            Text(text).font(.system(.title3, weight: .black)).foregroundStyle(palette.highlight.text)
+                .padding(.horizontal, 14).padding(.vertical, 6)
                 .background(palette.highlight.color)
                 .themedFrame(cornerRadius: 10)
                 .rotationEffect(.degrees(-1.5))
-        case .anime:
-            Text(text)
-                .font(.system(.title2, weight: .black)).fontWidth(.condensed).italic()
+        case .ribbon:
+            Text(text).font(.system(.title2, weight: .black)).fontWidth(.condensed).italic()
                 .foregroundStyle(palette.accent.text)
-                .padding(.leading, 18)
-                .padding(.trailing, 28)
-                .padding(.vertical, 5)
+                .padding(.leading, 18).padding(.trailing, 28).padding(.vertical, 5)
                 .background {
                     SlantedShape().fill(palette.highlight.color).offset(x: 7, y: 4)
                     SlantedShape().fill(palette.accent.color)
                 }
-        case .modern:
-            Text(text).font(.system(.title2, weight: .bold)).foregroundStyle(palette.background.text)
-        case .retro:
-            Text("▶ " + text.uppercased())
-                .font(.system(.title3, weight: .bold))
+        case .caption:
+            Text(text.uppercased()).font(.system(.title3, weight: .black)).fontWidth(.compressed)
+                .foregroundStyle(palette.surface.color)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(palette.accent.color)
+                .overlay(alignment: .bottomTrailing) { Rectangle().fill(palette.highlight.color).frame(width: 12, height: 12) }
+        case .plain:
+            Text(text).font(.system(.title2, weight: .bold)).foregroundStyle(onPage)
+        case .terminal:
+            Text("▶ " + text.uppercased()).font(.system(.title3, weight: .bold))
                 .foregroundStyle(palette.highlight.color)
                 .shadow(color: palette.highlight.color.opacity(0.8), radius: 7)
-        case .cinema:
+        case .rule:
             HStack(spacing: 12) {
                 Rectangle().fill(palette.accent.color).frame(width: 3, height: 24)
-                Text(text).font(.system(.title2, weight: .semibold)).foregroundStyle(palette.background.text)
+                Text(text).font(.system(.title2, weight: .semibold)).foregroundStyle(onPage)
+                Rectangle().fill(palette.accent.color.opacity(0.5)).frame(height: 1)
             }
+        case .orbit:
+            HStack(spacing: 10) {
+                Circle().fill(palette.accent.color).frame(width: 16)
+                    .overlay { Ellipse().stroke(palette.highlight.color, lineWidth: 2).frame(width: 30, height: 9).rotationEffect(.degrees(-20)) }
+                    .frame(width: 30)
+                Text(text).font(.system(.title3, weight: .bold)).kerning(1.5).foregroundStyle(onPage)
+            }
+        case .glow:
+            Text(text).font(.system(.title2, weight: .black)).italic()
+                .foregroundStyle(palette.accent.color)
+                .shadow(color: palette.accent.color.opacity(0.9), radius: 8)
+                .rotationEffect(.degrees(-1))
+        case .candy:
+            Text(text).font(.system(.title3, weight: .black)).foregroundStyle(.white)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background { Capsule().fill(palette.accent.color).overlay { Capsule().stroke(.white, lineWidth: 4) } }
+                .shadow(color: palette.accent.color.opacity(0.4), radius: 4, y: 4)
+        case .glass:
+            Text(text).font(.system(.title3, weight: .semibold)).foregroundStyle(onPage)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background { Capsule().fill(.ultraThinMaterial).overlay { Capsule().stroke(.white.opacity(0.45)) } }
+        case .marker:
+            Text(text).font(.system(.title2, weight: .bold)).foregroundStyle(onPage)
+                .padding(.horizontal, 6)
+                .background(alignment: .bottom) { WobblyShape().fill(palette.highlight.color).frame(height: 14) }
+        case .hazard:
+            HStack(spacing: 0) {
+                Text("//").padding(.horizontal, 8).padding(.vertical, 5)
+                    .foregroundStyle(palette.accent.color).background(palette.surface.color)
+                Text(text.uppercased()).padding(.horizontal, 10).padding(.vertical, 5)
+                    .foregroundStyle(palette.accent.text).background(palette.accent.color)
+            }
+            .font(.system(.headline, weight: .black))
+            .clipShape(CutCornerShape(cut: 9))
         }
     }
 }
@@ -431,36 +540,37 @@ struct Sticker: View {
         let palette = theme.palette
         let label = Text(text).font(.system(.caption, weight: .heavy)).lineLimit(1)
             .padding(.horizontal, 10).padding(.vertical, 5)
-        switch theme.style {
-        case .cartoon:
+        switch theme.style.spec.sticker {
+        case .pill:
             label.foregroundStyle(palette.highlight.text)
                 .background(palette.highlight.color, in: Capsule())
-                .overlay { Capsule().stroke(theme.outline, lineWidth: min(theme.outlineWidth, 2)) }
-        case .anime:
-            label.italic().foregroundStyle(palette.highlight.text)
-                .padding(.horizontal, 4)
+                .overlay { Capsule().stroke(theme.outline, lineWidth: theme.hasThickOutlines ? 2 : 0) }
+        case .slanted:
+            label.italic().foregroundStyle(palette.highlight.text).padding(.horizontal, 4)
                 .background(palette.highlight.color, in: SlantedShape())
-        case .modern:
+        case .soft:
             label.foregroundStyle(palette.surface.text)
                 .background(palette.surface.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        case .retro, .cinema:
-            label.foregroundStyle(palette.accent.color)
+        case .boxed:
+            label.foregroundStyle(palette.accent.color).background(palette.background.color.opacity(0.6))
                 .overlay { Rectangle().stroke(palette.accent.color, lineWidth: 1.5) }
+        case .inverted:
+            label.foregroundStyle(palette.accent.text).background(palette.accent.color)
+        case .glass:
+            label.foregroundStyle(.white).background(.ultraThinMaterial, in: Capsule())
+                .overlay { Capsule().stroke(.white.opacity(0.5)) }
+        case .marker:
+            label.foregroundStyle(palette.highlight.text).background(palette.highlight.color, in: WobblyShape())
         }
     }
 }
 
-/// Maskottchen oder, in den schlichten Stilen, ein Symbol.
+/// Pluuu im Kostüm des gewählten Stils.
 struct ThemedFigure: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        if theme.style.showsMascot {
-            Image("Mascot").resizable().scaledToFit()
-        } else {
-            Image(systemName: "film").resizable().scaledToFit().scaleEffect(0.5)
-                .foregroundStyle(theme.palette.accent.color)
-        }
+        Image("P-\(theme.style.rawValue)").resizable().scaledToFit()
     }
 }
 

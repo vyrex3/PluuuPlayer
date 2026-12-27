@@ -19,7 +19,7 @@ struct PluuuPlayerApp: App {
                 .environment(app)
                 .environment(\.theme, app.design.theme)
                 .tint(app.design.theme.palette.accent.color)
-                .fontDesign(app.design.theme.style.fontDesign)
+                .fontDesign(app.design.theme.style.spec.fontDesign)
                 .preferredColorScheme(app.design.theme.colorScheme)
         }
     }

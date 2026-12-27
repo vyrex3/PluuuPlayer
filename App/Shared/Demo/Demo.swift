@@ -7,7 +7,7 @@ import UIKit
 /// Start im Simulator mit den Argumenten `-demo home` (weitere Ansichten siehe `Screen`).
 enum Demo {
     enum Screen: String {
-        case login, home, libraries, detail, series, search, design, player, settings
+        case login, home, libraries, detail, series, search, design, player, sources, trackers, settings
 
         var area: AppArea {
             switch self {
@@ -31,6 +31,10 @@ enum Demo {
             info: info,
             credentials: Credentials(userId: "demo", userName: "Demo", accessToken: "demo")
         )
+    }
+
+    static func sourceRequest(_ client: JellyfinClient) -> SourceRequest {
+        SourceRequest(item: movie, fromBeginning: false, versions: Task { try await client.playbackPlan(itemId: "m1").versions })
     }
 
     static var series: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.series[0].json) }
@@ -146,6 +150,14 @@ private final class DemoServer: URLProtocol {
         case "Items/Latest":
             let isSeries = url.query()?.contains("parentId=l2") == true
             return Data("[\((isSeries ? series : movies).map(\.json).joined(separator: ","))]".utf8)
+        case "Items/m1/PlaybackInfo":
+            return Data(#"""
+            {"PlaySessionId":"p","MediaSources":[
+             {"Id":"a","Size":24800000000,"Name":"4K Fassung\nNordlicht.2025.2160p.German.DL.DV.HDR10+.HEVC\n🗣️ 🇩🇪 🇬🇧"},
+             {"Id":"b","Size":11300000000,"Name":"4K kompakt\nNordlicht.2025.2160p.German.HDR10.HEVC.Atmos\n🗣️ 🇩🇪"},
+             {"Id":"c","Size":6400000000,"Name":"Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"},
+             {"Id":"d","Size":2100000000,"Name":"Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"}]}
+            """#.utf8)
         case "Items/Suggestions":
             return page(Array(series.prefix(3) + movies.suffix(3)))
         case "Shows/t1/Seasons":

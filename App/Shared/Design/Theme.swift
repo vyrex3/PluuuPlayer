@@ -38,45 +38,6 @@ struct RGB: Codable, Hashable {
     var text: Color { isDark ? .white : Color(.sRGB, red: 0.1, green: 0.04, blue: 0.18) }
 }
 
-/// Grundstil der App. Bestimmt Schrift, Rahmen, Überschriften und die passende Vorauswahl für alles andere.
-enum AppStyle: String, Codable, CaseIterable, Identifiable {
-    case cartoon, anime, modern, retro, cinema
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .cartoon: "Cartoon"
-        case .anime: "Anime"
-        case .modern: "Modern"
-        case .retro: "Retro"
-        case .cinema: "Kino"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .cartoon: "face.smiling.inverse"
-        case .anime: "sparkles"
-        case .modern: "square.on.circle"
-        case .retro: "gamecontroller.fill"
-        case .cinema: "theatermasks.fill"
-        }
-    }
-
-    var fontDesign: Font.Design {
-        switch self {
-        case .cartoon: .rounded
-        case .anime, .modern: .default
-        case .retro: .monospaced
-        case .cinema: .serif
-        }
-    }
-
-    /// Verspielte Stile zeigen das Maskottchen, die anderen ein schlichtes Symbol.
-    var showsMascot: Bool { self == .cartoon || self == .anime || self == .retro }
-}
-
 struct AppTheme: Codable, Equatable {
     struct Palette: Codable, Hashable {
         var background: RGB
@@ -89,7 +50,7 @@ struct AppTheme: Codable, Equatable {
     }
 
     enum ButtonShape: String, Codable, CaseIterable, Identifiable {
-        case bubble, rounded, angular, slanted
+        case bubble, rounded, angular, slanted, cut, wobbly
 
         var id: Self { self }
 
@@ -99,6 +60,8 @@ struct AppTheme: Codable, Equatable {
             case .rounded: "Rund"
             case .angular: "Eckig"
             case .slanted: "Schräg"
+            case .cut: "Abgeschnitten"
+            case .wobbly: "Krumm"
             }
         }
 
@@ -108,12 +71,14 @@ struct AppTheme: Codable, Equatable {
             case .rounded: AnyShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             case .angular: AnyShape(RoundedRectangle(cornerRadius: 3))
             case .slanted: AnyShape(SlantedShape())
+            case .cut: AnyShape(CutCornerShape(cut: 12))
+            case .wobbly: AnyShape(WobblyShape())
             }
         }
     }
 
     enum ButtonLook: String, Codable, CaseIterable, Identifiable {
-        case comic, flat, outline, glow
+        case comic, flat, outline, glow, glass
 
         var id: Self { self }
 
@@ -123,12 +88,13 @@ struct AppTheme: Codable, Equatable {
             case .flat: "Flach"
             case .outline: "Kontur"
             case .glow: "Leuchtend"
+            case .glass: "Glas"
             }
         }
     }
 
     enum Pattern: String, Codable, CaseIterable, Identifiable {
-        case dots, stripes, petals, speedLines, grid, glow, none
+        case dots, stripes, petals, speedLines, grid, glow, stars, webs, sprinkles, blobs, paper, circuit, none
 
         var id: Self { self }
 
@@ -140,6 +106,12 @@ struct AppTheme: Codable, Equatable {
             case .speedLines: "Speedlines"
             case .grid: "Neon-Gitter"
             case .glow: "Lichtschein"
+            case .stars: "Sterne"
+            case .webs: "Spinnweben"
+            case .sprinkles: "Streusel"
+            case .blobs: "Farbwolken"
+            case .paper: "Papier"
+            case .circuit: "Leiterbahnen"
             case .none: "Keins"
             }
         }
@@ -164,31 +136,13 @@ struct AppTheme: Codable, Equatable {
 }
 
 extension AppTheme {
-    /// Gespeicherte Designs aus älteren Versionen kennen neue Felder noch nicht und behalten den Rest.
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(palette: try values.decode(Palette.self, forKey: .palette))
-        style = (try? values.decode(AppStyle.self, forKey: .style)) ?? style
-        buttonShape = (try? values.decode(ButtonShape.self, forKey: .buttonShape)) ?? buttonShape
-        buttonLook = (try? values.decode(ButtonLook.self, forKey: .buttonLook)) ?? buttonLook
-        pattern = (try? values.decode(Pattern.self, forKey: .pattern)) ?? pattern
-        hasThickOutlines = (try? values.decode(Bool.self, forKey: .hasThickOutlines)) ?? hasThickOutlines
-    }
-
     /// Fertig abgestimmtes Design für einen Stil. Danach lässt sich alles einzeln ändern.
     static func standard(for style: AppStyle) -> AppTheme {
-        switch style {
-        case .cartoon:
-            pluuu
-        case .anime:
-            AppTheme(style: .anime, palette: palette("Sakura"), buttonShape: .slanted, buttonLook: .glow, pattern: .petals, hasThickOutlines: false)
-        case .modern:
-            AppTheme(style: .modern, palette: palette("Graphit"), buttonShape: .rounded, buttonLook: .flat, pattern: .none, hasThickOutlines: false)
-        case .retro:
-            AppTheme(style: .retro, palette: palette("Arcade"), buttonShape: .angular, buttonLook: .outline, pattern: .grid, hasThickOutlines: true)
-        case .cinema:
-            AppTheme(style: .cinema, palette: palette("Samt"), buttonShape: .angular, buttonLook: .flat, pattern: .glow, hasThickOutlines: false)
-        }
+        let spec = style.spec
+        return AppTheme(
+            style: style, palette: palette(spec.palette), buttonShape: spec.buttonShape, buttonLook: spec.buttonLook,
+            pattern: spec.pattern, hasThickOutlines: spec.hasThickOutlines
+        )
     }
 
     struct Preset: Identifiable {
@@ -223,6 +177,17 @@ extension AppTheme {
         Preset("Arcade", 0x120826, 0x24104A, 0xFF3FA4, 0x2DE2FF),
         Preset("Samt", 0x1C0A0E, 0x33141B, 0xE0B84C, 0xF3DFA8),
         Preset("Mitternacht", 0x0B0D1A, 0x1B1F3B, 0x4DE1FF, 0xFF6BDE),
+        Preset("Tinte", 0xF1F0EC, 0xFFFFFF, 0x17171C, 0xE5383B),
+        Preset("Eisblau", 0x123B66, 0x2A5F94, 0x8FE3FF, 0xFFC4EA),
+        Preset("Neon City", 0x0B0C14, 0x1A1D2B, 0xFCEE0A, 0x00E5FF),
+        Preset("Weltall", 0x0A0F2C, 0x17204D, 0xFF8A3D, 0x7FB2FF),
+        Preset("Gruft", 0x140F1F, 0x261B38, 0x8BE04E, 0xFF7A1A),
+        Preset("Zuckerwatte", 0xFFD9EC, 0xFFFFFF, 0xDB3A91, 0x5CE1E6),
+        Preset("Skizzenblock", 0xFFFBEF, 0xFFFFFF, 0x2F5DFF, 0xFFE066),
+        Preset("Lava", 0x2B0B0B, 0x4A1414, 0xFF6B1A, 0xFFC23D),
+        Preset("Minze", 0xD4F5E4, 0xFFFFFF, 0x0B7F57, 0xFF9BB3),
+        Preset("Lavendel", 0x3A2E5F, 0x51437F, 0xC9A7FF, 0xFFD6F2),
+        Preset("Abendrot", 0x4A1942, 0x6B2A5B, 0xFFA04D, 0xFF8FA8),
     ]
 }
 
@@ -233,19 +198,11 @@ extension EnvironmentValues {
 @MainActor
 @Observable
 final class DesignStore {
-    var theme: AppTheme { didSet { Self.save(theme, "theme") } }
-    var player: PlayerLook { didSet { Self.save(player, "playerLook") } }
+    var theme: AppTheme { didSet { Preferences.save(theme, "theme") } }
+    var player: PlayerLook { didSet { Preferences.save(player, "playerLook") } }
 
     init() {
-        theme = Self.load("theme") ?? .pluuu
-        player = Self.load("playerLook") ?? PlayerLook()
-    }
-
-    private static func load<Value: Decodable>(_ key: String) -> Value? {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
-    }
-
-    private static func save(_ value: some Encodable, _ key: String) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
+        theme = Preferences.load("theme", default: .pluuu)
+        player = Preferences.load("playerLook", default: PlayerLook())
     }
 }

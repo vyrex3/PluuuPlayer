@@ -71,9 +71,13 @@ struct TrackPicker: View {
         if versions.count > 1 {
             Section("Version") {
                 ForEach(versions, id: \.self) { version in
-                    row(version.displayName, isSelected: version.id == playback.plan?.source.id) {
-                        Task { await playback.selectVersion(version.id) }
+                    Button { Task { await playback.selectVersion(version.id) } } label: {
+                        HStack {
+                            VersionRow(version: version)
+                            if version.id == playback.plan?.source.id { Image(systemName: "checkmark") }
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -305,13 +309,5 @@ extension JellyfinStream {
         if let displayTitle, !displayTitle.isEmpty { return displayTitle }
         let languageName = language.flatMap { Locale.current.localizedString(forLanguageCode: $0) }
         return [languageName ?? fallback, codec?.uppercased()].compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
-extension JellyfinMediaSource {
-    var displayName: String {
-        let badges = MediaBadges.badges(for: self).joined(separator: " · ")
-        let title = (self.name ?? "").replacingOccurrences(of: "\n", with: " ")
-        return [title, badges].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }

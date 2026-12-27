@@ -25,6 +25,41 @@ enum Upscaling: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Wann vor dem Abspielen nach der Fassung gefragt wird.
+enum SourceChoice: String, Codable, CaseIterable, Identifiable {
+    case always, whenSeveral, never
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .always: "Immer"
+        case .whenSeveral: "Bei mehreren"
+        case .never: "Nie"
+        }
+    }
+}
+
+/// Einstellungen im Speicher des Geräts.
+enum Preferences {
+    /// Fehlen gespeicherten Werten neue Felder, kommen diese aus `default`. So überstehen sie jedes Update.
+    static func load<Value: Codable>(_ key: String, default fallback: Value) -> Value {
+        guard let saved = UserDefaults.standard.data(forKey: key).flatMap(object),
+              let base = (try? JSONEncoder().encode(fallback)).flatMap(object),
+              let data = try? JSONSerialization.data(withJSONObject: base.merging(saved) { _, new in new })
+        else { return fallback }
+        return (try? JSONDecoder().decode(Value.self, from: data)) ?? fallback
+    }
+
+    static func save(_ value: some Encodable, _ key: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+
+    private static func object(_ data: Data) -> [String: Any]? {
+        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+}
+
 /// Wie der Player Tonspuren ausgibt, die Apple nicht selbst abspielt (TrueHD, DTS, DTS-HD).
 struct AudioOutput: Codable, Equatable {
     /// An: verlustfrei bis 7.1. Aus: Dolby Digital Plus 5.1, das jeder Receiver versteht.
@@ -52,6 +87,7 @@ struct AudioOutput: Codable, Equatable {
 @Observable
 final class PlayerSettings {
     struct Values: Codable {
+        var sourceChoice = SourceChoice.whenSeveral
         var upscaling = Upscaling.lowResolution
         /// Wählt für Titel mit dem Genre "Anime" automatisch Anime4K.
         var detectsAnime = true
@@ -67,12 +103,11 @@ final class PlayerSettings {
 
     var values: Values {
         didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(values), forKey: Self.key)
+            Preferences.save(values, Self.key)
         }
     }
 
     init() {
-        let data = UserDefaults.standard.data(forKey: Self.key)
-        values = data.flatMap { try? JSONDecoder().decode(Values.self, from: $0) } ?? Values()
+        values = Preferences.load(Self.key, default: Values())
     }
 }

@@ -5,22 +5,35 @@ struct HomeView: View {
     let client: JellyfinClient
 
     @Environment(AppModel.self) private var app
+    @Environment(\.theme) private var theme
     @State private var rows: [Row]?
     @State private var isComplete = false
     @State private var failure: String?
 
     private struct Row: Identifiable, Sendable {
+        enum Kind: Sendable { case resume, nextUp, latest(String), library(String) }
+
         let id: String
-        let title: String
+        let kind: Kind
         let items: [JellyfinItem]
         var shape = JellyfinClient.ImageShape.poster
+    }
+
+    private func title(_ kind: Row.Kind) -> String {
+        let words = theme.style.spec.words
+        return switch kind {
+        case .resume: words.resume
+        case .nextUp: words.nextUp
+        case .latest(let name): words.latest.replacingOccurrences(of: "%@", with: name)
+        case .library(let name): name
+        }
     }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
                 ForEach(rows ?? []) { row in
-                    ItemRow(client: client, title: row.title, items: row.items, shape: row.shape)
+                    ItemRow(client: client, title: title(row.kind), items: row.items, shape: row.shape)
                 }
                 if rows != nil, !isComplete {
                     ProgressView().frame(maxWidth: .infinity).padding()
@@ -35,7 +48,7 @@ struct HomeView: View {
             } else if rows == nil {
                 ProgressView().controlSize(.large)
             } else if isComplete, rows?.isEmpty == true {
-                MascotMessage(title: "Noch nichts da", message: "Auf dem Server gibt es noch keine Filme oder Serien.")
+                MascotMessage(title: theme.style.spec.words.empty, message: "Auf dem Server gibt es noch keine Filme oder Serien.")
             }
         }
         .task(id: app.libraryVersion) { await load() }
@@ -51,8 +64,8 @@ struct HomeView: View {
             async let nextUp = client.nextUp()
             let libraries = try await client.libraries().filter(\.isVideoLibrary)
             let top = [
-                Row(id: "resume", title: "Weiterschauen", items: try await resume, shape: .landscape),
-                Row(id: "nextUp", title: "Als Nächstes", items: try await nextUp, shape: .landscape),
+                Row(id: "resume", kind: .resume, items: try await resume, shape: .landscape),
+                Row(id: "nextUp", kind: .nextUp, items: try await nextUp, shape: .landscape),
             ].filter { !$0.items.isEmpty }
 
             // Beim ersten Öffnen erscheint jede Reihe, sobald sie da ist. Beim Auffrischen bleibt die alte
@@ -81,10 +94,10 @@ struct HomeView: View {
     /// Mediatheken aus Plugins kennen oft kein „Neu hinzugefügt". Dann zeigt die Reihe ihre ersten Titel.
     private nonisolated static func row(for library: JellyfinItem, client: JellyfinClient) async -> Row {
         if let latest = try? await client.latest(in: library.id), !latest.isEmpty {
-            return Row(id: library.id, title: "Neu in \(library.title)", items: latest)
+            return Row(id: library.id, kind: .latest(library.title), items: latest)
         }
         let titles = (try? await client.titles(in: library, limit: 20))?.items ?? []
-        return Row(id: library.id, title: library.title, items: titles)
+        return Row(id: library.id, kind: .library(library.title), items: titles)
     }
 }
 

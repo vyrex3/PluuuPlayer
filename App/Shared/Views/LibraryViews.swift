@@ -117,6 +117,7 @@ struct ItemGrid: View {
     let client: JellyfinClient
     let parent: JellyfinItem
 
+    @Environment(\.theme) private var theme
     @State private var items: [JellyfinItem] = []
     @State private var total: Int?
     @State private var isLoading = false
@@ -144,7 +145,7 @@ struct ItemGrid: View {
             } else if total == nil {
                 ProgressView().controlSize(.large)
             } else if items.isEmpty {
-                MascotMessage(title: "Hier ist noch nichts")
+                MascotMessage(title: theme.style.spec.words.empty)
             }
         }
         .task { if items.isEmpty { await loadMore() } }

@@ -157,8 +157,10 @@ struct FailureView: View {
     let message: String
     let retry: () -> Void
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
-        MascotMessage(title: "Oh nein!", message: message) {
+        MascotMessage(title: theme.style.spec.words.error, message: message) {
             Button("Erneut versuchen", action: retry).buttonStyle(.themedProminent)
         }
     }

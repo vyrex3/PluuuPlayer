@@ -96,7 +96,7 @@ private struct PlayerPreview: View {
         .frame(height: 250)
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .environment(\.theme, theme)
-        .fontDesign(theme.style.fontDesign)
+        .fontDesign(theme.style.spec.fontDesign)
         .allowsHitTesting(false)
         .padding(.vertical, 6)
     }
@@ -113,9 +113,9 @@ struct StylePicker: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 14) {
-                if includesAppStyle { tile(nil, title: "Wie die App", symbol: "app.fill", theme: appTheme) }
+                if includesAppStyle { tile(nil, title: "Wie die App", theme: appTheme) }
                 ForEach(AppStyle.allCases) { style in
-                    tile(style, title: style.title, symbol: style.symbol, theme: .standard(for: style))
+                    tile(style, title: style.title, theme: .standard(for: style))
                 }
             }
             .padding(.vertical, 10)
@@ -124,21 +124,21 @@ struct StylePicker: View {
         .scrollIndicators(.hidden)
     }
 
-    private func tile(_ style: AppStyle?, title: String, symbol: String, theme: AppTheme) -> some View {
+    private func tile(_ style: AppStyle?, title: String, theme: AppTheme) -> some View {
         let isSelected = style == selection
         return Button { select(style) } label: {
             VStack(spacing: 8) {
-                VStack(spacing: 6) {
-                    Image(systemName: symbol).font(.title2.weight(.bold)).foregroundStyle(theme.palette.accent.color)
+                VStack(spacing: 2) {
+                    ThemedFigure().frame(height: 48)
                     Text(title).font(.system(.caption, weight: .heavy)).foregroundStyle(theme.palette.surface.text)
                 }
-                .frame(width: 104, height: 70)
+                .frame(width: 104, height: 82)
                 .background(theme.palette.surface.color)
                 .themedFrame(cornerRadius: 12)
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle").font(.callout.bold())
             }
             .environment(\.theme, theme)
-            .fontDesign(theme.style.fontDesign)
+            .fontDesign(theme.style.spec.fontDesign)
         }
         .buttonStyle(SquishButtonStyle())
         .accessibilityLabel(title)

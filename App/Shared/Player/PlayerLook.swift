@@ -25,7 +25,7 @@ struct PlayerLook: Codable, Equatable {
     }
 
     enum BarStyle: String, Codable, CaseIterable, Identifiable {
-        case line, tube, energy
+        case line, tube, energy, candy, segments
 
         var id: Self { self }
 
@@ -34,6 +34,8 @@ struct PlayerLook: Codable, Equatable {
             case .line: "Linie"
             case .tube: "Comic-Röhre"
             case .energy: "Energie"
+            case .candy: "Zuckerstange"
+            case .segments: "Blöcke"
             }
         }
     }
@@ -68,10 +70,6 @@ struct PlayerLook: Codable, Equatable {
     /// - Parameter style: nil übernimmt den Stil der App.
     mutating func apply(_ style: AppStyle?, app: AppStyle) {
         self.style = style
-        switch style ?? app {
-        case .cartoon: bar = .tube
-        case .anime, .retro: bar = .energy
-        case .modern, .cinema: bar = .line
-        }
+        bar = (style ?? app).spec.bar
     }
 }

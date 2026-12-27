@@ -79,8 +79,11 @@ final class PlaybackController: ObservableObject {
     // MARK: - Starten und stoppen
 
     func start(
-        _ item: JellyfinItem, client: JellyfinClient, settings: PlayerSettings.Values, fromBeginning: Bool
+        _ item: JellyfinItem, version: String? = nil, client: JellyfinClient, settings: PlayerSettings.Values,
+        fromBeginning: Bool
     ) async {
+        // Die nächste Folge läuft möglichst in derselben Qualität und Sprache weiter.
+        let previous = item.seriesId != nil && item.seriesId == self.item?.seriesId ? plan?.source : nil
         track(.stop)
         finishReporting()
         self.client = client
@@ -89,7 +92,7 @@ final class PlaybackController: ObservableObject {
         audioOutput = settings.audioOutput
         upscaling = await preferredUpscaling(for: item, client: client, settings: settings)
         guard !Task.isCancelled else { return }
-        await open(version: nil, selection: TranscodeSelection(), at: fromBeginning ? 0 : item.resumeSeconds)
+        await open(version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : item.resumeSeconds)
     }
 
     /// Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.
@@ -105,7 +108,9 @@ final class PlaybackController: ObservableObject {
     }
 
     /// Öffnet den Film und probiert dabei alle Wege der Reihe nach, bis einer läuft.
-    private func open(version: String?, selection: TranscodeSelection, at position: Double) async {
+    private func open(
+        version: String?, like previous: JellyfinMediaSource? = nil, selection: TranscodeSelection, at position: Double
+    ) async {
         guard let item, let client else { return }
         generation += 1
         let current = generation
@@ -119,7 +124,9 @@ final class PlaybackController: ObservableObject {
         defer { if current == generation { isOpening = false } }
 
         do {
-            let plan = try await client.playbackPlan(itemId: item.id, mediaSourceId: version, selection: selection)
+            let plan = try await client.playbackPlan(
+                itemId: item.id, mediaSourceId: version, like: previous, selection: selection
+            )
             let support = await StreamProbe.support(for: plan.candidates)
             guard current == generation, !Task.isCancelled else { return }
             self.plan = plan

@@ -414,9 +414,11 @@ public struct JellyfinClient: Sendable {
     }
 
     func send<Response: Decodable, Body: Encodable>(
-        _ method: String, _ path: String, query: [URLQueryItem] = [], body: Body
+        _ method: String, _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = 30, body: Body
     ) async throws -> Response {
-        let data = try await perform(request(method, path, query: query), body: body)
+        var urlRequest = request(method, path, query: query)
+        urlRequest.timeoutInterval = timeout
+        let data = try await perform(urlRequest, body: body)
         return try JellyfinJSON.decoder().decode(Response.self, from: data)
     }
 

@@ -83,7 +83,8 @@ struct PlaybackReport: Encodable {
 
 extension JellyfinClient {
     public func playbackPlan(
-        itemId: String, mediaSourceId: String? = nil, selection: TranscodeSelection = TranscodeSelection()
+        itemId: String, mediaSourceId: String? = nil, like previous: JellyfinMediaSource? = nil,
+        selection: TranscodeSelection = TranscodeSelection()
     ) async throws -> PlaybackPlan {
         struct Body: Encodable {
             let userId: String?
@@ -100,6 +101,8 @@ extension JellyfinClient {
         }
         let response: PlaybackInfoResponse = try await send(
             "POST", "/Items/\(itemId)/PlaybackInfo", query: userQuery,
+            // Plugins suchen Online-Quellen erst jetzt, das kann dauern.
+            timeout: 90,
             body: Body(
                 userId: credentials?.userId,
                 mediaSourceId: mediaSourceId,
@@ -108,12 +111,16 @@ extension JellyfinClient {
                 alwaysBurnInSubtitleWhenTranscoding: selection.subtitleIndex != nil
             )
         )
-        return try plan(itemId: itemId, mediaSourceId: mediaSourceId, response: response)
+        return try plan(itemId: itemId, mediaSourceId: mediaSourceId, like: previous, response: response)
     }
 
-    func plan(itemId: String, mediaSourceId: String? = nil, response: PlaybackInfoResponse) throws -> PlaybackPlan {
+    func plan(
+        itemId: String, mediaSourceId: String? = nil, like previous: JellyfinMediaSource? = nil,
+        response: PlaybackInfoResponse
+    ) throws -> PlaybackPlan {
         let sources = response.mediaSources ?? []
         guard let source = sources.first(where: { mediaSourceId != nil && $0.id == mediaSourceId })
+            ?? previous.flatMap({ VersionInfo.closest(to: $0, in: sources) })
             ?? sources.first(where: { $0.supportsDirectPlay == true }) ?? sources.first
         else {
             throw JellyfinError.notPlayable(response.errorCode)

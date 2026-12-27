@@ -6,9 +6,11 @@ struct CastRow: View {
     let client: JellyfinClient
     let people: [JellyfinPerson]
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle("Schauspieler")
+            SectionTitle(theme.style.spec.words.cast)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                     // Wer zwei Rollen spielt, kommt doppelt vor. Die Position macht jeden Eintrag eindeutig.
@@ -63,7 +65,7 @@ private struct PersonCard: View {
         }
         .frame(width: Metrics.personWidth, height: Metrics.personWidth)
         .clipShape(Circle())
-        .overlay { Circle().stroke(theme.style == .cartoon ? theme.outline : theme.palette.accent.color, lineWidth: theme.hasThickOutlines ? 3 : 1.5) }
+        .overlay { Circle().stroke(theme.style.spec.frame == .comic ? theme.outline : theme.palette.accent.color, lineWidth: theme.hasThickOutlines ? 3 : 1.5) }
     }
 }
 

@@ -7,6 +7,22 @@ struct PlayRequest: Identifiable {
     let id = UUID()
     let item: JellyfinItem
     let fromBeginning: Bool
+    /// Gewählte Fassung. nil überlässt die Wahl der App.
+    var versionID: String?
+}
+
+/// Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon.
+struct SourceRequest: Identifiable {
+    let id = UUID()
+    let item: JellyfinItem
+    let fromBeginning: Bool
+    let versions: Task<[JellyfinMediaSource], Error>
+}
+
+/// Nimmt eine Antwort entgegen, auf die nur kurz gewartet wird.
+@MainActor
+private final class Answer {
+    var versions: [JellyfinMediaSource]?
 }
 
 /// Zustand der ganzen App: Anmeldung, Einstellungen und der eine Player.
@@ -18,6 +34,10 @@ final class AppModel {
     /// Steigt, sobald sich der Fortschritt auf dem Server geändert hat. Ansichten laden dann neu.
     private(set) var libraryVersion = 0
     var playRequest: PlayRequest?
+    var sourceRequest: SourceRequest?
+    /// Startet erst, wenn das Auswahlfenster ganz zu ist. Zwei Fenster zugleich kann iOS nicht wechseln.
+    private var chosenRequest: PlayRequest?
+    private var isPreparing = false
 
     let clientInfo: ClientInfo
     let settings = PlayerSettings()
@@ -64,7 +84,36 @@ final class AppModel {
     }
 
     func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
-        playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
+        let choice = settings.values.sourceChoice
+        guard let client, choice != .never else {
+            playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
+            return
+        }
+        guard !isPreparing else { return }
+        isPreparing = true
+        let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
+        let answer = Answer()
+        Task { answer.versions = try? await versions.value }
+        Task {
+            // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
+            for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            isPreparing = false
+            if let found = answer.versions, found.count < 2, choice != .always {
+                playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
+            } else {
+                sourceRequest = SourceRequest(item: item, fromBeginning: fromBeginning, versions: versions)
+            }
+        }
+    }
+
+    func choose(_ version: JellyfinMediaSource?, for request: SourceRequest) {
+        chosenRequest = PlayRequest(item: request.item, fromBeginning: request.fromBeginning, versionID: version?.id)
+        sourceRequest = nil
+    }
+
+    func startChosenSource() {
+        playRequest = chosenRequest
+        chosenRequest = nil
     }
 
     func libraryChanged() {

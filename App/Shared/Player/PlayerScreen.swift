@@ -29,8 +29,8 @@ struct PlayerScreen: View {
             }
         }
         .environment(\.theme, playerTheme)
-        .fontDesign(playerTheme.style.fontDesign)
-        .task { await play(request.item, fromBeginning: request.fromBeginning) }
+        .fontDesign(playerTheme.style.spec.fontDesign)
+        .task { await play(request.item, version: request.versionID, fromBeginning: request.fromBeginning) }
         .onDisappear { playback.stop() }
         .onChange(of: playback.isFinished) { _, isFinished in
             if isFinished { Task { await playNextOrClose() } }
@@ -46,8 +46,10 @@ struct PlayerScreen: View {
         return CGSize(width: width, height: height)
     }
 
-    private func play(_ item: JellyfinItem, fromBeginning: Bool) async {
-        await playback.start(item, client: client, settings: app.settings.values, fromBeginning: fromBeginning)
+    private func play(_ item: JellyfinItem, version: String? = nil, fromBeginning: Bool) async {
+        await playback.start(
+            item, version: version, client: client, settings: app.settings.values, fromBeginning: fromBeginning
+        )
     }
 
     private func playNextOrClose() async {
@@ -62,7 +64,7 @@ struct PlayerScreen: View {
     }
 
     private func failureView(_ message: String) -> some View {
-        MascotMessage(title: "Das klappt gerade nicht", message: message) {
+        MascotMessage(title: playerTheme.style.spec.words.error, message: message) {
             Button("Schließen") { dismiss() }.buttonStyle(.themedProminent)
         }
         .foregroundStyle(.white)

@@ -168,6 +168,59 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(try client.plan(itemId: "i1", mediaSourceId: "b", response: response).source.id, "b")
     }
 
+    func testVersionInfoFromName() throws {
+        let source = try decode(JellyfinMediaSource.self, #"""
+        {"Id":"a","Size":4110000000,"Name":"🔥 4K UHD\n🎬 Orbit.Neun.S01E01.German.DL.DV.HEVC\n🗣️ 🇩🇪 🇬🇧\n📦 4.11 GB"}
+        """#)
+        let info = VersionInfo(source)
+        XCTAssertEqual(info.title, "🔥 4K UHD")
+        XCTAssertEqual(info.details.count, 3)
+        XCTAssertEqual(info.resolution, "4K")
+        XCTAssertEqual(info.dynamicRange, ["Dolby Vision"])
+        XCTAssertEqual(info.languages, ["DE", "EN"])
+        XCTAssertEqual(info.codec, "HEVC")
+        XCTAssertEqual(info.sizeInGigabytes ?? 0, 4.11, accuracy: 0.001)
+    }
+
+    func testVersionInfoWithSymbolsAndFlags() throws {
+        let source = try decode(JellyfinMediaSource.self, #"""
+        {"Id":"a","Name":"🔥4K UHD\n🎬 Orbit (2021)\n🎥 Bluray Remux 📺 DV | HDR 🎞️ HEVC\n🎧 Atmos 🗣️ 🇬🇧 / 🇫🇷 / 🇩🇪"}
+        """#)
+        XCTAssertEqual(VersionInfo(source).badges, ["4K", "Dolby Vision", "HDR", "Dolby Atmos", "EN", "FR", "DE"])
+    }
+
+    func testVersionInfoPrefersStreams() throws {
+        let source = try decode(JellyfinMediaSource.self, """
+        {"Id":"a","Name":"Film 720p","MediaStreams":[
+         {"Type":"Video","Codec":"h264","Width":1920,"Height":1080,"VideoRangeType":"SDR"},
+         {"Type":"Audio","Codec":"ac3","Channels":6,"Language":"ger"},{"Type":"Audio","Codec":"aac","Language":"eng"},
+         {"Type":"Audio","Codec":"aac","Language":"und"}]}
+        """)
+        XCTAssertEqual(VersionInfo(source).badges, ["1080p", "Dolby Digital", "5.1", "DE", "EN"])
+        XCTAssertEqual(VersionInfo(source).codec, "H.264")
+    }
+
+    func testHDRNamesAreToldApart() throws {
+        func range(_ name: String) throws -> [String] {
+            VersionInfo(try decode(JellyfinMediaSource.self, "{\"Name\":\"\(name)\"}")).dynamicRange
+        }
+        XCTAssertEqual(try range("Film.HDR10+.HEVC"), ["HDR10+"])
+        XCTAssertEqual(try range("Film.HDR10.x265"), ["HDR10"])
+        XCTAssertEqual(try range("Film DV HDR"), ["Dolby Vision", "HDR"])
+        XCTAssertEqual(try range("Film DVD"), [])
+    }
+
+    func testNextEpisodeKeepsQualityAndLanguage() throws {
+        let versions = try decode([JellyfinMediaSource].self, """
+        [{"Id":"1","Name":"2160p English DV"},{"Id":"2","Name":"1080p German"},{"Id":"3","Name":"2160p German HDR"}]
+        """)
+        let previous = try decode(JellyfinMediaSource.self, #"{"Id":"x","Name":"2160p German HDR HEVC"}"#)
+        XCTAssertEqual(VersionInfo.closest(to: previous, in: versions)?.id, "3")
+        let response = PlaybackInfoResponse(mediaSources: versions, playSessionId: nil, errorCode: nil)
+        XCTAssertEqual(try makeClient().plan(itemId: "i", like: previous, response: response).source.id, "3")
+        XCTAssertEqual(try makeClient().plan(itemId: "i", mediaSourceId: "2", like: previous, response: response).source.id, "2")
+    }
+
     func testPlanWithoutSourceFails() throws {
         let response = try decode(PlaybackInfoResponse.self, #"{"MediaSources":[],"ErrorCode":"NotAllowed"}"#)
         XCTAssertThrowsError(try makeClient().plan(itemId: "i1", response: response)) {

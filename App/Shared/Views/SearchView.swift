@@ -58,7 +58,7 @@ struct SearchView: View {
             if let failure, !query.isEmpty {
                 FailureView(message: failure) { Task { await search() } }
             } else if !query.isEmpty, finishedQuery == query, hits.isEmpty {
-                MascotMessage(title: "Nix gefunden", message: "Zu „\(query)“ gibt es auf dem Server nichts.")
+                MascotMessage(title: theme.style.spec.words.empty, message: "Zu „\(query)“ gibt es auf dem Server nichts.")
             }
         }
         .searchable(text: $term, prompt: "Filme, Serien und Folgen")
@@ -78,7 +78,7 @@ struct SearchView: View {
     private var recentSearches: some View {
         if !app.searches.terms.isEmpty {
             HStack {
-                SectionTitle("Zuletzt gesucht")
+                SectionTitle(theme.style.spec.words.recent)
                 Spacer()
                 Button("Löschen") { withAnimation { app.searches.clear() } }.font(.callout.bold())
             }
@@ -94,7 +94,7 @@ struct SearchView: View {
     @ViewBuilder
     private var ideaGrid: some View {
         if !ideas.isEmpty {
-            SectionTitle("Wie wär's damit?")
+            SectionTitle(theme.style.spec.words.ideas)
             grid(ideas)
         }
     }

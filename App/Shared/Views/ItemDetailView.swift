@@ -31,7 +31,7 @@ struct ItemDetailView: View {
                 }
                 .padding(.horizontal)
                 if !similar.isEmpty {
-                    ItemRow(client: client, title: shown.kind == .series ? "Ähnliche Serien" : "Ähnliche Filme", items: similar)
+                    ItemRow(client: client, title: theme.style.spec.words.similar, items: similar)
                 }
             }
             .padding(.bottom, 40)

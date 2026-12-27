@@ -13,7 +13,7 @@ public enum MediaBadges {
     }
 
     /// Prüft Breite und Höhe, weil Kinofilme oft ohne schwarze Balken gespeichert sind (3840x1600).
-    private static func resolution(width: Int, height: Int) -> String? {
+    static func resolution(width: Int, height: Int) -> String? {
         guard width > 0, height > 0 else { return nil }
         if width >= 3200 || height >= 2000 { return "4K" }
         if width >= 1800 || height >= 1000 { return "1080p" }
