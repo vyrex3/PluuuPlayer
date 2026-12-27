@@ -4,11 +4,24 @@ import SwiftUI
 
 struct ThemedBackground: View {
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        let motion = reducesMotion || PowerMonitor.shared.isSaving ? .off : theme.activeMotion
+        ZStack {
+            theme.palette.background.color
+            if !motion.replaces(theme.pattern) { still }
+            if motion != .off { MotionLayer(theme: theme, motion: motion) }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    /// Das unbewegte Muster.
+    @ViewBuilder
+    private var still: some View {
         let palette = theme.palette
         ZStack {
-            palette.background.color
             switch theme.pattern {
             case .none:
                 EmptyView()
@@ -24,196 +37,37 @@ struct ThemedBackground: View {
                 Canvas { context, size in draw(in: &context, size: size) }
             }
         }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {
         let palette = theme.palette
         let faint = GraphicsContext.Shading.color(palette.background.text.opacity(0.09))
         switch theme.pattern {
-        case .dots: context.fill(dots(in: size), with: faint)
-        case .stripes: context.fill(stripes(in: size), with: faint)
-        case .speedLines: context.fill(speedLines(in: size), with: faint)
-        case .petals: context.fill(petals(in: size), with: .color(palette.highlight.color.opacity(0.16)))
-        case .grid: context.stroke(grid(in: size), with: .color(palette.accent.color.opacity(0.35)), lineWidth: 1)
-        case .webs: context.stroke(webs(in: size), with: .color(palette.background.text.opacity(0.13)), lineWidth: 1.2)
+        case .dots: context.fill(PatternArt.dots(in: size), with: faint)
+        case .stripes: context.fill(PatternArt.stripes(in: size), with: faint)
+        case .speedLines: context.fill(PatternArt.speedLines(in: size), with: faint)
+        case .petals: context.fill(PatternArt.petals(in: size), with: .color(palette.highlight.color.opacity(0.16)))
+        case .grid: context.stroke(PatternArt.grid(in: size), with: .color(palette.accent.color.opacity(0.35)), lineWidth: 1)
+        case .webs: context.stroke(PatternArt.webs(in: size), with: .color(palette.background.text.opacity(0.13)), lineWidth: 1.2)
         case .paper:
-            context.stroke(ruledLines(in: size), with: .color(palette.accent.color.opacity(0.16)), lineWidth: 1)
+            context.stroke(PatternArt.ruledLines(in: size), with: .color(palette.accent.color.opacity(0.16)), lineWidth: 1)
             context.fill(Path(CGRect(x: 30, y: 0, width: 1.5, height: size.height)), with: .color(.red.opacity(0.3)))
         case .circuit:
-            context.stroke(circuit(in: size), with: .color(palette.highlight.color.opacity(0.22)), lineWidth: 1.5)
+            context.stroke(PatternArt.circuit(in: size), with: .color(palette.highlight.color.opacity(0.22)), lineWidth: 1.5)
         case .stars:
             for layer in 0 ..< 3 {
-                context.fill(stars(in: size, layer: layer), with: .color(.white.opacity(0.25 + 0.3 * Double(layer))))
+                context.fill(PatternArt.stars(in: size, layer: layer), with: .color(.white.opacity(0.25 + 0.3 * Double(layer))))
             }
         case .sprinkles:
             let colors = [palette.accent, palette.highlight, RGB(0xFFD23F)]
             for (layer, color) in colors.enumerated() {
                 context.stroke(
-                    sprinkles(in: size, layer: layer), with: .color(color.color.opacity(0.35)),
+                    PatternArt.sprinkles(in: size, layer: layer), with: .color(color.color.opacity(0.35)),
                     style: StrokeStyle(lineWidth: 6, lineCap: .round)
                 )
             }
         case .glow, .blobs, .none: break
         }
-    }
-
-    private func stars(in size: CGSize, layer: Int) -> Path {
-        var path = Path()
-        for index in 0 ..< 70 / (layer + 1) {
-            let seed = index * 3 + layer * 500
-            let radius = 0.8 + CGFloat(layer) * 0.8 * (0.5 + noise(seed + 2))
-            let center = CGPoint(x: size.width * noise(seed), y: size.height * noise(seed + 1))
-            path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-        }
-        return path
-    }
-
-    private func sprinkles(in size: CGSize, layer: Int) -> Path {
-        var path = Path()
-        for index in 0 ..< 24 {
-            let seed = index * 3 + layer * 300
-            let start = CGPoint(x: size.width * noise(seed), y: size.height * noise(seed + 1))
-            let angle = .pi * 2 * noise(seed + 2)
-            path.move(to: start)
-            path.addLine(to: CGPoint(x: start.x + cos(angle) * 14, y: start.y + sin(angle) * 14))
-        }
-        return path
-    }
-
-    private func ruledLines(in size: CGSize) -> Path {
-        var path = Path()
-        for y in stride(from: 60, through: size.height, by: 30) {
-            path.move(to: CGPoint(x: 0, y: y))
-            path.addLine(to: CGPoint(x: size.width, y: y))
-        }
-        return path
-    }
-
-    /// Spinnennetze in zwei gegenüberliegenden Ecken.
-    private func webs(in size: CGSize) -> Path {
-        var path = Path()
-        for (corner, start) in [(CGPoint(x: size.width, y: 0), CGFloat.pi / 2), (CGPoint(x: 0, y: size.height), -CGFloat.pi / 2)] {
-            let reach = min(size.width, size.height) * 0.75
-            func point(_ spoke: Int, _ distance: CGFloat) -> CGPoint {
-                let angle = start + CGFloat(spoke) / 5 * .pi / 2
-                return CGPoint(x: corner.x + cos(angle) * distance, y: corner.y + sin(angle) * distance)
-            }
-            for spoke in 0 ... 5 {
-                path.move(to: corner)
-                path.addLine(to: point(spoke, reach))
-            }
-            for ring in 1 ... 6 {
-                let distance = reach * CGFloat(ring) / 6.5
-                path.move(to: point(0, distance))
-                for spoke in 1 ... 5 {
-                    let angle = start + (CGFloat(spoke) - 0.5) / 5 * .pi / 2
-                    let control = CGPoint(x: corner.x + cos(angle) * distance * 0.88, y: corner.y + sin(angle) * distance * 0.88)
-                    path.addQuadCurve(to: point(spoke, distance), control: control)
-                }
-            }
-        }
-        return path
-    }
-
-    private func circuit(in size: CGSize) -> Path {
-        var path = Path()
-        for index in 0 ..< 26 {
-            let seed = index * 4
-            var position = CGPoint(x: size.width * noise(seed), y: size.height * noise(seed + 1))
-            path.addEllipse(in: CGRect(x: position.x - 3, y: position.y - 3, width: 6, height: 6))
-            path.move(to: position)
-            let direction: CGFloat = index.isMultiple(of: 2) ? 1 : -1
-            position.x += direction * (30 + 50 * noise(seed + 2))
-            path.addLine(to: position)
-            position = CGPoint(x: position.x + direction * 18, y: position.y + 18)
-            path.addLine(to: position)
-            position.x += direction * (30 + 60 * noise(seed + 3))
-            path.addLine(to: position)
-        }
-        return path
-    }
-
-    private func petals(in size: CGSize) -> Path {
-        var path = Path()
-        for index in 0 ..< 46 {
-            let length = 10 + 16 * noise(index * 4)
-            var petal = Path()
-            petal.move(to: CGPoint(x: 0, y: -length))
-            petal.addQuadCurve(to: CGPoint(x: 0, y: length), control: CGPoint(x: length, y: 0))
-            petal.addQuadCurve(to: CGPoint(x: 0, y: -length), control: CGPoint(x: -length * 0.7, y: 0))
-            let position = CGAffineTransform(
-                translationX: size.width * noise(index * 4 + 1), y: size.height * noise(index * 4 + 2)
-            )
-            path.addPath(petal, transform: position.rotated(by: .pi * 2 * noise(index * 4 + 3)))
-        }
-        return path
-    }
-
-    /// Bewegungslinien, die auf einen Punkt zulaufen.
-    private func speedLines(in size: CGSize) -> Path {
-        let center = CGPoint(x: size.width * 0.72, y: size.height * 0.2)
-        let reach = size.width + size.height
-        var path = Path()
-        for index in 0 ..< 70 {
-            let angle = CGFloat(index) / 70 * .pi * 2 + 0.05 * noise(index)
-            let width = 0.006 + 0.022 * noise(index + 100)
-            let start = 90 + 150 * noise(index + 200)
-            path.addPath(Path(closed: [
-                CGPoint(x: center.x + cos(angle) * start, y: center.y + sin(angle) * start),
-                CGPoint(x: center.x + cos(angle - width) * reach, y: center.y + sin(angle - width) * reach),
-                CGPoint(x: center.x + cos(angle + width) * reach, y: center.y + sin(angle + width) * reach),
-            ]))
-        }
-        return path
-    }
-
-    /// Gitter in Fluchtperspektive wie in alten Videospielen.
-    private func grid(in size: CGSize) -> Path {
-        let horizon = size.height * 0.55
-        let depth = size.height - horizon
-        var path = Path()
-        for index in 0 ... 14 {
-            let y = horizon + depth * pow(CGFloat(index) / 14, 2)
-            path.move(to: CGPoint(x: 0, y: y))
-            path.addLine(to: CGPoint(x: size.width, y: y))
-        }
-        for index in -14 ... 14 {
-            path.move(to: CGPoint(x: size.width / 2 + CGFloat(index) * size.width * 0.05, y: horizon))
-            path.addLine(to: CGPoint(x: size.width / 2 + CGFloat(index) * size.width * 0.3, y: size.height))
-        }
-        return path
-    }
-
-    /// Rasterpunkte wie im gedruckten Comic, nach unten hin größer.
-    private func dots(in size: CGSize) -> Path {
-        let step: CGFloat = 28
-        var path = Path()
-        for row in 0 ... Int(size.height / (step / 2)) {
-            let y = CGFloat(row) * step / 2
-            let radius = 1.5 + 5 * y / max(size.height, 1)
-            let shift = row.isMultiple(of: 2) ? 0 : step / 2
-            for column in 0 ... Int(size.width / step) + 1 {
-                let x = CGFloat(column) * step + shift
-                path.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
-            }
-        }
-        return path
-    }
-
-    private func stripes(in size: CGSize) -> Path {
-        let width: CGFloat = 26
-        var path = Path()
-        for x in stride(from: -size.height, through: size.width, by: width * 2) {
-            path.addPath(Path(closed: [
-                CGPoint(x: x, y: size.height),
-                CGPoint(x: x + size.height, y: 0),
-                CGPoint(x: x + size.height + width, y: 0),
-                CGPoint(x: x + width, y: size.height),
-            ]))
-        }
-        return path
     }
 }
 
@@ -265,6 +119,11 @@ private struct ThemedFrame: ViewModifier {
         }
     }
 
+    /// Weicher Schatten, der nur einmal gezeichnet wird. Weichzeichner müsste das Gerät beim Scrollen ständig neu berechnen.
+    private func soft(_ color: Color, radius: CGFloat, y: CGFloat = 0, fill: Color? = nil) -> some View {
+        shape.fill((fill ?? theme.palette.surface.color).shadow(.drop(color: color, radius: radius, y: y)))
+    }
+
     @ViewBuilder
     private var shadow: some View {
         let palette = theme.palette
@@ -272,11 +131,11 @@ private struct ThemedFrame: ViewModifier {
         case .comic: shape.fill(theme.outline).offset(x: theme.depth, y: theme.depth)
         case .cut: shape.fill(palette.accent.color).offset(x: -3, y: 4)
         case .pixel: shape.fill(palette.accent.color).offset(x: 4, y: 4)
-        case .soft, .gold: shape.fill(.black.opacity(0.35)).blur(radius: 9).offset(y: 5)
-        case .glass: shape.fill(.black.opacity(0.22)).blur(radius: 14).offset(y: 8)
-        case .orbit: shape.fill(palette.highlight.color.opacity(0.55)).blur(radius: 12)
-        case .drip: shape.fill(palette.accent.color.opacity(0.4)).blur(radius: 10)
-        case .bubble: shape.fill(palette.accent.color.opacity(0.35)).blur(radius: 5).offset(y: 6)
+        case .soft, .gold: soft(.black.opacity(0.4), radius: 9, y: 5)
+        case .glass: soft(.black.opacity(0.6), radius: 14, y: 8, fill: .black.opacity(0.2))
+        case .orbit: soft(palette.highlight.color.opacity(0.6), radius: 12)
+        case .drip: soft(palette.accent.color.opacity(0.45), radius: 10)
+        case .bubble: soft(palette.accent.color.opacity(0.4), radius: 5, y: 6)
         case .circuit: shape.fill(palette.highlight.color).offset(x: 3, y: 3)
         case .manga: Rectangle().fill(.white).padding(-7)
         case .sketch: shape.stroke(theme.outline.opacity(0.35), lineWidth: 1.5).offset(x: 2.5, y: 2)

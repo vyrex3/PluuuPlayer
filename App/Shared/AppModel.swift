@@ -13,7 +13,10 @@ struct PlayRequest: Identifiable {
 
 /// Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon.
 struct SourceRequest: Identifiable {
+    enum Purpose { case play, download }
+
     let id = UUID()
+    var purpose = Purpose.play
     let item: JellyfinItem
     let fromBeginning: Bool
     let versions: Task<[JellyfinMediaSource], Error>
@@ -48,9 +51,13 @@ final class AppModel {
     let settings = PlayerSettings()
     let design = DesignStore()
     let searches = SearchHistory()
+    let titles = TitleIndex()
     let trackers = TrackerCenter()
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
     let playback: PlaybackController?
+    #if os(iOS)
+    let downloads = DownloadCenter.shared
+    #endif
 
     init() {
         let clientInfo = Self.makeClientInfo()
@@ -64,6 +71,11 @@ final class AppModel {
         playback?.onTracking = { [trackers] event, item, progress, client in
             trackers.report(event, item: item, progress: progress, client: client)
         }
+        #if os(iOS)
+        playback?.offline = downloads
+        downloads.client = { [weak self] in self?.client }
+        downloads.settings = { [settings] in settings.values }
+        #endif
         #if DEBUG
         if let screen = Demo.screen {
             client = screen == .login ? nil : Demo.startServer(info: clientInfo)
@@ -106,6 +118,7 @@ final class AppModel {
     private func forgetLibrary() {
         categories = [:]
         live = nil
+        titles.close()
         area = .home
     }
 
@@ -130,12 +143,30 @@ final class AppModel {
     }
 
     func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
-        let choice = settings.values.sourceChoice
-        guard let client, choice != .never else {
+        // Sender haben nur eine Quelle, und Geladenes braucht keine.
+        var asks = settings.values.sourceChoice != .never && item.kind != .channel
+        #if os(iOS)
+        if downloads.isFinished(item.id) { asks = false }
+        #endif
+        guard asks else {
             playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
             return
         }
-        guard !isPreparing else { return }
+        findVersions(of: item, purpose: .play, always: settings.values.sourceChoice == .always, fromBeginning: fromBeginning)
+    }
+
+    #if os(iOS)
+    func download(_ item: JellyfinItem) {
+        guard settings.values.downloadQuality == .ask else { return downloads.add(item) }
+        findVersions(of: item, purpose: .download, always: false)
+    }
+    #endif
+
+    /// Holt die Fassungen und fragt nur nach, wenn es etwas zu wählen gibt.
+    private func findVersions(
+        of item: JellyfinItem, purpose: SourceRequest.Purpose, always: Bool, fromBeginning: Bool = false
+    ) {
+        guard let client, !isPreparing else { return }
         isPreparing = true
         let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
         let answer = Answer()
@@ -144,15 +175,26 @@ final class AppModel {
             // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
             for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
             isPreparing = false
-            if let found = answer.versions, found.count < 2, choice != .always {
-                playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
-            } else {
-                sourceRequest = SourceRequest(item: item, fromBeginning: fromBeginning, versions: versions)
+            let request = SourceRequest(purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions)
+            guard let found = answer.versions, found.count < 2, !always else {
+                sourceRequest = request
+                return
             }
+            #if os(iOS)
+            if purpose == .download { return downloads.add(item, version: found.first) }
+            #endif
+            playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
         }
     }
 
     func choose(_ version: JellyfinMediaSource?, for request: SourceRequest) {
+        #if os(iOS)
+        if request.purpose == .download {
+            downloads.add(request.item, version: version)
+            sourceRequest = nil
+            return
+        }
+        #endif
         chosenRequest = PlayRequest(item: request.item, fromBeginning: request.fromBeginning, versionID: version?.id)
         sourceRequest = nil
     }

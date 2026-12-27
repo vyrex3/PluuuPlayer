@@ -15,7 +15,7 @@ struct DesignView: View {
                 StylePicker(selection: design.theme.style) { style in
                     guard let style else { return }
                     withAnimation {
-                        design.theme = .standard(for: style)
+                        design.theme = design.theme.switched(to: style)
                         // Folgt der Player der App, bekommt er auch ihre Zeitleiste.
                         if design.player.style == nil { design.player.apply(nil, app: style) }
                     }
@@ -60,6 +60,25 @@ struct DesignView: View {
                 Picker("Stil", selection: $design.theme.buttonLook) {
                     ForEach(AppTheme.ButtonLook.allCases) { Text($0.title).tag($0) }
                 }
+            }
+            .themedRows()
+
+            Section {
+                Picker("Bewegung", selection: $design.theme.motion) {
+                    ForEach(AppTheme.Motion.allCases) { Text($0.title).tag($0) }
+                }
+                if design.theme.motion != .off {
+                    Picker("Tempo", selection: $design.theme.motionSpeed) {
+                        ForEach(AppTheme.Level.allCases) { Text($0.speedTitle).tag($0) }
+                    }
+                    Picker("Menge", selection: $design.theme.motionAmount) {
+                        ForEach(AppTheme.Level.allCases) { Text($0.amountTitle).tag($0) }
+                    }
+                }
+            } header: {
+                ListNote("Animierter Hintergrund")
+            } footer: {
+                ListNote("Im Stromsparmodus und bei „Bewegung reduzieren“ steht der Hintergrund still.")
             }
             .themedRows()
 

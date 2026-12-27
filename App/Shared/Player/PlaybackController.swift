@@ -10,6 +10,17 @@ import UIKit
 import AVKit
 #endif
 
+/// Was der Player über geladene Titel wissen muss.
+@MainActor
+protocol OfflineLibrary: AnyObject {
+    func plan(for item: JellyfinItem) -> PlaybackPlan?
+    /// Stelle, die der Server noch nicht kennt.
+    func position(of item: JellyfinItem) -> Double?
+    func remember(_ position: Double, of duration: Double, for item: JellyfinItem)
+    func markSynced(_ itemId: String)
+    func episode(after item: JellyfinItem) -> JellyfinItem?
+}
+
 /// Verbindet Jellyfin mit der Player-Engine: startet Titel, meldet den Fortschritt und räumt auf.
 /// Es gibt eine Instanz für die gesamte Laufzeit der App, so wie AetherEngine es verlangt.
 @MainActor
@@ -19,6 +30,9 @@ final class PlaybackController: ObservableObject {
     /// Start, Pause und Stopp für die Tracker, mit dem Fortschritt in Prozent.
     var onTracking: ((TrackingEvent, JellyfinItem, Double, JellyfinClient) -> Void)?
     private var lastTracked = TrackingEvent.stop
+    /// Geladene Titel spielt die App ohne Server. Diese Anbindung liefert Datei, Stelle und nächste Folge.
+    var offline: OfflineLibrary?
+    private var liveRetries = 0
 
     @Published private(set) var item: JellyfinItem?
     @Published private(set) var plan: PlaybackPlan?
@@ -74,6 +88,9 @@ final class PlaybackController: ObservableObject {
                 if case .rejected(.sourceNotSeekable) = event.outcome { self?.showSeekNotice() }
             }
             .store(in: &subscriptions)
+        engine.liveSourceReset
+            .sink { [weak self] in self?.reviveChannel() }
+            .store(in: &subscriptions)
     }
 
     // MARK: - Starten und stoppen
@@ -90,9 +107,15 @@ final class PlaybackController: ObservableObject {
         self.item = item
         self.settings = settings
         audioOutput = settings.audioOutput
-        upscaling = await preferredUpscaling(for: item, client: client, settings: settings)
+        liveRetries = 0
+        let local = version == nil ? offline?.plan(for: item) : nil
+        // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
+        upscaling = local == nil ? await preferredUpscaling(for: item, client: client, settings: settings) : settings.upscaling
         guard !Task.isCancelled else { return }
-        await open(version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : item.resumeSeconds)
+        let resume = (local == nil ? nil : offline?.position(of: item)) ?? item.resumeSeconds
+        await open(
+            version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : resume, local: local
+        )
     }
 
     /// Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.
@@ -109,7 +132,8 @@ final class PlaybackController: ObservableObject {
 
     /// Öffnet den Film und probiert dabei alle Wege der Reihe nach, bis einer läuft.
     private func open(
-        version: String?, like previous: JellyfinMediaSource? = nil, selection: TranscodeSelection, at position: Double
+        version: String?, like previous: JellyfinMediaSource? = nil, selection: TranscodeSelection, at position: Double,
+        local: PlaybackPlan? = nil
     ) async {
         guard let item, let client else { return }
         generation += 1
@@ -124,10 +148,10 @@ final class PlaybackController: ObservableObject {
         defer { if current == generation { isOpening = false } }
 
         do {
-            let plan = try await client.playbackPlan(
-                itemId: item.id, mediaSourceId: version, like: previous, selection: selection
-            )
-            let support = await StreamProbe.support(for: plan.candidates)
+            let plan = if let local { local } else {
+                try await client.playbackPlan(itemId: item.id, mediaSourceId: version, like: previous, selection: selection)
+            }
+            let support = plan.source.isLive ? [:] : await StreamProbe.support(for: plan.candidates)
             guard current == generation, !Task.isCancelled else { return }
             self.plan = plan
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))
@@ -142,7 +166,7 @@ final class PlaybackController: ObservableObject {
                 do {
                     try await engine.load(
                         url: candidate.url,
-                        startPosition: position > 5 ? position : nil,
+                        startPosition: position > 5 && !plan.source.isLive ? position : nil,
                         options: loadOptions(for: plan, candidate: candidate)
                     )
                     guard current == generation else { return }
@@ -176,6 +200,23 @@ final class PlaybackController: ObservableObject {
         isFinished = false
     }
 
+    /// Ein Sender ist abgerissen. Erst holt die Engine ihn selbst zurück, danach öffnet die App ihn neu.
+    private func reviveChannel() {
+        guard isLive, liveRetries < 4 else {
+            failure = "Der Sender liefert kein Bild mehr. Versuch es später noch einmal."
+            return
+        }
+        liveRetries += 1
+        let current = generation, wait = liveRetries
+        Task {
+            try? await Task.sleep(for: .seconds(wait))
+            guard current == generation else { return }
+            if !engine.retryLiveSourceRecovery() {
+                await open(version: plan?.source.id, selection: selection, at: 0)
+            }
+        }
+    }
+
     #if DEBUG
     /// Zeigt nur den Titel an, für Screenshots der Bedienung.
     func showDemo(_ item: JellyfinItem) { self.item = item }
@@ -183,7 +224,8 @@ final class PlaybackController: ObservableObject {
 
     func nextEpisode() async -> JellyfinItem? {
         guard let item, let client else { return nil }
-        return try? await client.nextEpisode(after: item)
+        if let next = try? await client.nextEpisode(after: item) { return next }
+        return offline?.episode(after: item)
     }
 
     // MARK: - Steuerung
@@ -251,6 +293,7 @@ final class PlaybackController: ObservableObject {
     // MARK: - Was gerade läuft
 
     var isTranscoding: Bool { active?.method == .transcode }
+    var isLive: Bool { item?.kind == .channel || plan?.source.isLive == true }
 
     private var activeAudioTrack: TrackInfo? {
         engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex } ?? engine.audioTracks.first
@@ -296,7 +339,12 @@ final class PlaybackController: ObservableObject {
     private func loadOptions(for plan: PlaybackPlan, candidate: StreamCandidate) -> LoadOptions {
         var options = LoadOptions()
         options.httpHeaders = candidate.headers
-        options.nativeRemoteHLS = candidate.method == .transcode
+        options.nativeRemoteHLS = candidate.method == .transcode || (isLive && candidate.isPlaylist)
+        if isLive {
+            options.isLive = true
+            // So weit lässt sich beim Fernsehen zurückspulen.
+            options.dvrWindowSeconds = 600
+        }
         audioOutput.apply(to: &options)
         options.confirmAtmos = true
         options.preferredAudioLanguages = settings.audioLanguage.isEmpty ? [] : [settings.audioLanguage]
@@ -354,7 +402,7 @@ final class PlaybackController: ObservableObject {
 
     /// Meldet nur echte Wechsel. Spulen, Nachladen und ein Wechsel der Version zählen nicht.
     private func track(_ event: TrackingEvent) {
-        guard event != lastTracked, let item, let client else { return }
+        guard event != lastTracked, let item, let client, item.kind != .channel else { return }
         lastTracked = event
         let position = engine.state == .ended ? duration : engine.clock.currentTime
         onTracking?(event, item, duration > 0 ? position / duration * 100 : 0, client)
@@ -385,8 +433,13 @@ final class PlaybackController: ObservableObject {
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
         let position = engine.state == .ended ? duration : engine.clock.currentTime
+        if method == .local, let item { offline?.remember(position, of: duration, for: item) }
         Task { [weak self] in
-            try? await client.reportStop(plan, method: method, seconds: position)
+            do {
+                try await client.reportStop(plan, method: method, seconds: position)
+                if method == .local { self?.offline?.markSynced(plan.itemId) }
+            } catch {}
+            if plan.source.isLive { return }
             self?.onProgressSaved?()
         }
     }

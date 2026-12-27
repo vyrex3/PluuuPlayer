@@ -93,7 +93,9 @@ struct MainView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    #if os(iOS)
     @Environment(\.horizontalSizeClass) private var widthClass
+    #endif
 
     private var symbols: TabSymbols { theme.style.spec.tabs }
 
@@ -145,6 +147,11 @@ struct MainView: View {
         #endif
         .onChange(of: isWide, initial: true) { _, isWide in
             app.hasCategoryTabs = isWide
+            #if DEBUG
+            if isWide, let screen = Demo.screen, [.movies, .series2, .anime, .live].contains(screen), let category = screen.category {
+                app.open(category)
+            }
+            #endif
             // Wird das Fenster auf dem iPad schmal, gibt es die einzelnen Kategorien unten nicht mehr.
             if !isWide, case .category(let category) = app.area { app.open(category) }
         }

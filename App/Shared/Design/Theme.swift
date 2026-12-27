@@ -117,6 +117,73 @@ struct AppTheme: Codable, Equatable {
         }
     }
 
+    /// Was sich im Hintergrund bewegt.
+    enum Motion: String, Codable, CaseIterable, Identifiable {
+        case auto, off, stars, petals, confetti, bubbles, snow, embers, bats, doodles, data, grid, clouds, stripes, speedLines, spotlight
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .auto: "Passend zum Stil"
+            case .off: "Aus"
+            case .stars: "Sternenhimmel"
+            case .petals: "Blütenregen"
+            case .confetti: "Konfetti"
+            case .bubbles: "Blasen"
+            case .snow: "Schnee"
+            case .embers: "Funken"
+            case .bats: "Fledermäuse"
+            case .doodles: "Kritzeleien"
+            case .data: "Datenstrom"
+            case .grid: "Neon-Fahrt"
+            case .clouds: "Farbwolken"
+            case .stripes: "Streifen"
+            case .speedLines: "Speedlines"
+            case .spotlight: "Scheinwerfer"
+            }
+        }
+
+        /// Zeichnet die Bewegung dasselbe wie das Muster, bleibt das unbewegte weg.
+        func replaces(_ pattern: Pattern) -> Bool {
+            switch (self, pattern) {
+            case (.grid, .grid), (.stripes, .stripes), (.clouds, .blobs): true
+            default: false
+            }
+        }
+    }
+
+    enum Level: String, Codable, CaseIterable, Identifiable {
+        case low, medium, high
+
+        var id: Self { self }
+        var factor: Double { self == .low ? 0.5 : self == .medium ? 1 : 1.9 }
+        var speedTitle: String { self == .low ? "Langsam" : self == .medium ? "Normal" : "Schnell" }
+        var amountTitle: String { self == .low ? "Wenig" : self == .medium ? "Normal" : "Viel" }
+    }
+
+    var motion = Motion.auto
+    var motionSpeed = Level.medium
+    var motionAmount = Level.medium
+
+    var activeMotion: Motion {
+        guard motion == .auto else { return motion }
+        return switch pattern {
+        case .dots: .bubbles
+        case .stripes: .stripes
+        case .petals: .petals
+        case .speedLines: .speedLines
+        case .grid: .grid
+        case .glow: .spotlight
+        case .stars: .stars
+        case .webs: .bats
+        case .sprinkles: .confetti
+        case .blobs, .none: .clouds
+        case .paper: .doodles
+        case .circuit: .data
+        }
+    }
+
     var style = AppStyle.cartoon
     var palette: Palette
     var buttonShape = ButtonShape.bubble
@@ -143,6 +210,15 @@ extension AppTheme {
             style: style, palette: palette(spec.palette), buttonShape: spec.buttonShape, buttonLook: spec.buttonLook,
             pattern: spec.pattern, hasThickOutlines: spec.hasThickOutlines
         )
+    }
+
+    /// Wechselt den Stil und behält, wie stark sich der Hintergrund bewegen soll.
+    func switched(to style: AppStyle) -> AppTheme {
+        var theme = AppTheme.standard(for: style)
+        theme.motionSpeed = motionSpeed
+        theme.motionAmount = motionAmount
+        if motion == .off { theme.motion = .off }
+        return theme
     }
 
     struct Preset: Identifiable {

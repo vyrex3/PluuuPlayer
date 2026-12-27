@@ -19,7 +19,7 @@ struct SourcePicker: View {
                 VStack(spacing: 22) {
                     header
                     if let failure {
-                        FailureView(message: failure) { app.choose(nil, for: request) }
+                        FailureView(message: failure) { request.purpose == .play ? app.choose(nil, for: request) : dismiss() }
                     } else if let versions {
                         if resolutions.count > 1 { filter }
                         list(versions.filter { resolution == nil || VersionInfo($0).resolution == resolution })
@@ -35,7 +35,7 @@ struct SourcePicker: View {
                 .padding()
             }
             .background { backdrop }
-            .navigationTitle("Quelle wählen")
+            .navigationTitle(request.purpose == .play ? "Quelle wählen" : "Fassung laden")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             // Am Apple TV schließt die Zurück-Taste der Fernbedienung.
@@ -53,7 +53,7 @@ struct SourcePicker: View {
         do {
             let found = try await request.versions.value
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
-            if found.count < 2, app.settings.values.sourceChoice != .always {
+            if found.count < 2, request.purpose == .download || app.settings.values.sourceChoice != .always {
                 app.choose(found.first, for: request)
             } else {
                 withAnimation { versions = found }
@@ -114,7 +114,7 @@ struct SourcePicker: View {
                 Button { app.choose(version, for: request) } label: {
                     HStack(spacing: 12) {
                         VersionRow(version: version)
-                        Image(systemName: "play.circle.fill").font(.title.weight(.bold))
+                        Image(systemName: request.purpose == .play ? "play.circle.fill" : "arrow.down.circle.fill").font(.title.weight(.bold))
                             .foregroundStyle(theme.palette.accent.color)
                     }
                     .themedPanel()

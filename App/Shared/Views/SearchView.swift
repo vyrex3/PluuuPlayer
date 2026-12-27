@@ -34,6 +34,9 @@ struct SearchView: View {
     @State private var finishedQuery = ""
     @State private var showsAllHits = false
     @State private var ideas: [JellyfinItem] = []
+    @State private var people: [JellyfinPerson] = []
+    /// Ähnlicher Titel, falls es zur Eingabe nichts gibt.
+    @State private var correction: String?
     @State private var failure: String?
 
     private var query: String { term.trimmingCharacters(in: .whitespaces) }
@@ -43,6 +46,7 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 26) {
                 if query.isEmpty {
                     recentSearches
+                    genreChips(app.titles.genres, title: "Stöbern")
                     ideaGrid
                 } else if showsAllHits {
                     grid(hits)
@@ -55,17 +59,26 @@ struct SearchView: View {
         }
         .themedPage()
         .overlay {
-            if let failure, !query.isEmpty {
+            if let failure, !query.isEmpty, hits.isEmpty {
                 FailureView(message: failure) { Task { await search() } }
-            } else if !query.isEmpty, finishedQuery == query, hits.isEmpty {
-                MascotMessage(title: theme.style.spec.words.empty, message: "Zu „\(query)“ gibt es auf dem Server nichts.")
+            } else if !query.isEmpty, finishedQuery == query, hits.isEmpty, people.isEmpty {
+                MascotMessage(title: theme.style.spec.words.empty, message: "Zu „\(query)“ gibt es auf dem Server nichts.") {
+                    if let correction {
+                        Button("Meintest du „\(correction)“?") { term = correction }.buttonStyle(.themedProminent)
+                    }
+                }
             }
         }
-        .searchable(text: $term, prompt: "Filme, Serien und Folgen")
+        #if os(iOS)
+        .searchable(text: $term, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filme, Serien, Schauspieler, Genres")
+        #else
+        .searchable(text: $term, prompt: "Filme, Serien, Schauspieler, Genres")
+        #endif
         .onSubmit(of: .search) { showAll() }
         .onChange(of: term) { showsAllHits = false }
         .task(id: query) { await search() }
-        .task { if ideas.isEmpty { ideas = (try? await client.suggestions()) ?? [] } }
+        .task { await app.titles.open(client) }
+        .task { if ideas.isEmpty { ideas = await loadIdeas() } }
         #if os(iOS)
         .navigationTitle("Suche")
         .scrollDismissesKeyboard(.immediately)
@@ -73,6 +86,29 @@ struct SearchView: View {
     }
 
     // MARK: - Ohne Eingabe
+
+    /// Manche Server haben noch keine persönlichen Vorschläge. Dann zeigt die App die am besten bewerteten Titel.
+    private func loadIdeas() async -> [JellyfinItem] {
+        if let found = try? await client.suggestions(), !found.isEmpty { return found }
+        return (try? await client.titles(TitleQuery(types: ["Movie", "Series"], sort: .rating), limit: 12)) ?? []
+    }
+
+    @ViewBuilder
+    private func genreChips(_ genres: [String], title: String) -> some View {
+        if !genres.isEmpty {
+            SectionTitle(title)
+            ScrollView(.horizontal) {
+                HStack(spacing: 10 * Metrics.gapScale) {
+                    ForEach(genres, id: \.self) { genre in
+                        NavigationLink(genre, value: GenreLink(name: genre)).buttonStyle(.themed)
+                    }
+                }
+                .padding(.vertical, 6 + Metrics.ringInset)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
+    }
 
     @ViewBuilder
     private var recentSearches: some View {
@@ -132,6 +168,8 @@ struct SearchView: View {
         } else if finishedQuery != query, failure == nil {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
+        genreChips(app.titles.genres.filter { $0.localizedStandardContains(query) }, title: "Genres")
+        if !people.isEmpty { CastRow(client: client, people: people, title: "Personen") }
     }
 
     private func showAll() {
@@ -145,16 +183,26 @@ struct SearchView: View {
         failure = nil
         guard !query.isEmpty else {
             hits = []
+            people = []
             finishedQuery = ""
             return
         }
-        // Erst suchen, wenn kurz nichts mehr getippt wurde.
+        // Die eigene Titelliste antwortet sofort, der Server ergänzt danach Folgen und Neues.
+        let known = await app.titles.matches(query)
+        guard !Task.isCancelled else { return }
+        // Kennt die Liste nichts Passendes, bleiben die alten Treffer stehen, bis der Server antwortet.
+        if !known.isEmpty || !query.lowercased().hasPrefix(finishedQuery.lowercased()) { hits = known }
+        // Den Server erst fragen, wenn kurz nichts mehr getippt wurde.
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
+        async let foundPeople = client.people(matching: query)
         do {
             let page = try await client.items(types: ["Movie", "Series", "Episode"], searchTerm: query)
             guard !Task.isCancelled else { return }
-            hits = SearchRanking.ranked(page.items, for: query)
+            hits = SearchRanking.ranked(page.items + known, for: query)
+            people = (try? await foundPeople) ?? []
+            correction = hits.isEmpty ? await app.titles.correction(for: query) : nil
+            guard !Task.isCancelled else { return }
             finishedQuery = query
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
@@ -204,5 +252,63 @@ private struct SuggestionRow: View {
         default: "Film"
         }
         return [kind, item.productionYear.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Führt zu allen Titeln eines Genres.
+struct GenreLink: Hashable {
+    let name: String
+}
+
+struct GenreView: View {
+    let client: JellyfinClient
+    let genre: String
+
+    @Environment(\.theme) private var theme
+    @State private var items: [JellyfinItem] = []
+    @State private var pager: TitlePager?
+    @State private var isLoading = false
+    @State private var failure: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: Metrics.posterWidth * 0.85), spacing: Metrics.spacing)],
+                spacing: Metrics.spacing
+            ) {
+                ForEach(items) { item in
+                    ItemCard(client: client, item: item)
+                        .onAppear { if item.id == items.last?.id { Task { await loadMore() } } }
+                }
+            }
+            .padding()
+        }
+        .themedPage()
+        .overlay {
+            if let failure, items.isEmpty {
+                FailureView(message: failure) { Task { await loadMore() } }
+            } else if items.isEmpty, pager?.isFinished == true {
+                MascotMessage(title: theme.style.spec.words.empty)
+            } else if items.isEmpty {
+                ProgressView().controlSize(.large)
+            }
+        }
+        .navigationTitle(genre)
+        .task { if items.isEmpty { await loadMore() } }
+    }
+
+    private func loadMore() async {
+        guard !isLoading, pager?.isFinished != true else { return }
+        isLoading = true
+        failure = nil
+        defer { isLoading = false }
+        var next = pager ?? TitlePager([TitleQuery(types: ["Movie", "Series"], genre: genre, sort: .rating)])
+        do {
+            let page = try await next.next { [client] in try await client.titles($0, startIndex: $1, limit: $2) }
+            items += page
+            pager = next
+        } catch {
+            if !error.isCancellation { failure = error.localizedDescription }
+        }
     }
 }

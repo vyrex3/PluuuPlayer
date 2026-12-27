@@ -53,6 +53,21 @@ enum Demo {
 
     static var series: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.series[0].json) }
 
+    #if os(iOS)
+    /// Downloads in jedem Zustand.
+    static var downloads: [Download] {
+        func item(_ title: DemoTitle) -> JellyfinItem { try! JellyfinItem(demoJSON: title.json) }
+        let gigabyte: Int64 = 1_000_000_000
+        return [
+            Download(item: item(DemoServer.movies[3]), sourceName: "4K kompakt", state: .loading, received: 47 * gigabyte / 10, expected: 113 * gigabyte / 10),
+            Download(item: item(DemoServer.episode("x4", "Springtide", "Hafenviertel", 5, played: 0)), state: .paused, received: 6 * gigabyte / 10, expected: 14 * gigabyte / 10),
+            Download(item: movie, sourceName: "Full HD", state: .finished, received: 64 * gigabyte / 10, expected: 64 * gigabyte / 10),
+            Download(item: item(DemoServer.episode("x0", "Flut", "Hafenviertel", 1, played: 0)), sourceName: "1080p", state: .finished, received: 13 * gigabyte / 10, expected: 13 * gigabyte / 10),
+            Download(item: item(DemoServer.episode("x1", "Strandgut", "Hafenviertel", 2, played: 0)), sourceName: "1080p", state: .finished, received: 12 * gigabyte / 10, expected: 12 * gigabyte / 10),
+        ]
+    }
+    #endif
+
     static var movie: JellyfinItem {
         // Der eigene Beispieltext ist immer lesbar. Ein Fehler hier soll sofort auffallen.
         try! JellyfinItem(demoJSON: DemoServer.movies[0].json)
@@ -116,7 +131,31 @@ private final class DemoServer: URLProtocol {
         DemoTitle(id: "t5", name: "Funkstille", year: 2022, type: "Series"),
     ]
 
-    private static func episode(_ id: String, _ name: String, _ series: String, _ number: Int, played: Int) -> DemoTitle {
+    static let anime = [
+        ("a1", "Klingen im Nebel", 2025), ("a2", "Sternenpostamt", 2024), ("a3", "Mecha Garten", 2026),
+        ("a4", "Die letzte Teezeremonie", 2023), ("a5", "Fuchsfeuer", 2025), ("a6", "Turbo Ramen", 2022),
+    ].map { DemoTitle(id: $0.0, name: $0.1, year: $0.2, type: "Series", extra: #","Genres":["Anime"]"#) }
+
+    /// Sender mit einer Sendung, die gerade läuft.
+    static func channels() -> [DemoTitle] {
+        let names = ["Nordfunk 1", "Kanal Blau", "Kino Eins", "Sport Direkt", "Kinderwelle", "Doku Plus", "Nachtmusik"]
+        let programs = ["Abendnachrichten", "Küstenwache Ost", "Salzwind", "Handball: Finale", "Pluuu und die Sterne", "Unter dem Eis", "Klaviernacht"]
+        return names.indices.map { index in
+            DemoTitle(id: "c\(index)", name: names[index], year: 2026, type: "TvChannel", extra: """
+            ,"ChannelNumber":"\(index + 1)","CurrentProgram":\(program("p\(index)", programs[index], start: -12 - index * 7, minutes: 60 + index * 10))
+            """, hasImages: false)
+        }
+    }
+
+    static func program(_ id: String, _ name: String, start: Int, minutes: Int) -> String {
+        let begin = Date.now.addingTimeInterval(Double(start) * 60)
+        let end = begin.addingTimeInterval(Double(minutes) * 60)
+        return """
+        {"Id":"\(id)","Name":"\(name)","StartDate":"\(begin.formatted(.iso8601))","EndDate":"\(end.formatted(.iso8601))"}
+        """
+    }
+
+    static func episode(_ id: String, _ name: String, _ series: String, _ number: Int, played: Int) -> DemoTitle {
         DemoTitle(id: id, name: name, year: 2025, type: "Episode", extra: """
         ,"SeriesName":"\(series)","ParentIndexNumber":1,"IndexNumber":\(number),"RunTimeTicks":27600000000,"UserData":{"PlayedPercentage":\(played)}
         """)
@@ -151,6 +190,7 @@ private final class DemoServer: URLProtocol {
             Data("{\"Items\":[\(titles.map(\.json).joined(separator: ","))],\"TotalRecordCount\":\(titles.count)}".utf8)
         }
         if path.last == "Similar" { return page(Array(movies.dropFirst(3))) }
+        let query = url.query() ?? ""
         switch path.joined(separator: "/") {
         case "UserViews":
             return page(libraries)
@@ -172,6 +212,24 @@ private final class DemoServer: URLProtocol {
              {"Id":"c","Size":6400000000,"Name":"Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"},
              {"Id":"d","Size":2100000000,"Name":"Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"}]}
             """#.utf8)
+        case "Users/Me":
+            return Data(#"{"Policy":{"EnableContentDownloading":true}}"#.utf8)
+        case "Genres":
+            return page(["Abenteuer", "Drama", "Familie", "Komödie", "Krimi", "Science-Fiction"].map { DemoTitle(id: $0, name: $0, year: 2025, type: "Genre", hasImages: false) })
+        case "Persons":
+            return page([DemoTitle(id: "p1", name: "Nela Brandt", year: 1990, type: "Person"), DemoTitle(id: "p4", name: "Theo Nebel", year: 1984, type: "Person")])
+        case "LiveTv/Channels":
+            return page(channels())
+        case "LiveTv/Programs":
+            let shows = ["Abendnachrichten", "Wetter", "Küstenwache Ost", "Spätfilm: Neonregen"].enumerated()
+                .map { program("n\($0.offset)", $0.element, start: -12 + $0.offset * 45, minutes: 45) }
+            return Data("{\"Items\":[\(shows.joined(separator: ","))]}".utf8)
+        case "Items" where query.contains("genres=Anime"):
+            return page(anime)
+        case "Items" where query.contains("tags=anime"):
+            return page([])
+        case "Items" where query.contains("includeItemTypes=Series") && !query.contains("Movie"):
+            return page(series)
         case "Items/Suggestions":
             return page(Array(series.prefix(3) + movies.suffix(3)))
         case "Shows/t1/Seasons":

@@ -46,8 +46,8 @@ struct ItemDetailView: View {
     // MARK: - Kopfbereich
 
     private var header: some View {
-        RemoteImage(url: client.backdropURL(for: shown, width: 1920)
-            ?? client.imageURL(for: shown, shape: .landscape, width: 1920))
+        RemoteImage(url: client.backdropURL(for: shown, width: headerWidth)
+            ?? client.imageURL(for: shown, shape: .landscape, width: headerWidth))
             .frame(height: headerHeight)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -74,6 +74,9 @@ struct ItemDetailView: View {
         return UIDevice.current.userInterfaceIdiom == .pad ? 480 : 360
         #endif
     }
+
+    /// Ein Telefon braucht kein Bild in Fernsehgröße.
+    private var headerWidth: Int { UIDevice.current.userInterfaceIdiom == .phone ? 1200 : 1920 }
 
     private var stickers: some View {
         FlowLayout(spacing: 8) {
@@ -110,6 +113,9 @@ struct ItemDetailView: View {
             }
             .buttonStyle(.themed)
             .accessibilityLabel(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren")
+            #if os(iOS)
+            DownloadButton(item: shown)
+            #endif
         }
     }
 
@@ -123,15 +129,16 @@ struct ItemDetailView: View {
 
     private func load() async {
         failure = nil
+        // Zu einer einzelnen Folge gibt es nichts Ähnliches, wohl aber zu ihrer Serie.
+        let related = item.kind == .episode ? item.seriesId ?? item.id : item.id
+        let known = similar
+        async let found = known.isEmpty ? client.similar(to: related) : known
         do {
             details = try await client.item(item.id)
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
-        // Zu einer einzelnen Folge gibt es nichts Ähnliches, wohl aber zu ihrer Serie.
-        if similar.isEmpty {
-            similar = (try? await client.similar(to: shown.kind == .episode ? shown.seriesId ?? item.id : item.id)) ?? []
-        }
+        if let found = try? await found { similar = found }
     }
 
     private func setPlayed(_ played: Bool) async {

@@ -73,6 +73,20 @@ struct SettingsView: View {
             }
             .themedRows()
 
+            #if os(iOS)
+            Section {
+                Picker("Qualität", selection: $settings.values.downloadQuality) {
+                    ForEach(DownloadQuality.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Nur im WLAN laden", isOn: $settings.values.downloadsOnlyOnWifi)
+            } header: {
+                ListNote("Downloads")
+            } footer: {
+                ListNote("Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p. Eine geänderte WLAN-Einstellung gilt für neue Downloads.")
+            }
+            .themedRows()
+            #endif
+
             Section {
                 NavigationLink { TrackersView() } label: {
                     Label("Tracker", systemImage: "list.bullet.clipboard.fill").font(.headline)

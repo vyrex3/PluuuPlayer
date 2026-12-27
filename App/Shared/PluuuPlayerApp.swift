@@ -4,6 +4,9 @@ import UIKit
 @main
 struct PluuuPlayerApp: App {
     @State private var app = AppModel()
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
 
     init() {
         #if os(iOS)

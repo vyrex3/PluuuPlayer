@@ -12,18 +12,22 @@ esac
 
 # Ansicht:Stil. Auf dem iPhone jeder Stil, auf den anderen Geräten eine Auswahl.
 styles=(cartoon anime manga modern glass retro cyber space cinema spooky candy sketch)
-few=(home:space series:candy sources:cartoon)
+few=(home:space movies:cartoon live:modern downloads:glass series:candy sources:cartoon)
 # Auf dem Apple TV zusätzlich helle und dunkle Listen: Dort hebt das System die gewählte Zeile selbst hervor.
 tv=(home:cartoon home:space libraries:glass detail:cinema detail:cartoon series:candy search:cartoon sources:cartoon
   sources:cyber settings:cartoon settings:candy design:cartoon player:space trackers:space login:cartoon
-  controls:cartoon controls:cyber menu:space)
+  movies:cartoon anime:anime live:modern controls:cartoon controls:cyber menu:space)
 all=()
 for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
-all+=(sources:cartoon sources:glass sources:cyber player:candy player:space design:cartoon trackers:cartoon login:cartoon)
+all+=(movies:cartoon series2:modern anime:anime live:modern live:cartoon folders:glass downloads:space downloads:cartoon search:cartoon
+  series:candy settings:modern sources:cartoon sources:cyber player:space design:cartoon trackers:cartoon login:cartoon)
 
 say() { echo "$(date +%T) $*"; }
 # limit SEKUNDEN BEFEHL...: bricht hängende Simulator-Befehle ab, macOS hat kein `timeout`.
 limit() { perl -e 'alarm shift; exec @ARGV or die "$!"' "$@"; }
+
+# Für das Video mit allen bewegten Hintergründen
+[ "$platform" = iOS ] && { command -v ffmpeg || brew install ffmpeg; } > /dev/null 2>&1 &
 
 say "Baue für den Simulator"
 xcodebuild build \
@@ -61,6 +65,20 @@ for device in "${devices[@]}"; do
     limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-$screen-$style.png" >/dev/null 2>&1 \
       && say "$name $shot" || say "$name $shot: kein Bild"
   done
+  if [ "$name" = iPhone ]; then
+    # Je Stil ein paar Sekunden, danach alle zwölf in einem Bild
+    mkdir -p motion
+    for style in "${styles[@]}"; do
+      limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
+      sleep 1
+      limit 60 xcrun simctl launch "$udid" "$bundle" -demo home -style "$style" >/dev/null || continue
+      sleep 4
+      xcrun simctl io "$udid" recordVideo --codec h264 --force "motion/$style.mov" >/dev/null 2>&1 & recorder=$!
+      sleep 7
+      kill -INT $recorder; wait $recorder || true
+      say "Video $style"
+    done
+  fi
   if [ "$name" = AppleTV ]; then
     # Startbildschirm mit dem App-Symbol
     limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
@@ -69,6 +87,20 @@ for device in "${devices[@]}"; do
   fi
   limit 60 xcrun simctl shutdown "$udid" || true
 done
+if [ -d motion ]; then
+  wait
+  inputs=() filter="" layout="" i=0
+  for style in "${styles[@]}"; do
+    [ -s "motion/$style.mov" ] || continue
+    inputs+=(-i "motion/$style.mov")
+    filter+="[$i:v]fps=24,scale=270:586,setpts=PTS-STARTPTS[v$i];"
+    layout+="$((i % 6 * 270))_$((i / 6 * 586))|"
+    i=$((i + 1))
+  done
+  streams=$(for n in $(seq 0 $((i - 1))); do printf "[v%s]" "$n"; done)
+  ffmpeg -y -loglevel error "${inputs[@]}" -filter_complex "$filter${streams}xstack=inputs=$i:layout=${layout%|}[out]" \
+    -map "[out]" -t 5 -c:v libx264 -crf 25 -pix_fmt yuv420p screenshots/bewegung.mp4 && say "Video mit $i Stilen" || say "Kein Video"
+fi
 # Full HD reicht zum Ansehen und lädt viel schneller.
 sips --resampleHeightWidthMax 1920 screenshots/*.png >/dev/null
 cp ~/Library/Logs/DiagnosticReports/PluuuPlayer*.ips screenshots/ 2>/dev/null || true

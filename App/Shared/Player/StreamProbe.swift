@@ -2,14 +2,23 @@ import Foundation
 import JellyfinKit
 
 /// Fragt jede Quelle kurz nach einem Stück aus der Mitte. Antwortet sie darauf, kann man spulen.
+/// Steht der beste Weg fest, warten Filme nicht mehr auf langsame Antworten der übrigen.
 enum StreamProbe {
     static func support(for candidates: [StreamCandidate]) async -> [StreamCandidate: RangeSupport] {
         await withTaskGroup(of: (StreamCandidate, RangeSupport).self) { group in
-            for candidate in candidates where candidate.method != .transcode {
+            let checked = candidates.filter { $0.method != .transcode && $0.method != .local }
+            for candidate in checked {
                 group.addTask { (candidate, await probe(candidate)) }
             }
             var support: [StreamCandidate: RangeSupport] = [:]
-            for await (candidate, result) in group { support[candidate] = result }
+            for await (candidate, result) in group {
+                support[candidate] = result
+                let best = checked.first { support[$0] == nil || support[$0] == .supported }
+                if let best, support[best] == .supported {
+                    group.cancelAll()
+                    break
+                }
+            }
             return support
         }
     }

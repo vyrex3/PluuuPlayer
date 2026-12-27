@@ -110,7 +110,11 @@ struct PlayerControls: View {
             }
             if look.showsFormats { FormatLabels(labels: playback.formatLabels) }
             if let notice = playback.notice { Text(notice).font(.callout.bold()) }
-            TimeBar(playback: playback, clock: engine.clock, bar: look.bar)
+            if playback.isLive {
+                LiveBar(item: playback.item, clock: engine.clock) { Task { await engine.seekToLiveEdge() } }
+            } else {
+                TimeBar(playback: playback, clock: engine.clock, bar: look.bar)
+            }
             if showsBar {
                 HStack(spacing: 32) {
                     button("\(look.skipSeconds) Sekunden zurück", "gobackward.\(look.skipSeconds)") { skip(-Double(look.skipSeconds)) }
@@ -140,7 +144,9 @@ struct PlayerControls: View {
     }
 
     private var subtitle: String? {
-        guard let item = playback.item, let series = item.seriesName else { return nil }
+        guard let item = playback.item else { return nil }
+        if let program = item.currentProgram { return program.title }
+        guard let series = item.seriesName else { return nil }
         return [series, item.episodeLabel].compactMap { $0 }.joined(separator: " · ")
     }
 

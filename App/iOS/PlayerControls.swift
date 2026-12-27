@@ -36,7 +36,11 @@ struct PlayerControls: View {
                         FormatLabels(labels: playback.formatLabels).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Spacer()
-                    Scrubber(playback: playback, clock: engine.clock, look: look, touched: touched)
+                    if playback.isLive {
+                        LiveBar(item: playback.item, clock: engine.clock) { Task { await engine.seekToLiveEdge() } }.frame(height: 44)
+                    } else {
+                        Scrubber(playback: playback, clock: engine.clock, look: look, touched: touched)
+                    }
                 }
                 .padding()
             } else if isBusy {
@@ -114,7 +118,9 @@ struct PlayerControls: View {
     }
 
     private var subtitle: String? {
-        guard let item = playback.item, let series = item.seriesName else { return nil }
+        guard let item = playback.item else { return nil }
+        if let program = item.currentProgram { return program.title }
+        guard let series = item.seriesName else { return nil }
         return [series, item.episodeLabel].compactMap { $0 }.joined(separator: " · ")
     }
 

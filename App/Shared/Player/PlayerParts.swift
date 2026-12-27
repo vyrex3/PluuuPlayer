@@ -1,3 +1,5 @@
+import AetherEngine
+import JellyfinKit
 import SwiftUI
 
 /// Bausteine, die der echte Player und die Vorschau in den Einstellungen gemeinsam verwenden.
@@ -210,5 +212,44 @@ private struct SegmentShape: Shape {
             path.addRect(CGRect(x: x, y: rect.minY, width: min(6.5, rect.maxX - x), height: rect.height))
         }
         return path
+    }
+}
+
+/// Statt der Zeitleiste bei Sendern: was läuft und ob man gerade zeitversetzt schaut.
+struct LiveBar: View {
+    let item: JellyfinItem?
+    @ObservedObject var clock: PlaybackClock
+    let backToLive: () -> Void
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let isBehind = clock.behindLiveSeconds > 15
+        HStack(spacing: 14) {
+            Button(action: backToLive) {
+                HStack(spacing: 7) {
+                    Circle().fill(isBehind ? .white.opacity(0.6) : .white).frame(width: 8, height: 8)
+                    Text(isBehind ? "Zurück zu Live" : "LIVE").font(.system(.footnote, weight: .black))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(isBehind ? Color.white.opacity(0.25) : .red, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(SquishButtonStyle())
+            .disabled(!isBehind)
+            if let program = item?.currentProgram {
+                TimelineView(.everyMinute) { timeline in
+                    HStack(spacing: 12) {
+                        Text(program.start?.formatted(date: .omitted, time: .shortened) ?? "")
+                        SeekTrack(fraction: program.progress(at: timeline.date) ?? 0, bar: .line).frame(height: 30)
+                        Text(program.end?.formatted(date: .omitted, time: .shortened) ?? "")
+                    }
+                }
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .font(.footnote.bold().monospacedDigit())
     }
 }

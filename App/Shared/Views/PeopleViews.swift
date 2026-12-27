@@ -5,12 +5,14 @@ import SwiftUI
 struct CastRow: View {
     let client: JellyfinClient
     let people: [JellyfinPerson]
+    /// nil: Überschrift des Stils, zum Beispiel „Besetzung".
+    var title: String?
 
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(theme.style.spec.words.cast)
+            SectionTitle(title ?? theme.style.spec.words.cast)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                     // Wer zwei Rollen spielt, kommt doppelt vor. Die Position macht jeden Eintrag eindeutig.

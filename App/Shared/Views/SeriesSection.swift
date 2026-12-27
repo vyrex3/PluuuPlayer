@@ -34,6 +34,9 @@ struct SeriesSection: View {
             if let selected {
                 SectionTitle(heading(selected))
                 if seasons.count > 1 { seasonButtons }
+                #if os(iOS)
+                if let shown = episodes[selected.id] { SeasonDownloadButton(title: selected.title, episodes: shown) }
+                #endif
                 if let shown = episodes[selected.id] {
                     LazyVStack(spacing: 14) {
                         ForEach(shown) { EpisodeRow(client: client, episode: $0) }
@@ -163,11 +166,16 @@ private struct EpisodeRow: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("\(title) abspielen")
-            NavigationLink(value: episode) {
-                Image(systemName: "info.circle").font(.title3.weight(.bold))
-                    .frame(minWidth: 40, minHeight: 60).contentShape(Rectangle())
+            VStack(spacing: 6) {
+                NavigationLink(value: episode) {
+                    Image(systemName: "info.circle").font(.title3.weight(.bold))
+                        .frame(minWidth: 40, minHeight: Metrics.infoHeight).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Infos zu \(title)")
+                #if os(iOS)
+                DownloadButton(item: episode, isCompact: true)
+                #endif
             }
-            .accessibilityLabel("Infos zu \(title)")
         }
         .buttonStyle(SquishButtonStyle())
         .foregroundStyle(theme.palette.surface.text)

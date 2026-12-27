@@ -1,5 +1,6 @@
 import AetherEngine
 import Foundation
+import JellyfinKit
 import Observation
 
 /// Hochskalierung auf die Auflösung des Displays. Gilt nur für SDR: HDR und Dolby Vision gibt die
@@ -36,6 +37,40 @@ enum SourceChoice: String, Codable, CaseIterable, Identifiable {
         case .always: "Immer"
         case .whenSeveral: "Bei mehreren"
         case .never: "Nie"
+        }
+    }
+}
+
+/// Welche Fassung ein Download nimmt, wenn der Server mehrere kennt.
+enum DownloadQuality: String, Codable, CaseIterable, Identifiable {
+    case ask, best, fullHD, small
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .ask: "Jedes Mal fragen"
+        case .best: "Beste Qualität"
+        case .fullHD: "Bis 1080p"
+        case .small: "Kleinste Datei"
+        }
+    }
+
+    /// Bei einer ganzen Staffel fragt die App nicht für jede Folge einzeln.
+    var seasonTitle: String { self == .ask ? DownloadQuality.fullHD.title : title }
+
+    func pick(from versions: [JellyfinMediaSource]) -> JellyfinMediaSource? {
+        func size(_ source: JellyfinMediaSource) -> Int64 { source.size ?? 0 }
+        switch self {
+        case .best:
+            return versions.max { size($0) < size($1) }
+        case .small:
+            return versions.filter { size($0) > 0 }.min { size($0) < size($1) } ?? versions.last
+        case .ask, .fullHD:
+            for resolution in ["1080p", "720p"] {
+                if let match = versions.first(where: { VersionInfo($0).resolution == resolution }) { return match }
+            }
+            return versions.first
         }
     }
 }
@@ -97,6 +132,8 @@ final class PlayerSettings {
         /// Leer: keine Untertitel.
         var subtitleLanguage = ""
         var playsNextEpisode = true
+        var downloadQuality = DownloadQuality.ask
+        var downloadsOnlyOnWifi = true
     }
 
     private static let key = "playerSettings"

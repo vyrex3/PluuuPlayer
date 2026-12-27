@@ -190,6 +190,7 @@ struct TrackPicker: View {
         case .remote: "Original, direkt"
         case .server: "Original vom Server"
         case .transcode: "Vom Server umgewandelt"
+        case .local: "Auf diesem Gerät"
         case nil: "–"
         }
     }
