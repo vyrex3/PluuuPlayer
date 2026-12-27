@@ -13,7 +13,7 @@ struct PlayerDesignView: View {
 
             Section("Stil") {
                 StylePicker(selection: design.player.style, includesAppStyle: true) { style in
-                    withAnimation { design.player.apply(style) }
+                    withAnimation { design.player.apply(style, app: design.theme.style) }
                 }
             }
             .themedRows()

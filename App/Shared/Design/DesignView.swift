@@ -13,7 +13,12 @@ struct DesignView: View {
 
             Section {
                 StylePicker(selection: design.theme.style) { style in
-                    if let style { withAnimation { design.theme = .standard(for: style) } }
+                    guard let style else { return }
+                    withAnimation {
+                        design.theme = .standard(for: style)
+                        // Folgt der Player der App, bekommt er auch ihre Zeitleiste.
+                        if design.player.style == nil { design.player.apply(nil, app: style) }
+                    }
                 }
             } header: {
                 Text("Stil")

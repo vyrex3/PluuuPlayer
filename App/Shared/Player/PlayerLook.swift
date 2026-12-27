@@ -65,13 +65,13 @@ struct PlayerLook: Codable, Equatable {
     var controlColor: Color { usesOwnColors ? controls.color : .white }
 
     /// Stellt alles auf einen Stil ein, einschließlich der passenden Leiste.
-    mutating func apply(_ style: AppStyle?) {
+    /// - Parameter style: nil übernimmt den Stil der App.
+    mutating func apply(_ style: AppStyle?, app: AppStyle) {
         self.style = style
-        switch style {
+        switch style ?? app {
         case .cartoon: bar = .tube
         case .anime, .retro: bar = .energy
         case .modern, .cinema: bar = .line
-        case nil: break
         }
     }
 }
