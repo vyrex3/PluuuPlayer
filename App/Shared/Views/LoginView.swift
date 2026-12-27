@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LoginView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.theme) private var theme
 
     @State private var address = ""
     @State private var server: Server?
@@ -49,12 +50,15 @@ struct LoginView: View {
 
     private var serverSection: some View {
         Section {
-            TextField("Adresse, z. B. 192.168.1.5:8096", text: $address)
+            TextField("Adresse", text: $address, prompt: prompt("Adresse, z. B. 192.168.1.5:8096"))
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .onSubmit(connect)
-            Button("Verbinden", action: connect).disabled(address.isEmpty)
+            Button("Verbinden", action: connect)
+                .buttonStyle(.themedProminent)
+                .disabled(address.isEmpty)
+                .frame(maxWidth: .infinity)
         } header: {
             Text("Jellyfin-Server")
         }
@@ -95,16 +99,24 @@ struct LoginView: View {
             .themedRows()
         }
         Section("Mit Passwort") {
-            TextField("Benutzername", text: $userName)
+            TextField("Benutzername", text: $userName, prompt: prompt("Benutzername"))
                 .textContentType(.username)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            SecureField("Passwort", text: $password)
+            SecureField("Passwort", text: $password, prompt: prompt("Passwort"))
                 .textContentType(.password)
                 .onSubmit { signIn(server) }
-            Button("Anmelden") { signIn(server) }.disabled(userName.isEmpty)
+            Button("Anmelden") { signIn(server) }
+                .buttonStyle(.themedProminent)
+                .disabled(userName.isEmpty)
+                .frame(maxWidth: .infinity)
         }
         .themedRows()
+    }
+
+    /// Die Standardfarbe für Hinweise ist auf farbigen Flächen kaum lesbar.
+    private func prompt(_ text: String) -> Text {
+        Text(text).foregroundStyle(theme.palette.surface.text.opacity(0.65))
     }
 
     private func connect() {
