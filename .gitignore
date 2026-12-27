@@ -19,3 +19,7 @@ xcuserdata/
 *.mobileprovision
 
 .DS_Store
+
+# Ergebnisse der Cloud-Builds
+Builds/
+IPA/
