@@ -40,7 +40,12 @@ struct PlayerControls: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear { focus = .picture }
+        .onAppear {
+            focus = .picture
+            #if DEBUG
+            if Demo.screen == .controls { show() }
+            #endif
+        }
         .onChange(of: focus) { lastInput = .now }
         .onPlayPauseCommand {
             engine.togglePlayPause()

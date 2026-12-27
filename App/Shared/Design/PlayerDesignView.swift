@@ -112,7 +112,7 @@ struct StylePicker: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 14) {
+            HStack(spacing: 14 * Metrics.gapScale) {
                 if includesAppStyle { tile(nil, title: "Wie die App", theme: appTheme) }
                 ForEach(AppStyle.allCases) { style in
                     tile(style, title: style.title, theme: .standard(for: style))
@@ -129,10 +129,10 @@ struct StylePicker: View {
         return Button { select(style) } label: {
             VStack(spacing: 8) {
                 VStack(spacing: 2) {
-                    ThemedFigure().frame(height: 48)
+                    ThemedFigure().frame(height: 48 * Metrics.controlScale)
                     Text(title).font(.system(.caption, weight: .heavy)).foregroundStyle(theme.palette.surface.text)
                 }
-                .frame(width: 104, height: 82)
+                .frame(width: 104 * Metrics.controlScale, height: 82 * Metrics.controlScale)
                 .background(theme.palette.surface.color)
                 .themedFrame(cornerRadius: 12)
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle").font(.callout.bold())

@@ -14,8 +14,9 @@ esac
 styles=(cartoon anime manga modern glass retro cyber space cinema spooky candy sketch)
 few=(home:space series:candy sources:cartoon)
 # Auf dem Apple TV zusätzlich helle und dunkle Listen: Dort hebt das System die gewählte Zeile selbst hervor.
-tv=(home:cartoon home:space libraries:glass detail:cinema series:candy search:cartoon sources:cartoon sources:cyber
-  settings:cartoon settings:cyber design:cartoon player:space trackers:space login:cartoon)
+tv=(home:cartoon home:space libraries:glass detail:cinema detail:cartoon series:candy search:cartoon sources:cartoon
+  sources:cyber settings:cartoon settings:candy design:cartoon player:space trackers:space login:cartoon
+  controls:cartoon controls:cyber menu:space)
 all=()
 for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
 all+=(sources:cartoon sources:glass sources:cyber player:candy player:space design:cartoon trackers:cartoon login:cartoon)
@@ -50,12 +51,17 @@ for device in "${devices[@]}"; do
   [ "$name" = AppleTV ] && shots=("${tv[@]}")
   for shot in "${shots[@]}"; do
     screen=${shot%%:*} style=${shot#*:}
-    limit 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -demo "$screen" -style "$style" >/dev/null \
+    # Erst beenden, dann in Ruhe starten: Sonst landet der Apple-TV-Simulator oft auf seinem Startbildschirm.
+    limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
+    sleep 2
+    limit 60 xcrun simctl launch "$udid" "$bundle" -demo "$screen" -style "$style" >/dev/null \
       || { say "$name $shot: Start fehlgeschlagen"; continue; }
     sleep 5
+    xcrun simctl spawn "$udid" launchctl list | grep "$bundle" >/dev/null || say "$name $shot: ABGESTÜRZT"
     limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-$screen-$style.png" >/dev/null 2>&1 \
       && say "$name $shot" || say "$name $shot: kein Bild"
   done
   limit 60 xcrun simctl shutdown "$udid" || true
 done
+cp ~/Library/Logs/DiagnosticReports/PluuuPlayer*.ips screenshots/ 2>/dev/null || true
 ls screenshots

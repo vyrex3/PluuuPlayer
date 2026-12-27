@@ -126,5 +126,5 @@ jobs:
         if: always()
         with:
           name: Screenshots-${{ matrix.platform }}
-          path: screenshots/*.png
+          path: screenshots/
           if-no-files-found: error

@@ -4,6 +4,7 @@ name: PluuuPlayer
 options:
   minimumXcodeGenVersion: 2.46.0 # erste Version, die `traits` unterstützt
   createIntermediateGroups: true
+  developmentLanguage: de # sonst zeigt das System eigene Texte wie "Ein" und "Zurück" auf Englisch
   deploymentTarget:
     iOS: "18.0"
     tvOS: "18.0"
@@ -55,6 +56,7 @@ targets:
       path: Generated/iOS-Info.plist
       properties:
         CFBundleDisplayName: Pluuu Player
+        CFBundleLocalizations: [de]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
@@ -100,6 +102,7 @@ targets:
       path: Generated/tvOS-Info.plist
       properties:
         CFBundleDisplayName: Pluuu Player
+        CFBundleLocalizations: [de]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:

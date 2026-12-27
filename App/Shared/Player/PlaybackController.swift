@@ -176,6 +176,11 @@ final class PlaybackController: ObservableObject {
         isFinished = false
     }
 
+    #if DEBUG
+    /// Zeigt nur den Titel an, für Screenshots der Bedienung.
+    func showDemo(_ item: JellyfinItem) { self.item = item }
+    #endif
+
     func nextEpisode() async -> JellyfinItem? {
         guard let item, let client else { return nil }
         return try? await client.nextEpisode(after: item)

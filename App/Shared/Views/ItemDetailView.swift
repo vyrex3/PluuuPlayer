@@ -30,14 +30,16 @@ struct ItemDetailView: View {
                     if !cast.isEmpty { CastRow(client: client, people: cast) }
                 }
                 .padding(.horizontal)
+                .padding(.horizontal, Metrics.safeEdge)
                 if !similar.isEmpty {
                     ItemRow(client: client, title: theme.style.spec.words.similar, items: similar)
+                        .padding(.horizontal, Metrics.safeEdge)
                 }
             }
             .padding(.bottom, 40)
         }
         .themedPage()
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea(edges: Metrics.bleedEdges)
         .task(id: app.libraryVersion) { await load() }
     }
 
@@ -60,6 +62,7 @@ struct ItemDetailView: View {
                 }
                 .themedLettering()
                 .padding()
+                .padding(.horizontal, Metrics.safeEdge)
             }
             .overlay(alignment: .bottom) { Rectangle().fill(theme.outline).frame(height: theme.outlineWidth) }
     }
@@ -88,7 +91,7 @@ struct ItemDetailView: View {
     }
 
     private var playButtons: some View {
-        FlowLayout(spacing: 12) {
+        FlowLayout(spacing: 12 * Metrics.gapScale) {
             let resume = shown.resumeSeconds
             Button {
                 app.play(shown)

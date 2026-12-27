@@ -7,7 +7,7 @@ import UIKit
 /// Start im Simulator mit den Argumenten `-demo home` (weitere Ansichten siehe `Screen`).
 enum Demo {
     enum Screen: String {
-        case login, home, libraries, detail, series, search, design, player, sources, trackers, settings
+        case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
 
         var area: AppArea {
             switch self {

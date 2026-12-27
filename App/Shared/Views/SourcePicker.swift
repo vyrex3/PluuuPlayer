@@ -38,12 +38,13 @@ struct SourcePicker: View {
             .navigationTitle("Quelle wählen")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
+            // Am Apple TV schließt die Zurück-Taste der Fernbedienung.
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Schließen")
                 }
             }
+            #endif
         }
         .task { await load() }
     }

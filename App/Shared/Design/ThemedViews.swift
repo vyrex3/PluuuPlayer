@@ -344,9 +344,14 @@ private struct ThemedRows: ViewModifier {
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
+        #if os(tvOS)
+        // tvOS hebt die gewählte Zeile selbst hell hervor. Eigene Farben würden das überdecken.
+        content
+        #else
         content
             .foregroundStyle(theme.palette.surface.text)
             .listRowBackground(theme.palette.surface.color)
+        #endif
     }
 }
 
@@ -394,8 +399,8 @@ private struct ThemedButtonBody: View {
             .font(.system(.headline, weight: theme.style.spec.lettering == .soft ? .semibold : .heavy))
             .italic(theme.style.spec.isItalic)
             .foregroundStyle(look == .outline ? theme.palette.background.text : color.text)
-            .padding(.horizontal, theme.buttonShape == .slanted ? 26 : 18)
-            .frame(minHeight: 46)
+            .padding(.horizontal, (theme.buttonShape == .slanted ? 26 : 18) * Metrics.controlScale)
+            .frame(minHeight: 46 * Metrics.controlScale)
             .background {
                 if look == .glass {
                     shape.fill(.ultraThinMaterial).overlay { shape.fill(color.color.opacity(isProminent ? 0.75 : 0.25)) }
@@ -417,6 +422,7 @@ private struct ThemedButtonBody: View {
             .shadow(color: look == .glow && isProminent ? color.color.opacity(0.8) : .clear, radius: 10)
             .offset(y: press)
             .contentShape(shape)
+            .overlay { if isFocused { FocusRing(shape: shape) } }
             .scaleEffect(isFocused ? 1.08 : configuration.isPressed && depth == 0 ? 0.96 : 1)
             .opacity(isEnabled ? 1 : 0.5)
             .animation(.spring(duration: 0.15), value: configuration.isPressed)
@@ -438,29 +444,28 @@ struct SquishButtonStyle: ButtonStyle {
 private struct SquishButtonBody: View {
     let configuration: ButtonStyleConfiguration
 
-    #if os(tvOS)
-    @Environment(\.theme) private var theme
     @Environment(\.isFocused) private var isFocused
-    #endif
 
     var body: some View {
         configuration.label
-            #if os(tvOS)
-            // Ohne Rahmen sähe man mit der Fernbedienung nicht, was gerade ausgewählt ist.
-            .overlay {
-                if isFocused {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(theme.palette.highlight.color, lineWidth: 5)
-                        .shadow(color: .black.opacity(0.6), radius: 4)
-                        .padding(-8)
-                }
-            }
-            .scaleEffect(configuration.isPressed ? 0.97 : isFocused ? 1.03 : 1)
-            .animation(.spring(duration: 0.2), value: isFocused)
-            #else
+            .overlay { if isFocused { FocusRing(shape: RoundedRectangle(cornerRadius: 16)) } }
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            #endif
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
+            .animation(.spring(duration: 0.2), value: isFocused)
+    }
+}
+
+/// Rahmen um das, was mit der Fernbedienung gerade ausgewählt ist. Auf iPhone und iPad unsichtbar.
+private struct FocusRing<Outline: Shape>: View {
+    let shape: Outline
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if Metrics.showsFocusRing {
+            shape.stroke(theme.palette.highlight.color, lineWidth: 6)
+                .shadow(color: .black.opacity(0.6), radius: 4)
+                .padding(-9)
+        }
     }
 }
 
@@ -630,7 +635,7 @@ extension MascotMessage where Actions == EmptyView {
 /// Setzt Elemente nebeneinander und bricht um, wenn die Zeile voll ist. So wird nie eine Seite breiter
 /// als der Bildschirm.
 struct FlowLayout: Layout {
-    var spacing: CGFloat = 10
+    var spacing: CGFloat = 10 * Metrics.gapScale
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         arrange(subviews, width: proposal.width ?? .infinity).size

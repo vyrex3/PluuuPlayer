@@ -10,6 +10,15 @@ enum Metrics {
     static let personWidth: CGFloat = 170
     static let spacing: CGFloat = 40
     static let imageScale = 2
+    /// Knöpfe und kleine Kacheln: Schrift ist am Fernseher größer und braucht mehr Platz.
+    static let controlScale: CGFloat = 1.5
+    /// Abstand zwischen Knöpfen, damit sich vergrößerte Nachbarn nicht berühren.
+    static let gapScale: CGFloat = 2.2
+    /// Der Rand, den Fernseher abschneiden können. Bilder dürfen hinein, Text nicht.
+    static let safeEdge: CGFloat = 80
+    static let bleedEdges: Edge.Set = [.top, .horizontal]
+    /// Mit der Fernbedienung muss immer zu sehen sein, was gerade ausgewählt ist.
+    static let showsFocusRing = true
     #else
     static let posterWidth: CGFloat = 120
     static let landscapeWidth: CGFloat = 220
@@ -17,6 +26,11 @@ enum Metrics {
     static let personWidth: CGFloat = 84
     static let spacing: CGFloat = 18
     static let imageScale = 3
+    static let controlScale: CGFloat = 1
+    static let gapScale: CGFloat = 1
+    static let safeEdge: CGFloat = 0
+    static let bleedEdges: Edge.Set = .top
+    static let showsFocusRing = false
     #endif
 }
 

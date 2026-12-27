@@ -41,10 +41,43 @@ extension RootView {
         case .player: NavigationStack { PlayerDesignView() }
         case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
         case .trackers: NavigationStack { TrackersView() }
+        case .controls, .menu: demoPlayer
         default: MainView(client: client, selection: Demo.screen?.area ?? .home)
         }
         #else
         MainView(client: client)
+        #endif
+    }
+}
+
+#if DEBUG
+extension RootView {
+    /// Bedienung des Players ohne laufenden Film.
+    @ViewBuilder
+    private var demoPlayer: some View {
+        if let playback = app.playback {
+            Group {
+                if Demo.screen == .menu {
+                    TrackPicker(playback: playback, engine: playback.engine)
+                } else {
+                    PlayerControls(playback: playback, engine: playback.engine, look: app.design.player, close: {})
+                        .background { LinearGradient(colors: [.teal, .indigo, .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+                }
+            }
+            .onAppear { playback.showDemo(Demo.movie) }
+        }
+    }
+}
+#endif
+
+private extension View {
+    /// Am Apple TV steht der Name des Bereichs schon oben in der Leiste.
+    @ViewBuilder
+    func areaTitle(_ title: String) -> some View {
+        #if os(tvOS)
+        self
+        #else
+        navigationTitle(title)
         #endif
     }
 }
@@ -65,16 +98,16 @@ struct MainView: View {
     var body: some View {
         TabView(selection: $selection) {
             Tab("Start", systemImage: symbols.home, value: AppArea.home) {
-                page { HomeView(client: client).navigationTitle("Start") }
+                page { HomeView(client: client).areaTitle("Start") }
             }
             Tab("Mediathek", systemImage: symbols.libraries, value: AppArea.libraries) {
-                page { LibrariesView(client: client).navigationTitle("Mediathek") }
+                page { LibrariesView(client: client).areaTitle("Mediathek") }
             }
             Tab("Suche", systemImage: symbols.search, value: AppArea.search) {
                 page { SearchView(client: client) }
             }
             Tab("Einstellungen", systemImage: symbols.settings, value: AppArea.settings) {
-                NavigationStack { SettingsView().navigationTitle("Einstellungen") }
+                NavigationStack { SettingsView().areaTitle("Einstellungen") }
             }
         }
         #if os(iOS)

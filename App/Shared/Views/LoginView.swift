@@ -116,7 +116,12 @@ struct LoginView: View {
 
     /// Die Standardfarbe für Hinweise ist auf farbigen Flächen kaum lesbar.
     private func prompt(_ text: String) -> Text {
-        Text(text).foregroundStyle(theme.palette.surface.text.opacity(0.65))
+        #if os(tvOS)
+        // Das gewählte Feld ist dort immer hell, dazu passt nur die Systemfarbe.
+        return Text(text)
+        #else
+        return Text(text).foregroundStyle(theme.palette.surface.text.opacity(0.65))
+        #endif
     }
 
     private func connect() {

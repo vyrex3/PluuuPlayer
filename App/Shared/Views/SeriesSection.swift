@@ -66,7 +66,7 @@ struct SeriesSection: View {
 
     private var seasonButtons: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 12) {
+            HStack(spacing: 12 * Metrics.gapScale) {
                 ForEach(seasons) { season in
                     Button(season.title) { selection = season.id }
                         .buttonStyle(ThemedButtonStyle(isProminent: season.id == selection))

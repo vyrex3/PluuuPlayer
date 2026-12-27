@@ -29,7 +29,7 @@ struct DesignView: View {
 
             Section("Farbthema") {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 14 * Metrics.gapScale) {
                         ForEach(AppTheme.presets) { preset in
                             PresetButton(preset: preset, isSelected: preset.palette == design.theme.palette) {
                                 withAnimation { design.theme.palette = preset.palette }
