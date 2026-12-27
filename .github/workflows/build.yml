@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      alles:
+        description: Auch Apple-TV-App und Screenshots erstellen
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,11 +38,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: iOS
-            products: Release-iphoneos
-          - platform: tvOS
-            products: Release-appletvos
+        # Normalerweise nur iOS, das spart macOS-Minuten.
+        platform: ${{ fromJSON(inputs.alles && '["iOS", "tvOS"]' || '["iOS"]') }}
+    env:
+      PRODUCTS: build/Build/Products/${{ matrix.platform == 'iOS' && 'Release-iphoneos' || 'Release-appletvos' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -69,7 +73,7 @@ jobs:
       - name: IPA packen
         run: |
           mkdir Payload
-          cp -R "build/Build/Products/${{ matrix.products }}/JellyPlayer.app" Payload/
+          cp -R "$PRODUCTS/JellyPlayer.app" Payload/
           zip -qry "JellyPlayer-${{ matrix.platform }}.ipa" Payload
 
       - uses: actions/upload-artifact@v7
@@ -87,6 +91,7 @@ jobs:
   screenshots:
     name: Screenshots (${{ matrix.platform }})
     needs: tests
+    if: ${{ inputs.alles }}
     runs-on: xcode-27
     timeout-minutes: 45
     strategy:

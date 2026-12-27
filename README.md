@@ -20,10 +20,11 @@ Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom S
 
 ## Bauen ohne Mac
 
-Jeder Push auf `main` startet `.github/workflows/build.yml`. Unter **Actions → Build → Artifacts** liegen danach:
+Jeder Push auf `main` startet `.github/workflows/build.yml`. Unter **Actions → Build → Artifacts** liegt danach
+`JellyPlayer-iOS`, die unsignierte IPA für iPhone und iPad.
 
-- `JellyPlayer-iOS` und `JellyPlayer-tvOS`: unsignierte IPA-Dateien
-- `Screenshots-iOS` und `Screenshots-tvOS`: Bilder aus dem Simulator
+Apple-TV-App und Simulator-Screenshots entstehen nur auf Wunsch: **Actions → Build → Run workflow** und den Haken bei
+„Auch Apple-TV-App und Screenshots erstellen“ setzen.
 
 AetherEngine verlangt Xcode 27, deshalb läuft der Build auf dem GitHub-Image `xcode-27`.
 
