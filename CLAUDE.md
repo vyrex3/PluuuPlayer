@@ -18,6 +18,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Apple TV: `-f appletv=true`, dazu `-f ios=false`, um nur Apple TV zu bauen. Mit `screenshots=true` entstehen Bilder aus dem
   Apple-TV-Simulator. Steht im Protokoll „ABGESTÜRZT", ist die App wirklich abgestürzt, der Absturzbericht liegt bei den Bildern.
 - Maße und Verhalten für den Fernseher stehen gesammelt in `Metrics` (`PosterViews.swift`).
+- Symbol und Banner für Apple TV nicht von Hand ändern, sondern in `Scripts/appletv-icon.py` und neu erzeugen (braucht Edge).
 - Commit-Adresse ist die anonyme GitHub-Adresse aus der lokalen Git-Konfiguration.
 - AetherEngine ist auf 7.87.0 festgelegt. API-Fragen immer am Tag 7.87.0 nachsehen, nicht an `main`.
 
@@ -40,4 +41,4 @@ Noch nie auf einem echten Gerät bestätigt, hier zuerst nachfragen:
 4. Dolby Vision, Atmos, DTS und Hochskalierung auf dem Gerät.
 5. Apple TV: Alle Ansichten sind im Simulator geprüft, aber noch kein Film abgespielt und keine Fernbedienung benutzt.
 
-Offen: App-Symbol für Apple TV fehlt, Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App Store" in `README.md`.
+Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App Store" in `README.md`.

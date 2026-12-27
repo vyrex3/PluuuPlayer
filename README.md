@@ -11,6 +11,7 @@ Name und Kennung stehen in `project.yml`.
 | `App/Shared/` | App-Logik, Ansichten, Player, Untertitel, Einstellungen |
 | `App/Shared/Design/` | Themes, Comic-Stil und die Seite „Aussehen“ |
 | `Icon.xcassets/`, `Art.xcassets/` | App-Icon und Maskottchen |
+| `IconTV.xcassets/` | Symbol in drei Ebenen und Banner für Apple TV, gezeichnet von `Scripts/appletv-icon.py` |
 | `App/iOS/` | Player-Bedienung per Touch (iPhone und iPad) |
 | `App/tvOS/` | Player-Bedienung mit der Siri Remote |
 | `Scripts/screenshots.sh` | Fotografiert alle Ansichten im Simulator mit Beispielinhalten |
@@ -75,7 +76,7 @@ Fehlt eine Variable, zeigt die App den Dienst als „Noch nicht freigeschaltet�
 
 ## Vor TestFlight und App Store
 
-- Eigene Bundle-ID in `project.yml`, mehrschichtiges App-Icon für tvOS, Signierung im Workflow
+- Eigene Bundle-ID in `project.yml`, Signierung im Workflow
 - Vollständige Lizenztexte in die App aufnehmen, siehe
   [Hinweise von AetherEngine](https://github.com/superuser404notfound/AetherEngine/blob/main/docs/licensing.md)
 - `TrueHDObjectAudio`, `DTSXObjectAudio` und `DolbyVisionFelCurves` können laut AetherEngine Patentlizenzen erfordern.

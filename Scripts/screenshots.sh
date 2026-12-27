@@ -61,6 +61,12 @@ for device in "${devices[@]}"; do
     limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-$screen-$style.png" >/dev/null 2>&1 \
       && say "$name $shot" || say "$name $shot: kein Bild"
   done
+  if [ "$name" = AppleTV ]; then
+    # Startbildschirm mit dem App-Symbol
+    limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
+    sleep 5
+    limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-startbildschirm.png" >/dev/null 2>&1 || true
+  fi
   limit 60 xcrun simctl shutdown "$udid" || true
 done
 # Full HD reicht zum Ansehen und lädt viel schneller.

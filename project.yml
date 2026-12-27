@@ -91,13 +91,14 @@ targets:
       - App/Shared
       - App/tvOS
       - Art.xcassets
+      - IconTV.xcassets
     dependencies:
       - package: AetherEngine
       - package: JellyfinKit
         products: [JellyfinKit, TrackerKit]
     settings:
       base:
-        ASSETCATALOG_COMPILER_APPICON_NAME: "" # mehrschichtiges tvOS-Icon fehlt noch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconTV
     info:
       path: Generated/tvOS-Info.plist
       properties:
