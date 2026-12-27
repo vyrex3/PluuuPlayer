@@ -77,6 +77,7 @@ struct ItemCard: View {
             }
             .frame(height: 10)
             .padding(10)
+            .padding(.bottom, theme.style.spec.frame == .drip ? 10 : 0)
         }
     }
 

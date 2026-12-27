@@ -475,7 +475,7 @@ struct SectionTitle: View {
         case .caption:
             Text(text.uppercased()).font(.system(.title3, weight: .black)).fontWidth(.compressed)
                 .foregroundStyle(palette.surface.color)
-                .padding(.horizontal, 14).padding(.vertical, 7)
+                .padding(.leading, 14).padding(.trailing, 24).padding(.vertical, 7)
                 .background(palette.accent.color)
                 .overlay(alignment: .bottomTrailing) { Rectangle().fill(palette.highlight.color).frame(width: 12, height: 12) }
         case .plain:
