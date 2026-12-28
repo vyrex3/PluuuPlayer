@@ -262,7 +262,9 @@ private struct TimeRuler: View {
         let count = window.halfHours, part = window.part(of: now)
         TimeRow(places: (0 ..< count).map { (Double($0) / Double(count), 1 / Double(count)) } + (part.map { [($0, 0)] } ?? []), height: 26 * Metrics.controlScale) {
             ForEach(0 ..< count, id: \.self) { index in
-                Text(window.from.addingTimeInterval(Double(index) * 1800).clock).font(.footnote.bold()).opacity(0.85)
+                // Wo die aktuelle Uhrzeit steht, ist für die halbe Stunde daneben kein Platz mehr.
+                let isCovered = part.map { abs($0 * Double(count) - Double(index)) < 0.4 } ?? false
+                Text(window.from.addingTimeInterval(Double(index) * 1800).clock).font(.footnote.bold()).opacity(isCovered ? 0 : 0.85)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
             if part != nil {
@@ -296,9 +298,10 @@ private struct GuideRow: View {
                 .buttonStyle(SquishButtonStyle())
                 .accessibilityLabel("Programm von \(channel.title)")
                 .frame(width: window.nameWidth, alignment: .leading)
-            TimeRow(places: cells.map { ($0.start, $0.width) } + (part.map { [($0, 0)] } ?? []), height: 62 * Metrics.controlScale) {
-                ForEach(cells, id: \.self) { GuideCellView(model: model, channel: channel, cell: $0, isLoading: programs == nil, now: now) }
+            // Der Strich für „jetzt“ liegt hinter den Feldern, sonst ginge er mitten durch die Titel.
+            TimeRow(places: (part.map { [($0, 0)] } ?? []) + cells.map { ($0.start, $0.width) }, height: 62 * Metrics.controlScale) {
                 if part != nil { theme.palette.accent.color.frame(width: 3).allowsHitTesting(false) }
+                ForEach(cells, id: \.self) { GuideCellView(model: model, channel: channel, cell: $0, isLoading: programs == nil, isNarrow: window.isNarrow, now: now) }
             }
         }
         #if os(tvOS)
@@ -340,6 +343,7 @@ private struct GuideCellView: View {
     let channel: JellyfinItem
     let cell: GuideCell
     let isLoading: Bool
+    let isNarrow: Bool
     let now: Date
 
     @Environment(AppModel.self) private var app
@@ -371,9 +375,10 @@ private struct GuideCellView: View {
         let colors = isRunning ? theme.palette.accent : theme.palette.surface
         let shape = RoundedRectangle(cornerRadius: 9)
         return VStack(alignment: .leading, spacing: 1) {
-            Text(text).font(.system(.footnote, weight: .heavy)).lineLimit(isEmpty ? 1 : 2)
-            if let start = cell.program?.start, let end = cell.program?.end, cell.width > 0.14 {
-                Text("\(start.clock) – \(end.clock)").font(.caption2.weight(.semibold)).opacity(0.8).lineLimit(1)
+            Text(text).font(.system(.footnote, weight: .heavy)).lineLimit(isEmpty ? 1 : 2).minimumScaleFactor(0.8)
+            if let start = cell.program?.start, let end = cell.program?.end, cell.width > (isNarrow ? 0.14 : 0.07) {
+                // In schmalen Feldern steht nur der Anfang, denn das Ende wäre abgeschnitten.
+                Text(cell.width > (isNarrow ? 0.35 : 0.2) ? "\(start.clock) – \(end.clock)" : start.clock).font(.caption2.weight(.semibold)).opacity(0.8).lineLimit(1)
             }
         }
         .multilineTextAlignment(.leading)
