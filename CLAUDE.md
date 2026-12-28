@@ -102,7 +102,7 @@ SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wied
 mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test geprüft, am 28.12.2026 auf dem PC des Nutzers installiert.
 **Windows 0.7.1:** Viel weniger Speicher: Bilder und Kacheln außerhalb des Fensters werden freigegeben (auf dem PC des Nutzers 2664 MB → 183 MB).
 **Windows 0.8.0:** Bereich „Erkunden“ mit Trakt, Simkl, WeTrakr und AniList. Im Cloud-Test mit nachgespielten Diensten und den echten öffentlichen Listen geprüft.
-Behoben: verlorene Stelle beim sofortigen Schließen, „gesehen“ nach Offline-Wiedergabe, Häkchen im Raster.
+Behoben: verlorene Stelle beim sofortigen Schließen, „gesehen“ nach Offline-Wiedergabe, Häkchen im Raster. Am 28.12.2026 auf dem PC installiert.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
 Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende.
 
@@ -116,6 +116,6 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
   Fehlerbehebungen bei Downloads und gemerkter Stelle) am 28.12.2026 als APK übergeben, alle Prüfungen bestanden, auf echten Geräten noch nicht gelaufen.
 - Auf dem Handy liegen die Einstellungen seit 0.8.0 hinter dem Zahnrad oben rechts, unten steht dafür „Erkunden“. Auf dem iPhone genauso.
 - „[live]“ im Titel eines Commits auf `android` fragt im Kern-Test auch die echten Listen der Tracker ab. Bei Apple macht das `-f live=true`.
-- Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`. Bei neuen Versionen nur die Datei ersetzen, und nur mit
+- Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`, seit 28.12.2026 Version 0.8.0. Bei neuen Versionen nur die Datei ersetzen, und nur mit
   Zustimmung des Nutzers.
 - Neuere Fire TV Sticks mit Vega OS (4K Select, HD von 2026, 4K der 3. Generation) nehmen keine APK an.
