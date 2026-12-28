@@ -95,7 +95,7 @@ public sealed class FigurePage(JellyfinClient client) : Page(client)
                 Width = 104, Height = 92, Background = Colors.Background.Brush,
                 Child = new Mascot(change(Now, choice), isAlive: false).Sized(72, 72).Center(),
             };
-            return (Control)new SquishButton(Ui.Column(8, new ThemedFrame(box, 12),
+            return (Control)new SquishButton(Ui.Column(8, new ThemedFrame(box, 12).Align(HorizontalAlignment.Center),
                 Ui.Label(isSelected ? Symbols.CheckCircle : Symbols.Circle, name, 12.5).Align(HorizontalAlignment.Center)), () => Change(change(Now, choice)), lifts: true)
                 .Named(name, showsTip: false);
         }), 14, 4, 20);

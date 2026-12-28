@@ -391,7 +391,8 @@ internal sealed class MascotCorner : Decorator
         if (_bubble is not null) _overlay.Children.Remove(_bubble);
         var bubble = _bubble = new SpeechBubble(text);
         Canvas.SetLeft(bubble, Margin.Left + Side + (_isCompact ? 8 : 0));
-        Canvas.SetTop(bubble, Margin.Top + Side * 0.42 - SpeechBubble.Tall / 2);
+        // Über dem Titel der Seite, damit er lesbar bleibt.
+        Canvas.SetTop(bubble, 5);
         _overlay.Children.Add(bubble);
         _figure.Talk(TimeSpan.FromSeconds(1.3));
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _overlay.Children.Remove(bubble), TimeSpan.FromSeconds(3.2));

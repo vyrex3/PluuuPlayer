@@ -536,7 +536,7 @@ public sealed class ThemedFigure : View
     protected override Control Build() => new Image { Source = Look.Figure(Theme.Style), Stretch = Stretch.Uniform };
 }
 
-/// <summary>Weiße Sprechblase, deren Spitze nach links zur Figur zeigt.</summary>
+/// <summary>Weiße Sprechblase, deren Spitze nach links unten zur Figur zeigt.</summary>
 public sealed class SpeechBubble : Decorator
 {
     public const double Tall = 42;
@@ -567,9 +567,9 @@ public sealed class SpeechBubble : Decorator
             Corner(area.Right - Round, area.Bottom);
             path.LineTo(new Point(left + Round, area.Bottom));
             Corner(left, area.Bottom - Round);
-            path.LineTo(new Point(left, middle + 6));
-            path.LineTo(new Point(area.X, middle + 3));
-            path.LineTo(new Point(left, middle - 5));
+            path.LineTo(new Point(left, middle + 5));
+            path.LineTo(new Point(area.X, middle + 13));
+            path.LineTo(new Point(left, middle - 6));
             path.LineTo(new Point(left, area.Y + Round));
             Corner(left + Round, area.Y);
             path.EndFigure(true);
