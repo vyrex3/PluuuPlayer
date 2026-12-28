@@ -96,7 +96,7 @@ SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wied
 **Windows 0.6.2 (28.12.2026):** WeTrakr freigeschaltet. Anmeldecode vom Dienst geprüft, Anmeldung bis zum Ende noch nicht. Auf dem iPhone ab dem nächsten Build.
 **Windows 0.6.3:** Knopf „Code kopieren“ bei der Anmeldung an Trakt, Simkl und WeTrakr. Auf dem iPhone fehlt er noch, dort kopiert die App den Code nur von selbst.
 **Windows 0.7.0:** Lebendige Figur links oben (reagiert, schläft ein, spricht), Seite „Deine Figur" (Kostüm, Kopf, Brille, Augen, Farben, Verhalten),
-mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test geprüft, Installationsdatei übergeben.
+mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test geprüft, am 28.12.2026 auf dem PC des Nutzers installiert.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
 Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende.
 
@@ -108,4 +108,6 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
 - Fertige FFmpeg-Pakete für Media3 stehen unter GPL. Der eigene Tondecoder kommt aus `Android/Scripts/ffmpeg.sh` (LGPL).
 - Prüfung im Emulator (Handy, Fernseher mit Android 14 und 9) läuft bei jedem Bau mit, Ergebnis als `bilder-…`. **0.7.0** am 28.12.2026
   als APK übergeben, alle Prüfungen bestanden, auf echten Geräten noch nicht gelaufen.
+- Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`. Bei neuen Versionen nur die Datei ersetzen, und nur mit
+  Zustimmung des Nutzers.
 - Neuere Fire TV Sticks mit Vega OS (4K Select, HD von 2026, 4K der 3. Generation) nehmen keine APK an.
