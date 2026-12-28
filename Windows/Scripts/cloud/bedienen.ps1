@@ -58,13 +58,18 @@ function Find-Item([string]$name) {
 # Geht Element für Element vor. Langsamer, aber ein einzelnes kaputtes Element verdeckt dann nicht alle anderen.
 function Get-Everything($root) {
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    # Woran es liegt, zeigt der Weg vom Fenster bis zur Stelle, samt den Namen der Klassen.
+    function Write-Trouble([string]$what, $item, $trouble) {
+        $way = for ($i = 0; $item -and $i -lt 9; $i++) { "$($item.Current.ClassName) '$($item.Current.Name)' $($item.Current.BoundingRectangle)"; $item = $walker.GetParent($item) }
+        Write-Host "HINWEIS nicht lesbar $what`: $($way -join ' < ') [$($trouble.Exception.GetBaseException().Message)]"
+    }
     $open = New-Object System.Collections.Stack; $open.Push($root)
     while ($open.Count) {
         $item = $open.Pop()
-        try { $child = $walker.GetFirstChild($item) } catch { Write-Host "HINWEIS nicht lesbar unter: $($item.Current.ControlType.ProgrammaticName) '$($item.Current.Name)'"; continue }
+        try { $child = $walker.GetFirstChild($item) } catch { Write-Trouble 'unter' $item $_; continue }
         while ($child) {
             $child; $open.Push($child)
-            try { $child = $walker.GetNextSibling($child) } catch { Write-Host "HINWEIS nicht lesbar nach: $($child.Current.ControlType.ProgrammaticName) '$($child.Current.Name)'"; $child = $null }
+            try { $child = $walker.GetNextSibling($child) } catch { Write-Trouble 'nach' $child $_; $child = $null }
         }
     }
 }
