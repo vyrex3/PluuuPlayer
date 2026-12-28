@@ -29,7 +29,7 @@ try {
     Use-App 'wait:1500' "shot:$Output\f1 Anmeldung.png" 'set:Adresse, z. B. 192.168.1.5:8096=127.0.0.1:8097' 'click:Verbinden' 'wait:1500' 'set:Benutzername=demo' 'set:Passwort=test' 'click:Anmelden' "film:$frames\start=5"
     Test-That 'Die Startseite bewegt sich' ((Save-Film 'start') -gt 20)
     Use-App 'click:Figur' "film:$frames\figur=2.2" 'click:Figur' "film:$frames\figur2=2.2" 'click:Filme' "film:$frames\seite=1.5" 'click:Nordlicht, 2025' "film:$frames\detail=2"
-    foreach ($name in 'figur', 'figur2', 'seite', 'detail') { Test-That "Film „$name`" bewegt sich" ((Save-Film $name) -gt 6) }
+    foreach ($name in 'figur', 'figur2', 'seite', 'detail') { Test-That "Film $name bewegt sich" ((Save-Film $name) -gt 6) }
     Use-App "shot:$Output\f2 Detailseite.png" 'click:Einstellungen' 'wait:900' 'click:Deine Figur' 'wait:1200' "shot:$Output\f3 Deine Figur.png"
 
     Use-App 'click:Weltraum' 'wait:500' 'click:Krone' 'wait:500' 'click:Herzbrille' 'wait:500' 'click:Popcorn' 'wait:900' "shot:$Output\f4 Verkleidet.png"
