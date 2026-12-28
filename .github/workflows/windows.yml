@@ -1,0 +1,55 @@
+name: Windows
+
+# Prüft die Windows-App auf einem Rechner bei GitHub, mit echtem Fenster, Beispielserver und nachgebautem Discord.
+# Läuft bei jedem Push auf „windows", dessen Titel kein [skip ci] enthält.
+on:
+  push:
+    branches: [windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App bedienen
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - name: .NET 10 festlegen
+        run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+      - name: libmpv holen
+        run: Windows\Scripts\get-libmpv.ps1
+      - name: Testfilm erzeugen
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip -OutFile $env:RUNNER_TEMP\ffmpeg.zip -UseBasicParsing
+          Expand-Archive $env:RUNNER_TEMP\ffmpeg.zip $env:RUNNER_TEMP\ffmpeg
+          $ffmpeg = (Get-ChildItem $env:RUNNER_TEMP\ffmpeg -Recurse -Filter ffmpeg.exe).FullName
+          New-Item -ItemType Directory $env:RUNNER_TEMP\videos | Out-Null
+          & $ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=220 -t 120 -c:v mpeg4 -q:v 6 -c:a aac $env:RUNNER_TEMP\videos\film.mkv
+          foreach ($name in 'hdr', 'klein') { Copy-Item $env:RUNNER_TEMP\videos\film.mkv "$env:RUNNER_TEMP\videos\$name.mkv" }
+      - name: Tests
+        run: dotnet run --project Windows\Tests -c Release
+      - name: App und nachgebautes Discord bauen
+        run: |
+          dotnet build Windows\App -c Release -p:DiscordClientId=42; if ($LASTEXITCODE) { exit 1 }
+          dotnet publish Windows\Scripts\cloud\discord_server.cs -c Release -p:PublishAot=false -o $env:RUNNER_TEMP\discord; exit $LASTEXITCODE
+      - name: App bedienen
+        run: Windows\Scripts\cloud\discord-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Discord $env:RUNNER_TEMP\discord\discord_server.exe -Videos $env:RUNNER_TEMP\videos
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-ergebnis
+          path: ${{ runner.temp }}/ergebnis
+          retention-days: 7

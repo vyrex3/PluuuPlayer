@@ -33,6 +33,7 @@ public sealed class AppModel
     public SearchHistory Searches { get; } = new();
     public TrackerCenter Trackers { get; } = new();
     public PlaybackController Playback { get; } = new();
+    public PresenceCenter Presence { get; }
     public DownloadCenter Downloads { get; }
 
     private readonly Dictionary<Category, CategoryModel> _categories = [];
@@ -50,6 +51,8 @@ public sealed class AppModel
         Playback.Offline = Downloads;
         Playback.ProgressSaved += NotifyLibraryChanged;
         Playback.Tracking += Trackers.Report;
+        Presence = new PresenceCenter(Playback, () => Settings.Discord, () => Client);
+        Presence.Apply();
     }
 
     // Einstellungen
@@ -61,6 +64,7 @@ public sealed class AppModel
         {
             field = value;
             Preferences.Save("wiedergabe", value);
+            Presence.Apply();
         }
     } = Preferences.Load<PlayerSettings>("wiedergabe");
 

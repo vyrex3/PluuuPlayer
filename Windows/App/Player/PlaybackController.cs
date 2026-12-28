@@ -53,6 +53,8 @@ public sealed class PlaybackController
     public event Action? Changed;
     public event Action? TimeChanged;
     public event Action? ProgressSaved;
+    /// <summary>Der Player ist zu, es läuft nichts mehr.</summary>
+    public event Action? Stopped;
     /// <summary>Start, Pause und Stopp für die Tracker, mit dem Fortschritt in Prozent.</summary>
     public event Action<TrackingEvent, JellyfinItem, double, JellyfinClient>? Tracking;
 
@@ -279,6 +281,7 @@ public sealed class PlaybackController
         _loading?.TrySetCanceled();
         _mpv?.Command("stop");
         (Item, Plan, Active, Failure, Notice, IsFinished, _isOpening) = (null, null, null, null, null, false, false);
+        Stopped?.Invoke();
     }
 
     private void FileEnded(string? error)

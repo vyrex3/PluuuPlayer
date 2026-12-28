@@ -277,6 +277,26 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         : null;
 
     // Qualität 80: kaum sichtbarer Unterschied zu 90, aber deutlich weniger Daten.
+    private sealed record RemoteImage(string? Url, string? ThumbnailUrl);
+    private sealed record RemoteImages(List<RemoteImage>? Images);
+
+    /// <summary>Filmdatenbanken, deren Bilder jeder ohne Anmeldung laden kann.</summary>
+    private static readonly string[] PublicImageHosts =
+        ["image.tmdb.org", "artworks.thetvdb.com", "s4.anilist.co", "cdn.myanimelist.net", "m.media-amazon.com", "assets.fanart.tv"];
+
+    /// <summary>
+    /// Adresse des Posters bei einer Filmdatenbank, zum Weitergeben an andere. Nie die Adresse des eigenen Servers oder eine mit
+    /// Zugangsdaten: Es zählen nur bekannte Datenbanken und Adressen ohne Zusätze.
+    /// </summary>
+    public async Task<string?> PublicPoster(string itemId)
+    {
+        var found = await Send<RemoteImages>(HttpMethod.Get, $"/Items/{itemId}/RemoteImages", [("type", "Primary"), ("limit", "5")]);
+        return (found.Images ?? []).SelectMany(image => new[] { image.ThumbnailUrl, image.Url }).FirstOrDefault(IsPublic);
+
+        static bool IsPublic(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps
+            && address.IsDefaultPort && address.UserInfo.Length == 0 && address.Query.Length == 0 && PublicImageHosts.Contains(address.Host);
+    }
+
     private string ImageUrl(string itemId, string type, string tag, int width) =>
         Url($"/Items/{itemId}/Images/{type}", [("tag", tag), ("maxWidth", $"{width}"), ("quality", "80")]);
 

@@ -13,6 +13,9 @@ public enum Upscaling { Off, LowResolution, FullHd, Anime }
 /// <summary>Welche Fassung ein Download nimmt, wenn der Server mehrere kennt.</summary>
 public enum DownloadQuality { Ask, Best, FullHd, Small }
 
+/// <summary>Was Freunde in Discord sehen.</summary>
+public enum DiscordDetail { Off, AppOnly, Title }
+
 public sealed record PlayerSettings
 {
     public SourceChoice SourceChoice { get; init; } = SourceChoice.WhenSeveral;
@@ -30,6 +33,8 @@ public sealed record PlayerSettings
     /// <summary>Leer: Ordner „Videos".</summary>
     public string DownloadFolder { get; init; } = "";
     public double Volume { get; init; } = 100;
+    /// <summary>Anfangs aus: Was jemand schaut, geht andere nur auf Wunsch etwas an.</summary>
+    public DiscordDetail Discord { get; init; } = DiscordDetail.Off;
 
     [JsonIgnore] public string Downloads => DownloadFolder.Length > 0 ? DownloadFolder : Folders.DefaultDownloads;
 }
@@ -44,6 +49,11 @@ public static class SettingTitles
     public static string Title(this Upscaling upscaling) => upscaling switch
     {
         Upscaling.Off => "Aus", Upscaling.LowResolution => "Bis 720p", Upscaling.FullHd => "Bis 1080p", _ => "Anime (Anime4K)",
+    };
+
+    public static string Title(this DiscordDetail detail) => detail switch
+    {
+        DiscordDetail.Off => "Aus", DiscordDetail.AppOnly => "Nur Pluuu Player", _ => "Titel und Poster",
     };
 
     public static string Title(this DownloadQuality quality) => quality switch

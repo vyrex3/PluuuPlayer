@@ -72,6 +72,22 @@ public class JellyfinKitTests
             "https://media.example", MakeClient().Info, new HttpClient(new Answer("<html>Anmelden</html>")), TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData("""{"Url":"https://image.tmdb.org/t/p/original/a.jpg","ThumbnailUrl":"https://image.tmdb.org/t/p/w500/a.jpg"}""", "https://image.tmdb.org/t/p/w500/a.jpg")]
+    [InlineData("""{"Url":"https://artworks.thetvdb.com/b.jpg","ThumbnailUrl":null}""", "https://artworks.thetvdb.com/b.jpg")]
+    // Nichts davon darf bei anderen landen: eigener Server, Zugangsdaten, unverschlüsselt, unbekannte Adressen.
+    [InlineData("""{"Url":"https://media.example/Items/1/Images/Primary"}""", null)]
+    [InlineData("""{"Url":"https://img.omdbapi.com/?i=tt1&apikey=geheim"}""", null)]
+    [InlineData("""{"Url":"https://image.tmdb.org/a.jpg?api_key=geheim"}""", null)]
+    [InlineData("""{"Url":"https://name:geheim@image.tmdb.org/a.jpg"}""", null)]
+    [InlineData("""{"Url":"http://image.tmdb.org/a.jpg"}""", null)]
+    [InlineData("""{"Url":"/a.jpg"}""", null)]
+    public async Task PublicPosterNeverRevealsTheServer(string image, string? expected)
+    {
+        var client = new JellyfinClient(new Uri("https://media.example"), MakeClient().Info, http: new HttpClient(new Answer($$"""{"Images":[{{image}}]}""")));
+        Assert.Equal(expected, await client.PublicPoster("1"));
+    }
+
     // Modelle
 
     [Fact]

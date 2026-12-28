@@ -263,6 +263,10 @@ class Server(BaseHTTPRequestHandler):
             return self.page([])
         if path.endswith("/Similar"):
             return self.page(MOVIES[3:])
+        if path.endswith("/RemoteImages"):
+            # Der freie Film "Sintel" als Beispiel für eine öffentliche Poster-Adresse
+            address = "https://image.tmdb.org/t/p/{}/" + "4BMG9hk9NvSBeQvC82sVmVRK140.jpg"
+            return self.reply({"Images": [{"ProviderName": "TheMovieDb", "Url": address.format("original"), "ThumbnailUrl": address.format("w500")}]})
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
             return self.reply(found[0] if found else {}, 200 if found else 404)

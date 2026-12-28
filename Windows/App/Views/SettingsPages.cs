@@ -45,7 +45,9 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p. Ein neuer Ordner gilt für neue Downloads.",
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
                 Form.Link(Symbols.Folder, "Speicherort", ChooseFolder, note: settings.Downloads)),
-            Form.Section(null, "Bei Trakt, Simkl und AniList anmelden.", Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client)))),
+            Form.Section("Verbinden", "Bei Trakt, Simkl und AniList anmelden oder in Discord zeigen, was du gerade schaust.",
+                Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
+                Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
             Form.Section("Konto", null,
                 Form.Value("Server", App.ServerName), Form.Value("Benutzer", Client.Credentials?.UserName),
                 Form.Link(Symbols.Logout, "Abmelden", () => MainWindow.Of(this)?.Ask("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem PC.", "Abmelden", App.SignOut), isDestructive: true)),
@@ -304,6 +306,33 @@ internal sealed class PlayerPreview : Decorator
             Child = Ui.Layers(new Border { Background = Colors.Black.Brush(look.Dimming) }, Ui.Layers(top, bottom).Margin(16, 14, 16, 12), buttons),
         }.Themed(theme, look.ControlColor);
     }
+}
+
+/// <summary>Zeigt Freunden in Discord, was gerade läuft.</summary>
+public sealed class DiscordPage(JellyfinClient client) : Page(client)
+{
+    public override string Title => "Discord";
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        App.Presence.Changed += Refresh;
+        Refresh();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        App.Presence.Changed -= Refresh;
+    }
+
+    protected override Control Build() => Ui.Scroll(Form.Page(Form.Section(null,
+        "Deine Freunde sehen dann unter deinem Namen, was du schaust, mit Folge und Zeitleiste. Discord muss auf diesem PC offen sein. "
+        + "Das Poster kommt von einer öffentlichen Filmdatenbank. Deine Serveradresse und dein Benutzername bleiben geheim.",
+        PresenceCenter.IsAvailable
+            ? [Form.Picker("In Discord zeigen", App.Settings.Discord, value => value.Title(), value => App.Settings = App.Settings with { Discord = value }),
+                Form.Value("Verbindung", App.Presence.Status)]
+            : [Ui.Text("Discord ist in dieser Version noch nicht freigeschaltet.")])));
 }
 
 public sealed class TrackersPage(JellyfinClient client) : Page(client)

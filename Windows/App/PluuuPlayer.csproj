@@ -36,6 +36,7 @@
     <AssemblyMetadata Include="Tracker.Trakt" Value="$(TraktClientId)" />
     <AssemblyMetadata Include="Tracker.Simkl" Value="$(SimklClientId)" />
     <AssemblyMetadata Include="Tracker.AniList" Value="$(AniListClientId)" />
+    <AssemblyMetadata Include="Tracker.Discord" Value="$(DiscordClientId)" />
     <AssemblyMetadata Include="Tracker.WeTrakr" Value="$(WeTrakrClientId)" />
     <AssemblyMetadata Include="Tracker.MyAnimeList" Value="$(MalClientId)" />
   </ItemGroup>

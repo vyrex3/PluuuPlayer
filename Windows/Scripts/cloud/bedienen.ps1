@@ -1,0 +1,101 @@
+﻿# Bedient eine laufende App über die Bedienungshilfen von Windows, ohne Maus:
+#   bedienen.ps1 'click:Filme' 'set:Passwort=test' 'pick:Liste=Eintrag' 'key:Space' 'wait:500' 'list' 'shot:C:\bild.png'
+# Bedient nur die selbst gebaute Fassung aus Windows\App\bin, nie die installierte App.
+param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Steps)
+$ErrorActionPreference = 'Stop'
+$OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Win {
+  public delegate bool Found(IntPtr window, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Found found, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  public struct Rect { public int Left, Top, Right, Bottom; }
+  public static IntPtr Find(uint process, string title) {
+    IntPtr result = IntPtr.Zero;
+    EnumWindows((window, data) => {
+      uint owner; GetWindowThreadProcessId(window, out owner);
+      var text = new StringBuilder(300); GetWindowText(window, text, 300);
+      if (owner != process || !IsWindowVisible(window) || text.ToString() != title) return true;
+      result = window; return false;
+    }, IntPtr.Zero);
+    return result;
+  }
+}
+"@
+[void][Win]::SetProcessDpiAwarenessContext([IntPtr](-4))
+$app = Get-Process PluuuPlayer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\Windows\App\bin\*' } | Select-Object -First 1
+if (-not $app) { throw 'Die selbst gebaute App läuft nicht.' }
+
+$Element = [System.Windows.Automation.AutomationElement]
+$Below = [System.Windows.Automation.TreeScope]::Descendants
+function Get-Window([string]$title) { [Win]::Find($app.Id, $title) }
+# Der Player besteht aus zwei Fenstern, die Bedienung liegt im zweiten.
+function Get-Front { $h = Get-Window 'Pluuu Player Bedienung'; if ($h -eq [IntPtr]::Zero) { Get-Window 'Pluuu Player' } else { $h } }
+function New-Rule($property, $value) { New-Object System.Windows.Automation.PropertyCondition($property, $value) }
+function Get-Pattern($item, $kind) { $found = $null; if ($item.TryGetCurrentPattern($kind::Pattern, [ref]$found)) { $found } }
+function Find-Item([string]$name) {
+    for ($i = 0; $i -lt 40; $i++) {
+        foreach ($title in 'Pluuu Player Bedienung', 'Pluuu Player') {
+            $h = Get-Window $title
+            if ($h -eq [IntPtr]::Zero) { continue }
+            # Der letzte Treffer, der kein reiner Text ist: So gewinnt ein Knopf gegen die Überschrift mit demselben Namen.
+            $all = @($Element::FromHandle($h).FindAll($Below, (New-Rule $Element::NameProperty $name)) | Where-Object { $_.Current.ControlType.ProgrammaticName -ne 'ControlType.Text' })
+            if ($all.Count) { return $all[-1] }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Nicht gefunden: $name"
+}
+
+foreach ($step in $Steps) {
+    $verb, $value = $step -split ':', 2
+    switch ($verb) {
+        'click' {
+            $item = Find-Item $value
+            if ($p = Get-Pattern $item ([System.Windows.Automation.InvokePattern])) { $p.Invoke() }
+            elseif ($p = Get-Pattern $item ([System.Windows.Automation.TogglePattern])) { $p.Toggle() }
+            else { throw "Lässt sich nicht drücken: $value" }
+        }
+        'set' { $name, $text = $value -split '=', 2; (Get-Pattern (Find-Item $name) ([System.Windows.Automation.ValuePattern])).SetValue($text) }
+        'pick' {
+            $name, $choice = $value -split '=', 2
+            $list = Find-Item $name
+            (Get-Pattern $list ([System.Windows.Automation.ExpandCollapsePattern])).Expand()
+            Start-Sleep -Milliseconds 600
+            $rule = New-Object System.Windows.Automation.AndCondition((New-Rule $Element::NameProperty $choice), (New-Rule $Element::ControlTypeProperty ([System.Windows.Automation.ControlType]::ListItem)))
+            $entry = $list.FindFirst($Below, $rule)
+            if (-not $entry) { throw "Eintrag fehlt: $choice" }
+            (Get-Pattern $entry ([System.Windows.Automation.SelectionItemPattern])).Select()
+        }
+        'key' {
+            $h = Get-Front; $key = [int][System.Windows.Forms.Keys]$value
+            [void][Win]::PostMessage($h, 0x100, [IntPtr]$key, [IntPtr]1); [void][Win]::PostMessage($h, 0x101, [IntPtr]$key, [IntPtr]0xC0000001L)
+        }
+        'wait' { Start-Sleep -Milliseconds ([int]$value) }
+        'list' {
+            foreach ($title in 'Pluuu Player Bedienung', 'Pluuu Player') {
+                $h = Get-Window $title
+                if ($h -eq [IntPtr]::Zero) { continue }
+                $Element::FromHandle($h).FindAll($Below, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
+                    ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') | $($_.Current.Name)" }
+            }
+        }
+        'shot' {
+            # Nur das eigene Fenster, nie was sonst auf dem Bildschirm ist
+            $h = Get-Window 'Pluuu Player'; $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+            $picture = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+            $canvas = [Drawing.Graphics]::FromImage($picture); $target = $canvas.GetHdc()
+            [void][Win]::PrintWindow($h, $target, 2)
+            $canvas.ReleaseHdc($target); $canvas.Dispose(); $picture.Save($value); $picture.Dispose()
+        }
+        default { throw "Unbekannter Schritt: $step" }
+    }
+}
