@@ -60,6 +60,7 @@ import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Icon
 import app.pluuu.player.design.Lettering
+import app.pluuu.player.design.LocalFocusMemory
 import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.LocalTheme
 import app.pluuu.player.design.MascotMessage
@@ -194,7 +195,9 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
         )
         DownloadButton(item)
     }
-    if (LocalIsTv.current) LaunchedEffect(item.id) { runCatching { focus.requestFocus() } }
+    // Beim ersten Öffnen steht die Auswahl auf „Abspielen“. Kommt man zurück, geht sie dahin, wo sie war.
+    val memory = LocalFocusMemory.current
+    if (memory != null) LaunchedEffect(item.id) { if (memory.wanted == null) runCatching { focus.requestFocus() } }
 }
 
 @Composable
