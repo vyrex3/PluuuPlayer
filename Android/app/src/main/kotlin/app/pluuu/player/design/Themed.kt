@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -169,19 +171,46 @@ fun Modifier.entering(order: Int = 0, x: Dp = 0.dp, y: Dp = 26.dp): Modifier {
 
 // Drücken
 
+/** Merkt sich am Fernseher für eine Seite, was zuletzt ausgewählt war. So steht man nach „Zurück“ wieder auf demselben Film. */
+class FocusMemory {
+    var last: String? = null
+        internal set
+    /** Was die Auswahl bekommen soll, sobald es wieder da ist. */
+    var wanted by mutableStateOf<String?>(null)
+
+    fun recall() {
+        wanted = last
+    }
+}
+
+/** Nur am Fernseher gesetzt. */
+val LocalFocusMemory = staticCompositionLocalOf<FocusMemory?> { null }
+/** Name der Reihe, denn derselbe Film kann in mehreren stehen. */
+val LocalRow = compositionLocalOf { "" }
+
 /** Alles, was man drücken kann. Gibt federnd nach und zeigt am Fernseher einen Rahmen, solange es ausgewählt ist. */
 @Composable
 fun Pressable(
     onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, label: String? = null, shape: Shape = rounded(16f), isEnabled: Boolean = true,
-    focusScale: Float = 1.06f, interaction: MutableInteractionSource = remember { MutableInteractionSource() }, content: @Composable BoxScope.() -> Unit,
+    focusScale: Float = 1.06f, interaction: MutableInteractionSource = remember { MutableInteractionSource() }, place: String? = label, content: @Composable BoxScope.() -> Unit,
 ) {
     val isPressed by interaction.collectIsPressedAsState()
     val isFocused by interaction.collectIsFocusedAsState()
     val target = if (isPressed) 0.94f else if (isFocused) focusScale else 1f
     val scale by animateFloatAsState(target, spring(0.5f, Spring.StiffnessMedium), label = "Druck")
     val ring = LocalTheme.current.colors.highlight.color
+    val memory = LocalFocusMemory.current
+    val requester = remember { FocusRequester() }
+    if (memory != null && place != null) {
+        val spot = "${LocalRow.current}|$place"
+        LaunchedEffect(isFocused) { if (isFocused) memory.last = spot }
+        if (memory.wanted == spot) LaunchedEffect(Unit) {
+            while (runCatching { requester.requestFocus() }.getOrDefault(false).not()) delay(60)
+            memory.wanted = null
+        }
+    }
     Box(
-        modifier.graphicsLayer {
+        modifier.then(if (memory != null) Modifier.focusRequester(requester) else Modifier).graphicsLayer {
             scaleX = scale
             scaleY = scale
         }.drawWithContent {
@@ -196,10 +225,10 @@ fun Pressable(
     )
 }
 
-/** Knopf im Aussehen des Designs. */
+/** Knopf im Aussehen des Designs. [place]: fester Name für die Auswahl am Fernseher, falls sich die Beschriftung ändert. */
 @Composable
 fun ThemedButton(
-    text: String?, onClick: () -> Unit, modifier: Modifier = Modifier, isProminent: Boolean = false, symbol: String? = null, isEnabled: Boolean = true, label: String? = null,
+    text: String?, onClick: () -> Unit, modifier: Modifier = Modifier, isProminent: Boolean = false, symbol: String? = null, isEnabled: Boolean = true, label: String? = null, place: String? = label ?: text,
 ) {
     val theme = LocalTheme.current
     val look = theme.buttonLook
@@ -209,7 +238,7 @@ fun ThemedButton(
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val ink = if (look == ButtonLook.Outline) theme.colors.background.text else color.text
-    Pressable(onClick, modifier.graphicsLayer { alpha = if (isEnabled) 1f else 0.5f }, label = label ?: text, shape = shape, isEnabled = isEnabled, interaction = interaction) {
+    Pressable(onClick, modifier.graphicsLayer { alpha = if (isEnabled) 1f else 0.5f }, label = label ?: text, shape = shape, isEnabled = isEnabled, interaction = interaction, place = place) {
         Box(
             Modifier.drawBehind {
                 // Der harte Schatten verschwindet beim Drücken unter dem Knopf.

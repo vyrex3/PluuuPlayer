@@ -188,7 +188,7 @@ fun <T> ChoiceDialog(title: String, choices: List<T>, value: T?, text: (T) -> St
 fun Sheet(onClose: () -> Unit, width: Dp = 460.dp, content: @Composable () -> Unit) {
     val (theme, mascot, isTv, isStill) = listOf(LocalTheme.current, LocalMascot.current, LocalIsTv.current, LocalIsStill.current)
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        CompositionLocalProvider(LocalTheme provides theme as AppTheme, LocalMascot provides mascot as MascotLook, LocalIsTv provides isTv as Boolean, LocalIsStill provides isStill as Boolean) {
+        CompositionLocalProvider(LocalTheme provides theme as AppTheme, LocalMascot provides mascot as MascotLook, LocalIsTv provides isTv as Boolean, LocalIsStill provides isStill as Boolean, LocalFocusMemory provides null) {
             Box(Modifier.padding(20.dp).entering(y = 40.dp)) { ThemedPanel(Modifier.widthIn(max = width).fillMaxWidth().heightIn(max = 620.dp), 20.dp, content) }
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.FrameKind
 import app.pluuu.player.design.Icon
 import app.pluuu.player.design.LocalIsTv
+import app.pluuu.player.design.LocalRow
 import app.pluuu.player.design.LocalTheme
 import app.pluuu.player.design.Mascot
 import app.pluuu.player.design.Pressable
@@ -157,7 +159,9 @@ fun ItemRow(title: String, items: List<JellyfinItem>, isWide: Boolean = false) {
             Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(metrics.spacing),
         ) {
             itemsIndexed(items, { _, item -> item.id }) { index, item ->
-                ItemCard(item, Modifier.width(if (isWide) metrics.landscapeWidth else metrics.posterWidth), if (isWide) ImageShape.Landscape else ImageShape.Poster, index)
+                CompositionLocalProvider(LocalRow provides title) {
+                    ItemCard(item, Modifier.width(if (isWide) metrics.landscapeWidth else metrics.posterWidth), if (isWide) ImageShape.Landscape else ImageShape.Poster, index)
+                }
             }
         }
     }

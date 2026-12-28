@@ -50,10 +50,12 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,7 +72,9 @@ import app.pluuu.player.core.Category
 import app.pluuu.player.core.HomeModel
 import app.pluuu.player.design.Backdrop
 import app.pluuu.player.design.Capsule
+import app.pluuu.player.design.FocusMemory
 import app.pluuu.player.design.Icon
+import app.pluuu.player.design.LocalFocusMemory
 import app.pluuu.player.design.LocalInk
 import app.pluuu.player.design.LocalIsStill
 import app.pluuu.player.design.LocalIsTv
@@ -128,6 +132,9 @@ class Navigator {
     var direction = 0
         private set
 
+    private val memories = mutableMapOf<String, FocusMemory>()
+    fun memory(route: Route) = memories.getOrPut("$area-$route") { FocusMemory() }
+
     val stack: SnapshotStateList<Route> get() = stacks.getOrPut(area) { mutableStateListOf(Route.Root(area)) }
     val canGoBack: Boolean get() = stack.size > 1 || area != Area.Home
 
@@ -151,6 +158,7 @@ class Navigator {
         if (stack.size > 1) {
             direction = -1
             stack.removeAt(stack.lastIndex)
+            memory(stack.last()).recall()
         } else if (area != Area.Home) open(Area.Home)
     }
 }
@@ -191,7 +199,14 @@ private fun Shell(askForNotifications: () -> Unit) {
     LaunchedEffect(Unit) { app.downloads.syncPositions() }
     LaunchedEffect(app.downloads.activeCount > 0) { if (app.downloads.activeCount > 0) askForNotifications() }
     BackHandler(navigator.canGoBack) { navigator.back() }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Zählt Tastendrücke. So unterscheidet sich, ob jemand selbst in die Leiste ging oder Android die Auswahl nur dort abgelegt hat.
+    val keys = remember { IntArray(1) }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown) keys[0]++
+            false
+        },
+    ) {
         val isWide = isTv || maxWidth >= 700.dp
         // Klappt man ein Gerät zusammen, gibt es die einzelnen Kategorien unten nicht mehr.
         LaunchedEffect(isWide) {
@@ -209,13 +224,18 @@ private fun Shell(askForNotifications: () -> Unit) {
             if (isTv) LaunchedEffect(route, isPlaying) {
                 if (isPlaying) hasPlayed = true
                 if (isPlaying || !hasPlayed && abs(navigator.direction) == 2) return@LaunchedEffect
+                val memory = navigator.memory(route)
+                if (hasPlayed) memory.recall()
                 hasPlayed = false
+                val before = keys[0]
                 delay(250)
-                repeat(50) { attempt ->
-                    // Wer inzwischen selbst in die Leiste gegangen ist, bleibt dort.
-                    if (hasFocus || attempt > 3 && isInMenu) return@LaunchedEffect
-                    // Von oben nach unten gesucht, sonst gewinnt, was am weitesten links steht.
-                    runCatching { focus.requestFocus(FocusDirection.Down) }
+                repeat(60) { attempt ->
+                    if (hasFocus || isInMenu && keys[0] != before) {
+                        memory.wanted = null
+                        return@LaunchedEffect
+                    }
+                    // Erst darf das zuletzt Ausgewählte sich melden. Danach gewinnt das Oberste, sonst wäre es das am weitesten links.
+                    if (memory.wanted == null || attempt > 15) runCatching { focus.requestFocus(FocusDirection.Down) }
                     delay(120)
                 }
             }
@@ -236,8 +256,7 @@ private fun Shell(askForNotifications: () -> Unit) {
                     contentKey = { "${navigator.area}-$it" }, label = "Seite",
                 ) { shown ->
                     holder.SaveableStateProvider("${shown.hashCode()}-$shown".take(300)) {
-                        // Merkt sich die ausgewählte Kachel, damit man nach „Zurück“ wieder auf ihr steht.
-                        Box(if (isTv) Modifier.focusRestorer().focusGroup() else Modifier) { PageView(shown, navigator, home, isWide) }
+                        CompositionLocalProvider(LocalFocusMemory provides if (isTv) remember { navigator.memory(shown) } else null) { PageView(shown, navigator, home, isWide) }
                     }
                 }
             }

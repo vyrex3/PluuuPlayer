@@ -185,7 +185,7 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
     val resume = app.downloads[item.id]?.position ?: item.resumeSeconds
     Flow(12.dp, modifier) {
         ThemedButton(
-            if (resume > 5) "Weiter ab ${Formats.playbackTime(resume)}" else "Abspielen", { app.play(item) }, Modifier.focusRequester(focus), isProminent = true, symbol = Symbols.Play,
+            if (resume > 5) "Weiter ab ${Formats.playbackTime(resume)}" else "Abspielen", { app.play(item) }, Modifier.focusRequester(focus), isProminent = true, symbol = Symbols.Play, place = "abspielen",
         )
         if (resume > 5) ThemedButton("Von vorn", { app.play(item, fromBeginning = true) })
         ThemedButton(
