@@ -164,6 +164,10 @@ def channel():
     wait("Der stumme Sender ist offen", lambda: "c4" in server("sender-offen"), 10)
     d.key("BACK")
     wait("Auch der stumme Sender ist wieder frei", lambda: not server("sender-offen"), 10)
+    # Der Player dreht das Handy. Früher stand die Liste danach wieder ganz oben.
+    d.find("Kinderwelle einschalten", 15)
+    time.sleep(4)
+    assert "Kinderwelle einschalten" in d.texts(), "Nach dem Player steht die Liste nicht mehr an derselben Stelle."
     d.tap("Kinderwelle einschalten", 20)
     wait("Der Server wandelt den stummen Sender um", lambda: playing("c4", "Transcode"), 60)
     assert server("anfragen")[-1]["Umwandeln"] == "ts", "Bestellt war das falsche Format."

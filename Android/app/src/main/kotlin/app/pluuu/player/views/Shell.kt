@@ -219,7 +219,22 @@ private fun Shell(askForNotifications: () -> Unit) {
             false
         },
     ) {
-        val isWide = isTv || maxWidth >= 700.dp
+        val hasRoom = isTv || maxWidth >= 700.dp
+        var isWide by remember { mutableStateOf(hasRoom) }
+        val isWatching = app.playRequest != null
+        var hasWatched by remember { mutableStateOf(false) }
+        // Der Player dreht das Handy ins Querformat. Die Seite darunter bleibt solange, wie sie ist. Sonst baute sie sich um und verlöre dabei ihre
+        // Stelle, und wer aus der Mediathek kam, landete nach dem Film woanders.
+        LaunchedEffect(hasRoom, isWatching) {
+            if (isWatching) {
+                hasWatched = true
+                return@LaunchedEffect
+            }
+            // Nach dem Film dreht sich das Handy erst noch zurück.
+            if (hasWatched) delay(2000)
+            hasWatched = false
+            isWide = hasRoom
+        }
         // Klappt man ein Gerät zusammen, gibt es die einzelnen Kategorien unten nicht mehr.
         LaunchedEffect(isWide) {
             if (!isWide && navigator.area in setOf(Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders)) navigator.open(Area.Library)
