@@ -17,7 +17,7 @@ val clientIds = mapOf(
 
 android {
     namespace = "app.pluuu.player"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.pluuu.player"
@@ -27,8 +27,8 @@ android {
         versionCode = 70
         versionName = "0.7.0"
         clientIds.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
-        // Fire TV Sticks rechnen mit 32 Bit, neue Handys mit 64. x86_64 braucht nur der Emulator.
-        ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        // Fire TV Sticks rechnen mit 32 Bit, neue Handys mit 64. Die beiden x86-Fassungen brauchen Chromebooks und die Emulatoren.
+        ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     }
 
     // Der Schlüssel liegt nie im Repo. In der Cloud kommt er aus den Secrets, ohne ihn entsteht nur eine Testfassung.

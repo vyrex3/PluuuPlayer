@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinMediaSource
 import app.pluuu.kit.VersionInfo
@@ -78,7 +79,7 @@ private fun DownloadRow(download: Download, modifier: Modifier, onRemove: () -> 
                 { if (download.state == DownloadState.Finished) app.play(item) else open(Route.of(item)) }, Modifier.weight(1f), label = item.title, shape = rounded(10f), focusScale = 1.02f,
             ) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    RemoteImage(app.downloads.image(item.id, false) ?: LocalClient.current.imageUrl(item, app.pluuu.kit.ImageShape.Poster, 300), Modifier.size(54.dp, 80.dp).themedFrame(8f))
+                    RemoteImage(app.downloads.image(item.id, false) ?: LocalClient.current.imageUrl(item, ImageShape.Poster, 300), Modifier.size(54.dp, 80.dp).themedFrame(8f))
                     Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                         Words(if (item.kind == ItemKind.Episode) item.seriesName ?: item.title else item.title, size = 15.5.sp, weight = FontWeight.ExtraBold, lines = 1)
                         if (item.kind == ItemKind.Episode) Words(listOfNotNull(item.episodeLabel, item.title).joinToString(" · "), size = 13.sp, weight = FontWeight.SemiBold, lines = 1)

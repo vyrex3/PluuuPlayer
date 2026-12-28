@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -158,7 +159,7 @@ fun SeekTrack(bar: BarStyle, fraction: Float, modifier: Modifier = Modifier, buf
                 x += step
             }
         } else {
-            val shape = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, top, size.width, top + height, corner)) }
+            val shape = Path().apply { addRoundRect(RoundRect(0f, top, size.width, top + height, corner)) }
             clipPath(shape) {
                 drawRect(Color.White.copy(alpha = if (bar == BarStyle.Tube || bar == BarStyle.Candy) 1f else 0.3f), Offset(0f, top), Size(size.width, height))
                 drawRect(accent.copy(alpha = 0.3f), Offset(0f, top), Size(size.width * buffered.coerceIn(0f, 1f), height))

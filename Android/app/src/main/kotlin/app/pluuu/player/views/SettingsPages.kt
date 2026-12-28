@@ -67,6 +67,7 @@ import app.pluuu.player.design.Eyewear
 import app.pluuu.player.design.Field
 import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Headwear
+import app.pluuu.player.design.Label
 import app.pluuu.player.design.Level
 import app.pluuu.player.design.LinkRow
 import app.pluuu.player.design.Liveliness
@@ -95,7 +96,6 @@ import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.ToggleRow
 import app.pluuu.player.design.ValueRow
 import app.pluuu.player.design.Words
-import app.pluuu.player.design.Label
 import app.pluuu.player.design.presets
 import app.pluuu.player.design.rememberMascotCue
 import app.pluuu.player.design.rounded

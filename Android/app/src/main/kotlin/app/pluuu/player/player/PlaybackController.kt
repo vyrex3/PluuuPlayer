@@ -24,6 +24,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -57,6 +58,7 @@ import app.pluuu.kit.reportStop
 import app.pluuu.player.BuildConfig
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Formats
+import app.pluuu.player.core.attempt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -208,7 +210,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
                 audioEncoding = audioTrackConfig.encoding
             }
 
-            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
                 videoFormat = format
             }
         })
@@ -527,10 +529,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
         hasReportedStart = true
         reporting = app.scope.launch {
             // Ohne Verbindung läuft der Film trotzdem weiter.
-            app.pluuu.player.core.attempt { client.reportStart(plan, method, position) }
+            attempt { client.reportStart(plan, method, position) }
             while (true) {
                 delay(10_000)
-                app.pluuu.player.core.attempt { client.reportProgress(plan, method, position, isPaused) }
+                attempt { client.reportProgress(plan, method, position, isPaused) }
             }
         }
     }
@@ -545,7 +547,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val isLocal = active.method == StreamMethod.Local
         item?.let { if (isLocal) app.downloads.remember(at, duration, it) }
         app.scope.launch {
-            val isKnown = app.pluuu.player.core.attempt { client.reportStop(plan, active.method, at) } != null
+            val isKnown = attempt { client.reportStop(plan, active.method, at) } != null
             if (isKnown && isLocal) app.downloads.markSynced(plan.itemId)
             if (!plan.source.isLive) app.libraryChanged()
         }

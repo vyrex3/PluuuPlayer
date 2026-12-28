@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import app.pluuu.kit.JellyfinException
+import app.pluuu.kit.JellyfinJson
 import app.pluuu.kit.TrackerException
 import app.pluuu.kit.VersionInfo
 import java.io.File
@@ -141,7 +142,7 @@ object DiskCache {
 
     suspend inline fun <reified T> load(key: String): T? = withContext(Dispatchers.IO) {
         try {
-            app.pluuu.kit.JellyfinJson.decodeFromString<T>(file(key).readText())
+            JellyfinJson.decodeFromString<T>(file(key).readText())
         } catch (_: IOException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -149,7 +150,7 @@ object DiskCache {
         }
     }
 
-    inline fun <reified T> save(key: String, value: T) = saveText(key) { app.pluuu.kit.JellyfinJson.encodeToString(serializer<T>(), value) }
+    inline fun <reified T> save(key: String, value: T) = saveText(key) { JellyfinJson.encodeToString(serializer<T>(), value) }
 
     fun saveText(key: String, text: () -> String) {
         background.launch { file(key).replaceWith(text().toByteArray()) }

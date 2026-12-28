@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -373,7 +374,7 @@ class DownloadService : Service() {
         if (job == null) job = app.scope.launch {
             while (app.downloads.activeCount > 0) {
                 getSystemService(NotificationManager::class.java).notify(1, notification(app.downloads))
-                kotlinx.coroutines.delay(1500)
+                delay(1500)
             }
             ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()

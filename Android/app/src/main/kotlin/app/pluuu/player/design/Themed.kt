@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.PathParser
+import kotlinx.coroutines.delay
 
 val LocalTheme = staticCompositionLocalOf { AppTheme() }
 val LocalMascot = compositionLocalOf { MascotLook() }
@@ -153,7 +154,7 @@ fun Modifier.entering(order: Int = 0, x: Dp = 0.dp, y: Dp = 26.dp): Modifier {
         isDone = true
         if (part.value == 1f) return@LaunchedEffect
         // Spätere kommen etwas später, aber nie so spät, dass man beim Scrollen auf sie wartet.
-        if (level == Liveliness.Full) kotlinx.coroutines.delay(order.coerceAtMost(8) * 40L)
+        if (level == Liveliness.Full) delay(order.coerceAtMost(8) * 40L)
         part.animateTo(1f, spring(0.7f, Spring.StiffnessMediumLow))
     }
     return graphicsLayer {

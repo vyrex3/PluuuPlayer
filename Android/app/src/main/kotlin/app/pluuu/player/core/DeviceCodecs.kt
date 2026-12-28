@@ -1,9 +1,9 @@
 package app.pluuu.player.core
 
+import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import android.media.MediaCodecList
-import android.app.UiModeManager
 import app.pluuu.kit.DeviceProfile
 
 /** Fragt das Gerät, welche Bildformate sein Chip beherrscht. Ton rechnet zur Not der eingebaute FFmpeg-Decoder. */

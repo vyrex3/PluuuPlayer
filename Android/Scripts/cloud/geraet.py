@@ -1,0 +1,134 @@
+"""Bedient die App im Emulator über adb: tippt auf Beschriftungen, drückt Tasten der Fernbedienung und macht Bilder."""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as xml
+from pathlib import Path
+
+PACKAGE = "app.pluuu.player"
+
+
+def adb(*words, check=True, raw=False, timeout=90):
+    result = subprocess.run(["adb", *words], capture_output=True, timeout=timeout)
+    if check and result.returncode:
+        raise RuntimeError(f"adb {' '.join(words)}: {result.stderr.decode(errors='replace')}")
+    return result.stdout if raw else result.stdout.decode(errors="replace")
+
+
+def shell(command, **options):
+    return adb("shell", command, **options)
+
+
+class Device:
+    def __init__(self, output):
+        self.output = Path(output)
+        self.output.mkdir(parents=True, exist_ok=True)
+        self.passed, self.failed = [], []
+
+    def nodes(self):
+        """Alles, was die App gerade zeigt, als Liste von (Text, Mitte, ausgewählt)."""
+        for _ in range(6):
+            shell("rm -f /sdcard/seite.xml; uiautomator dump /sdcard/seite.xml", check=False)
+            text = shell("cat /sdcard/seite.xml", check=False)
+            if text.startswith("<?xml"):
+                break
+            time.sleep(1)
+        else:
+            return []
+        found = []
+        for node in xml.fromstring(text).iter("node"):
+            label = node.get("text") or node.get("content-desc")
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+            if (label or node.get("class", "").endswith("EditText")) and right > left and bottom > top:
+                found.append({"text": label or "", "x": (left + right) // 2, "y": (top + bottom) // 2, "field": node.get("class", "").endswith("EditText"),
+                              "focused": node.get("focused") == "true", "bounds": (left, top, right, bottom)})
+        return found
+
+    def texts(self):
+        return [node["text"] for node in self.nodes()]
+
+    def find(self, wanted, seconds=25, last=False):
+        """Sucht erst die genaue Beschriftung, dann eine, die so beginnt."""
+        end = time.time() + seconds
+        while True:
+            nodes = self.nodes()
+            for match in (lambda text: text == wanted, lambda text: text.startswith(wanted)):
+                hits = [node for node in nodes if match(node["text"])]
+                if hits:
+                    return hits[-1 if last else 0]
+            if time.time() > end:
+                raise AssertionError(f"„{wanted}“ nicht gefunden. Zu sehen: {[node['text'] for node in nodes][:40]}")
+            time.sleep(0.7)
+
+    def tap(self, wanted, seconds=25, last=False):
+        node = self.find(wanted, seconds, last)
+        shell(f"input tap {node['x']} {node['y']}")
+        time.sleep(1.2)
+
+    def type(self, index, text):
+        """Schreibt in das wievielte Textfeld der Seite."""
+        fields = [node for node in self.nodes() if node["field"]]
+        shell(f"input tap {fields[index]['x']} {fields[index]['y']}")
+        time.sleep(1)
+        shell(f"input text '{text}'")
+        time.sleep(0.6)
+
+    def key(self, *names):
+        for name in names:
+            shell(f"input keyevent KEYCODE_{name}")
+            time.sleep(0.55)
+
+    def swipe(self, x1, y1, x2, y2, milliseconds=300):
+        shell(f"input swipe {x1} {y1} {x2} {y2} {milliseconds}")
+        time.sleep(1.2)
+
+    def size(self):
+        return tuple(map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1]))
+
+    def shot(self, name):
+        (self.output / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", raw=True))
+
+    def start(self, *extra):
+        shell(f"am start -W -n {PACKAGE}/.MainActivity {' '.join(extra)}")
+
+    def stop(self):
+        shell(f"am force-stop {PACKAGE}")
+
+    def is_running(self):
+        return bool(shell(f"pidof {PACKAGE}", check=False).strip())
+
+    def player(self):
+        """Stand der Wiedergabe laut Android: (läuft, Sekunde)."""
+        text = shell("dumpsys media_session", check=False)
+        match = re.search(rf"package={PACKAGE}.*?state=PlaybackState {{state=(?:\w+\()?(\d+)\)?, position=(-?\d+)", text, re.S)
+        return (match[1] == "3", int(match[2]) / 1000) if match else (False, -1.0)
+
+    def check(self, name, action):
+        """Führt eine Prüfung aus. Schlägt sie fehl, geht es trotzdem weiter, das Bild zeigt den Stand."""
+        begin = time.time()
+        try:
+            action()
+            assert self.is_running(), "Die App ist abgestürzt."
+            self.passed.append(name)
+            print(f"  gut     {name} ({time.time() - begin:.0f} s)", flush=True)
+        except Exception as error:
+            self.failed.append(name)
+            print(f"  FEHLER  {name}: {error}", flush=True)
+            try:
+                self.shot(f"fehler {len(self.failed)}")
+            except Exception:
+                pass
+            if not self.is_running():
+                self.start()
+                time.sleep(4)
+
+    def finish(self):
+        log = adb("logcat", "-d", "-v", "time", check=False)
+        (self.output / "logcat.txt").write_text(log, encoding="utf-8")
+        crashes = [line for line in log.splitlines() if "FATAL EXCEPTION" in line or "ANR in " + PACKAGE in line or ("Fatal signal" in line and "pluuu" in line)]
+        for number, line in enumerate(log.splitlines()):
+            if "FATAL EXCEPTION" in line:
+                print("\n".join(log.splitlines()[number:number + 25]))
+        print(f"{len(self.passed)} gut, {len(self.failed)} Fehler, {len(crashes)} Abstürze")
+        sys.exit(1 if self.failed or crashes else 0)

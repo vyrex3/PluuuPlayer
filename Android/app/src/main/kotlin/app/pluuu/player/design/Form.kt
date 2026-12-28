@@ -4,11 +4,11 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -220,8 +222,8 @@ fun Track(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier
             .pointerInput(Unit) { detectHorizontalDragGestures { event, _ -> change((event.position.x / size.width).coerceIn(0f, 1f)) } }
             .drawBehind {
                 val (tall, middle) = 8.dp.toPx() to size.height / 2
-                val corner = androidx.compose.ui.geometry.CornerRadius(tall / 2)
-                val area = androidx.compose.ui.geometry.Size(size.width, tall)
+                val corner = CornerRadius(tall / 2)
+                val area = Size(size.width, tall)
                 if (back != null) drawRoundRect(back, Offset(0f, middle - tall / 2), area, corner) else {
                     drawRoundRect(theme.colors.surface.text.copy(alpha = 0.25f), Offset(0f, middle - tall / 2), area, corner)
                     drawRoundRect(theme.colors.accent.color, Offset(0f, middle - tall / 2), area.copy(width = size.width * value), corner)

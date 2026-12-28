@@ -50,6 +50,7 @@ import app.pluuu.player.core.DownloadState
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
 import app.pluuu.player.design.BusyRing
+import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Icon
 import app.pluuu.player.design.Lettering
@@ -65,6 +66,7 @@ import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.entering
 import app.pluuu.player.design.isLively
+import app.pluuu.player.design.rounded
 import app.pluuu.player.design.shade
 import app.pluuu.player.design.themedFrame
 import kotlinx.coroutines.CoroutineScope
@@ -272,7 +274,7 @@ private fun EpisodeRow(episode: JellyfinItem, order: Int) {
                 Box(Modifier.width(if (LocalIsTv.current) 170.dp else 128.dp).aspectRatio(16f / 9).themedFrame(12f)) {
                     RemoteImage(app.downloads.image(episode.id, true) ?: client.imageUrl(episode, ImageShape.Landscape, 480), Modifier.fillMaxSize())
                     episode.userData?.playedPercentage?.takeIf { it > 0 && it < 100 }?.let { ProgressLine((it / 100).toFloat(), Modifier.align(Alignment.BottomCenter).padding(8.dp), 7.dp) }
-                    if (episode.isPlayed) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).background(theme.colors.accent.color, app.pluuu.player.design.Capsule), Alignment.Center) {
+                    if (episode.isPlayed) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).background(theme.colors.accent.color, Capsule), Alignment.Center) {
                         Icon(Symbols.Check, 13.dp, theme.colors.accent.text)
                     }
                 }
@@ -287,4 +289,4 @@ private fun EpisodeRow(episode: JellyfinItem, order: Int) {
     }
 }
 
-private val rounded16 = app.pluuu.player.design.rounded(16f)
+private val rounded16 = rounded(16f)

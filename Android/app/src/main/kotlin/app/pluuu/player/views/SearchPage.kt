@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -29,8 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.ImageShape
@@ -56,6 +61,7 @@ import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.rounded
+import app.pluuu.player.design.textStyle
 import app.pluuu.player.design.themedFrame
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -128,7 +134,7 @@ fun SearchPage() {
         )
         when {
             query.isEmpty() -> PosterGrid(ideas, {}) {
-                if (app.searches.terms.isNotEmpty()) item("zuletzt", { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                if (app.searches.terms.isNotEmpty()) item("zuletzt", { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             SectionTitle(LocalTheme.current.spec.words.recent)
@@ -137,8 +143,8 @@ fun SearchPage() {
                         Flow { app.searches.terms.forEach { term -> ThemedButton(term, { use(term) }, symbol = Symbols.History) } }
                     }
                 }
-                if (app.titles.genres.isNotEmpty()) item("genres", { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Genres(app.titles.genres, "Stöbern") { open(Route.Genre(it)) } }
-                if (ideas.isNotEmpty()) item("ideen", { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { SectionTitle(LocalTheme.current.spec.words.ideas) }
+                if (app.titles.genres.isNotEmpty()) item("genres", { GridItemSpan(maxLineSpan) }) { Genres(app.titles.genres, "Stöbern") { open(Route.Genre(it)) } }
+                if (ideas.isNotEmpty()) item("ideen", { GridItemSpan(maxLineSpan) }) { SectionTitle(LocalTheme.current.spec.words.ideas) }
                 titles(ideas)
             }
             failure != null && hits.isEmpty() -> Centered { FailureView(failure!!) { retry++ } }
@@ -187,12 +193,12 @@ private fun Suggestion(item: JellyfinItem, query: String, onOpen: () -> Unit) = 
         Column(Modifier.weight(1f)) {
             val start = item.title.indexOf(query, ignoreCase = true)
             // Was schon getippt ist, steht blass da. So springt der Rest ins Auge.
-            if (start < 0) Words(item.title, size = 15.5.sp, weight = FontWeight.ExtraBold, lines = 1) else androidx.compose.foundation.text.BasicText(
-                androidx.compose.ui.text.buildAnnotatedString {
+            if (start < 0) Words(item.title, size = 15.5.sp, weight = FontWeight.ExtraBold, lines = 1) else BasicText(
+                buildAnnotatedString {
                     append(item.title)
-                    addStyle(androidx.compose.ui.text.SpanStyle(color = LocalInk.current.copy(alpha = 0.6f)), start, start + query.length)
+                    addStyle(SpanStyle(color = LocalInk.current.copy(alpha = 0.6f)), start, start + query.length)
                 },
-                style = app.pluuu.player.design.textStyle(15.5.sp, FontWeight.ExtraBold), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = textStyle(15.5.sp, FontWeight.ExtraBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val kind = when (item.type) {
                 "Series" -> "Serie"

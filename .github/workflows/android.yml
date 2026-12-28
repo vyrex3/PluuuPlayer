@@ -13,8 +13,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    name: Kern testen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: ~/.gradle/caches
+          key: gradle-tests-${{ hashFiles('Android/gradle/libs.versions.toml') }}
+      - run: gradle :kit:test --console=plain
+        working-directory: Android
+
+  # Dauert einige Minuten, deshalb nur, wenn sich das Skript geändert hat.
+  decoder:
+    name: Tondecoder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        id: ffmpeg
+        with:
+          path: Android/app/libs
+          key: ffmpeg-${{ hashFiles('Android/Scripts/ffmpeg.sh') }}
+      - if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: bash Android/Scripts/ffmpeg.sh
+
   build:
-    name: Testen und bauen
+    name: APK bauen
+    needs: decoder
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -29,12 +58,15 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('Android/gradle/libs.versions.toml', 'Android/**/*.gradle.kts') }}
           restore-keys: gradle-
-      - name: Kern testen
-        run: gradle :kit:test --console=plain
-      - name: APK bauen
-        run: |
+      - uses: actions/cache/restore@v5
+        with:
+          path: Android/app/libs
+          key: ffmpeg-${{ hashFiles('Android/Scripts/ffmpeg.sh') }}
+          fail-on-cache-miss: true
+      - run: |
           gradle :app:assembleRelease --console=plain
           mkdir -p ausgabe && cp app/build/outputs/apk/release/app-release.apk "ausgabe/Pluuu Player.apk"
+          ls -la ausgabe
       - uses: actions/upload-artifact@v7
         with:
           name: apk

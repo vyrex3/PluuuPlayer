@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,15 +47,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -63,6 +65,7 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinPerson
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Category
+import app.pluuu.player.core.HomeModel
 import app.pluuu.player.design.Backdrop
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.Icon
@@ -180,7 +183,7 @@ private fun Shell(askForNotifications: () -> Unit) {
     val isTv = LocalIsTv.current
     val navigator = remember { Navigator() }
     val holder = rememberSaveableStateHolder()
-    val home = remember { app.pluuu.player.core.HomeModel(requireNotNull(app.client)) }
+    val home = remember { HomeModel(requireNotNull(app.client)) }
     LaunchedEffect(Unit) { app.downloads.syncPositions() }
     LaunchedEffect(app.downloads.activeCount > 0) { if (app.downloads.activeCount > 0) askForNotifications() }
     BackHandler(navigator.canGoBack) { navigator.back() }
@@ -200,7 +203,7 @@ private fun Shell(askForNotifications: () -> Unit) {
                     transitionSpec = {
                         val direction = navigator.direction
                         val enter = fadeIn(tween(220))
-                        val slide = spring<androidx.compose.ui.unit.IntOffset>(0.8f, Spring.StiffnessMediumLow)
+                        val slide = spring<IntOffset>(0.8f, Spring.StiffnessMediumLow)
                         when {
                             !isLively -> enter
                             direction == 1 || direction == -1 -> enter + slideInHorizontally(slide) { it / 6 * direction }
@@ -223,14 +226,14 @@ private fun Shell(askForNotifications: () -> Unit) {
 
 /** Titel, Knopf zum Zurückgehen und darunter der Inhalt der Seite. */
 @Composable
-private fun PageView(route: Route, navigator: Navigator, home: app.pluuu.player.core.HomeModel, isWide: Boolean) {
+private fun PageView(route: Route, navigator: Navigator, home: HomeModel, isWide: Boolean) {
     val (metrics, isTv) = metrics to LocalIsTv.current
     val isRoot = route is Route.Root
     val back = @Composable { modifier: Modifier ->
         val theme = LocalTheme.current
         Pressable({ navigator.back() }, modifier, label = "Zurück", shape = Capsule) {
-            Box(Modifier.size(42.dp).background(if (route.bleeds) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f) else theme.colors.surface.color, Capsule), Alignment.Center) {
-                Icon(Symbols.Back, 24.dp, if (route.bleeds) androidx.compose.ui.graphics.Color.White else theme.colors.surface.text)
+            Box(Modifier.size(42.dp).background(if (route.bleeds) Color.Black.copy(alpha = 0.5f) else theme.colors.surface.color, Capsule), Alignment.Center) {
+                Icon(Symbols.Back, 24.dp, if (route.bleeds) Color.White else theme.colors.surface.text)
             }
         }
     }
@@ -248,7 +251,7 @@ private fun PageView(route: Route, navigator: Navigator, home: app.pluuu.player.
 }
 
 @Composable
-private fun RouteContent(route: Route, home: app.pluuu.player.core.HomeModel, navigator: Navigator, isWide: Boolean) {
+private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, isWide: Boolean) {
     when (route) {
         is Route.Root -> when (route.area) {
             Area.Home -> HomePage(home, isWide, { navigator.openFigure() }) { category ->

@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -385,7 +387,7 @@ private object BubbleShape : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val unit = density.density
         val body = Path().apply {
-            addRoundRect(androidx.compose.ui.geometry.RoundRect(11 * unit, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(16 * unit)))
+            addRoundRect(RoundRect(11 * unit, 0f, size.width, size.height, CornerRadius(16 * unit)))
         }
         val tip = Path().apply {
             moveTo(13 * unit, size.height / 2 - 6 * unit)
