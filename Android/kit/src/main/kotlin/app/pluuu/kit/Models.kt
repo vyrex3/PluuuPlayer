@@ -1,0 +1,203 @@
+package app.pluuu.kit
+
+import java.time.Instant
+import java.time.OffsetDateTime
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
+
+/** Jellyfin schreibt JSON-Schlüssel groß ("RunTimeTicks"). */
+val JellyfinJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    explicitNulls = false
+    coerceInputValues = true
+    namingStrategy = JsonNamingStrategy { _, _, name -> name.replaceFirstChar(Char::uppercaseChar) }
+}
+
+// Server und Anmeldung
+
+@Serializable
+data class PublicSystemInfo(val id: String? = null, val serverName: String? = null, val version: String? = null, val productName: String? = null)
+
+@Serializable
+data class QuickConnectState(val secret: String, val code: String, val authenticated: Boolean = false)
+
+@Serializable
+data class Credentials(val userId: String, val userName: String, val accessToken: String) {
+    /** Das Token landet nie versehentlich in einem Protokoll. */
+    override fun toString() = "Credentials($userName)"
+}
+
+@Serializable
+internal data class AuthenticationResult(val user: UserInfo, val accessToken: String) {
+    @Serializable
+    data class UserInfo(val id: String, val name: String? = null)
+}
+
+// Mediathek
+
+enum class ItemKind { Movie, Series, Season, Episode, Video, Channel, Collection, Other }
+
+@Serializable
+data class UserData(
+    val playbackPositionTicks: Long? = null, val playedPercentage: Double? = null, val played: Boolean? = null, val unplayedItemCount: Int? = null,
+)
+
+@Serializable
+data class JellyfinItem(
+    val id: String,
+    val name: String? = null,
+    val type: String? = null,
+    val collectionType: String? = null,
+    val overview: String? = null,
+    val genres: List<String>? = null,
+    val tags: List<String>? = null,
+    val productionYear: Int? = null,
+    val officialRating: String? = null,
+    val communityRating: Double? = null,
+    val runTimeTicks: Long? = null,
+    val indexNumber: Int? = null,
+    val parentIndexNumber: Int? = null,
+    val seriesId: String? = null,
+    val seriesName: String? = null,
+    val seasonId: String? = null,
+    val imageTags: Map<String, String>? = null,
+    val backdropImageTags: List<String>? = null,
+    val parentBackdropItemId: String? = null,
+    val parentBackdropImageTags: List<String>? = null,
+    val seriesPrimaryImageTag: String? = null,
+    val userData: UserData? = null,
+    val mediaSources: List<JellyfinMediaSource>? = null,
+    val people: List<JellyfinPerson>? = null,
+    /** Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel. */
+    val providerIds: Map<String, String?>? = null,
+    /** Nur bei Sendern: Programmplatz und laufende Sendung. */
+    val channelNumber: String? = null,
+    val currentProgram: LiveProgram? = null,
+) {
+    val title: String get() = name ?: "Ohne Titel"
+
+    val kind: ItemKind
+        get() = when (type) {
+            "Movie" -> ItemKind.Movie
+            "Series" -> ItemKind.Series
+            "Season" -> ItemKind.Season
+            "Episode" -> ItemKind.Episode
+            "Video", "MusicVideo", "Trailer", "Recording" -> ItemKind.Video
+            "TvChannel", "LiveTvChannel" -> ItemKind.Channel
+            "CollectionFolder", "UserView", "Folder", "BoxSet" -> ItemKind.Collection
+            else -> ItemKind.Other
+        }
+
+    val isPlayable: Boolean get() = kind in setOf(ItemKind.Movie, ItemKind.Episode, ItemKind.Video, ItemKind.Channel)
+    val runtimeSeconds: Double? get() = runTimeTicks?.let(Ticks::seconds)
+    val resumeSeconds: Double get() = Ticks.seconds(userData?.playbackPositionTicks ?: 0)
+    val isPlayed: Boolean get() = userData?.played == true
+
+    /** Anime erkennt man je nach Datenbank des Servers am Genre, am Schlagwort oder an der Herkunft der Daten. */
+    val isAnime: Boolean
+        get() = (genres.orEmpty() + tags.orEmpty()).any { it.contains("anime", ignoreCase = true) } ||
+            providerIds.orEmpty().any { (name, id) -> !id.isNullOrEmpty() && name.lowercase() in setOf("anilist", "anidb", "myanimelist") }
+
+    /** "S2 E5" für Episoden, sonst null. */
+    val episodeLabel: String?
+        get() = if (kind != ItemKind.Episode || indexNumber == null) null else parentIndexNumber?.let { "S$it E$indexNumber" } ?: "E$indexNumber"
+
+    /** Musik, Bücher und Live-TV zeigt die App nicht an. Gemischte Mediatheken haben keinen Typ. */
+    val isVideoLibrary: Boolean
+        get() = collectionType.orEmpty() in setOf("", "unknown", "movies", "tvshows", "homevideos", "musicvideos", "boxsets", "folders")
+
+    fun imageTag(name: String): String? = imageTags?.get(name)
+}
+
+@Serializable
+data class JellyfinPerson(val id: String, val name: String? = null, val role: String? = null, val type: String? = null, val primaryImageTag: String? = null) {
+    val isActor: Boolean get() = type == "Actor" || type == "GuestStar"
+}
+
+/** Eine Sendung im Fernsehprogramm. */
+@Serializable
+data class LiveProgram(
+    val id: String = "", val name: String? = null, val episodeTitle: String? = null, val overview: String? = null, val startDate: String? = null, val endDate: String? = null,
+) {
+    val title: String get() = name ?: "Ohne Titel"
+    val start: Instant? get() = parse(startDate)
+    val end: Instant? get() = parse(endDate)
+
+    /** Wie viel der Sendung zu einem Zeitpunkt schon vorbei ist, von 0 bis 1. */
+    fun progress(now: Instant): Double? {
+        val (start, end) = (start ?: return null) to (end ?: return null)
+        val length = (end.toEpochMilli() - start.toEpochMilli()).toDouble()
+        return if (length <= 0) null else ((now.toEpochMilli() - start.toEpochMilli()) / length).coerceIn(0.0, 1.0)
+    }
+
+    private fun parse(text: String?): Instant? = text?.replace(Regex("\\.[0-9]+"), "")?.let { plain ->
+        runCatching { OffsetDateTime.parse(plain).toInstant() }.recoverCatching { Instant.parse(plain + "Z") }.getOrNull()
+    }
+}
+
+@Serializable
+data class ItemsPage(val items: List<JellyfinItem> = emptyList(), val totalRecordCount: Int? = null)
+
+// Medien
+
+@Serializable
+data class JellyfinMediaSource(
+    val id: String? = null,
+    val name: String? = null,
+    val container: String? = null,
+    @SerialName("ETag") val eTag: String? = null,
+    val path: String? = null,
+    val protocol: String? = null,
+    val isRemote: Boolean? = null,
+    val requiredHttpHeaders: Map<String, String?>? = null,
+    val runTimeTicks: Long? = null,
+    val size: Long? = null,
+    val bitrate: Int? = null,
+    val supportsDirectPlay: Boolean? = null,
+    val supportsTranscoding: Boolean? = null,
+    val transcodingUrl: String? = null,
+    /** Gesetzt, wenn der Server einen Sender geöffnet hat. */
+    val liveStreamId: String? = null,
+    val isInfiniteStream: Boolean? = null,
+    val mediaStreams: List<JellyfinStream>? = null,
+) {
+    val isLive: Boolean get() = liveStreamId != null || isInfiniteStream == true
+    val videoStream: JellyfinStream? get() = mediaStreams?.firstOrNull { it.type == "Video" }
+    val audioStreams: List<JellyfinStream> get() = mediaStreams.orEmpty().filter { it.type == "Audio" }
+    val subtitleStreams: List<JellyfinStream> get() = mediaStreams.orEmpty().filter { it.type == "Subtitle" }
+    internal val mainAudio: JellyfinStream? get() = audioStreams.firstOrNull { it.isDefault == true } ?: audioStreams.firstOrNull()
+}
+
+@Serializable
+data class JellyfinStream(
+    val index: Int? = null,
+    val type: String? = null,
+    val codec: String? = null,
+    val profile: String? = null,
+    val language: String? = null,
+    val title: String? = null,
+    val displayTitle: String? = null,
+    val isDefault: Boolean? = null,
+    val isForced: Boolean? = null,
+    val isHearingImpaired: Boolean? = null,
+    val isExternal: Boolean? = null,
+    val deliveryMethod: String? = null,
+    val deliveryUrl: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val channels: Int? = null,
+    val videoRangeType: String? = null,
+    val audioSpatialFormat: String? = null,
+)
+
+@Serializable
+internal data class PlaybackInfoResponse(val mediaSources: List<JellyfinMediaSource>? = null, val playSessionId: String? = null, val errorCode: String? = null)
+
+/** Jellyfin rechnet Zeiten in Ticks zu 100 Nanosekunden. */
+object Ticks {
+    fun seconds(ticks: Long): Double = ticks / 10_000_000.0
+    fun from(seconds: Double): Long = if (seconds.isFinite() && seconds > 0) (seconds * 10_000_000).toLong() else 0
+}

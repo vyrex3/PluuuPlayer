@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.p12
+# Wird von Scripts/ffmpeg.sh gebaut
+app/libs/

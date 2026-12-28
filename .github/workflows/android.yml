@@ -1,0 +1,31 @@
+name: Android
+
+# Baut die APK für Handy, Tablet und Fire TV. Läuft bei jedem Push auf „android", dessen Titel kein [skip ci] enthält.
+on:
+  push:
+    branches: [android]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Kern testen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('Android/gradle/libs.versions.toml') }}-tests
+      - run: gradle :kit:test --console=plain
