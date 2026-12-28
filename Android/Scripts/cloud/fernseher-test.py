@@ -137,8 +137,9 @@ def live():
     d.key("DPAD_CENTER")
     d.find("Nordfunk 1, ", 20)
     d.shot("19 Programmübersicht")
-    walk("DPAD_DOWN", "Nordfunk 1, ", 6)
+    walk("DPAD_DOWN", "Programm von Nordfunk 1", 6)
     d.key("DPAD_RIGHT")
+    assert focused().startswith("Nordfunk 1, "), f"Rechts vom Sender ist nicht die Sendung ausgewählt, sondern „{focused()}“."
     d.shot("20 Sendung ausgewählt")
     # Die Spultasten blättern durch die Zeit.
     before = [text for text in d.texts() if text.startswith("Nordfunk 1, ")]
@@ -146,6 +147,7 @@ def live():
     time.sleep(2)
     d.shot("21 Später")
     assert before != [text for text in d.texts() if text.startswith("Nordfunk 1, ")], "Die Spultaste blättert nicht."
+    assert "Nordfunk 1" in focused(), f"Nach dem Blättern steht die Auswahl auf „{focused()}“."
     d.key("MEDIA_REWIND")
     time.sleep(1)
 

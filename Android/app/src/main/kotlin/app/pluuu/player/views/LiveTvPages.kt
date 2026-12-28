@@ -220,11 +220,16 @@ private fun GuideList(model: LiveModel, channels: List<JellyfinItem>, now: Insta
         // Die ersten beiden Einträge sind die Leiste und die Uhrzeiten.
         snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.index - 2 } }.collect { visible -> model.need(visible.mapNotNull { known.getOrNull(it)?.id }, start, end) }
     }
+    val memory = LocalFocusMemory.current
     LazyColumn(
         // Mit der Fernbedienung blättern die Spultasten durch die Zeit, egal wo man gerade steht.
         Modifier.fillMaxSize().onPreviewKeyEvent {
             val way = if (it.key == Key.MediaFastForward) 1L else if (it.key == Key.MediaRewind) -1L else return@onPreviewKeyEvent false
-            if (it.type == KeyEventType.KeyDown) move(from.plus(step.multipliedBy(way)))
+            if (it.type == KeyEventType.KeyDown) {
+                // Die ausgewählte Sendung ist nach dem Blättern meist nicht mehr da. Dann geht die Auswahl auf ihren Sender, sonst wäre sie weg.
+                memory?.run { last?.takeIf { spot -> '#' in spot }?.let { spot -> wanted = spot.substringBefore('#') } }
+                move(from.plus(step.multipliedBy(way)))
+            }
             true
         },
         state, PaddingValues(metrics.edge, 6.dp, metrics.edge, pageEnd), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -301,7 +306,7 @@ private fun GuideRow(model: LiveModel, channel: JellyfinItem, from: Instant, spa
     val part = Duration.between(from, now).toMillis().toDouble() / span.toMillis()
     val isNow = part > 0 && part < 1
     Row(Modifier.fillMaxWidth().height(if (LocalIsTv.current) 68.dp else 62.dp), verticalAlignment = Alignment.CenterVertically) {
-        Pressable({ open(Route.Channel(channel)) }, Modifier.width(nameWidth).padding(end = 8.dp), label = "Programm von ${channel.title}", shape = rounded(10f), focusScale = 1.02f) {
+        Pressable({ open(Route.Channel(channel)) }, Modifier.width(nameWidth).padding(end = 8.dp), label = "Programm von ${channel.title}", shape = rounded(10f), focusScale = 1.02f, place = channel.id) {
             if (isNarrow) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ChannelLogo(channel, Modifier.size(56.dp, 38.dp))
                 Words(channel.title, size = 10.5.sp, weight = FontWeight.ExtraBold, lines = 1)
@@ -332,7 +337,7 @@ private fun Cell(model: LiveModel, channel: JellyfinItem, cell: GuideCell, isLoa
     // Was läuft, schaltet ein Druck ein. Alles andere führt zum Programm des Senders mit den Beschreibungen.
     Pressable(
         { if (isRunning) app.play(model.withProgram(channel)) else open(Route.Channel(channel)) }, Modifier.fillMaxSize().padding(end = 4.dp), { open(Route.Channel(channel)) },
-        if (program == null) "${channel.title}: $text" else "${channel.title}, ${Formats.clock(program.start)}: $text", rounded(9f), focusScale = 1.03f, place = "${channel.id}-${program?.id}",
+        if (program == null) "${channel.title}: $text" else "${channel.title}, ${Formats.clock(program.start)}: $text", rounded(9f), focusScale = 1.03f, place = "${channel.id}#${program?.id}",
     ) {
         CompositionLocalProvider(LocalInk provides colors.text) {
             Column(
