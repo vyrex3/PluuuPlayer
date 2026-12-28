@@ -1,6 +1,6 @@
 # Pluuu Player
 
-Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom Server direkt ab, ohne Transcoding.
+Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom Server direkt ab. Auf Wunsch rechnet der Server sie kleiner.
 Name und Kennung stehen in `project.yml`.
 
 ## Aufbau
@@ -45,7 +45,7 @@ Die Wiedergabe übernimmt [AetherEngine](https://github.com/superuser404notfound
 | Dolby Vision 5, 8.1, 8.4 | Ja. Profil 7 (UHD-Blu-ray) wird nach 8.1 umgewandelt |
 | HDR10, HDR10+, HLG | Ja |
 | Dolby Digital, Digital Plus, Atmos in Digital Plus | Unverändert weitergegeben |
-| TrueHD, DTS, DTS-HD MA | Im Gerät decodiert. Schalter „Lossless“: an = verlustfrei bis 7.1, aus = Dolby Digital Plus 5.1 |
+| TrueHD, DTS, DTS-HD MA | Im Gerät decodiert. Wahl „DTS und TrueHD umwandeln in“: PCM (verlustfrei bis 7.1) oder Dolby Digital Plus 5.1 |
 | TrueHD Atmos, DTS:X | Höhenkanäle werden berechnet und als Raumklang ausgegeben, ab iOS/tvOS 26 |
 | Hochskalierung | Nur SDR, ab iOS/tvOS 26: Super Resolution, Lanczos oder Anime4K |
 
@@ -83,6 +83,14 @@ Dienst **einmal** registriert sein. Die Kennungen (Client-IDs) sind öffentlich 
 | MyAnimeList | myanimelist.net/apiconfig | Typ iOS, Redirect `pluuuplayer://myanimelist` | `MAL_CLIENT_ID` |
 
 Fehlt eine Variable, zeigt die App den Dienst als „Noch nicht freigeschaltet“.
+
+## Live-TV, Weiterschauen, Qualität und Liederkennung
+
+Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier liegen sie in `JellyfinKit/Sources/LiveTV.swift` und `Quality.swift`,
+`JellyfinKit/Trackers/Resume.swift` und `Songs.swift`, `App/Shared/Library/LiveModel.swift`, `App/Shared/Resume.swift` und `App/Shared/Songs.swift`.
+
+Die Liederkennung fragt zuerst Shazam (ShazamKit). Das geht nur, wenn die App mit einem bezahlten Entwicklerkonto unterschrieben und ShazamKit für ihre Kennung
+eingeschaltet ist. Sonst übernimmt AudD.
 
 ## Erkunden
 
