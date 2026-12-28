@@ -41,8 +41,10 @@ Meldungen von libmpv. Einen echten Jellyfin mit freien Filmen gibt es unter `htt
 ## Prüfen auf einem Cloud-Rechner
 
 Ein Push auf `windows` **ohne** `[skip ci]` im Titel startet `.github/workflows/windows.yml`. Der Lauf baut die App bei GitHub, bedient sie dort mit
-Beispielserver und nachgebautem Discord und legt Bilder und Mitschrift als `windows-ergebnis` ab. So geht auf dem eigenen PC kein zweites Fenster auf.
-Die Skripte dazu liegen in `Scripts/cloud/`.
+Beispielserver und nachgebautem Discord und legt Bilder und Mitschrift als `windows-ergebnis` und `windows-live` ab. So geht auf dem eigenen PC kein zweites Fenster auf.
+Die Skripte dazu liegen in `Scripts/cloud/`. `live-test.ps1` prüft Live-TV, Qualität, DTS, Weiterschauen und Liederkennung. Auf dem Rechner bei GitHub fehlt ein
+Tonausgang, deshalb setzt es `PLUUU_TON=null`. Der Beispielserver hat dafür schwierige Sender: „Sport Direkt“ lässt sich nie öffnen, „Kinderwelle“ schweigt, und
+es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` zeigt, welche belegt sind.
 
 ## Erkunden
 
@@ -56,6 +58,24 @@ Die Skripte dazu liegen in `Scripts/cloud/`.
 - Trakt nimmt ein Erneuerungstoken nur einmal an. Tokens deshalb immer über `TrackerCenter.Token` holen, nie selbst erneuern.
 - Zum Prüfen spielt `Scripts/demo_tracker.py` alle vier Dienste nach, samt Anmeldung. Mit eigenem Datenordner leitet `PLUUU_TRACKER=http://127.0.0.1:8097/tracker`
   die App dorthin um. `Scripts/cloud/erkunden-test.ps1` klickt alles durch.
+
+## Live-TV
+
+- Sender kommen in Seiten zu 200 und **ohne** laufende Sendung (`addCurrentProgram=false`). Mit ihr sucht der Server für jeden Sender einzeln, bei tausenden
+  Sendern dauert das länger als das Zeitlimit. Das Programm holt `LiveModel` getrennt, in Paketen zu 40 Sendern und nur für das, was zu sehen ist.
+- Was der Server mit `PlaybackInfo` öffnet, muss die App wieder schließen (`LiveStreams/Close`), auch wenn der Sender nie lief. Sonst bleibt der Anschluss
+  belegt, und viele Anbieter erlauben nur einen. Läuft der Sender, erledigt das der Server mit der letzten Meldung.
+- Reihenfolge der Wege: Playlisten direkt, sonst über den Server. Jeder Weg hat 15 Sekunden, umgewandelt 40. Klappt keiner, wandelt der Server in H.264 und AAC um
+  (`ForcesTranscode`). Die Adresse `/LiveTv/LiveStreamFiles/` ist nur auf dem Server selbst zu erreichen.
+
+## Weiterschauen, Qualität und Liederkennung
+
+- **Weiterschauen:** Je Dienst einschaltbar (Trakt, Simkl, WeTrakr). `ResumeCenter` holt die angefangenen Titel, sucht sie auf dem Server und nimmt immer den
+  neuesten Stand, auch wenn der von Jellyfin kommt.
+- **Qualität:** Original oder kleiner bis 1 Mbit/s (`StreamQuality`). Alles außer dem Original rechnet der Server um. Passt die Datei schon, bleibt sie unverändert.
+- **Liederkennung:** Zehn Sekunden Ton gehen auf Knopfdruck an [AudD](https://audd.io). Shazam erlaubt fremde Apps nur auf Apple-Geräten und nur mit bezahltem
+  Entwicklerkonto. Ohne eigenen Schlüssel gilt der öffentliche Testschlüssel mit zehn Erkennungen am Tag.
+- `libmpv` schreibt den Ausschnitt mit `dump-cache` aus dem Zwischenspeicher, ein zweiter, stummer Player macht daraus eine WAV-Datei.
 
 ## Discord
 
@@ -74,6 +94,7 @@ Die Skripte dazu liegen in `Scripts/cloud/`.
 | HDR10, HLG | Ja, wenn HDR in Windows eingeschaltet ist. Sonst Umrechnung auf SDR |
 | Dolby Vision 5, 7, 8 | Umrechnung auf HDR10 oder SDR. Kein echtes Dolby-Vision-Signal, bei Profil 7 nur die Grundebene |
 | Dolby Atmos, TrueHD, DTS-HD, DTS:X | Mit „Ton an Receiver durchreichen“ unverändert über HDMI. Sonst decodiert, ohne Höhenkanäle |
+| DTS für Geräte, die es nicht verstehen | Wahl „DTS umwandeln in“: PCM oder Dolby Digital 5.1 (640 kbit/s, rechnet der PC) |
 | Untertitel | SRT, ASS mit freier Position und Animation, PGS, DVD, WebVTT |
 | Hochskalierung | Nur SDR und nur, wenn das Video kleiner als der Bildschirm ist: Lanczos oder Anime4K |
 

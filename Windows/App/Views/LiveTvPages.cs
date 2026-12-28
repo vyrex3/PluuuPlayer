@@ -15,6 +15,8 @@ public sealed class LiveTvPage : Page
 {
     /// <summary>Platz für Logo und Name links neben der Zeitachse.</summary>
     internal const double NameWidth = 210;
+    /// <summary>So viel Platz bekommt eine halbe Stunde mindestens.</summary>
+    internal const double HalfHourWidth = 190;
 
     private readonly LiveModel _model;
     private readonly DispatcherTimer _clock;
@@ -79,7 +81,7 @@ public sealed class LiveTvPage : Page
     {
         base.OnSizeChanged(e);
         // Eine halbe Stunde bekommt etwa 190 Punkte, damit in jedes Feld ein Titel passt.
-        var halfHours = Math.Clamp((int)((e.NewSize.Width - 2 * Metrics.Edge - NameWidth) / 190), 2, 10);
+        var halfHours = Math.Clamp((int)((e.NewSize.Width - 2 * Metrics.Edge - NameWidth) / HalfHourWidth), 2, 10);
         if (halfHours == _halfHours) return;
         _halfHours = halfHours;
         if (Chosen.ShowsGuide) Move(_from, _followsClock);
@@ -275,20 +277,22 @@ internal sealed class GuideRow(JellyfinClient client, LiveModel model, JellyfinI
         name.HorizontalAlignment = HorizontalAlignment.Left;
         var now = DateTimeOffset.Now;
         var row = new TimeRow();
-        foreach (var cell in Guide.Cells(model.Programs(channel.Id) ?? [], from, span)) row.Add(Cell(cell, now), cell.Start, cell.Width);
+        // Der Strich für „jetzt“ liegt hinter den Feldern, sonst ginge er mitten durch die Titel.
         if (now > from && now < from + span) row.Add(new Border { Width = 3, HorizontalAlignment = HorizontalAlignment.Left, Background = Colors.Accent.Brush, IsHitTestVisible = false }, (now - from) / span, 0);
+        foreach (var cell in Guide.Cells(model.Programs(channel.Id) ?? [], from, span)) row.Add(Cell(cell, now, span), cell.Start, cell.Width);
         return Ui.Columns($"{LiveTvPage.NameWidth},*", 0, name, row);
     }
 
-    private Control Cell(GuideCell cell, DateTimeOffset now)
+    private Control Cell(GuideCell cell, DateTimeOffset now, TimeSpan span)
     {
         var program = cell.Program;
         var isRunning = program?.Start <= now && program?.End > now;
         var text = program?.Title ?? (model.Programs(channel.Id) is null ? "Programm lädt …" : "Keine Angaben");
         var colors = isRunning ? Colors.Accent : Colors.Surface;
         var title = Ui.Text(text, 13, FontWeight.ExtraBold, lines: 2);
-        // In schmalen Feldern lieber abschneiden als mitten im Wort umbrechen.
-        title.TextWrapping = TextWrapping.WrapWithOverflow;
+        // Passt das längste Wort nicht hinein, lieber abschneiden als mitten im Wort umbrechen.
+        var room = cell.Width * (span / TimeSpan.FromMinutes(30)) * LiveTvPage.HalfHourWidth - 24;
+        title.TextWrapping = text.Split(' ', '-').Max(word => word.Length) * 8 > room ? TextWrapping.NoWrap : TextWrapping.WrapWithOverflow;
         var box = new Border
         {
             Background = colors.Color.Brush(program is null ? 0.35 : isRunning ? 1 : 0.92), CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 5), Margin = new Thickness(0, 0, 4, 0), ClipToBounds = true,
@@ -347,8 +351,14 @@ internal sealed class TimeRuler(DateTimeOffset from, TimeSpan span, DateTimeOffs
     {
         var row = new TimeRow { Height = 24 };
         var count = (int)Math.Round(span / TimeSpan.FromMinutes(30));
-        for (var index = 0; index < count; index++) row.Add(Ui.Text(Formats.Clock(from.AddMinutes(30 * index)), 13, FontWeight.Bold, 0.85, lines: 1), index / (double)count, 1d / count);
-        if (now > from && now < from + span)
+        var isNow = now > from && now < from + span;
+        for (var index = 0; index < count; index++)
+        {
+            // Wo die aktuelle Uhrzeit steht, ist für die halbe Stunde daneben kein Platz mehr.
+            if (isNow && Math.Abs((now - from) / span * count - index) < 0.35) continue;
+            row.Add(Ui.Text(Formats.Clock(from.AddMinutes(30 * index)), 13, FontWeight.Bold, 0.85, lines: 1), index / (double)count, 1d / count);
+        }
+        if (isNow)
         {
             var pill = new Border { Background = Colors.Accent.Brush, CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 1), HorizontalAlignment = HorizontalAlignment.Left, Child = Ui.Text(Formats.Clock(now), 12, FontWeight.Black, lines: 1) };
             TextElement.SetForeground(pill, Colors.Accent.Text.Brush());
