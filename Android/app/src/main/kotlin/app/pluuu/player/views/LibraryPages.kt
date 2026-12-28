@@ -1,6 +1,5 @@
 package app.pluuu.player.views
 
-import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +82,7 @@ import app.pluuu.player.design.shape
 import app.pluuu.player.design.themedFrame
 import java.time.Instant
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

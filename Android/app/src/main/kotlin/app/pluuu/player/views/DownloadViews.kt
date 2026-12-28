@@ -1,6 +1,5 @@
 package app.pluuu.player.views
 
-import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,6 +52,7 @@ import app.pluuu.player.design.Words
 import app.pluuu.player.design.entering
 import app.pluuu.player.design.rounded
 import app.pluuu.player.design.themedFrame
+import kotlinx.coroutines.CancellationException
 
 /** Geladene und ladende Titel. Geladenes läuft auch ohne Verbindung. */
 @Composable

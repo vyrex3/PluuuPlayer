@@ -1,6 +1,5 @@
 package app.pluuu.player.views
 
-import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +43,7 @@ import app.pluuu.player.design.Symbols
 import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Words
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

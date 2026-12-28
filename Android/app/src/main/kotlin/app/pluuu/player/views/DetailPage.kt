@@ -1,6 +1,5 @@
 package app.pluuu.player.views
 
-import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -70,6 +69,7 @@ import app.pluuu.player.design.isLively
 import app.pluuu.player.design.rounded
 import app.pluuu.player.design.shade
 import app.pluuu.player.design.themedFrame
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch

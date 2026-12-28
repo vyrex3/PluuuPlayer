@@ -76,6 +76,8 @@ def film():
     now = focused()
     assert now.startswith("Weiter ab"), f"Der Knopf zum Abspielen ist nicht ausgewählt, sondern „{now}“."
     d.key("BACK")
+    time.sleep(1.5)
+    assert focused().startswith("Nordlicht"), f"Nach „Zurück“ steht die Auswahl auf „{focused()}“."
 
 
 def play():

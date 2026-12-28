@@ -1,6 +1,5 @@
 package app.pluuu.player.player
 
-import kotlinx.coroutines.CancellationException
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -60,6 +59,7 @@ import app.pluuu.player.BuildConfig
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

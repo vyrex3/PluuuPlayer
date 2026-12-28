@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -81,6 +82,8 @@ import app.pluuu.player.design.Words
 import app.pluuu.player.design.isLively
 import app.pluuu.player.design.shape
 import app.pluuu.player.player.PlayerScreen
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 fun Modifier.clipCircle(): Modifier = clip(Capsule)
 
@@ -196,10 +199,22 @@ private fun Shell(askForNotifications: () -> Unit) {
         }
         val content = @Composable { modifier: Modifier ->
             val route = navigator.stack.last()
+            val focus = remember { FocusRequester() }
+            var hasFocus by remember { mutableStateOf(false) }
+            // Am Fernseher liegt die Auswahl nach dem Öffnen und Schließen einer Seite in ihr, nicht wieder in der Leiste.
+            if (isTv) LaunchedEffect(route) {
+                if (abs(navigator.direction) != 1) return@LaunchedEffect
+                delay(250)
+                repeat(50) {
+                    if (hasFocus) return@LaunchedEffect
+                    runCatching { focus.requestFocus() }
+                    delay(120)
+                }
+            }
             val isLively = isLively()
             CompositionLocalProvider(LocalOpen provides { route -> navigator.push(route) }) {
                 AnimatedContent(
-                    route, modifier,
+                    route, if (isTv) modifier.focusRequester(focus).onFocusChanged { hasFocus = it.hasFocus }.focusGroup() else modifier,
                     transitionSpec = {
                         val direction = navigator.direction
                         val enter = fadeIn(tween(220))
@@ -211,12 +226,17 @@ private fun Shell(askForNotifications: () -> Unit) {
                         } togetherWith fadeOut(tween(90))
                     },
                     contentKey = { "${navigator.area}-$it" }, label = "Seite",
-                ) { shown -> holder.SaveableStateProvider("${shown.hashCode()}-$shown".take(300)) { PageView(shown, navigator, home, isWide) } }
+                ) { shown ->
+                    holder.SaveableStateProvider("${shown.hashCode()}-$shown".take(300)) {
+                        // Merkt sich die ausgewählte Kachel, damit man nach „Zurück“ wieder auf ihr steht.
+                        Box(if (isTv) Modifier.focusRestorer().focusGroup() else Modifier) { PageView(shown, navigator, home, isWide) }
+                    }
+                }
             }
         }
         if (isWide) Row {
             Sidebar(navigator)
-            content(Modifier.weight(1f).fillMaxHeight().focusGroup())
+            content(Modifier.weight(1f).fillMaxHeight())
         } else Column {
             content(Modifier.weight(1f).fillMaxWidth())
             BottomBar(navigator)
