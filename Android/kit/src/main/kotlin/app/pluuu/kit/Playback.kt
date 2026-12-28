@@ -241,7 +241,7 @@ object StreamProbe {
         val request = Request.Builder().url(candidate.url).apply { candidate.headers.forEach { (name, value) -> header(name, value) } }.header("Range", "bytes=65536-65599").build()
         // Nur die Kopfzeilen zählen. Sonst käme womöglich der ganze Film.
         val answer = http.newCall(request).await()
-        answer.discard()
+        answer.closeLater()
         when (answer.code) {
             206 -> RangeSupport.Supported
             200 -> RangeSupport.Unsupported

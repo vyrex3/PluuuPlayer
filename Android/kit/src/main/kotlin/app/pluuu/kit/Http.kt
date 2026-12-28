@@ -3,6 +3,7 @@ package app.pluuu.kit
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -25,14 +26,23 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { waiting ->
             if (!waiting.isCancelled) waiting.resumeWithException(e)
         }
 
-        override fun onResponse(call: Call, response: Response) = waiting.resume(response) { _, _, _ -> response.close() }
+        override fun onResponse(call: Call, response: Response) = waiting.resume(response) { _, _, _ -> response.closeLater() }
     })
 }
 
-/** Schließt eine Antwort, die niemand zu Ende gelesen hat. Das räumt die Leitung auf, und Android verbietet es auf der Oberfläche. */
-suspend fun Response.discard() = withContext(Dispatchers.IO) { close() }
+/**
+ * Schließt eine Antwort, die niemand zu Ende gelesen hat. Dabei liest OkHttp noch Reste aus der Leitung, und auf der Oberfläche
+ * stürzt die App damit ab. Deshalb übernimmt das ein Thread von OkHttp.
+ */
+fun Response.closeLater() = SharedHttp.dispatcher.executorService.execute { close() }
 
 /** Liest den Text einer Antwort abseits der Oberfläche. */
-internal suspend fun Response.text(): String = withContext(Dispatchers.IO) { use { it.body.string() } }
+internal suspend fun Response.text(): String = try {
+    withContext(Dispatchers.IO) { use { it.body.string() } }
+} catch (error: CancellationException) {
+    // Kam der Abbruch schon vor dem Lesen, ist die Antwort noch offen.
+    closeLater()
+    throw error
+}
 
 internal fun encoded(text: String): String = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
