@@ -1,0 +1,30 @@
+#!/bin/bash
+# Kompiliert die Teile der App, die ohne SwiftUI auskommen, auf Linux. So fallen Fehler auf, auch wenn gerade kein Mac frei ist.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+mkdir -p "$work/Sources/Logik"
+cat > "$work/Package.swift" <<EOF
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "Logik", platforms: [.macOS(.v14)], dependencies: [.package(path: "$root/JellyfinKit")],
+    targets: [.target(name: "Logik", dependencies: [.product(name: "JellyfinKit", package: "JellyfinKit"), .product(name: "TrackerKit", package: "JellyfinKit")])]
+)
+EOF
+for file in Discover Trackers Library/Category Library/DiskCache Library/TitleIndex Player/StreamProbe Player/TimeFormat; do
+  # Netzwerk liegt auf Linux in einem eigenen Modul, SwiftUI und Apples Frameworks gibt es dort nicht.
+  { echo 'import FoundationNetworking'; grep -vE '^import (SwiftUI|UIKit)$' "$root/App/Shared/$file.swift"; } > "$work/Sources/Logik/$(basename "$file").swift"
+done
+# Ersatz für das, was es nur auf Apple-Geräten gibt
+cat > "$work/Sources/Logik/Ersatz.swift" <<'EOF'
+enum Keychain {
+    static func load<Value: Decodable>(_: String) -> Value? { nil }
+    static func save(_: some Encodable, _: String) {}
+}
+struct StyleWords { let resume, nextUp, latest: String }
+extension Error {
+    var isCancellation: Bool { self is CancellationError }
+}
+EOF
+swift build --package-path "$work"
