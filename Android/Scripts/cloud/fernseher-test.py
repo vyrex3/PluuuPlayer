@@ -53,7 +53,7 @@ def login():
     d.find("482913", 30)
     d.shot("03 Quick Connect")
     # Der Beispielserver bestätigt den Code nach einer halben Minute selbst.
-    d.find("Weiterschauen", 60)
+    d.find("Weiter geht's!", 60)
 
 
 def home():
