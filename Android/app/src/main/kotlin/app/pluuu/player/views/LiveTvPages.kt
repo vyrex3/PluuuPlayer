@@ -67,6 +67,7 @@ import app.pluuu.player.design.FailureView
 import app.pluuu.player.design.Field
 import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Icon
+import app.pluuu.player.design.LocalFocusMemory
 import app.pluuu.player.design.LocalInk
 import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.LocalTheme
@@ -128,11 +129,17 @@ fun LiveTvPage() {
         }
     }
     val hasFavorites = remember(channels) { channels.any { it.userData?.isFavorite == true } }
+    val memory = LocalFocusMemory.current
+    fun show(guide: Boolean) {
+        // Beide Ansichten sind eigene Listen mit eigenen Knöpfen. Am Fernseher muss die Auswahl auf den neuen, sonst springt sie ins Menü.
+        if (guide != choice.showsGuide) memory?.run { wanted = last }
+        LiveView.change(choice.copy(showsGuide = guide))
+    }
     val tools = @Composable {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Flow(10.dp) {
-                ThemedButton("Jetzt", { LiveView.change(choice.copy(showsGuide = false)) }, isProminent = !choice.showsGuide, symbol = Symbols.Broadcast)
-                ThemedButton("Programm", { LiveView.change(choice.copy(showsGuide = true)) }, isProminent = choice.showsGuide, symbol = Symbols.Calendar)
+                ThemedButton("Jetzt", { show(false) }, isProminent = !choice.showsGuide, symbol = Symbols.Broadcast)
+                ThemedButton("Programm", { show(true) }, isProminent = choice.showsGuide, symbol = Symbols.Calendar)
                 if (hasFavorites || choice.onlyFavorites) ThemedButton("Lieblingssender", { LiveView.change(choice.copy(onlyFavorites = !choice.onlyFavorites)) }, isProminent = choice.onlyFavorites, symbol = Symbols.Star)
             }
             Field(term, "Sender suchen", Modifier.widthIn(max = 420.dp).fillMaxWidth(), symbol = Symbols.Search, hasClear = true)
@@ -273,7 +280,11 @@ private fun TimeRuler(from: Instant, span: Duration, halfHours: Int, now: Instan
     val places = List(halfHours) { it / halfHours.toDouble() to 1.0 / halfHours } + if (isNow) listOf(part to 0.0) else emptyList()
     Row(Modifier.fillMaxWidth().background(theme.colors.background.color.copy(alpha = 0.92f)).padding(start = nameWidth, top = 4.dp, bottom = 4.dp)) {
         TimeRow(places, Modifier.fillMaxWidth().height(24.dp)) {
-            repeat(halfHours) { Box(contentAlignment = Alignment.CenterStart) { Words(Formats.clock(from.plusSeconds(it * 1800L)), size = 13.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1) } }
+            repeat(halfHours) {
+                // Wo die aktuelle Uhrzeit steht, ist für die halbe Stunde daneben kein Platz mehr.
+                val isCovered = isNow && kotlin.math.abs(part * halfHours - it) < 0.4
+                Box(contentAlignment = Alignment.CenterStart) { if (!isCovered) Words(Formats.clock(from.plusSeconds(it * 1800L)), size = 13.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1) }
+            }
             if (isNow) Box(contentAlignment = Alignment.CenterStart) {
                 Words(Formats.clock(now), Modifier.background(theme.colors.accent.color, rounded(9f)).padding(7.dp, 1.dp), 12.sp, FontWeight.Black, theme.colors.accent.text, lines = 1)
             }
@@ -302,15 +313,16 @@ private fun GuideRow(model: LiveModel, channel: JellyfinItem, from: Instant, spa
                 }
             }
         }
-        TimeRow(cells.map { it.start to it.width } + if (isNow) listOf(part to 0.0) else emptyList(), Modifier.weight(1f).fillMaxHeight()) {
-            for (cell in cells) Cell(model, channel, cell, programs == null, now)
+        // Der Strich für „jetzt“ liegt hinter den Feldern, sonst ginge er mitten durch die Titel.
+        TimeRow((if (isNow) listOf(part to 0.0) else emptyList()) + cells.map { it.start to it.width }, Modifier.weight(1f).fillMaxHeight()) {
             if (isNow) Box(Modifier.width(3.dp).fillMaxHeight().background(theme.colors.accent.color))
+            for (cell in cells) Cell(model, channel, cell, programs == null, now, isNarrow)
         }
     }
 }
 
 @Composable
-private fun Cell(model: LiveModel, channel: JellyfinItem, cell: GuideCell, isLoading: Boolean, now: Instant) {
+private fun Cell(model: LiveModel, channel: JellyfinItem, cell: GuideCell, isLoading: Boolean, now: Instant, isNarrow: Boolean) {
     val (app, open) = LocalApp.current to LocalOpen.current
     val theme = LocalTheme.current
     val program = cell.program
@@ -328,8 +340,10 @@ private fun Cell(model: LiveModel, channel: JellyfinItem, cell: GuideCell, isLoa
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 Arrangement.Center,
             ) {
-                Words(text, size = 12.5.sp, weight = FontWeight.ExtraBold, lines = if (program == null) 1 else 2)
-                if (program != null && cell.width > 0.14) Words("${Formats.clock(program.start)} – ${Formats.clock(program.end)}", size = 10.5.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 1)
+                Words(text, size = 12.5.sp, weight = FontWeight.ExtraBold, lines = if (program == null) 1 else 2, hyphenates = true)
+                // In schmalen Feldern steht nur der Anfang, denn das Ende wäre abgeschnitten.
+                val time = if (cell.width > if (isNarrow) 0.35 else 0.2) "${Formats.clock(program?.start)} – ${Formats.clock(program?.end)}" else Formats.clock(program?.start)
+                if (program != null && cell.width > if (isNarrow) 0.14 else 0.07) Words(time, size = 10.5.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 1)
             }
         }
     }

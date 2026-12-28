@@ -150,7 +150,7 @@ def channel():
     """Sender einschalten, wegschalten, bevor ein Bild da ist, und die Notwege."""
     d.tap("Nordfunk 1 einschalten", 20)
     wait("Der Sender läuft", lambda: playing("c0"))
-    d.watch()
+    d.moves()
     shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
     time.sleep(1)
     d.shot("44 Sender")
@@ -360,7 +360,11 @@ def styles():
 
 def trackers():
     d.tap("Einstellungen")
-    up()
+    d.find("Aussehen")
+    for _ in range(4):
+        if "Tracker" in d.texts():
+            break
+        up()
     d.tap("Tracker")
     d.find("Trakt")
     d.shot("25 Tracker")
@@ -395,7 +399,8 @@ def discover():
     d.find("Angemeldet", 30)
     d.key("BACK")
     d.find("Merkliste", 30)
-    d.find("Heute", 20)
+    # Die nächste Folge kommt fünf Stunden später, am Abend also erst morgen.
+    wait("Kalender mit der nächsten Folge", lambda: any(re.search(r"(Heute|Morgen), \d\d:\d\d", text) for text in d.texts()), 20)
     time.sleep(1)
     d.shot("32 Erkunden angemeldet")
     d.tap("Orbit Neun")

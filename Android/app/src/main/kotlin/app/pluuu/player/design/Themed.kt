@@ -78,6 +78,9 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -123,8 +126,11 @@ fun textStyle(size: TextUnit, weight: FontWeight, color: Color = LocalInk.curren
 fun Words(
     text: String, modifier: Modifier = Modifier, size: TextUnit = 15.sp, weight: FontWeight = FontWeight.Normal, color: Color = LocalInk.current, opacity: Float = 1f,
     lines: Int = Int.MAX_VALUE, isItalic: Boolean = false, shadow: Shadow? = null, align: TextAlign = TextAlign.Unspecified,
+    /** Trennt lange Wörter nach deutschen Regeln, statt sie irgendwo zu brechen. */
+    hyphenates: Boolean = false,
 ) = BasicText(
-    text, modifier, textStyle(size, weight, color.copy(alpha = color.alpha * opacity), isItalic, shadow, align), maxLines = lines, overflow = TextOverflow.Ellipsis,
+    text, modifier,
+    textStyle(size, weight, color.copy(alpha = color.alpha * opacity), isItalic, shadow, align).let { if (hyphenates) it.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph, localeList = LocaleList("de")) else it }, maxLines = lines, overflow = TextOverflow.Ellipsis,
 )
 
 private val iconPaths = HashMap<String, Path>()

@@ -147,6 +147,16 @@ class Device:
         second = self.player()
         assert first[0] and second[1] > first[1] + 5, f"Die Wiedergabe läuft nicht: {first}, {second}"
 
+    def moves(self, seconds=20):
+        """Ob sich das Bild bewegt und Ton kommt. Für Sender, denn dort nennt Android keine Stelle."""
+        end = time.time() + seconds
+        while time.time() < end:
+            first = adb("exec-out", "screencap", "-p", raw=True)
+            time.sleep(1.5)
+            if self.player()[0] and self.has_sound() and first != adb("exec-out", "screencap", "-p", raw=True):
+                return
+        raise AssertionError("Vom Sender kommt kein Bild oder kein Ton.")
+
     def has_sound(self):
         """Ob Android gerade Ton von der App bekommt. Ohne passenden Decoder liefe nur das Bild."""
         process = shell(f"pidof {PACKAGE}", check=False).strip()
