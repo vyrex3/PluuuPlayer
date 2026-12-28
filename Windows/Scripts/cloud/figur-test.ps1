@@ -18,8 +18,8 @@ function Save-Film([string]$name) {
 }
 
 # Auf Servern sind „Animationseffekte" ausgeschaltet, dann bewegte die App nichts.
-Add-Type -Namespace Native -Name System -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint a, System.IntPtr b, uint flags);'
-[void][Native.System]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0)
+Add-Type -Namespace Pluuu -Name Effects -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint a, System.IntPtr b, uint flags);'
+[void][Pluuu.Effects]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0)
 
 $server = Start-Process python -ArgumentList '-I', "`"$windows\Scripts\demo_server.py`"" -WindowStyle Hidden -PassThru
 $env:PLUUU_DATEN = $data
