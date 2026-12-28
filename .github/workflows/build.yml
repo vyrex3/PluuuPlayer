@@ -35,6 +35,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # Tippfehler in der App fallen so in Sekunden auf, auch wenn gerade kein Mac frei ist.
+      - name: Schreibweise der App prüfen
+        run: find App -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
       - run: swift test --package-path JellyfinKit
 
   app:
