@@ -18,6 +18,11 @@ for file in Discover Trackers Library/Category Library/DiskCache Library/TitleIn
 done
 # Ersatz für das, was es nur auf Apple-Geräten gibt
 cat > "$work/Sources/Logik/Ersatz.swift" <<'EOF'
+import Foundation
+
+extension URL {
+    static var cachesDirectory: URL { FileManager.default.temporaryDirectory }
+}
 enum Keychain {
     static func load<Value: Decodable>(_: String) -> Value? { nil }
     static func save(_: some Encodable, _: String) {}
