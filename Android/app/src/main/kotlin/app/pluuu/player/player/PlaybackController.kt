@@ -248,6 +248,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
         finishReporting()
         opening?.cancel()
         loading?.cancel()
+        // Schließt man den Film, bevor er läuft, bleibt die gemerkte Stelle auf dem Server so erhalten.
+        this.position = position
         this.selection = selection
         failure = null
         notice = null

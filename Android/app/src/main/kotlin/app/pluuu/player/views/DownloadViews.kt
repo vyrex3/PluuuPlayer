@@ -86,7 +86,7 @@ private fun DownloadRow(download: Download, modifier: Modifier, onRemove: () -> 
                         if (item.kind == ItemKind.Episode) Words(listOfNotNull(item.episodeLabel, item.title).joinToString(" · "), size = 13.sp, weight = FontWeight.SemiBold, lines = 1)
                         val size = "${Formats.fileSize(download.received)} von ${if (download.expected > 0) Formats.fileSize(download.expected) else "?"}"
                         val text = when (download.state) {
-                            DownloadState.Waiting -> "Wartet"
+                            DownloadState.Waiting -> download.message ?: "Wartet"
                             DownloadState.Loading -> size
                             DownloadState.Paused -> download.message ?: "Angehalten, $size"
                             DownloadState.Failed -> download.message ?: "Fehlgeschlagen"

@@ -182,6 +182,7 @@ class Server(BaseHTTPRequestHandler):
             return tracker.handle(self, "POST")
         url, data = urlparse(self.path), self.body()
         path = url.path.strip("/")
+        self.mark(True)
         if path == "Users/AuthenticateByName":
             if data.get("Pw") != "test":
                 return self.reply({}, 401)
@@ -216,9 +217,17 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
+        self.mark(False)
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def mark(self, is_played):
+        """Merkt sich „gesehen“, wie es ein echter Server tut."""
+        parts = urlparse(self.path).path.strip("/").split("/")
+        for item in MOVIES + SERIES + ANIME + MANY if parts[0] == "UserPlayedItems" else []:
+            if item["Id"] == parts[1]:
+                item["UserData"] = {**item.get("UserData", {}), "Played": is_played}
 
     def do_GET(self):
         time.sleep(options.langsam)
@@ -302,6 +311,9 @@ class Server(BaseHTTPRequestHandler):
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
             return self.reply(found[0] if found else {}, 200 if found else 404)
         if path == "Items":
+            if "ids" in query:
+                wanted = query["ids"][0].split(",")
+                return self.page([item for item in everything + MANY if item["Id"] in wanted])
             if "searchTerm" in query:
                 wanted = query["searchTerm"][0].lower()
                 return self.page([item for item in everything + MANY if wanted in item["Name"].lower() and item["Type"] in types], query)

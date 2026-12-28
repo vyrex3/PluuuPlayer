@@ -159,6 +159,11 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         return page("/Shows/$seriesId/Episodes", listOf("startItemId" to item.id, "limit" to "2", "isMissing" to "false")).items.firstOrNull { it.id != item.id }
     }
 
+    /** Was schon gesehen oder angefangen ist. Höchstens hundert Titel je Anfrage, denn die Kennungen stehen in der Adresse. */
+    suspend fun states(ids: List<String>): Map<String, UserData?> = ids.chunked(100).flatMap { part ->
+        page("/Items", listOf("ids" to part.joinToString(","), "enableTotalRecordCount" to "false", "enableImages" to "false")).items
+    }.associate { it.id to it.userData }
+
     suspend fun setPlayed(played: Boolean, itemId: String) = sendWithoutResult(if (played) "POST" else "DELETE", "/UserPlayedItems/$itemId", userQuery)
 
     // Live-TV

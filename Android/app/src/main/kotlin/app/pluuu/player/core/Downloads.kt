@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
@@ -75,6 +76,8 @@ data class Download(
     val tag: String? = null,
     /** Zuletzt geschaute Stelle, solange der Server sie noch nicht kennt. */
     val position: Double? = null,
+    /** Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht. */
+    val isWatched: Boolean = false,
 ) {
     @Serializable
     data class Subtitle(val file: String, val title: String? = null, val language: String? = null, val format: String? = null, val isForced: Boolean = false, val isHearingImpaired: Boolean = false)
@@ -114,9 +117,13 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
     fun add(item: JellyfinItem, version: JellyfinMediaSource? = null) {
         get(item.id)?.let {
             if (it.state != DownloadState.Failed && it.state != DownloadState.Paused) return
+            // Dieselbe Fassung geht weiter, wo sie aufgehört hat.
+            if (version == null || version.id == it.sourceId) return resume(item.id)
             remove(item.id)
         }
-        change(all + Download(item, folder = item.id.filter(Char::isLetterOrDigit).take(40), sourceId = version?.id, sourceName = version?.let { VersionInfo(it).title }))
+        // Jeder Download bekommt seinen eigenen Ordner. Sonst hinge die neue Fassung am angefangenen Teil der alten.
+        val folder = item.id.filter(Char::isLetterOrDigit).take(40) + "-" + System.currentTimeMillis().toString(36)
+        change(all + Download(item, folder, sourceId = version?.id, sourceName = version?.let { VersionInfo(it).title }))
         pump()
     }
 
@@ -139,33 +146,48 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
         change(all - download)
         app.scope.launch {
             job?.join()
-            withContext(Dispatchers.IO) { if (get(id) == null) download.place.deleteRecursively() }
+            withContext(Dispatchers.IO) { download.place.deleteRecursively() }
         }
         pump()
     }
 
     // Übertragen
 
+    private val network = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    init {
+        // Kommt das WLAN zurück, laden wartende Titel von selbst weiter.
+        network.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                app.scope.launch { if (all.any { it.state == DownloadState.Waiting }) pump() }
+            }
+        })
+    }
+
     private val canLoad: Boolean
         get() {
-            if (!app.settings.downloadsOnlyOnWifi) return true
-            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+            val found = network.getNetworkCapabilities(network.activeNetwork) ?: return false
+            return !app.settings.downloadsOnlyOnWifi || found.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         }
+
+    /** Ob gerade wirklich etwas lädt. Wer nur auf WLAN wartet, braucht keinen Hinweis von Android. */
+    val isRunning: Boolean get() = running.isNotEmpty()
 
     /** Startet wartende Downloads, höchstens zwei gleichzeitig. */
     fun pump() {
         val client = app.client
-        if (client != null) for (download in all.filter { it.state == DownloadState.Waiting && it.id !in running }) {
+        val waiting = if (client == null) emptyList() else all.filter { it.state == DownloadState.Waiting && it.id !in running }
+        val canLoad = waiting.isEmpty() || this.canLoad
+        if (client != null) for (download in waiting) {
             if (running.size >= 2) break
             if (!canLoad) {
-                update(download.id) { it.copy(state = DownloadState.Paused, message = "Wartet auf WLAN. In den Einstellungen kannst du mobile Daten erlauben.") }
+                if (download.message == null) update(download.id) { it.copy(message = "Wartet auf WLAN. In den Einstellungen kannst du mobile Daten erlauben.") }
                 continue
             }
             running[download.id] = app.scope.launch { run(download.id, client) }
         }
         // Solange etwas lädt, hält ein Dienst mit Hinweis die App am Leben.
-        if (activeCount > 0 && running.isNotEmpty()) DownloadService.start(context)
+        if (isRunning) DownloadService.start(context)
     }
 
     private suspend fun run(id: String, client: JellyfinClient) {
@@ -185,6 +207,12 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
             throw error
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            // Ist das WLAN weg, geht es an derselben Stelle weiter, sobald es zurück ist.
+            if (error is IOException && !canLoad) {
+                running.remove(id)
+                update(id) { it.copy(state = DownloadState.Waiting, message = null) }
+                return pump()
+            }
             val text = when (error) {
                 is DownloadException -> error.message
                 is IOException -> "Die Verbindung ist abgebrochen. Tippe auf „Noch mal versuchen“, es geht an derselben Stelle weiter."
@@ -330,10 +358,12 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
     }
 
     /** Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn. */
-    fun remember(position: Double, duration: Double, item: JellyfinItem) =
-        update(item.id) { it.copy(position = if (duration > 0 && position / duration > 0.92) 0.0 else position) }
+    fun remember(position: Double, duration: Double, item: JellyfinItem) {
+        val isWatched = duration > 0 && position / duration > 0.92
+        update(item.id) { it.copy(position = if (isWatched) 0.0 else position, isWatched = isWatched) }
+    }
 
-    fun markSynced(itemId: String) = update(itemId) { it.copy(position = null) }
+    fun markSynced(itemId: String) = update(itemId) { it.copy(position = null, isWatched = false) }
 
     fun episodeAfter(item: JellyfinItem): JellyfinItem? {
         fun order(item: JellyfinItem) = (item.parentIndexNumber ?: 0) * 10_000 + (item.indexNumber ?: 0)
@@ -344,9 +374,9 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
     /** Meldet dem Server nach, was ohne Verbindung geschaut wurde. */
     suspend fun syncPositions() {
         val client = app.client ?: return
-        for (download in all.filter { (it.position ?: 0.0) > 0 }) {
+        for (download in all.filter { (it.position ?: 0.0) > 0 || it.isWatched }) {
             try {
-                client.reportOffline(download.id, download.sourceId, download.position!!)
+                if (download.isWatched) client.setPlayed(true, download.id) else client.reportOffline(download.id, download.sourceId, download.position ?: 0.0)
             } catch (_: JellyfinException) {
                 return
             }
@@ -376,7 +406,7 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
         if (job == null) job = app.scope.launch {
-            while (app.downloads.activeCount > 0) {
+            while (app.downloads.isRunning) {
                 getSystemService(NotificationManager::class.java).notify(1, notification(app.downloads))
                 delay(1500)
             }

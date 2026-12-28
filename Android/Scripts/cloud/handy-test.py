@@ -32,9 +32,13 @@ def login():
     d.type(0, "Demo")
     # Das zweite Feld liegt unter der Tastatur, die Eingabetaste springt hinein.
     d.key("ENTER")
-    d.write("test")
-    d.shot("02 Passwort")
-    d.key("ENTER")
+    try:
+        d.write("test")
+        d.shot("02 Passwort")
+        d.key("ENTER")
+    except AssertionError:
+        # Nach einer halben Minute bestätigt der Beispielserver Quick Connect von selbst. Auf einem trägen Rechner ist das schneller als das Tippen.
+        d.find("Mediathek", 5)
     d.find("Mediathek", 40)
 
 
@@ -64,7 +68,33 @@ def library():
     d.shot("06 Ordner")
 
 
+def mark():
+    """„Als gesehen markieren“ wirkt im Raster, ohne dass man die Seite neu lädt."""
+    def hold(title):
+        node = d.find(title, last=True)
+        shell(f"input swipe {node['x']} {node['y']} {node['x']} {node['y']} 1100")
+        time.sleep(1.5)
+
+    d.tap("Mediathek")
+    row = d.find("Anime")["y"]
+    d.swipe(int(width * 0.2), row, int(width * 0.9), row)
+    d.tap("Filme")
+    d.find("Am besten bewertet", 20)
+    up(2)
+    d.find("Alle Filme")
+    up()
+    title = next(text for text in d.texts() if text.endswith(tuple(f" {number}, {year}" for number in range(1, 9) for year in range(1980, 2026))))
+    hold(title)
+    d.tap("Als gesehen markieren")
+    time.sleep(3)
+    d.shot("06 Gesehen")
+    hold(title)
+    d.find("Als ungesehen markieren", 10)
+    d.key("BACK")
+
+
 def live():
+    d.tap("Mediathek")
     d.tap("Live-TV")
     d.find("1 · Nordfunk 1")
     d.shot("07 Live-TV")
@@ -278,6 +308,7 @@ d.check("Anmelden", login, is_needed=True)
 if sys.argv[2] == "Seiten":
     d.check("Startseite", home)
     d.check("Mediathek", library)
+    d.check("Gesehen", mark)
     d.check("Live-TV", live)
     d.check("Filmseite", details)
     d.check("Suche und Serie", series)

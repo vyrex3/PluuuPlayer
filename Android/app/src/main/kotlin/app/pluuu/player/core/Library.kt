@@ -60,6 +60,12 @@ suspend fun <T> attempt(action: suspend () -> T): T? = try {
     null
 }
 
+/** Dieselben Titel mit frischem Stand, damit Häkchen und Balken nach dem Anschauen stimmen. */
+suspend fun JellyfinClient.withFreshStates(items: List<JellyfinItem>): List<JellyfinItem> {
+    val states = if (items.isEmpty()) null else attempt { states(items.map { it.id }) }
+    return if (states == null) items else items.map { if (it.id in states) it.copy(userData = states[it.id]) else it }
+}
+
 /** Startseite. Bleibt im Speicher, damit der Weg zurück sofort geht. */
 class HomeModel(private val client: JellyfinClient) {
     var shelves by mutableStateOf<List<Shelf>?>(null)
@@ -141,7 +147,12 @@ class CategoryModel(val category: Category, private val client: JellyfinClient, 
         if (loadedVersion == version) return
         val isFirst = loadedVersion == null
         loadedVersion = version
-        if (items.isEmpty()) loadMore()
+        if (items.isEmpty()) loadMore() else scope.launch {
+            val before = items
+            val fresh = client.withFreshStates(before)
+            // Inzwischen dazugekommene Titel kommen ohnehin frisch vom Server.
+            if (items.take(before.size) == before) items = fresh + items.drop(before.size)
+        }
         scope.launch {
             if (isFirst) DiskCache.load<List<Shelf>>(cacheKey)?.let { if (shelves.isEmpty()) shelves = it }
             val found = async { attempt { client.genres(category.types) } }

@@ -59,6 +59,7 @@ import app.pluuu.player.core.Formats
 import app.pluuu.player.core.HomeModel
 import app.pluuu.player.core.attempt
 import app.pluuu.player.core.title
+import app.pluuu.player.core.withFreshStates
 import app.pluuu.player.design.BusyMascot
 import app.pluuu.player.design.BusyRing
 import app.pluuu.player.design.ChoiceDialog
@@ -248,6 +249,16 @@ private fun GridPage(emptyMessage: String, next: suspend (Int) -> List<JellyfinI
         }
         done = request
     }
+    // Nach dem Anschauen stimmen die Häkchen wieder.
+    val (app, client) = LocalApp.current to LocalClient.current
+    var version by remember { mutableIntStateOf(app.libraryVersion) }
+    LaunchedEffect(app.libraryVersion) {
+        if (version == app.libraryVersion) return@LaunchedEffect
+        version = app.libraryVersion
+        val before = items
+        val fresh = client.withFreshStates(before)
+        if (items.take(before.size) == before) items = fresh + items.drop(before.size)
+    }
     fun more() {
         if (done != request || isFinished) return
         failure = null
@@ -256,7 +267,9 @@ private fun GridPage(emptyMessage: String, next: suspend (Int) -> List<JellyfinI
     if (items.isEmpty()) return Centered { failure?.let { text -> FailureView(text, retry = ::more) } ?: if (isFinished) EmptyView(emptyMessage) else BusyMascot() }
     PosterGrid(items, ::more) {
         titles(items)
-        if (!isFinished) item("stand", { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() } }
+        if (!isFinished) item("stand", { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { failure?.let { text -> FailureView(text, retry = ::more) } ?: BusyRing() }
+        }
     }
 }
 
