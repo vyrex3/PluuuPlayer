@@ -70,8 +70,8 @@ try {
     Use-App 'key:Escape'
     Test-Shown 'Folge aus' 'zeigt nichts'
 
-    # Die Einstellungen öffnen sich dort, wo sie zuletzt standen: auf der Seite „Discord".
-    Use-App 'wait:800' 'click:Einstellungen' 'wait:800' 'pick:In Discord zeigen=Nur Pluuu Player' 'click:Filme' 'wait:1500' 'click:Nordlicht, 2025' 'wait:1500' 'click:Von vorn'
+    # Jeder Bereich öffnet sich dort, wo er zuletzt stand: die Einstellungen bei „Discord", die Filme bei „Nordlicht".
+    Use-App 'wait:800' 'click:Einstellungen' 'wait:800' 'pick:In Discord zeigen=Nur Pluuu Player' 'click:Filme' 'wait:1500' 'click:Von vorn'
     Test-Shown 'Nur Pluuu Player verrät keinen Titel' '"status_display_type":0', '^((?!Nordlicht|details|assets|"end").)*$' 40
     Use-App 'key:Escape' 'wait:800'
     Test-Shown 'Film aus' 'zeigt nichts'
