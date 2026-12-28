@@ -7,7 +7,7 @@ set -euo pipefail
 
 MEDIA3=1.11.2   # wie in gradle/libs.versions.toml
 FFMPEG=n6.0.1   # Reihe 6.0, von Media3 empfohlen
-DECODERS=(ac3 eac3 dca truehd mlp mp3 aac flac alac vorbis opus)
+DECODERS=(ac3 eac3 dca truehd mlp mp3 aac flac alac vorbis opus amrnb amrwb pcm_mulaw pcm_alaw)
 
 target="$(cd "$(dirname "$0")/.." && pwd)/app/libs"
 ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"

@@ -1,5 +1,6 @@
 """Geht die App im Handy-Emulator einmal durch. Erwartet den Beispielserver auf Port 8097 mit Testfilmen."""
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -12,8 +13,26 @@ shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS", check=False)
 width, height = d.size()
 
 
+def server(path):
+    return json.load(urllib.request.urlopen(f"http://127.0.0.1:8097/{path}"))
+
+
 def reports():
-    return json.load(urllib.request.urlopen("http://127.0.0.1:8097/berichte"))
+    return server("berichte")
+
+
+def wait(what, check, seconds=30):
+    """Wartet, bis etwas eintritt, und gibt das Ergebnis zurück."""
+    end = time.time() + seconds
+    while not (found := check()):
+        assert time.time() < end, f"Nach {seconds} Sekunden immer noch nicht: {what}"
+        time.sleep(0.7)
+    return found
+
+
+def playing(item, method=None):
+    """Meldungen an den Server, dass ein Titel läuft."""
+    return [entry for entry in reports() if entry.get("ItemId") == item and entry["Pfad"] == "Sessions/Playing" and method in (None, entry["PlayMethod"])]
 
 
 def up(times=1):
@@ -98,6 +117,120 @@ def live():
     d.tap("Live-TV")
     d.find("1 · Nordfunk 1")
     d.shot("07 Live-TV")
+
+
+def guide():
+    """Programmübersicht: jetzt und danach, Zeitachse, Suche und Lieblingssender."""
+    d.tap("Mediathek")
+    d.tap("Live-TV")
+    d.find("Nordfunk 1 einschalten", 20)
+    wait("Programm zu den Sendern", lambda: any(re.match(r"\d\d:\d\d  \S", text) for text in d.texts()), 20)
+    d.shot("40 Jetzt und danach")
+    d.tap("Programm")
+    wait("Sendungen mit Uhrzeit", lambda: any(re.match(r"Nordfunk 1, \d\d:\d\d: ", text) for text in d.texts()), 20)
+    d.shot("41 Programmübersicht")
+    d.tap("20:15")
+    time.sleep(2)
+    d.shot("42 Abend")
+    d.tap("Später")
+    d.tap("Jetzt läuft")
+    d.type(0, "550")
+    d.find("Programm von Sender 550", 20)
+    d.shot("43 Suche")
+    d.key("BACK")
+    d.tap("Leeren")
+    d.tap("Lieblingssender")
+    d.find("Programm von Doku Plus", 15)
+    assert "Programm von Kanal Blau" not in d.texts(), "Der Filter zeigt auch andere Sender."
+    d.tap("Lieblingssender")
+    d.tap("Jetzt")
+
+
+def channel():
+    """Sender einschalten, wegschalten, bevor ein Bild da ist, und die Notwege."""
+    d.tap("Nordfunk 1 einschalten", 20)
+    wait("Der Sender läuft", lambda: playing("c0"))
+    d.watch()
+    shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+    time.sleep(1)
+    d.shot("44 Sender")
+    d.key("BACK")
+    wait("Der Anschluss ist wieder frei", lambda: not server("sender-offen"), 10)
+    d.tap("Kinderwelle einschalten", 20)
+    wait("Der stumme Sender ist offen", lambda: "c4" in server("sender-offen"), 10)
+    d.key("BACK")
+    wait("Auch der stumme Sender ist wieder frei", lambda: not server("sender-offen"), 10)
+    d.tap("Kinderwelle einschalten", 20)
+    wait("Der Server wandelt den stummen Sender um", lambda: playing("c4", "Transcode"), 60)
+    assert server("anfragen")[-1]["Umwandeln"] == "ts", "Bestellt war das falsche Format."
+    assert len(server("sender-offen")) == 1, "Es ist mehr als ein Anschluss belegt."
+    d.key("BACK")
+    wait("Der Anschluss ist wieder frei", lambda: not server("sender-offen"), 10)
+    d.tap("Sport Direkt einschalten", 20)
+    d.find("Der Server konnte den Sender nicht öffnen", 20)
+    d.shot("45 Kein Sender")
+    d.key("BACK")
+
+
+def quality():
+    d.tap("Suche", last=True)
+    d.type(0, "uhrwerk")
+    time.sleep(3)
+    d.key("BACK")
+    d.tap("Das Uhrwerk")
+    d.tap("Qualität beim Schauen", 20)
+    d.shot("46 Qualität")
+    d.tap("720p")
+    d.tap("Abspielen")
+    wait("Der Server wandelt den Film um", lambda: playing("m7", "Transcode"))
+    wanted = [entry for entry in server("anfragen") if entry["Id"] == "m7"][-1]
+    assert wanted["Bitrate"] == 5_000_000 and not wanted["Direkt"], f"Bestellt war {wanted}."
+    d.watch()
+    d.key("BACK")
+    d.tap("Qualität beim Schauen", 20)
+    d.tap("Original")
+    d.key("BACK")
+
+
+def resume():
+    """Weiterschauen, wo Trakt aufgehört hat, und danach das Lied dazu."""
+    d.tap("Start")
+    d.tap("Einstellungen")
+    d.find("Aussehen")
+    for _ in range(4):
+        if "Tracker" in d.texts():
+            break
+        up()
+    d.tap("Tracker")
+    d.tap("Trakt")
+    d.tap("Bei Trakt anmelden")
+    time.sleep(6)
+    d.start()
+    d.find("Angemeldet", 30)
+    d.tap("Weiterschauen, wo Trakt aufgehört hat")
+    d.shot("47 Tracker")
+    d.key("BACK", "BACK", "BACK")
+    d.tap("Start")
+    d.find("Weiterschauen mit Trakt", 30)
+    time.sleep(2)
+    d.shot("48 Weiterschauen")
+    d.tap("Neonregen")
+    d.find("Weiter ab 0:25", 20)
+    d.shot("49 Weiter ab")
+    d.tap("Weiter ab 0:25")
+    first = wait("Der Film läuft", lambda: playing("m4"))[0]
+    assert first["PositionTicks"] >= 240_000_000, f"Der Film begann bei {first['PositionTicks'] / 1e7} Sekunden."
+    d.watch()
+
+
+def song():
+    d.key("MEDIA_PAUSE")
+    d.tap("Welches Lied läuft?", 20)
+    d.find("Salz auf der Haut", 30)
+    d.find("Die Leuchttürme", 5)
+    d.shot("50 Lied")
+    d.tap("Lied schließen")
+    d.key("BACK")
 
 
 def details():
@@ -309,7 +442,7 @@ def downloads():
 
 
 d.check("Anmelden", login, is_needed=True)
-# Zwei Hälften, die unabhängig voneinander auf zwei Rechnern laufen.
+# Drei Teile, die unabhängig voneinander auf drei Rechnern laufen.
 if sys.argv[2] == "Seiten":
     d.check("Startseite", home)
     d.check("Mediathek", library)
@@ -321,6 +454,12 @@ if sys.argv[2] == "Seiten":
     d.check("Stile", styles)
     d.check("Tracker", trackers)
     d.check("Erkunden", discover)
+elif sys.argv[2] == "Neues":
+    d.check("Programmübersicht", guide)
+    d.check("Sender und Notwege", channel)
+    d.check("Qualität", quality)
+    d.check("Weiterschauen", resume)
+    d.check("Lied", song)
 else:
     d.check("Abspielen", play("Salzwind", "13 Player"))
     d.check("Spulen und Beenden", controls)

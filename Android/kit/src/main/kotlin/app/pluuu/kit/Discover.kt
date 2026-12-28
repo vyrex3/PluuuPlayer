@@ -69,6 +69,19 @@ data class DiscoverRow(val id: String, val title: String, val needsLogin: Boolea
 @Serializable
 data class DiscoverPage(val items: List<DiscoverItem> = emptyList(), val total: Int? = null, val hasMore: Boolean = false)
 
+/**
+ * Ein angefangener Titel und die Stelle, die sich ein Dienst gemerkt hat. Eine Zeit in Sekunden kennen die Dienste nicht.
+ * @param item Film oder Serie.
+ * @param progress In Prozent.
+ * @param at Millisekunden seit 1970.
+ */
+data class PausedTitle(val item: DiscoverItem, val season: Int?, val number: Int?, val progress: Double, val at: Long) {
+    companion object {
+        /** Stelle in Sekunden bei einer Laufzeit. Ganz am Anfang oder am Ende lohnt sich das Weiterschauen nicht. */
+        fun seconds(progress: Double, runtime: Double?): Double? = runtime?.takeIf { it > 0 && progress in 0.5..97.0 }?.let { it * progress / 100 }
+    }
+}
+
 data class DiscoverDetails(val item: DiscoverItem, val related: List<DiscoverItem>)
 
 /** Kataloge der Dienste: Merkliste, Empfehlungen, Angesagtes, Suche. */
@@ -176,6 +189,21 @@ class TrackerCatalog(private val client: TrackerClient) {
         } catch (_: IOException) {
             DiscoverDetails(item, emptyList())
         }
+    }
+
+    /** Angefangene Filme und Folgen, der zuletzt geschaute zuerst. */
+    suspend fun paused(token: TrackerToken, limit: Int = 30): List<PausedTitle> = withContext(Dispatchers.Default) {
+        val found = when (service) {
+            TrackerService.Trakt -> getTrakt("/sync/playback?extended=full,images&page=1&limit=$limit", token).json.list().map(::pausedTrakt)
+            TrackerService.Simkl -> getSimkl("https://api.simkl.com/sync/playback", token, "limit" to "$limit").json.list().map(::pausedSimkl)
+            TrackerService.WeTrakr -> coroutineScope {
+                val movies = async { getWeTrakr("/sync/tracking/playing/movies?limit=$limit&extended=movie_level_1", token).json.list() }
+                val episodes = async { getWeTrakr("/sync/tracking/playing/episodes?limit=$limit&extended=show_level_1", token).json.list() }
+                (movies.await() + episodes.await()).map(::pausedWeTrakr)
+            }
+            else -> emptyList()
+        }
+        found.filterNotNull().sortedByDescending { it.at }.take(limit)
     }
 
     /** Setzt einen Titel auf die Merkliste oder nimmt ihn herunter. */
@@ -457,6 +485,33 @@ class TrackerCatalog(private val client: TrackerClient) {
                 )
                 TrackerService.MyAnimeList -> emptyList()
             }
+        }
+
+        /** Diese Dienste merken sich, wo man aufgehört hat. */
+        fun keepsPosition(service: TrackerService) = service in setOf(TrackerService.Trakt, TrackerService.Simkl, TrackerService.WeTrakr)
+
+        internal fun pausedTrakt(entry: JsonElement?): PausedTitle? = trakt(entry)?.let { pausedTitle(it, entry["episode"], "season", "number", entry, "progress", "paused_at") }
+
+        internal fun pausedSimkl(entry: JsonElement?): PausedTitle? {
+            val (media, kind) = entry.node("movie")?.let { it to DiscoverKind.Movie } ?: entry.node("anime")?.let { it to DiscoverKind.Anime } ?: (entry.node("show") to DiscoverKind.Show)
+            val (item, episode) = (simkl(media, kind) ?: return null) to entry["episode"]
+            // Simkl zählt Anime ohne Staffeln. Jellyfin zählt wie TVDB, und diese Nummern nennt Simkl daneben.
+            return if (episode.number("tvdb_number") != null) pausedTitle(item, episode, "tvdb_season", "tvdb_number", entry, "progress", "paused_at")
+            else pausedTitle(item, episode, "season", "number", entry, "progress", "paused_at")
+        }
+
+        internal fun pausedWeTrakr(entry: JsonElement?): PausedTitle? {
+            val show = entry.node("show")
+            // Bei Folgen steht die Serie nur mit Titel und Kennungen dabei, ohne zu sagen, dass es eine ist.
+            if (show != null) return weTrakr(JsonObject(show + ("type" to JsonPrimitive("show"))))
+                ?.let { pausedTitle(it, entry, "season_number", "number", entry["playback"], "progress_percent", "tracked_at") }
+            return weTrakr(entry)?.takeIf { it.isMovie }?.let { pausedTitle(it, null, "", "", entry["playback"], "progress_percent", "tracked_at") }
+        }
+
+        private fun pausedTitle(item: DiscoverItem, episode: JsonElement?, season: String, number: String, state: JsonElement?, progress: String, time: String): PausedTitle? {
+            val (percent, at) = (state.decimal(progress) ?: return null) to (serverTime(state.text(time))?.toEpochMilli() ?: return null)
+            if (item.isMovie) return PausedTitle(item, null, null, percent, at)
+            return episode.number(number)?.let { PausedTitle(item, episode.number(season) ?: 1, it, percent, at) }
         }
 
         internal fun check(status: Int) {

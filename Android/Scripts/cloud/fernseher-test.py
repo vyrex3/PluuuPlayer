@@ -127,6 +127,27 @@ def live():
     d.find("1 · Nordfunk 1", 20)
     d.key("DPAD_RIGHT")
     d.shot("13 Live-TV")
+    # Ganz oben liegen die Ansichten nebeneinander.
+    for _ in range(8):
+        if focused() in ("Jetzt", "Programm", "Lieblingssender"):
+            break
+        d.key("DPAD_UP")
+    if focused() != "Programm":
+        walk("DPAD_RIGHT" if focused() == "Jetzt" else "DPAD_LEFT", "Programm", 2)
+    d.key("DPAD_CENTER")
+    d.find("Nordfunk 1, ", 20)
+    d.shot("19 Programmübersicht")
+    walk("DPAD_DOWN", "Nordfunk 1, ", 6)
+    d.key("DPAD_RIGHT")
+    d.shot("20 Sendung ausgewählt")
+    # Die Spultasten blättern durch die Zeit.
+    before = [text for text in d.texts() if text.startswith("Nordfunk 1, ")]
+    d.key("MEDIA_FAST_FORWARD")
+    time.sleep(2)
+    d.shot("21 Später")
+    assert before != [text for text in d.texts() if text.startswith("Nordfunk 1, ")], "Die Spultaste blättert nicht."
+    d.key("MEDIA_REWIND")
+    time.sleep(1)
 
 
 def discover():

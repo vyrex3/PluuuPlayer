@@ -43,7 +43,18 @@ enum class ItemKind { Movie, Series, Season, Episode, Video, Channel, Collection
 @Serializable
 data class UserData(
     val playbackPositionTicks: Long? = null, val playedPercentage: Double? = null, val played: Boolean? = null, val unplayedItemCount: Int? = null,
-)
+    /** Wann zuletzt geschaut, zum Vergleich mit dem Stand anderer Dienste. */
+    val lastPlayedDate: String? = null,
+    val isFavorite: Boolean? = null,
+) {
+    /** Millisekunden seit 1970. */
+    val lastPlayedAt: Long? get() = serverTime(lastPlayedDate)?.toEpochMilli()
+}
+
+/** Zeitangabe des Servers. Sie kommt mit sieben Nachkommastellen, die Java nicht liest. */
+internal fun serverTime(text: String?): Instant? = text?.replace(Regex("\\.[0-9]+"), "")?.let { plain ->
+    runCatching { OffsetDateTime.parse(plain).toInstant() }.recoverCatching { Instant.parse(plain + "Z") }.getOrNull()
+}
 
 @Serializable
 data class JellyfinItem(
@@ -121,20 +132,17 @@ data class JellyfinPerson(val id: String, val name: String? = null, val role: St
 @Serializable
 data class LiveProgram(
     val id: String = "", val name: String? = null, val episodeTitle: String? = null, val overview: String? = null, val startDate: String? = null, val endDate: String? = null,
+    val channelId: String? = null,
 ) {
     val title: String get() = name ?: "Ohne Titel"
-    val start: Instant? get() = parse(startDate)
-    val end: Instant? get() = parse(endDate)
+    val start: Instant? get() = serverTime(startDate)
+    val end: Instant? get() = serverTime(endDate)
 
     /** Wie viel der Sendung zu einem Zeitpunkt schon vorbei ist, von 0 bis 1. */
     fun progress(now: Instant): Double? {
         val (start, end) = (start ?: return null) to (end ?: return null)
         val length = (end.toEpochMilli() - start.toEpochMilli()).toDouble()
         return if (length <= 0) null else ((now.toEpochMilli() - start.toEpochMilli()) / length).coerceIn(0.0, 1.0)
-    }
-
-    private fun parse(text: String?): Instant? = text?.replace(Regex("\\.[0-9]+"), "")?.let { plain ->
-        runCatching { OffsetDateTime.parse(plain).toInstant() }.recoverCatching { Instant.parse(plain + "Z") }.getOrNull()
     }
 }
 

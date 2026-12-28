@@ -1,4 +1,4 @@
-"""Prüft die App auf Android 9, dem Stand vieler Fire TV Sticks. Drückt nur Tasten, ohne den Bildschirm auszulesen."""
+"""Prüft die App auf Android 9 und 7.1, dem Stand vieler Fire TV Sticks (Fire OS 7 und 6). Drückt nur Tasten, ohne den Bildschirm auszulesen."""
 import json
 import sys
 import time
@@ -54,6 +54,23 @@ def play():
     assert any(entry["Pfad"].endswith("Stopped") for entry in reports()), "Der Server hat kein Ende gemeldet bekommen."
 
 
+def live():
+    """Öffnet Live-TV und die Programmübersicht. Auf Android 7.1 fehlten der App dort früher die Zeitfunktionen."""
+    d.stop()
+    d.start()
+    time.sleep(10)
+    d.key("DPAD_LEFT", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER")
+    time.sleep(6)
+    d.shot("09 Live-TV")
+    assert d.is_running(), "Die App ist beim Öffnen von Live-TV abgestürzt."
+    d.key("DPAD_RIGHT", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_LEFT", "DPAD_LEFT")
+    d.shot("10 Ansichten")
+    d.key("DPAD_RIGHT", "DPAD_CENTER")
+    time.sleep(5)
+    d.shot("11 Programm")
+
+
 d.check("Anmelden", login, is_needed=True)
 d.check("Abspielen", play)
+d.check("Live-TV", live)
 d.finish()

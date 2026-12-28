@@ -52,11 +52,13 @@ import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.MediaBadges
+import app.pluuu.kit.StreamQuality
 import app.pluuu.player.core.DownloadState
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
 import app.pluuu.player.design.BusyRing
 import app.pluuu.player.design.Capsule
+import app.pluuu.player.design.ChoiceDialog
 import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Icon
 import app.pluuu.player.design.Lettering
@@ -106,7 +108,7 @@ fun DetailPage(item: JellyfinItem) {
         similar = found.await()
     }
     // Bis die vollständigen Daten da sind, reicht die Kurzfassung aus der Liste.
-    val shown = details ?: item
+    val shown = app.resume.apply(details ?: item)
     val metrics = metrics
     val edge = Modifier.padding(horizontal = metrics.edge)
     val list = rememberLazyListState()
@@ -192,16 +194,22 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
     val (app, client) = LocalApp.current to LocalClient.current
     val focus = remember { FocusRequester() }
     val resume = app.downloads[item.id]?.position ?: item.resumeSeconds
+    var choosesQuality by remember { mutableStateOf(false) }
     Flow(12.dp, modifier) {
         ThemedButton(
             if (resume > 5) "Weiter ab ${Formats.playbackTime(resume)}" else "Abspielen", { app.play(item) }, Modifier.focusRequester(focus), isProminent = true, symbol = Symbols.Play, place = "abspielen",
         )
         if (resume > 5) ThemedButton("Von vorn", { app.play(item, fromBeginning = true) })
+        ThemedButton(app.settings.quality.title, { choosesQuality = true }, symbol = Symbols.Sliders, label = "Qualität beim Schauen: ${app.settings.quality.title}", place = "qualität")
         ThemedButton(
             null, { app.scope.launch { attempt { client.setPlayed(!item.isPlayed, item.id) }?.let { app.libraryChanged() } } }, symbol = if (item.isPlayed) Symbols.Eye else Symbols.EyeLine,
             label = if (item.isPlayed) "Als ungesehen markieren" else "Als gesehen markieren",
         )
         DownloadButton(item)
+    }
+    if (choosesQuality) ChoiceDialog("Qualität beim Schauen", StreamQuality.entries, app.settings.quality, { it.description }, { choosesQuality = false }) {
+        choosesQuality = false
+        app.settings = app.settings.copy(quality = it)
     }
     // Beim ersten Öffnen steht die Auswahl auf „Abspielen“. Kommt man zurück, geht sie dahin, wo sie war.
     val memory = LocalFocusMemory.current

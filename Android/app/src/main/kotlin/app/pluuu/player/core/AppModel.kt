@@ -14,11 +14,13 @@ import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinMediaSource
+import app.pluuu.kit.LiveProgram
 import app.pluuu.kit.playbackPlan
 import app.pluuu.player.BuildConfig
 import app.pluuu.player.design.AppTheme
 import app.pluuu.player.design.MascotLook
 import app.pluuu.player.player.PlaybackController
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -65,6 +67,8 @@ class AppModel(context: Context) {
     val searches = SearchHistory()
     val trackers = TrackerCenter(scope) { client }
     val discover = DiscoverCenter(trackers, titles, scope)
+    val resume = ResumeCenter(trackers, discover)
+    val songs = SongCenter(scope, trackers)
     val codecs = DeviceCodecs(context)
     val downloads = DownloadCenter(context, this)
     val playback = PlaybackController(context, this)
@@ -86,9 +90,13 @@ class AppModel(context: Context) {
     // Kategorien
 
     fun model(category: Category, client: JellyfinClient) = categories.getOrPut(category) { CategoryModel(category, client, scope) }
-    fun live(client: JellyfinClient) = liveModel ?: LiveModel(client).also { liveModel = it }
+    fun live(client: JellyfinClient) = liveModel ?: LiveModel(client, scope).also { liveModel = it }
+
+    /** Was auf einem Sender gerade läuft. Während des Schauens wechselt die Sendung. */
+    fun programOn(channel: JellyfinItem): LiveProgram? = liveModel?.current(channel.id) ?: channel.currentProgram?.takeIf { it.end?.isAfter(Instant.now()) == true }
 
     private fun forgetLibrary() {
+        resume.forget()
         categories.clear()
         liveModel = null
         titles.close()
@@ -123,7 +131,8 @@ class AppModel(context: Context) {
 
     // Abspielen und laden
 
-    fun play(item: JellyfinItem, fromBeginning: Boolean = false) {
+    fun play(title: JellyfinItem, fromBeginning: Boolean = false) {
+        val item = resume.apply(title)
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         val asks = settings.sourceChoice != SourceChoice.Never && item.kind != ItemKind.Channel && !downloads.isFinished(item.id)
         if (asks) findVersions(item, fromBeginning, isDownload = false, isAlways = settings.sourceChoice == SourceChoice.Always)

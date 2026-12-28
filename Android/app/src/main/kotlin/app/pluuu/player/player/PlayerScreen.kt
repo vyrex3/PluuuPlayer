@@ -1,8 +1,10 @@
 package app.pluuu.player.player
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
+import android.net.Uri
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -69,11 +72,20 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinStream
+import app.pluuu.kit.StreamMethod
+import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.VersionInfo
 import app.pluuu.player.core.AppModel
+import app.pluuu.player.core.BufferSize
+import app.pluuu.player.core.DtsOutput
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.PlayRequest
 import app.pluuu.player.core.PlayerLook
+import app.pluuu.player.core.SongState
+import app.pluuu.player.design.BarStyle
+import app.pluuu.player.design.BusyRing
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.FailureView
 import app.pluuu.player.design.Icon
@@ -84,8 +96,12 @@ import app.pluuu.player.design.Pressable
 import app.pluuu.player.design.Sheet
 import app.pluuu.player.design.Sticker
 import app.pluuu.player.design.Symbols
+import app.pluuu.player.design.ThemedButton
+import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.rounded
+import app.pluuu.player.views.RemoteImage
+import java.time.Instant
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -119,9 +135,9 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         val next = if (app.settings.playsNextEpisode) playback.nextEpisode() else null
         // Wurde inzwischen zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!playback.isFinished) return@LaunchedEffect
-        if (next == null) onClose() else playback.start(next)
+        if (next == null) onClose() else playback.start(app.resume.apply(next))
     }
-    BackHandler { if (isShown && !playback.isPaused && !playback.isBusy && app.codecs.isTv) isShown = false else onClose() }
+    BackHandler { if (app.songs.state != null) app.songs.close() else if (isShown && !playback.isPaused && !playback.isBusy && app.codecs.isTv) isShown = false else onClose() }
 
     CompositionLocalProvider(LocalTheme provides look.theme(app.theme), LocalInk provides if (look.usesOwnColors) look.controls.color else Color.White) {
         val focus = remember { FocusRequester() }
@@ -162,6 +178,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                 playback.notice?.let {
                     Words(it, Modifier.align(Alignment.Center).padding(top = 180.dp).background(Color.Black.copy(alpha = 0.7f), rounded(12f)).padding(16.dp, 10.dp), color = Color.White, weight = FontWeight.Bold)
                 }
+                app.songs.state?.let { SongCard(app, playback, it, Modifier.align(Alignment.TopEnd)) }
                 playback.failure?.let { message ->
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), Alignment.Center) {
                         CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message, retry = playback::retry) }
@@ -173,7 +190,12 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         }
         menu?.let { TrackMenu(app, playback, it) { menu = null } }
     }
-    DisposableEffect(Unit) { onDispose { playback.stop() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            app.songs.close()
+            playback.stop()
+        }
+    }
 }
 
 /** Bild im richtigen Seitenverhältnis, darüber die Untertitel. */
@@ -208,7 +230,8 @@ private fun Controls(
             Column(Modifier.widthIn(max = 620.dp), Arrangement.spacedBy(6.dp)) {
                 val item = playback.item
                 Words(item?.seriesName ?: item?.title.orEmpty(), size = 19.sp, weight = FontWeight.ExtraBold, lines = 1)
-                val detail = listOfNotNull(item?.episodeLabel, if (item?.seriesName != null) item.title else null, item?.currentProgram?.title).joinToString(" · ")
+                val program = if (playback.isLive && item != null) app.programOn(item)?.title else null
+                val detail = listOfNotNull(item?.episodeLabel, if (item?.seriesName != null) item.title else null, program).joinToString(" · ")
                 if (detail.isNotEmpty()) Words(detail, size = 14.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1)
                 if (look.showsFormats) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { playback.formatLabels.forEach { Sticker(it) } }
             }
@@ -227,17 +250,88 @@ private fun Controls(
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
                 Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
                 Round(Symbols.Subtitles, "Untertitel") { onMenu(Menu.Subtitles) }
-                if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge") { app.scope.launch { playback.nextEpisode()?.let { playback.start(it) } } }
+                if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge") { app.scope.launch { playback.nextEpisode()?.let { playback.start(app.resume.apply(it)) } } }
                 Round(if (fills) Symbols.Fit else Symbols.Fill, if (fills) "Ganzes Bild" else "Bildschirm füllen", onFill)
+                Round(Symbols.Music, "Welches Lied läuft?") { app.songs.listen(playback) }
                 Round(Symbols.Sliders, "Mehr") { onMenu(Menu.More) }
             }
-            if (playback.isLive) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Sticker("LIVE")
-                Pressable({ playback.seekToLive() }, label = "Zum laufenden Bild") { Words("Zum laufenden Bild", Modifier.padding(8.dp), weight = FontWeight.Bold) }
-            } else Scrubber(playback, look, onTouch)
+            if (playback.isLive) LiveBar(app, playback) else Scrubber(playback, look, onTouch)
         }
     }
     LaunchedEffect(Unit) { if (isTv) runCatching { focus.requestFocus() } }
+}
+
+/** Statt der Zeitleiste bei Sendern: was läuft, wie lange noch und was danach kommt. */
+@Composable
+private fun LiveBar(app: AppModel, playback: PlaybackController) {
+    val channel = playback.item?.takeIf { it.kind == ItemKind.Channel }
+    val model = app.client?.let(app::live)
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(channel?.id) {
+        while (true) {
+            now = Instant.now()
+            // Auch wer lange auf einem Sender bleibt, soll sehen, was danach kommt.
+            if (channel != null) model?.need(listOf(channel.id), now, now.plusSeconds(10_800))
+            delay(30_000)
+        }
+    }
+    val program = channel?.let(app::programOn)
+    val next = channel?.let { model?.next(it.id, now) }
+    if (next != null) Words("Danach um ${Formats.clock(next.start)}: ${next.title}", size = 13.5.sp, weight = FontWeight.Bold, opacity = 0.9f, lines = 1)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Sticker("LIVE")
+        if (program != null) {
+            Words(Formats.clock(program.start), size = 14.sp, weight = FontWeight.Bold)
+            SeekTrack(BarStyle.Line, (program.progress(now) ?: 0.0).toFloat(), Modifier.weight(1f).height(42.dp))
+            Words(Formats.clock(program.end), size = 14.sp, weight = FontWeight.Bold)
+        }
+        Pressable({ playback.seekToLive() }, label = "Zum laufenden Bild") { Words("Zum laufenden Bild", Modifier.padding(8.dp), weight = FontWeight.Bold) }
+    }
+}
+
+/** Zeigt das erkannte Lied, oder dass die App gerade hinhört. */
+@Composable
+private fun SongCard(app: AppModel, playback: PlaybackController, state: SongState, modifier: Modifier) {
+    val isTv = LocalIsTv.current
+    ThemedPanel(modifier.safeDrawingPadding().padding(if (isTv) 40.dp else 14.dp).widthIn(max = 430.dp)) {
+        when (state) {
+            SongState.Listening -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                BusyRing(30.dp)
+                Words("Ich höre kurz hin …", size = 16.sp, weight = FontWeight.Bold)
+            }
+            is SongState.Found -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.song.artwork != null) RemoteImage(state.song.artwork, Modifier.size(96.dp).clip(rounded(10f)), fits = true) else Icon(Symbols.Music, 54.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Words(state.song.title, size = 18.sp, weight = FontWeight.Black, lines = 2)
+                    Words(state.song.artist, weight = FontWeight.Bold, lines = 1)
+                    listOfNotNull(state.song.album, state.song.year?.toString()).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Words(it, size = 13.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 1) }
+                    SongButtons(app, state.song.link, isTv)
+                }
+            }
+            is SongState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Words(state.message, weight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThemedButton("Noch einmal", { app.songs.listen(playback) }, isProminent = true)
+                    ThemedButton("Schließen", app.songs::close, label = "Lied schließen")
+                }
+            }
+        }
+    }
+    // Am Fernseher lenkt die Karte nicht vom Film ab und verschwindet von selbst.
+    if (isTv && state !is SongState.Listening) LaunchedEffect(state) {
+        delay(20_000)
+        app.songs.close()
+    }
+}
+
+@Composable
+private fun SongButtons(app: AppModel, link: String?, isTv: Boolean) {
+    val context = LocalContext.current
+    Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(10.dp)) {
+        // Am Fernseher gibt es meist keinen Browser.
+        if (link != null && !isTv) ThemedButton("Anhören", { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } }, isProminent = true, symbol = Symbols.OpenOutside)
+        ThemedButton("Schließen", app.songs::close, label = "Lied schließen")
+    }
 }
 
 @Composable
@@ -318,17 +412,44 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
         when (menu) {
             Menu.Audio -> {
                 Title("Tonspur")
-                playback.audioTracks.forEachIndexed { index, track -> Choice(track.title, track.isSelected, index == 0) { playback.select(track) } }
+                // Beim Umwandeln schickt der Server nur eine Spur. Für eine andere muss er neu beginnen.
+                val streams = playback.plan?.source?.audioStreams.orEmpty()
+                if (playback.isTranscoding && streams.isNotEmpty()) {
+                    val current = playback.selection.audioIndex ?: (streams.firstOrNull { it.isDefault == true } ?: streams.first()).index
+                    streams.forEachIndexed { index, stream -> Choice(streamName(stream, "Tonspur"), stream.index == current, index == 0) { playback.select(playback.selection.copy(audioIndex = stream.index)) } }
+                } else playback.audioTracks.forEachIndexed { index, track -> Choice(track.title, track.isSelected, index == 0) { playback.select(track) } }
                 if (playback.audioTracks.isEmpty()) Words("Dieser Titel hat keine Tonspuren.", Modifier.padding(12.dp))
+                if (streams.any { it.codec?.lowercase() in setOf("dts", "dca") }) {
+                    Title("DTS umwandeln in")
+                    for (output in DtsOutput.entries) Choice(output.title, output == app.settings.dts) {
+                        app.settings = app.settings.copy(dts = output)
+                        playback.reopen()
+                    }
+                }
             }
             Menu.Subtitles -> {
                 Title("Untertitel")
-                Choice("Aus", playback.subtitleTracks.none { it.isSelected }, true) { playback.turnOffSubtitles() }
-                playback.subtitleTracks.forEach { track -> Choice(track.title, track.isSelected) { playback.select(track) } }
+                if (playback.isTranscoding) {
+                    Choice("Aus", playback.selection.subtitleIndex == null, true) { playback.select(playback.selection.copy(subtitleIndex = null)) }
+                    for (stream in playback.plan?.source?.subtitleStreams.orEmpty())
+                        Choice(streamName(stream, "Untertitel"), stream.index == playback.selection.subtitleIndex) { playback.select(playback.selection.copy(subtitleIndex = stream.index)) }
+                } else {
+                    Choice("Aus", playback.subtitleTracks.none { it.isSelected }, true) { playback.turnOffSubtitles() }
+                    playback.subtitleTracks.forEach { track -> Choice(track.title, track.isSelected) { playback.select(track) } }
+                }
             }
             Menu.More -> {
+                if (playback.active?.method != StreamMethod.Local) {
+                    Title("Qualität")
+                    StreamQuality.entries.forEachIndexed { index, quality -> Choice(quality.description, quality == app.settings.quality, index == 0) { playback.changeQuality(quality) } }
+                }
                 Title("Tempo")
-                listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed -> Choice(if (speed == 1f) "Normal" else "${"$speed".replace('.', ',')}×", playback.speed == speed, index == 0) { playback.changeSpeed(speed) } }
+                listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
+                    Choice(if (speed == 1f) "Normal" else "${"$speed".replace('.', ',')}×", playback.speed == speed, index == 0 && playback.active?.method == StreamMethod.Local) { playback.changeSpeed(speed) }
+                }
+                Title("Puffer")
+                for (size in BufferSize.entries) Choice(size.title, size == app.settings.buffer) { app.settings = app.settings.copy(buffer = size) }
+                Words("Ein neuer Puffer gilt ab dem nächsten Start.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f)
                 val versions = playback.plan?.versions.orEmpty()
                 if (versions.size > 1) {
                     Title("Version")
@@ -344,6 +465,9 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
     }
     if (app.codecs.isTv) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
+
+private fun streamName(stream: JellyfinStream, fallback: String) =
+    stream.displayTitle?.takeIf { it.isNotEmpty() } ?: listOfNotNull(Formats.language(stream.language) ?: fallback, stream.codec?.uppercase()).joinToString(" · ")
 
 /** Blendet Leisten aus, hält den Bildschirm wach und stellt den Fernseher auf die Bildrate des Films um. */
 @OptIn(UnstableApi::class)

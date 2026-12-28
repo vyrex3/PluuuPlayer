@@ -1,6 +1,7 @@
 package app.pluuu.player.core
 
 import app.pluuu.kit.JellyfinMediaSource
+import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.VersionInfo
 import app.pluuu.player.design.AppStyle
 import app.pluuu.player.design.AppTheme
@@ -28,11 +29,25 @@ enum class DownloadQuality(val title: String) {
     }
 }
 
+/** Wie viel vom Film die App im Voraus lädt. */
+@Serializable
+enum class BufferSize(val title: String, val seconds: Int, val startSeconds: Double, val share: Double) {
+    Small("Klein", 30, 1.0, 0.2), Normal("Normal", 120, 1.5, 0.33), Large("Groß", 300, 5.0, 0.5), Huge("Sehr groß", 600, 12.0, 0.65)
+}
+
+/** Was aus DTS wird. Viele Fernseher und Soundbars verstehen es nicht. */
+@Serializable
+enum class DtsOutput(val title: String) { Automatic("Automatisch"), Pcm("PCM"), DolbyDigital("Dolby Digital 5.1") }
+
 @Serializable
 data class PlayerSettings(
     val sourceChoice: SourceChoice = SourceChoice.WhenSeveral,
     /** Gibt Dolby und DTS unverändert an Fernseher oder Receiver weiter, samt Atmos. */
     val passesAudioThrough: Boolean = true,
+    val dts: DtsOutput = DtsOutput.Automatic,
+    /** Kleiner als das Original rechnet der Server den Film vorher um. */
+    val quality: StreamQuality = StreamQuality.Original,
+    val buffer: BufferSize = BufferSize.Normal,
     /** Stellt den Fernseher auf die Bildrate des Films um. */
     val matchesFrameRate: Boolean = true,
     /** Leer: Standardspur der Datei. */

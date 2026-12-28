@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -41,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -50,13 +48,13 @@ import androidx.compose.ui.unit.sp
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinPerson
-import app.pluuu.kit.LiveProgram
 import app.pluuu.kit.TitlePager
 import app.pluuu.kit.TitleQuery
 import app.pluuu.kit.TitleSort
 import app.pluuu.player.core.Category
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.HomeModel
+import app.pluuu.player.core.ShelfKind
 import app.pluuu.player.core.attempt
 import app.pluuu.player.core.title
 import app.pluuu.player.core.withFreshStates
@@ -70,22 +68,17 @@ import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.LocalTheme
 import app.pluuu.player.design.Mascot
 import app.pluuu.player.design.MascotCorner
-import app.pluuu.player.design.MascotMessage
 import app.pluuu.player.design.Pressable
-import app.pluuu.player.design.ProgressLine
 import app.pluuu.player.design.SectionTitle
 import app.pluuu.player.design.Symbols
 import app.pluuu.player.design.ThemedButton
-import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.entering
 import app.pluuu.player.design.rounded
 import app.pluuu.player.design.shape
 import app.pluuu.player.design.themedFrame
-import java.time.Instant
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val pageEnd = 36.dp
@@ -98,11 +91,20 @@ fun Centered(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize(), Alig
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomePage(model: HomeModel, isWide: Boolean, onFigure: () -> Unit, onCategory: (Category) -> Unit) {
-    val app = LocalApp.current
+    val (app, client) = LocalApp.current to LocalClient.current
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(app.libraryVersion) { model.load(app.libraryVersion) }
-    val shelves = model.shelves
+    // Nach dem Schauen kennt der Dienst die neue Stelle, sobald er die letzte Meldung hat.
+    LaunchedEffect(app.libraryVersion, app.resume.services) { app.resume.load(client, app.libraryVersion) }
+    // Oben die Reihe der Dienste. Was dort steht, muss darunter nicht noch einmal stehen.
+    val shelves = model.shelves?.let { all ->
+        val own = app.resume.shelf
+        val known = own?.items.orEmpty().map { it.id }.toSet()
+        listOfNotNull(own) + all.mapNotNull { shelf ->
+            if (shelf.kind != ShelfKind.Resume) shelf else shelf.copy(items = shelf.items.filter { it.id !in known }.map(app.resume::apply)).takeIf { it.items.isNotEmpty() }
+        }
+    }
     if (shelves == null) return Centered { model.failure?.let { text -> FailureView(text) { scope.launch { model.load(app.libraryVersion, isForced = true) } } } ?: BusyMascot() }
     val list = @Composable {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = pageEnd), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -118,6 +120,7 @@ fun HomePage(model: HomeModel, isWide: Boolean, onFigure: () -> Unit, onCategory
         scope.launch {
             isRefreshing = true
             model.load(app.libraryVersion, isForced = true)
+            app.resume.load(client, app.libraryVersion, isForced = true)
             isRefreshing = false
         }
     }) { list() }
@@ -337,109 +340,5 @@ private fun LibraryCard(library: JellyfinItem, number: Int, onOpen: () -> Unit) 
             }
         }
         Words(library.title, size = 14.sp, weight = FontWeight.ExtraBold, lines = 1)
-    }
-}
-
-// Live-TV
-
-/** Senderliste. Ein Druck schaltet ein, langes Drücken oder das Info-Zeichen zeigt, was danach kommt. */
-@Composable
-fun LiveTvPage() {
-    val (app, client) = LocalApp.current to LocalClient.current
-    val model = remember(client) { app.live(client) }
-    val scope = rememberCoroutineScope()
-    var now by remember { mutableStateOf(Instant.now()) }
-    // Einmal pro Minute rücken die Balken der laufenden Sendungen weiter.
-    LaunchedEffect(model) {
-        while (true) {
-            model.open()
-            now = Instant.now()
-            delay(60_000)
-        }
-    }
-    val channels = model.channels ?: return Centered { model.failure?.let { text -> FailureView(text) { scope.launch { model.open() } } } ?: BusyMascot() }
-    if (channels.isEmpty()) return Centered { MascotMessage("Keine Sender", "Auf deinem Server ist noch kein Live-TV eingerichtet. Das geht in Jellyfin im Dashboard unter „Live-TV“.") }
-    LazyVerticalGrid(
-        GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(metrics.edge, 6.dp, metrics.edge, pageEnd), horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) { itemsIndexed(channels.distinctBy { it.id }, { _, item -> item.id }) { index, channel -> ChannelRow(channel, now, index) } }
-}
-
-@Composable
-private fun ChannelRow(channel: JellyfinItem, now: Instant, order: Int) {
-    val (app, open) = LocalApp.current to LocalOpen.current
-    val program = channel.currentProgram
-    val progress = program?.progress(now)
-    // Der Rand lässt Platz für den Rahmen, der am Fernseher die Auswahl zeigt.
-    ThemedPanel(Modifier.fillMaxWidth().entering(order % 8), 12.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Pressable({ app.play(channel) }, Modifier.weight(1f), { open(Route.Channel(channel)) }, "${channel.title} einschalten", rounded(10f), focusScale = 1.01f) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    ChannelLogo(channel, Modifier.size(76.dp, 56.dp))
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                        Words(listOfNotNull(channel.channelNumber, channel.title).joinToString(" · "), size = 12.sp, weight = FontWeight.Bold, opacity = 0.75f, lines = 1)
-                        Words(program?.title ?: "Keine Programmdaten", weight = FontWeight.ExtraBold, lines = 2)
-                        if (progress != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ProgressLine(progress.toFloat(), Modifier.weight(1f), 5.dp)
-                            Words("bis ${Formats.clock(program.end)}", size = 11.sp, weight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-            Pressable({ open(Route.Channel(channel)) }, label = "Programm von ${channel.title}") { Icon(Symbols.Info, 24.dp, modifier = Modifier.padding(8.dp)) }
-        }
-    }
-}
-
-/** Senderlogos sind verschieden breit und oft durchsichtig. Ein heller Grund macht jedes davon sichtbar. */
-@Composable
-private fun ChannelLogo(channel: JellyfinItem, modifier: Modifier) = Box(modifier.background(Color(0xFFEDEDED), rounded(8f)).padding(6.dp), Alignment.Center) {
-    val url = LocalClient.current.imageUrl(channel, ImageShape.Poster, 240)
-    if (url == null) Words(channel.title.take(3).uppercase(), size = 16.sp, weight = FontWeight.Black, color = Color.Black, opacity = 0.7f) else RemoteImage(url, Modifier.fillMaxSize(), fits = true)
-}
-
-/** Programm eines Senders: jetzt und danach. */
-@Composable
-fun ChannelPage(channel: JellyfinItem) {
-    val (app, client) = LocalApp.current to LocalClient.current
-    var programs by remember { mutableStateOf<List<LiveProgram>?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(channel.id) {
-        try {
-            programs = client.programs(channel.id)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            failure = Formats.errorText(error)
-        }
-    }
-    LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp), contentPadding = PaddingValues(metrics.edge, 6.dp, metrics.edge, pageEnd), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(channel, Modifier.size(110.dp, 80.dp))
-                ThemedButton("Einschalten", { app.play(channel) }, isProminent = true, symbol = Symbols.Play)
-            }
-        }
-        items(programs.orEmpty()) { program ->
-            val progress = program.progress(Instant.now()) ?: 0.0
-            // Auswählbar, damit man mit der Fernbedienung durch das Programm scrollen kann.
-            Pressable({ app.play(channel) }, shape = rounded(18f), focusScale = 1.01f) {
-                ThemedPanel(Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Words(Formats.clock(program.start), size = 16.sp, weight = FontWeight.Black)
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-                            Words(program.title, size = 16.sp, weight = FontWeight.ExtraBold)
-                            program.episodeTitle?.let { Words(it, size = 13.sp, weight = FontWeight.SemiBold, opacity = 0.8f) }
-                            program.overview?.takeIf { it.isNotEmpty() }?.let { Words(it, size = 13.5.sp, opacity = 0.85f, lines = 3) }
-                            if (progress > 0 && progress < 1) ProgressLine(progress.toFloat(), Modifier.padding(top = 4.dp), 6.dp)
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            if (programs == null && failure == null) BusyRing()
-            if (programs?.isEmpty() == true) ThemedPanel { Words("Für diesen Sender gibt es keine Programmdaten.") }
-            failure?.let { ThemedPanel { Words(it) } }
-        }
     }
 }

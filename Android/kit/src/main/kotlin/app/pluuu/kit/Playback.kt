@@ -49,6 +49,10 @@ data class PlaybackPlan(
     val playSessionId: String?,
     val candidates: List<StreamCandidate>,
     val externalSubtitles: List<ExternalSubtitle>,
+    /** Der Server soll umwandeln, weil es kleiner oder in einem anderen Tonformat sein soll. Das Original ist dann nur die Notlösung. */
+    val prefersTranscode: Boolean = false,
+    /** Gewünscht war eine umgewandelte Fassung, der Server bietet aber keine an. */
+    val lacksTranscode: Boolean = false,
 ) {
     /**
      * Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
@@ -60,7 +64,7 @@ data class PlaybackPlan(
         return candidates.sortedBy { candidate ->
             when (candidate.method) {
                 StreamMethod.Local -> 0
-                StreamMethod.Transcode -> 1
+                StreamMethod.Transcode -> if (prefersTranscode) -1 else 1
                 else -> when (support[candidate] ?: RangeSupport.Unreachable) {
                     RangeSupport.Supported -> 0
                     RangeSupport.Unsupported -> 2
@@ -79,16 +83,16 @@ data class TranscodeSelection(val audioIndex: Int? = null, val subtitleIndex: In
  * Bild rechnet der Chip des Geräts, Ton zur Not der eingebaute FFmpeg-Decoder.
  */
 data class DeviceProfile(val videoCodecs: List<String>, val audioCodecs: List<String>, val maxChannels: Int = 8) {
-    internal fun json(): JsonObject = buildJsonObject {
+    internal fun json(options: StreamOptions = StreamOptions()): JsonObject = buildJsonObject {
         put("Name", "Pluuu Player")
-        put("MaxStreamingBitrate", MAX_BITRATE)
+        put("MaxStreamingBitrate", options.quality.bitrate)
         put("MaxStaticBitrate", MAX_BITRATE)
         putJsonArray("DirectPlayProfiles") {
             addJsonObject {
                 put("Type", "Video")
                 put("Container", CONTAINERS)
                 put("VideoCodec", videoCodecs.joinToString(","))
-                put("AudioCodec", audioCodecs.joinToString(","))
+                put("AudioCodec", audioCodecs.filter { !options.serverConvertsDts || it != "dts" && it != "dca" }.joinToString(","))
             }
         }
         putJsonArray("TranscodingProfiles") {
@@ -96,12 +100,26 @@ data class DeviceProfile(val videoCodecs: List<String>, val audioCodecs: List<St
                 put("Type", "Video")
                 put("Context", "Streaming")
                 put("Protocol", "hls")
-                put("Container", "mp4")
-                put("VideoCodec", listOf("hevc", "h264").filter(videoCodecs::contains).joinToString(","))
-                put("AudioCodec", "eac3,ac3,aac")
+                // H.264 und AAC in einem Transportstrom: das älteste und verträglichste Format, gerade für Sender.
+                put("Container", if (options.forcesTranscode) "ts" else "mp4")
+                put("VideoCodec", if (options.forcesTranscode) "h264" else listOf("hevc", "h264").filter(videoCodecs::contains).joinToString(",").ifEmpty { "h264" })
+                put("AudioCodec", if (options.forcesTranscode) "aac,ac3" else if (options.serverConvertsDts) "ac3,eac3,aac" else "eac3,ac3,aac")
                 put("MaxAudioChannels", "$maxChannels")
                 put("MinSegments", 2)
                 put("BreakOnNonKeyFrames", true)
+            }
+        }
+        putJsonArray("CodecProfiles") {
+            if (options.quality != StreamQuality.Original) addJsonObject {
+                put("Type", "Video")
+                putJsonArray("Conditions") {
+                    addJsonObject {
+                        put("Condition", "LessThanEqual")
+                        put("Property", "Height")
+                        put("Value", "${options.quality.height}")
+                        put("IsRequired", false)
+                    }
+                }
             }
         }
         putJsonArray("SubtitleProfiles") {
@@ -126,43 +144,54 @@ data class DeviceProfile(val videoCodecs: List<String>, val audioCodecs: List<St
 
 suspend fun JellyfinClient.playbackPlan(
     itemId: String, profile: DeviceProfile, mediaSourceId: String? = null, like: JellyfinMediaSource? = null, selection: TranscodeSelection = TranscodeSelection(),
+    options: StreamOptions = StreamOptions(),
 ): PlaybackPlan {
+    val isDirect = options.quality == StreamQuality.Original && !options.forcesTranscode
     val body = buildJsonObject {
         put("UserId", credentials?.userId)
         put("MediaSourceId", mediaSourceId)
         put("AudioStreamIndex", selection.audioIndex)
         put("SubtitleStreamIndex", selection.subtitleIndex)
         put("AlwaysBurnInSubtitleWhenTranscoding", selection.subtitleIndex != null)
-        put("MaxStreamingBitrate", DeviceProfile.MAX_BITRATE)
-        for (name in listOf("EnableDirectPlay", "EnableDirectStream", "EnableTranscoding", "AutoOpenLiveStream")) put(name, true)
-        put("DeviceProfile", profile.json())
+        put("MaxStreamingBitrate", options.quality.bitrate)
+        // Nur ohne das Original nennt der Server eine Adresse für die umgewandelte Fassung.
+        for (name in listOf("EnableDirectPlay", "EnableDirectStream")) put(name, isDirect)
+        for (name in listOf("EnableTranscoding", "AutoOpenLiveStream")) put(name, true)
+        put("DeviceProfile", profile.json(options))
     }
     // Plugins suchen Online-Quellen erst jetzt, das kann dauern.
-    return plan(itemId, send("POST", "/Items/$itemId/PlaybackInfo", userQuery, body.toString(), timeout = 90), mediaSourceId, like)
+    return plan(itemId, send("POST", "/Items/$itemId/PlaybackInfo", userQuery, body.toString(), timeout = 90), mediaSourceId, like, options)
 }
 
-internal fun JellyfinClient.plan(itemId: String, response: PlaybackInfoResponse, mediaSourceId: String? = null, like: JellyfinMediaSource? = null): PlaybackPlan {
+internal fun JellyfinClient.plan(
+    itemId: String, response: PlaybackInfoResponse, mediaSourceId: String? = null, like: JellyfinMediaSource? = null, options: StreamOptions = StreamOptions(),
+): PlaybackPlan {
     val sources = response.mediaSources.orEmpty()
     val source = sources.firstOrNull { mediaSourceId != null && it.id == mediaSourceId } ?: like?.let { VersionInfo.closest(it, sources) }
         ?: sources.firstOrNull { it.supportsDirectPlay == true } ?: sources.firstOrNull() ?: throw JellyfinException.notPlayable(response.errorCode)
 
     val own = mapOf("Authorization" to authorizationHeader)
     val remote = remoteCandidate(source)
-    // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter
-    // erlauben keine zweite Verbindung, deshalb ist der direkte Weg dort nur die Notlösung.
-    val prefersServer = source.isLive && remote?.isPlaylist != true
-    val candidates = buildList {
-        if (remote != null && !prefersServer) add(remote)
-        // Auch wenn der Server „kein Direct Play" meldet: Der Player kann mehr, als der Server annimmt.
-        val query = listOf(
-            "static" to "true", "mediaSourceId" to source.id, "playSessionId" to response.playSessionId, "deviceId" to info.deviceId, "tag" to source.eTag,
-            "liveStreamId" to source.liveStreamId,
-        )
-        add(StreamCandidate(StreamMethod.Server, url("/Videos/$itemId/stream", query), own))
-        source.transcodingUrl?.let { add(StreamCandidate(StreamMethod.Transcode, serverUrl(it), own)) }
-        if (remote != null && prefersServer) add(remote)
-    }
-    return PlaybackPlan(itemId, source, sources, response.playSessionId, candidates, source.subtitleStreams.mapNotNull(::externalSubtitle))
+    // Auch wenn der Server „kein Direct Play" meldet: Der Player kann mehr, als der Server annimmt.
+    val query = listOf(
+        "static" to "true", "mediaSourceId" to source.id, "playSessionId" to response.playSessionId, "deviceId" to info.deviceId, "tag" to source.eTag, "liveStreamId" to source.liveStreamId,
+    )
+    val server = StreamCandidate(StreamMethod.Server, url("/Videos/$itemId/stream", query), own)
+    val transcode = source.transcodingUrl?.let { StreamCandidate(StreamMethod.Transcode, serverUrl(it), own) }
+    val ways = when {
+        !source.isLive -> listOf(remote, server, transcode)
+        // Playlisten reicht der Server nur ohne ihren Inhalt durch.
+        remote?.isPlaylist == true -> listOf(remote, transcode, server)
+        // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter erlauben keine zweite
+        // Verbindung, deshalb ist der direkte Weg dort nur die Notlösung.
+        else -> listOf(server, transcode, remote)
+    }.filterNotNull()
+    val wantsTranscode = options.forcesTranscode || !options.quality.fits(source) || options.serverConvertsDts && source.mainAudio?.codec?.lowercase() in setOf("dts", "dca")
+    val candidates = if (wantsTranscode && transcode != null) listOf(transcode) + (ways - transcode) else ways
+    return PlaybackPlan(
+        itemId, source, sources, response.playSessionId, candidates, source.subtitleStreams.mapNotNull(::externalSubtitle),
+        prefersTranscode = wantsTranscode && transcode != null, lacksTranscode = wantsTranscode && transcode == null,
+    )
 }
 
 /**
@@ -173,6 +202,8 @@ private fun JellyfinClient.remoteCandidate(source: JellyfinMediaSource): StreamC
     val url = source.path?.takeIf { source.protocol == "Http" } ?: return null
     val host = url.toHttpUrlOrNull()?.host ?: return null
     if (host == "localhost" || host == "::1" || host.startsWith("127.")) return null
+    // Einen geteilten Sender nennt der Server unter seiner inneren Adresse, von außen ist sie nicht zu erreichen. Der Weg über den Server führt zum selben Strom.
+    if (url.contains("/LiveTv/LiveStreamFiles/", ignoreCase = true)) return null
     val headers = source.requiredHttpHeaders.orEmpty().mapNotNull { (name, value) -> value?.let { name to it } }.toMap()
     return StreamCandidate(StreamMethod.Remote, url, if (owns(url)) headers + ("Authorization" to authorizationHeader) else headers)
 }

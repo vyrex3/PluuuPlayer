@@ -220,33 +220,6 @@ class CategoryModel(val category: Category, private val client: JellyfinClient, 
         attempt { makePager(sort, null, 30).next(client::titles) }?.takeIf { it.isNotEmpty() }?.let { Shelf(id, kind, it.take(20), name) }
 }
 
-/** Senderliste mit den laufenden Sendungen. */
-class LiveModel(private val client: JellyfinClient) {
-    var channels by mutableStateOf<List<JellyfinItem>?>(null)
-        private set
-    var failure by mutableStateOf<String?>(null)
-        private set
-    private var loadedAt = 0L
-
-    suspend fun open() {
-        val key = client.cacheKey("sender")
-        if (channels == null) channels = DiskCache.load(key)
-        // Das Programm ändert sich laufend, öfter als einmal in der Minute aber nicht.
-        if (System.currentTimeMillis() - loadedAt < 60_000) return
-        try {
-            val found = client.channels()
-            channels = found
-            failure = null
-            loadedAt = System.currentTimeMillis()
-            DiskCache.save(key, found)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            val text = Formats.errorText(error)
-            if (channels == null) failure = text
-        }
-    }
-}
-
 /** Kennt alle Titel des Servers in Kurzform. Damit erscheinen Suchvorschläge schon beim ersten Buchstaben. */
 class TitleIndex {
     var items: List<JellyfinItem> = emptyList()

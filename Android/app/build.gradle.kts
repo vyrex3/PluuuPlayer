@@ -24,8 +24,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Android nimmt eine neue Fassung nur an, wenn diese Zahl steigt.
-        versionCode = 80
-        versionName = "0.8.0"
+        versionCode = 90
+        versionName = "0.9.0"
         clientIds.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         // Fire TV Sticks rechnen mit 32 Bit, neue Handys mit 64. Die beiden x86-Fassungen brauchen Chromebooks und die Emulatoren.
         ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
@@ -55,6 +55,9 @@ android {
         }
     }
 
+    // Fire OS 6 (Android 7.1) kennt die neuen Zeitfunktionen von Java noch nicht. Ohne das hier stürzt dort schon Live-TV ab.
+    compileOptions { isCoreLibraryDesugaringEnabled = true }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -73,6 +76,7 @@ kotlin {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar)
     implementation(project(":kit"))
     // Eigener Bau mit LGPL-Einstellungen, siehe Android/Scripts/ffmpeg.sh.
     implementation(fileTree("libs") { include("*.aar") })

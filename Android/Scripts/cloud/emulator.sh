@@ -21,6 +21,9 @@ films() {
   local rest=(-map 0:v -map 1:a -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
   ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=220" "${rest[@]}" -c:a ac3 -ac 6 "$films/film.mkv" &
   ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.dts" "${rest[@]}" -c:a copy "$films/klein.mkv" &
+  # Ein Sender, der in Echtzeit läuft, und die umgewandelte Fassung in Stücken
+  ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=330" "${rest[@]}" -t 120 -c:a aac -f mpegts "$films/sender.ts" &
+  ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=440" "${rest[@]}" -s 640x360 -c:a aac -f hls -hls_time 4 -hls_playlist_type vod -hls_segment_filename "$films/klein%d.ts" "$films/klein.m3u8" &
   ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.thd" "${rest[@]}" -c:a copy "$films/hdr.mkv" &
   wait
 }
@@ -35,7 +38,7 @@ timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" =
 timeout 60 adb shell 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82' || true
 wait $filming
 ls -la "$RUNNER_TEMP/videos"
-python3 -u "$here/../../../Windows/Scripts/demo_server.py" --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+python3 -u "$here/../../../Windows/Scripts/demo_server.py" --sender 450 --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
 echo "Emulator bereit nach $SECONDS s"
 timeout 180 adb install -r "$apk"
 # Nach dem Start räumt Android noch auf. Vorher lässt sich der Bildschirm nicht zuverlässig auslesen.

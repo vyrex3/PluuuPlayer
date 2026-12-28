@@ -45,25 +45,32 @@ import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.PlaybackPlan
 import app.pluuu.kit.SharedHttp
 import app.pluuu.kit.StreamCandidate
+import app.pluuu.kit.SoundClip
 import app.pluuu.kit.StreamMethod
+import app.pluuu.kit.StreamOptions
 import app.pluuu.kit.StreamProbe
+import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.Ticks
 import app.pluuu.kit.TrackingEvent
 import app.pluuu.kit.TranscodeSelection
 import app.pluuu.kit.VersionInfo
+import app.pluuu.kit.closeLiveStream
 import app.pluuu.kit.playbackPlan
 import app.pluuu.kit.reportProgress
 import app.pluuu.kit.reportStart
 import app.pluuu.kit.reportStop
 import app.pluuu.player.BuildConfig
 import app.pluuu.player.core.AppModel
+import app.pluuu.player.core.DtsOutput
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Eine Ton- oder Untertitelspur, wie der Player sie in der Datei findet. */
 @OptIn(UnstableApi::class)
@@ -171,7 +178,15 @@ class PlaybackController(private val context: Context, private val app: AppModel
     private var retriedAt = 0L
     private var hasReportedStart = false
     private var lastTracked = TrackingEvent.Stop
-    private var selection = TranscodeSelection()
+    var selection by mutableStateOf(TranscodeSelection())
+        private set
+
+    /** Ein geöffneter Sender, den der Server noch nicht als laufend kennt. Den muss die App selbst wieder freigeben. */
+    private var openChannel: String? = null
+
+    /** Letzte Meldung an den Server. Erst danach ist der Anschluss für den nächsten Sender frei. */
+    private var released: Job? = null
+    private var ear: ListeningSink? = null
 
     val isLive: Boolean get() = item?.kind == ItemKind.Channel || plan?.source?.isLive == true
     val isTranscoding: Boolean get() = active?.method == StreamMethod.Transcode
@@ -186,14 +201,18 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
                 val sink = DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-                // Ohne Durchreichen decodiert das Gerät alles selbst.
+                // Ohne Durchreichen decodiert das Gerät alles selbst. Soll DTS umgewandelt werden, geht nur der Rest unverändert hinaus.
                 if (!app.settings.passesAudioThrough) sink.setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                return sink.build()
+                else if (app.settings.dts != DtsOutput.Automatic) sink.setAudioCapabilities(withoutDts(context))
+                return ListeningSink(sink.build()).also { ear = it }
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
-        // Ein Fire TV Stick hat wenig Speicher. Der Puffer nimmt sich höchstens ein Drittel davon.
-        val memory = (Runtime.getRuntime().maxMemory() / 3).coerceIn(24_000_000, 150_000_000).toInt()
-        val buffer = DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_500, 3_000).setTargetBufferBytes(memory).setPrioritizeTimeOverSizeThresholds(false).build()
+        // Ein Fire TV Stick hat wenig Speicher. Der Puffer nimmt sich nur den eingestellten Teil davon.
+        val size = app.settings.buffer
+        val memory = (Runtime.getRuntime().maxMemory() * size.share).toLong().coerceIn(20_000_000, 600_000_000).toInt()
+        val start = (size.startSeconds * 1000).toInt()
+        val buffer = DefaultLoadControl.Builder().setBufferDurationsMs(maxOf(size.seconds * 250, start * 2), size.seconds * 1000, start, start * 2).setTargetBufferBytes(memory)
+            .setPrioritizeTimeOverSizeThresholds(false).build()
         val network = ResolvingDataSource.Factory(OkHttpDataSource.Factory(SharedHttp).setUserAgent("PluuuPlayer/${BuildConfig.VERSION_NAME}")) { spec ->
             // Das Token bekommt nur der eigene Server, fremde Quellen nur ihre eigenen Angaben.
             val url = spec.uri.toString()
@@ -218,6 +237,14 @@ class PlaybackController(private val context: Context, private val app: AppModel
         return player
     }
 
+    /** Was der Fernseher oder Receiver annimmt, aber ohne DTS. */
+    @Suppress("DEPRECATION")
+    private fun withoutDts(context: Context): AudioCapabilities {
+        val known = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
+        val wanted = intArrayOf(C.ENCODING_PCM_16BIT, C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_AC4, C.ENCODING_DOLBY_TRUEHD)
+        return AudioCapabilities(wanted.filter { it == C.ENCODING_PCM_16BIT || known.supportsEncoding(it) }.toIntArray(), known.maxChannelCount)
+    }
+
     /** Weg, der gerade geprüft wird. */
     private var trying: StreamCandidate? = null
 
@@ -240,12 +267,37 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Nach einem Fehler noch einmal, an derselben Stelle. */
     fun retry() {
         retries = 0
-        open(plan?.source?.id, null, selection, if (isLive) 0.0 else position, plan?.takeIf { active?.method == StreamMethod.Local })
+        open(if (isLive) null else plan?.source?.id, null, selection, if (isLive) 0.0 else position, plan?.takeIf { active?.method == StreamMethod.Local })
+    }
+
+    /** Öffnet denselben Titel mit geänderten Einstellungen neu. Der Player entsteht dabei frisch, denn das Durchreichen steht bei ihm fest. */
+    fun reopen() {
+        if (isLive || active?.method == StreamMethod.Local) return
+        val (source, at) = plan?.source?.id to position
+        finishReporting()
+        session?.release()
+        session = null
+        player?.release()
+        player = null
+        ear = null
+        open(source, null, TranscodeSelection(), at)
     }
 
     /** Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle. */
     fun selectVersion(id: String?) {
         if (id != plan?.source?.id) open(id, null, TranscodeSelection(), position)
+    }
+
+    /** Wechselt zwischen Original und einer kleineren Fassung und bleibt an derselben Stelle. */
+    fun changeQuality(quality: StreamQuality) {
+        if (quality == app.settings.quality) return
+        app.settings = app.settings.copy(quality = quality)
+        if (active?.method != StreamMethod.Local) open(if (isLive) null else plan?.source?.id, null, TranscodeSelection(), if (isLive) 0.0 else position)
+    }
+
+    /** Wechselt Tonspur oder Untertitel, wenn der Server den Film umwandelt. */
+    fun select(selection: TranscodeSelection) {
+        if (selection != this.selection) open(plan?.source?.id, null, selection, position)
     }
 
     /** Öffnet den Film und probiert dabei alle Wege der Reihe nach, bis einer läuft. */
@@ -272,28 +324,110 @@ class PlaybackController(private val context: Context, private val app: AppModel
         }
         opening = app.scope.launch {
             try {
-                val plan = local ?: client.playbackPlan(item.id, app.codecs.profile, version, like, selection)
+                // Der Anschluss vom letzten Sender muss erst frei sein. Viele Anbieter erlauben nur einen zur selben Zeit.
+                if (item.kind == ItemKind.Channel) withTimeoutOrNull(4000) { released?.join() }
+                val options = StreamOptions(app.settings.quality, serverConvertsDts = app.settings.dts == DtsOutput.DolbyDigital)
+                val plan = local ?: request(client, item, version, like, selection, options)
                 val support = if (plan.source.isLive || local != null) emptyMap() else StreamProbe.support(plan.candidates)
                 this@PlaybackController.plan = plan
                 var ways = plan.ordered(support)
                 // Eine Auswahl für den Server gilt nur in dessen umgewandelter Fassung.
                 if (selection != TranscodeSelection()) ways.filter { it.method == StreamMethod.Transcode }.takeIf { it.isNotEmpty() }?.let { ways = it }
-                var lastError: String? = null
                 for (way in ways) {
-                    trying = way
-                    lastError = attempt(player, plan, way, item, position)
-                    if (lastError != null) continue
-                    active = way
-                    startReporting(plan, way.method, client)
-                    track(TrackingEvent.Start)
+                    if (!runs(player, plan, way, item, position, client)) continue
+                    if (plan.lacksTranscode) say(if (options.quality.fits(plan.source)) "Der Server kann DTS nicht umwandeln. Der Ton läuft als PCM." else "Der Server kann diesen Titel nicht verkleinern. Es läuft das Original.")
                     return@launch
                 }
-                failure = JellyfinException.notPlayable(lastError?.let { "Keine der Quellen läuft auf diesem Gerät" }).message
+                // Letzter Ausweg: Der Server soll den Titel in das Format umwandeln, das überall läuft.
+                if (local == null) {
+                    releaseChannel()
+                    withTimeoutOrNull(4000) { released?.join() }
+                    val other = request(client, item, if (item.kind == ItemKind.Channel) null else plan.source.id, null, selection, options.copy(forcesTranscode = true))
+                    val way = other.candidates.firstOrNull { it.method == StreamMethod.Transcode }
+                    if (way != null) {
+                        this@PlaybackController.plan = other
+                        if (runs(player, other, way, item, position, client)) return@launch
+                    }
+                }
+                failure = if (isLive) "Dieser Sender liefert gerade kein Bild. Probier einen anderen oder versuch es später noch einmal."
+                else JellyfinException.notPlayable("Keine der Quellen läuft auf diesem Gerät").message
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                failure = Formats.errorText(error)
+                failure = if (item.kind == ItemKind.Channel && error is JellyfinException && error.status >= 409)
+                    "Der Server konnte den Sender nicht öffnen. Vielleicht läuft über diesen Anschluss schon ein anderer Sender, oder der Anbieter antwortet nicht." else Formats.errorText(error)
+            }
+            releaseChannel()
+        }
+    }
+
+    /** Probiert einen Weg. true, wenn er läuft. */
+    private suspend fun runs(player: ExoPlayer, plan: PlaybackPlan, way: StreamCandidate, item: JellyfinItem, position: Double, client: JellyfinClient): Boolean {
+        trying = way
+        // Ein Sender, der nichts schickt, soll nicht ewig aufhalten. Beim Umwandeln braucht der Server für das erste Stück länger.
+        val limit = if (!plan.source.isLive) Long.MAX_VALUE else if (way.method == StreamMethod.Transcode) 40_000L else 15_000L
+        val error = if (limit == Long.MAX_VALUE) attempt(player, plan, way, item, position) else {
+            var answer: String? = "Keine Antwort"
+            withTimeoutOrNull(limit) { answer = attempt(player, plan, way, item, position) }
+            answer
+        }
+        if (error != null) {
+            loading?.cancel()
+            player.stop()
+            return false
+        }
+        active = way
+        startReporting(plan, way.method, client)
+        track(TrackingEvent.Start)
+        return true
+    }
+
+    /**
+     * Fragt den Server nach den Wegen zum Titel. Wer inzwischen weiterschaltet, bricht nur das Warten ab: Die Antwort kommt trotzdem noch an, und ein
+     * Sender, den der Server dafür geöffnet hat, wird gleich wieder frei.
+     */
+    private suspend fun request(
+        client: JellyfinClient, item: JellyfinItem, version: String?, like: JellyfinMediaSource?, selection: TranscodeSelection, options: StreamOptions,
+    ): PlaybackPlan {
+        var attempts = 0
+        while (true) {
+            val answer = app.scope.async { client.playbackPlan(item.id, app.codecs.profile, version, like, selection, options) }
+            try {
+                return answer.await().also { openChannel = it.source.liveStreamId }
+            } catch (error: CancellationException) {
+                released = app.scope.launch { app.pluuu.player.core.attempt { answer.await() }?.source?.liveStreamId?.let { id -> app.pluuu.player.core.attempt { client.closeLiveStream(id) } } }
+                throw error
+            } catch (error: JellyfinException) {
+                // Der Anschluss braucht manchmal einen Moment, bis er wieder frei ist.
+                if (item.kind != ItemKind.Channel || error.status < 409 || attempts++ > 0) throw error
+                delay(1500)
             }
         }
+    }
+
+    /** Gibt einen Sender frei, der geöffnet wurde, aber nie lief. Läuft er, erledigt das die Meldung zum Schluss. */
+    private fun releaseChannel() {
+        val (id, client) = (openChannel ?: return) to (client ?: return)
+        openChannel = null
+        released = app.scope.launch { app.pluuu.player.core.attempt { client.closeLiveStream(id) } }
+    }
+
+    /** Kurzer Hinweis über dem Bild, der von selbst verschwindet. */
+    private fun say(text: String) {
+        notice = text
+        app.scope.launch {
+            delay(5000)
+            if (notice == text) notice = null
+        }
+    }
+
+    /** Die letzten Sekunden Ton für die Liederkennung. Direkt nach dem Start oder dem Spulen wartet sie, bis genug beisammen ist. */
+    suspend fun sound(): SoundClip? {
+        repeat(24) {
+            val sink = ear ?: return null
+            if (sink.seconds >= 8 || isPaused && sink.seconds >= 4) return sink.clip()
+            delay(500)
+        }
+        return ear?.takeIf { it.seconds >= 3 }?.clip()
     }
 
     private suspend fun attempt(player: ExoPlayer, plan: PlaybackPlan, way: StreamCandidate, item: JellyfinItem, position: Double): String? {
@@ -338,6 +472,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         session = null
         player?.release()
         player = null
+        ear = null
         item = null
         plan = null
         active = null
@@ -426,7 +561,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         }
         retriedAt = System.currentTimeMillis()
         val at = if (isLive) 0.0 else position
-        val source = plan?.source?.id
+        val source = if (isLive) null else plan?.source?.id
         val local = plan?.takeIf { active?.method == StreamMethod.Local }
         opening?.cancel()
         opening = app.scope.launch {
@@ -460,11 +595,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
     fun seekTo(seconds: Double) {
         val player = player ?: return
         if (!player.isCurrentMediaItemSeekable && hasPicture) {
-            notice = "Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version."
-            app.scope.launch {
-                delay(4000)
-                notice = null
-            }
+            say("Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version.")
             return
         }
         val target = if (duration > 0 && !isLive) seconds.coerceIn(0.0, duration) else seconds.coerceAtLeast(0.0)
@@ -537,6 +668,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
     private fun startReporting(plan: PlaybackPlan, method: StreamMethod, client: JellyfinClient) {
         hasReportedStart = true
+        // Ab jetzt gibt der Server den Sender mit der letzten Meldung selbst frei.
+        openChannel = null
         reporting = app.scope.launch {
             // Ohne Verbindung läuft der Film trotzdem weiter.
             attempt { client.reportStart(plan, method, position) }
@@ -550,13 +683,13 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Meldet dem Server die letzte Position. */
     private fun finishReporting() {
         reporting?.cancel()
-        if (!hasReportedStart) return
+        if (!hasReportedStart) return releaseChannel()
         val (plan, client, active) = Triple(plan ?: return, client ?: return, active ?: return)
         hasReportedStart = false
         val at = if (isFinished) duration else position
         val isLocal = active.method == StreamMethod.Local
         item?.let { if (isLocal) app.downloads.remember(at, duration, it) }
-        app.scope.launch {
+        released = app.scope.launch {
             val isKnown = attempt { client.reportStop(plan, active.method, at) } != null
             if (isKnown && isLocal) app.downloads.markSynced(plan.itemId)
             if (!plan.source.isLive) app.libraryChanged()

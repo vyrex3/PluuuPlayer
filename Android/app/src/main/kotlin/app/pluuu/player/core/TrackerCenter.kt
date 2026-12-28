@@ -26,12 +26,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 /** Verwaltet die verbundenen Dienste und meldet ihnen, was gerade läuft. */
 class TrackerCenter(private val scope: CoroutineScope, private val server: () -> JellyfinClient?) {
     @Serializable
-    data class Account(val token: TrackerToken? = null, val isEnabled: Boolean = true)
+    data class Account(
+        val token: TrackerToken? = null, val isEnabled: Boolean = true,
+        /** Ob die App dort weitermacht, wo der Dienst aufgehört hat. */
+        val resumes: Boolean = false,
+    )
 
     private var accounts by mutableStateOf(Vault.load<Map<TrackerService, Account>>("tracker").orEmpty())
     private var current: Pair<String, Deferred<TrackedItem?>>? = null
@@ -69,7 +74,10 @@ class TrackerCenter(private val scope: CoroutineScope, private val server: () ->
     fun account(service: TrackerService) = accounts[service] ?: Account()
     fun isConnected(service: TrackerService) = account(service).token != null
     fun isAvailable(service: TrackerService) = clientId(service).isNotEmpty()
-    fun client(service: TrackerService) = TrackerClient(service, clientId(service), BuildConfig.VERSION_NAME, if (stage == null) SharedHttp else rerouted)
+    fun client(service: TrackerService) = TrackerClient(service, clientId(service), BuildConfig.VERSION_NAME, http)
+
+    /** Verbindung zu den Diensten, bei Prüfungen zum Beispielserver. */
+    val http get() = if (stage == null) SharedHttp else rerouted
 
     /** Öffentliche Kennung, unter der Pluuu Player beim Dienst registriert ist. Steht in app/build.gradle.kts. */
     private fun clientId(service: TrackerService) = when (service) {
@@ -82,9 +90,16 @@ class TrackerCenter(private val scope: CoroutineScope, private val server: () ->
 
     fun setEnabled(service: TrackerService, isEnabled: Boolean) = update(service, account(service).copy(isEnabled = isEnabled))
 
+    fun setResumes(service: TrackerService, resumes: Boolean) = update(service, account(service).copy(resumes = resumes))
+
+    /** Wartet, bis die letzte Meldung bei den Diensten ist, aber nicht ewig. */
+    suspend fun settle() {
+        withTimeoutOrNull(5000) { queue?.join() }
+    }
+
     fun connect(service: TrackerService, token: TrackerToken) {
         messages.remove(service)
-        update(service, Account(token))
+        update(service, Account(token, resumes = account(service).resumes))
         onSession(service)
     }
 

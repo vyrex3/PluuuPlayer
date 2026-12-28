@@ -1,8 +1,6 @@
 package app.pluuu.kit
 
 import java.io.IOException
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
@@ -15,14 +13,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class JellyfinException(message: String, val isUnauthorized: Boolean = false) : Exception(message) {
+/** @param status Fehlernummer des Servers, 0 ohne Antwort. */
+class JellyfinException(message: String, val isUnauthorized: Boolean = false, val status: Int = 0) : Exception(message) {
     companion object {
         val invalidAddress get() = JellyfinException("Das ist keine gültige Serveradresse.")
         val serverNotFound get() = JellyfinException("Unter dieser Adresse antwortet kein Jellyfin-Server.")
         val notJellyfin get() = JellyfinException("Der Server antwortet, ist aber kein Jellyfin-Server.")
         val unauthorized get() = JellyfinException("Anmeldung abgelehnt. Prüfe Benutzername und Passwort.", isUnauthorized = true)
         val unexpected get() = JellyfinException("Der Server hat unerwartet geantwortet.")
-        fun http(status: Int) = JellyfinException("Der Server meldet einen Fehler (HTTP $status).")
+        fun http(status: Int) = JellyfinException(
+            if (status == 403) "Dein Benutzer darf das auf diesem Server nicht. Der Verwalter kann es in Jellyfin freischalten." else "Der Server meldet einen Fehler (HTTP $status).", status = status,
+        )
         fun notPlayable(reason: String? = null) = JellyfinException("Dieser Titel lässt sich nicht abspielen." + (reason?.let { " ($it)" } ?: ""))
     }
 }
@@ -154,6 +155,12 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         listOf("parentId" to seriesId, "recursive" to "true", "sortBy" to "ParentIndexNumber", "sortBy" to "IndexNumber", "fields" to "Overview") + typed(listOf("Episode")),
     ).items
 
+    /** Eine bestimmte Folge einer Serie. Manche Plugins kennen keine Staffeln, dann hilft die ganze Liste. */
+    suspend fun episode(seriesId: String, season: Int, number: Int): JellyfinItem? {
+        fun List<JellyfinItem>.wanted() = firstOrNull { it.indexNumber == number && (it.parentIndexNumber ?: 1) == season }
+        return page("/Shows/$seriesId/Episodes", listOf("season" to "$season", "fields" to "Overview")).items.wanted() ?: allEpisodes(seriesId).wanted()
+    }
+
     suspend fun nextEpisode(item: JellyfinItem): JellyfinItem? {
         val seriesId = item.seriesId?.takeIf { item.kind == ItemKind.Episode } ?: return null
         return page("/Shows/$seriesId/Episodes", listOf("startItemId" to item.id, "limit" to "2", "isMissing" to "false")).items.firstOrNull { it.id != item.id }
@@ -165,25 +172,6 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
     }.associate { it.id to it.userData }
 
     suspend fun setPlayed(played: Boolean, itemId: String) = sendWithoutResult(if (played) "POST" else "DELETE", "/UserPlayedItems/$itemId", userQuery)
-
-    // Live-TV
-
-    /** Alle Sender mit der laufenden Sendung, nach Programmplatz sortiert. */
-    suspend fun channels(): List<JellyfinItem> =
-        page("/LiveTv/Channels", listOf("addCurrentProgram" to "true", "enableImageTypes" to "Primary", "limit" to "1000")).items
-            .sortedBy { it.channelNumber?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY }
-
-    @kotlinx.serialization.Serializable
-    private data class ProgramPage(val items: List<LiveProgram> = emptyList())
-
-    /** Was auf einem Sender läuft und danach kommt. */
-    suspend fun programs(channelId: String, from: Instant = Instant.now(), limit: Int = 30): List<LiveProgram> = send<ProgramPage>(
-        "GET", "/LiveTv/Programs",
-        userQuery + listOf(
-            "channelIds" to channelId, "minEndDate" to from.truncatedTo(ChronoUnit.SECONDS).toString(), "sortBy" to "StartDate", "enableTotalRecordCount" to "false",
-            "fields" to "Overview", "limit" to "$limit",
-        ),
-    ).items
 
     // Downloads
 

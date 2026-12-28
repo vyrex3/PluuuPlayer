@@ -46,14 +46,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.DeviceCode
+import app.pluuu.kit.StreamQuality
+import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerClient
 import app.pluuu.kit.TrackerException
 import app.pluuu.kit.TrackerFailure
 import app.pluuu.kit.TrackerService
 import app.pluuu.kit.TrackerToken
 import app.pluuu.player.BuildConfig
+import app.pluuu.player.core.BufferSize
 import app.pluuu.player.core.ButtonSize
 import app.pluuu.player.core.DownloadQuality
+import app.pluuu.player.core.DtsOutput
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.PlayerLook
 import app.pluuu.player.core.PlayerSettings
@@ -126,6 +130,7 @@ sealed interface SettingsPage {
     data object Player : SettingsPage { override val title = "Player gestalten" }
     data object Trackers : SettingsPage { override val title = "Tracker" }
     data class Tracker(val service: TrackerService) : SettingsPage { override val title get() = service.name }
+    data object Songs : SettingsPage { override val title = "Liederkennung" }
     data object Licenses : SettingsPage { override val title = "Lizenzen" }
 }
 
@@ -143,6 +148,7 @@ fun SettingsContent(page: SettingsPage) = when (page) {
     SettingsPage.Player -> PlayerDesignPage()
     SettingsPage.Trackers -> TrackersPage()
     is SettingsPage.Tracker -> TrackerPage(page.service)
+    SettingsPage.Songs -> SongPage()
     SettingsPage.Licenses -> LicensesPage()
 }
 
@@ -165,10 +171,20 @@ fun SettingsRoot() {
             PickerRow("Quelle wählen", SourceChoice.entries, settings.sourceChoice, { it.title }) { value -> change { it.copy(sourceChoice = value) } }
         }
         Section(
+            "Qualität und Puffer",
+            "Beim Original kommt der Film unverändert an. Sonst rechnet dein Server ihn vorher kleiner, das spart Daten und hilft bei langsamem Internet. " +
+                "Ein großer Puffer überbrückt Aussetzer im Netz, der Film startet dann etwas später.",
+        ) {
+            PickerRow("Qualität beim Schauen", StreamQuality.entries, settings.quality, { it.title }) { value -> change { it.copy(quality = value) } }
+            PickerRow("Puffer", BufferSize.entries, settings.buffer, { it.title }) { value -> change { it.copy(buffer = value) } }
+        }
+        Section(
             "Bild und Ton",
-            "Dolby und DTS gehen unverändert an Fernseher oder Receiver, wenn das Gerät sie annimmt. Hörst du nichts, schalte das Durchreichen aus. Dann rechnet die App den Ton selbst um.",
+            "Dolby und DTS gehen unverändert an Fernseher oder Receiver, wenn das Gerät sie annimmt. Hörst du nichts, schalte das Durchreichen aus. Dann rechnet die App den Ton selbst um. " +
+                "Versteht dein Fernseher nur kein DTS, wandle es um: PCM rechnet das Gerät selbst, Dolby Digital dein Server.",
         ) {
             ToggleRow("Ton durchreichen", settings.passesAudioThrough) { value -> change { it.copy(passesAudioThrough = value) } }
+            PickerRow("DTS umwandeln in", DtsOutput.entries, settings.dts, { it.title }) { value -> change { it.copy(dts = value) } }
             if (app.codecs.isTv) ToggleRow("Bildrate an den Film anpassen", settings.matchesFrameRate) { value -> change { it.copy(matchesFrameRate = value) } }
             PickerRow("Sprache", languages, settings.audioLanguage, { language(it, "Standard der Datei") }) { value -> change { it.copy(audioLanguage = value) } }
         }
@@ -180,6 +196,7 @@ fun SettingsRoot() {
             PickerRow("Qualität", DownloadQuality.entries, settings.downloadQuality, { it.title }) { value -> change { it.copy(downloadQuality = value) } }
             ToggleRow("Nur im WLAN laden", settings.downloadsOnlyOnWifi) { value -> change { it.copy(downloadsOnlyOnWifi = value) } }
         }
+        Section("Liederkennung") { LinkRow(Symbols.Music, "Welches Lied läuft?") { open(Route.Settings(SettingsPage.Songs)) } }
         Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden.") { LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) } }
         Section("Konto") {
             ValueRow("Server", app.serverName)
@@ -189,6 +206,29 @@ fun SettingsRoot() {
         Section(null, "Pluuu Player ${BuildConfig.VERSION_NAME} für Android") { LinkRow(Symbols.Info, "Open-Source-Lizenzen") { open(Route.Settings(SettingsPage.Licenses)) } }
     }
     if (asksSignOut) AskDialog("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem Gerät.", "Abmelden", { asksSignOut = false }, app::signOut)
+}
+
+/** Was die Liederkennung tut und der eigene Schlüssel dafür. */
+@Composable
+private fun SongPage() {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val key = rememberTextFieldState(app.songs.key)
+    LaunchedEffect(Unit) { snapshotFlow { key.text.toString() }.collect { app.songs.key = it } }
+    FormPage {
+        Section("So geht es") {
+            MessageRow(Symbols.Music, "Drück im Player auf die Note, während Musik läuft. Die App zeigt dann Titel, Künstler und Album.")
+            MessageRow(Symbols.Info, "Dafür gehen die letzten zehn Sekunden Ton an den Dienst AudD, sonst nichts. Ohne Knopfdruck verlässt kein Ton dein Gerät.")
+            MessageRow(Symbols.Warning, "Shazam selbst lässt andere Apps auf Android nur mit einem bezahlten Entwicklerkonto bei Apple zu. AudD erkennt Lieder auf dieselbe Weise.")
+        }
+        Section(
+            "Eigener Schlüssel",
+            "Ohne Schlüssel sind zehn Erkennungen am Tag frei. Mit einem Konto bei AudD gibt es 300 zum Testen innerhalb von 14 Tagen, danach kostet der Dienst Geld. Der Schlüssel bleibt verschlüsselt auf diesem Gerät.",
+        ) {
+            Box(Modifier.padding(12.dp, 8.dp)) { Field(key, "Schlüssel von AudD", Modifier.fillMaxWidth(), isSecret = true) }
+            if (!LocalIsTv.current) LinkRow(Symbols.OpenOutside, "Schlüssel bei AudD holen") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.audd.io/"))) } }
+        }
+    }
 }
 
 // Aussehen
@@ -476,11 +516,12 @@ private fun TrackerPage(service: TrackerService) {
         }
     }
     FormPage {
-        Section(null, if (service.tracksOnlyAnime) "Gesehene Folgen von Anime werden automatisch in deiner Liste eingetragen." else "Filme und Folgen werden beim Schauen automatisch eingetragen.") {
+        Section(null, if (service.tracksOnlyAnime) "Gesehene Folgen von Anime werden automatisch in deiner Liste eingetragen." else "Filme und Folgen werden beim Schauen automatisch eingetragen. Mit „Weiterschauen“ stehen angefangene Titel auch dann auf der Startseite, wenn du sie woanders geschaut hast, und starten an der Stelle, die sich der Dienst gemerkt hat.") {
             when {
                 app.trackers.isConnected(service) -> {
                     MessageRow(Symbols.CheckCircle, "Angemeldet")
                     ToggleRow("Automatisch eintragen", app.trackers.account(service).isEnabled) { app.trackers.setEnabled(service, it) }
+                    if (TrackerCatalog.keepsPosition(service)) ToggleRow("Weiterschauen, wo ${service.name} aufgehört hat", app.trackers.account(service).resumes) { app.trackers.setResumes(service, it) }
                     app.trackers.messages[service]?.let { TextRow(it) }
                     LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { app.trackers.disconnect(service) }
                 }
