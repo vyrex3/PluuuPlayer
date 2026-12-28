@@ -34,9 +34,16 @@ Testfassung mit einem Wegwerf-Schlüssel.
 
 - **Handy und Tablet** (ab Android 7): APK öffnen und „Unbekannte Apps installieren“ für den Browser oder Dateimanager erlauben.
 - **Fire TV** (Fire OS 6 oder neuer): unter *Mein Fire TV* die Entwickleroptionen und dort Apps aus unbekannten Quellen
-  erlauben, dann die APK zum Beispiel mit der App „Downloader“ laden.
+  erlauben, dann in der App „Downloader“ `github.com/vyrex3x/PluuuPlayer/releases/download/apk/pluuu.apk` eingeben.
 - **Geht nicht:** Sticks mit Vega OS, denn das ist kein Android. Das sind Fire TV Stick 4K Select (2025), Fire TV Stick HD
   (2026) und Fire TV Stick 4K der 3. Generation (2026). Ebenso Sticks mit Fire OS 5 (2. Generation, 2016).
+
+## Veröffentlichen
+
+Die Adresse bleibt immer gleich. Eine neue Version ersetzt nur die Datei am Release mit dem Tag `apk`, danach Titel, Stand und
+Prüfsumme im Text anpassen:
+
+`gh release upload apk pluuu.apk --clobber` und `gh release edit apk --title "Pluuu Player … für Android" --notes-file text.md`
 
 ## Formate
 
