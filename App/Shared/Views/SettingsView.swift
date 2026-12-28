@@ -38,7 +38,7 @@ struct SettingsView: View {
 
             Section {
                 Picker("Qualität beim Schauen", selection: $settings.values.quality) {
-                    ForEach(StreamQuality.allCases) { Text($0.description).tag($0) }
+                    ForEach(StreamQuality.allCases) { Text($0.title).tag($0) }
                 }
                 Picker("Puffer", selection: $settings.values.buffer) {
                     ForEach(BufferSize.allCases) { Text($0.title).tag($0) }
@@ -48,7 +48,7 @@ struct SettingsView: View {
             } footer: {
                 ListNote("""
                 Original spielt die Datei unverändert ab (Direct Play). Kleinere Fassungen rechnet dein Server während des Schauens aus, \
-                das spart Datenvolumen. Ein großer Puffer hilft gegen Aussetzer und braucht so lange freien Speicher, bei 4K bis zu 1,5 GB.
+                das spart Datenvolumen: 5 Mbit/s sind höchstens 2,25 GB pro Stunde. Ein großer Puffer hilft gegen Aussetzer und braucht so lange freien Speicher, bei 4K bis zu 1,5 GB.
                 """)
             }
             .themedRows()
