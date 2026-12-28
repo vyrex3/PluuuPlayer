@@ -37,14 +37,14 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 
 ## Branches
 - `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
-- `ios-0.8.0`: baut auf `ios-0.7.0` auf, dazu „Erkunden“ und Fehlerbehebungen. Ebenfalls **noch nie gebaut**, nur der Kern (`JellyfinKit`, `TrackerKit`) ist
-  auf Linux kompiliert und getestet. `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. **Noch nie gebaut:** Am 28.12.2026
+- `ios-0.8.0`: baut auf `ios-0.7.0` auf, dazu „Erkunden“ und Fehlerbehebungen. Am 28.12.2026 bei Codemagic gebaut, iPhone-IPA übergeben,
+  aber noch nirgends gelaufen, auch nicht im Simulator. `Scripts/logik.sh` kompiliert die App-Logik auf Linux, falls kein Mac frei ist. `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. **Noch nie gebaut:** Am 28.12.2026
   bekam GitHub den ganzen Tag keinen Mac („not acquired by Runner", Überlastung). Die Schreibweise ist auf Linux geprüft. `windows`: Windows-App. `android`: Android-App.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Zweiter Weg zum Bauen: Codemagic
-- `codemagic.yaml`, Workflow „iPhone-IPA", kostenlos 250 Minuten im Monat, ein Build braucht etwa 6. Startet von Hand oder mit einem
-  Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
+- `codemagic.yaml`, Workflows „iPhone-IPA" und „Apple-TV-IPA", kostenlos 250 Minuten im Monat, ein Build braucht etwa 8. Startet von Hand im Chrome
+  des Nutzers (vorher fragen) oder mit einem Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
 - Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3x/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
   Codemagic-Konto des Nutzers.
 - Am Abend des 27.12.2026 bekam das Repo bei GitHub keinen Mac („not acquired by Runner"), Linux-Tests liefen. GitHub bricht dann nach
