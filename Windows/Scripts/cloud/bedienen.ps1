@@ -1,5 +1,5 @@
 ﻿# Bedient eine laufende App über die Bedienungshilfen von Windows, ohne Maus:
-#   bedienen.ps1 'click:Filme' 'set:Passwort=test' 'pick:Liste=Eintrag' 'key:Space' 'wait:500' 'list' 'shot:C:\bild.png'
+#   bedienen.ps1 'click:Filme' 'set:Passwort=test' 'pick:Liste=Eintrag' 'key:Space' 'scroll:40' 'wait:500' 'list' 'shot:C:\bild.png'
 # Bedient nur die selbst gebaute Fassung aus Windows\App\bin, nie die installierte App.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Steps)
 $ErrorActionPreference = 'Stop'
@@ -87,6 +87,14 @@ foreach ($step in $Steps) {
         'key' {
             $h = Get-Front; $key = [int][System.Windows.Forms.Keys]$value
             [void][Win]::PostMessage($h, 0x100, [IntPtr]$key, [IntPtr]1); [void][Win]::PostMessage($h, 0x101, [IntPtr]$key, [IntPtr]0xC0000001L)
+        }
+        'scroll' {
+            # scroll:40 schiebt die Seite auf 40 Prozent ihrer Höhe.
+            $rule = New-Rule $Element::IsScrollPatternAvailableProperty $true
+            $page = $Element::FromHandle((Get-Front)).FindAll($Below, $rule) | ForEach-Object { Get-Pattern $_ ([System.Windows.Automation.ScrollPattern]) } |
+                Where-Object { $_.Current.VerticallyScrollable } | Sort-Object { $_.Current.VerticalViewSize } | Select-Object -First 1
+            if (-not $page) { throw 'Nichts zum Verschieben gefunden.' }
+            $page.SetScrollPercent(-1, [double]$value)
         }
         'wait' { Start-Sleep -Milliseconds ([int]$value) }
         'list' {

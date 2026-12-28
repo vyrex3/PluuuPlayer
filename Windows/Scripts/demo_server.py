@@ -14,6 +14,7 @@ parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
 parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
 parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
+parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
 options = parser.parse_args()
 TICKS = 10_000_000
 
@@ -71,11 +72,14 @@ LIBRARIES = [
     title("l3", "Beliebte Filme", 2025, "CollectionFolder", images=False), title("l4", "Neue Serien", 2025, "CollectionFolder", images=False),
     title("l5", "Familienabend", 2025, "CollectionFolder", images=False),
 ]
+LIBRARIES += [title(f"r{n}", f"Katalog {n + 1}", 2025, "CollectionFolder", images=False) for n in range(options.reihen)]
 VERSIONS = [
     ("a", 24.8, "4K Fassung\nNordlicht.2025.2160p.German.DL.DV.HDR10+.HEVC\n🗣️ 🇩🇪 🇬🇧"), ("b", 11.3, "4K kompakt\nNordlicht.2025.2160p.German.HDR10.HEVC.Atmos\n🗣️ 🇩🇪"),
     ("c", 6.4, "Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"), ("d", 2.1, "Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"),
 ]
 REPORTS = []
+# Welche Bilder die App geholt hat. So zeigt sich, ob sie mehr lädt, als zu sehen ist.
+PICTURES = set()
 
 
 def program(id, name, start, minutes):
@@ -211,7 +215,13 @@ class Server(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path, query = unquote(url.path).strip("/"), parse_qs(url.query)
         parts, types = path.split("/"), query.get("includeItemTypes", [])
+        if path == "bilder":
+            return self.reply(len(PICTURES))
         if "Images" in parts:
+            PICTURES.add((parts[1], parts[-1]))
+            # Plakate der Kataloge sind so groß wie echte. Acht verschiedene reichen, sonst käme der Server nicht hinterher.
+            if parts[1].startswith("k"):
+                return self.reply(picture(f"k{int(parts[1].split('-')[1]) % 8}", 332, 472), kind="image/png")
             isPoster = parts[-1] == "Primary" and not parts[1].startswith("x")
             return self.reply(picture(parts[1], *((240, 360) if isPoster else (640, 360))), kind="image/png")
         if path == "System/Info/Public":
@@ -238,6 +248,9 @@ class Server(BaseHTTPRequestHandler):
             return self.page([EPISODES[4]] + [title(f"n{n}", name, 2025, "Episode", SeriesName=series, ParentIndexNumber=1, IndexNumber=n + 2)
                                               for n, (name, series) in enumerate([("Andocken", "Orbit Neun"), ("Weiße Flecken", "Die Kartografin")])])
         if path == "Items/Latest":
+            if query["parentId"][0].startswith("r"):
+                number = int(query["parentId"][0][1:])
+                return self.reply([title(f"k{number}-{n}", f"Titel {number + 1}.{n + 1}", 1990 + n) for n in range(20)])
             return self.reply(SERIES if query["parentId"][0] == "l2" else MOVIES if query["parentId"][0] == "l1" else [])
         if path == "Users/Me":
             return self.reply({"Policy": {"EnableContentDownloading": True}})
