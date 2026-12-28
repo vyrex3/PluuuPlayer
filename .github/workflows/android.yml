@@ -27,8 +27,14 @@ jobs:
         with:
           path: ~/.gradle/caches
           key: gradle-tests-${{ hashFiles('Android/gradle/libs.versions.toml') }}
-      - run: gradle :kit:test --console=plain
+      - run: gradle :kit:test --console=plain ${{ contains(github.event.head_commit.message, '[live]') && '-i' || '' }}
         working-directory: Android
+        env:
+          # Mit „[live]“ im Titel fragt der Test auch die echten öffentlichen Listen der Tracker ab.
+          PLUUU_LIVE: ${{ contains(github.event.head_commit.message, '[live]') && '1' || '' }}
+          TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
+          WETRAKR_CLIENT_ID: ${{ vars.WETRAKR_CLIENT_ID }}
 
   # Dauert einige Minuten, deshalb nur, wenn sich das Skript geändert hat.
   decoder:
