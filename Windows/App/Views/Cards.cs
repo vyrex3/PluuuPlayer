@@ -421,11 +421,16 @@ public sealed class CardStrip : Panel
 }
 
 /// <summary>Raster aus Plakaten. Baut nur die Kacheln, die zu sehen sind, damit auch Tausende Titel flüssig scrollen.</summary>
-public sealed class PosterGrid : Panel
+public sealed class PosterGrid(JellyfinClient client) : TileGrid<JellyfinItem>((item, order) => new ItemCard(client, item) { Order = order },
+    item => (item.Id, item.UserData?.PlayedPercentage, item.UserData?.Played));
+
+/// <summary>Raster aus gleich großen Kacheln im Format von Plakaten.</summary>
+public abstract class TileGrid<T> : Panel
 {
-    private readonly JellyfinClient _client;
+    private readonly Func<T, int, Control> _make;
+    private readonly Func<T, object> _key;
     private readonly Dictionary<int, Control> _shown = [];
-    private IReadOnlyList<JellyfinItem> _items = [];
+    private IReadOnlyList<T> _items = [];
     private Rect _viewport;
     private int _columns = 1;
     private double _width;
@@ -433,9 +438,11 @@ public sealed class PosterGrid : Panel
     /// <summary>Kurz vor dem Ende der Liste.</summary>
     public event Action? NearEnd;
 
-    public PosterGrid(JellyfinClient client)
+    /// <param name="make">Baut eine Kachel. Der zweite Wert sagt, als wievielte sie auftritt.</param>
+    /// <param name="key">Woran sich ein unveränderter Titel erkennen lässt.</param>
+    protected TileGrid(Func<T, int, Control> make, Func<T, object> key)
     {
-        _client = client;
+        (_make, _key) = (make, key);
         EffectiveViewportChanged += (_, e) =>
         {
             _viewport = e.EffectiveViewport;
@@ -443,10 +450,10 @@ public sealed class PosterGrid : Panel
         };
     }
 
-    public void SetItems(IReadOnlyList<JellyfinItem> items)
+    public void SetItems(IReadOnlyList<T> items)
     {
         // Kommen nur Titel dazu, bleiben die sichtbaren Kacheln stehen.
-        var isLonger = items.Count >= _items.Count && _items.Select(Key).SequenceEqual(items.Take(_items.Count).Select(Key));
+        var isLonger = items.Count >= _items.Count && _items.Select(_key).SequenceEqual(items.Take(_items.Count).Select(_key));
         _items = items;
         if (!isLonger)
         {
@@ -455,7 +462,6 @@ public sealed class PosterGrid : Panel
         }
         InvalidateMeasure();
         Realize();
-        static (string, double?, bool?) Key(JellyfinItem item) => (item.Id, item.UserData?.PlayedPercentage, item.UserData?.Played);
     }
 
     private double RowHeight => _width * 1.5 + ItemCard.CaptionHeight + Metrics.Spacing;
@@ -493,7 +499,7 @@ public sealed class PosterGrid : Panel
         for (var index = first; index <= last; index++)
         {
             if (_shown.ContainsKey(index)) continue;
-            Children.Add(_shown[index] = new ItemCard(_client, _items[index]) { Order = index % _columns + (index - first) / _columns * 2 });
+            Children.Add(_shown[index] = _make(_items[index], index % _columns + (index - first) / _columns * 2));
             isChanged = true;
         }
         if (isChanged) InvalidateMeasure();

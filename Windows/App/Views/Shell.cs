@@ -10,7 +10,7 @@ using PluuuPlayer.JellyfinKit;
 
 namespace PluuuPlayer.Views;
 
-public enum Area { Home, Movies, Series, Anime, Live, Folders, Downloads, Search, Settings }
+public enum Area { Home, Movies, Series, Anime, Live, Folders, Discover, Downloads, Search, Settings }
 
 /// <summary>Eine Seite in der Mediathek.</summary>
 public abstract class Page(JellyfinClient client) : View
@@ -97,6 +97,7 @@ public sealed class Shell : Grid
         Area.Anime => new CategoryPage(_client, Category.Anime),
         Area.Live => new LiveTvPage(_client),
         Area.Folders => new FoldersPage(_client),
+        Area.Discover => new DiscoverPage(_client),
         Area.Downloads => new DownloadsPage(_client),
         Area.Search => new SearchPage(_client),
         Area.Settings => new SettingsPage(_client),
@@ -196,7 +197,7 @@ internal sealed class PageHeader : View
 internal sealed class Sidebar : View
 {
     public static readonly Area[] Order =
-        [Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Downloads, Area.Search, Area.Settings];
+        [Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Downloads, Area.Search, Area.Settings];
 
     private readonly Shell _shell;
 
@@ -215,11 +216,22 @@ internal sealed class Sidebar : View
         Refresh();
     }
 
-    private const double ItemHeight = 44, ItemSpacing = 4;
+    private const double ItemSpacing = 4;
+
+    /// <summary>In flachen Fenstern rücken die Einträge zusammen, damit sie nicht in die Einstellungen ganz unten laufen.</summary>
+    private double ItemHeight => Bounds.Height <= 0 ? 44
+        : Math.Floor(Math.Clamp((Bounds.Height - (MainWindow.TitleBar - 8) - 16 - _figure - 10) / Order.Length - ItemSpacing, 26, 44));
+    private double _builtHeight = 44;
 
     /// <summary>Abstand der farbigen Markierung vom oberen Rand. Die Einstellungen stehen ganz unten.</summary>
     private double Top(Area area) => area == Area.Settings
         ? Bounds.Height - (MainWindow.TitleBar - 8) - 16 - ItemHeight : _figure + 10 + Array.IndexOf(Order, area) * (ItemHeight + ItemSpacing);
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (_builtHeight != ItemHeight) Refresh();
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -254,6 +266,7 @@ internal sealed class Sidebar : View
             Area.Anime => (Category.Anime.Symbol(), "Anime"),
             Area.Live => (Category.Live.Symbol(), "Live-TV"),
             Area.Folders => (symbols.Libraries, "Ordner"),
+            Area.Discover => (Symbols.Compass, "Erkunden"),
             Area.Downloads => (Symbols.Download, "Downloads"),
             Area.Search => (symbols.Search, "Suche"),
             _ => (symbols.Settings, "Einstellungen"),
@@ -264,6 +277,7 @@ internal sealed class Sidebar : View
     {
         var active = AppModel.Shared.Downloads.ActiveCount;
         _shown = (_shell.Area, active, IsCompact);
+        _builtHeight = ItemHeight;
         var items = Order.Select(area =>
         {
             var (symbol, title) = Describe(area);
@@ -277,11 +291,11 @@ internal sealed class Sidebar : View
                 Child = new TextBlock { Text = $"{active}", FontSize = 11, FontWeight = FontWeight.Black, Foreground = Colors.Highlight.Text.Brush() }.Center(),
             } : null;
             Control content = IsCompact
-                ? Ui.Layers(icon.Center(), badge?.Align(HorizontalAlignment.Right, VerticalAlignment.Top)).Sized(48, 44)
+                ? Ui.Layers(icon.Center(), badge?.Align(HorizontalAlignment.Right, VerticalAlignment.Top)).Sized(48, ItemHeight)
                 : Ui.Columns("Auto,*,Auto", 14, icon, new TextBlock
                 {
                     Text = title, FontSize = Theme.Spec.Font == FontDesign.Monospaced ? 13 : 15, FontWeight = isSelected ? FontWeight.Black : FontWeight.Bold, Foreground = color, VerticalAlignment = VerticalAlignment.Center,
-                }, badge).Margin(16, 0, 14, 0).Sized(height: 44);
+                }, badge).Margin(16, 0, 14, 0).Sized(height: ItemHeight);
             var button = new SquishButton(content, () => _shell.Open(area), 1.06).Named(title, showsTip: IsCompact);
             return (Control)button;
         }).ToList();

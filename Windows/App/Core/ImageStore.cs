@@ -30,10 +30,10 @@ public static class ImageStore
     private const long MemoryLimit = 96L * 1024 * 1024;
 
     private static readonly string Folder = Folders.Create(Path.Combine(Folders.Cache, "Bilder"));
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    private static readonly HttpClient Http = new(TrackerCenter.Reroute(new SocketsHttpHandler
     {
         MaxConnectionsPerServer = 8, AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-    })
+    }))
     { Timeout = TimeSpan.FromSeconds(30) };
 
     private static readonly Dictionary<string, Picture> Known = [];

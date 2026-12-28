@@ -60,10 +60,17 @@ jobs:
           path: ${{ runner.temp }}/ergebnis
           retention-days: 7
 
-  memory:
-    name: Speicher messen
+  # Zwei weitere Rechner, damit alles gleichzeitig läuft.
+  more:
+    name: ${{ matrix.name }}
     runs-on: windows-2025
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Speicher messen, test: speicher-test.ps1, result: windows-speicher }
+          - { name: Erkunden, test: erkunden-test.ps1, result: windows-erkunden }
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
@@ -75,10 +82,10 @@ jobs:
       - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
       - run: Windows\Scripts\get-libmpv.ps1
       - run: dotnet build Windows\App -c Release; exit $LASTEXITCODE
-      - run: Windows\Scripts\cloud\speicher-test.ps1 -Output $env:RUNNER_TEMP\ergebnis; exit $LASTEXITCODE
+      - run: Windows\Scripts\cloud\${{ matrix.test }} -Output $env:RUNNER_TEMP\ergebnis; exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: windows-speicher
+          name: ${{ matrix.result }}
           path: ${{ runner.temp }}/ergebnis
           retention-days: 7

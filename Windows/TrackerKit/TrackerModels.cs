@@ -33,7 +33,7 @@ public sealed record TrackerToken(string AccessToken, string? RefreshToken = nul
 
 public sealed record DeviceCode(string Code, string UserCode, Uri VerificationUrl, int ExpiresIn, int Interval);
 
-public enum TrackerFailure { NotRegistered, Denied, Expired, SignedOut, UnknownTitle, Http, InvalidResponse }
+public enum TrackerFailure { NotRegistered, Denied, Expired, SignedOut, UnknownTitle, ListFull, AlreadyListed, Busy, Http, InvalidResponse }
 
 public sealed class TrackerException(TrackerFailure failure, int status = 0) : Exception(failure switch
 {
@@ -42,6 +42,9 @@ public sealed class TrackerException(TrackerFailure failure, int status = 0) : E
     TrackerFailure.Expired => "Der Code ist abgelaufen. Starte die Verbindung neu.",
     TrackerFailure.SignedOut => "Die Anmeldung ist abgelaufen. Verbinde den Dienst neu.",
     TrackerFailure.UnknownTitle => "Der Dienst kennt diesen Titel nicht.",
+    TrackerFailure.ListFull => "Deine Liste ist beim Dienst voll. Mehr Platz gibt es dort nur mit einem bezahlten Konto.",
+    TrackerFailure.AlreadyListed => "Der Titel steht dort schon auf einer anderen Liste, zum Beispiel „Schaue ich“ oder „Fertig“.",
+    TrackerFailure.Busy => "Der Dienst braucht eine kurze Pause. Versuch es in einer Minute noch einmal.",
     TrackerFailure.Http => $"Der Dienst meldet einen Fehler (HTTP {status}).",
     _ => "Der Dienst hat unerwartet geantwortet.",
 })

@@ -10,6 +10,7 @@ namespace PluuuPlayer.Core;
 public static class Folders
 {
     private static readonly string? Test = Environment.GetEnvironmentVariable("PLUUU_DATEN");
+    public static bool IsTest => Test is not null;
 
     /// <summary>Einstellungen und Anmeldung.</summary>
     public static string Settings { get; } = Create(Test ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pluuu Player"));
@@ -124,6 +125,18 @@ public static class Formats
         >= 1_000_000 => $"{bytes / 1e6:0.#} MB",
         _ => $"{bytes / 1000} KB",
     };
+
+    /// <summary>„Heute, 20:00", „Morgen, 20:00", „Mi., 20:00" oder „14. Jan.".</summary>
+    public static string Upcoming(DateTimeOffset time, DateTimeOffset? now = null)
+    {
+        var (local, today) = (time.ToLocalTime(), (now ?? DateTimeOffset.Now).ToLocalTime().Date);
+        return (local.Date - today).Days switch
+        {
+            0 => $"Heute, {local:HH:mm}", 1 => $"Morgen, {local:HH:mm}", > 1 and < 7 => $"{local:ddd}, {local:HH:mm}", _ => $"{local:d. MMM}",
+        };
+    }
+
+    public static string TrackerError(Exception? error) => error is PluuuPlayer.Trackers.TrackerException ? error.Message : "Keine Verbindung zum Dienst.";
 
     public static string Clock(DateTimeOffset? time) => time?.ToLocalTime().ToString("HH:mm") ?? "–";
 

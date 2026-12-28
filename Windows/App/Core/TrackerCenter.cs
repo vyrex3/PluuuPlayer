@@ -21,7 +21,22 @@ public sealed class TrackerCenter
     public Account For(TrackerService service) => _accounts.GetValueOrDefault(service) ?? new Account();
     public bool IsConnected(TrackerService service) => For(service).Token is not null;
     public static bool IsAvailable(TrackerService service) => AppInfo.ClientId(service.ToString()) is not null;
-    public TrackerClient Client(TrackerService service) => new(service, AppInfo.ClientId(service.ToString()) ?? "", AppInfo.Version);
+    public TrackerClient Client(TrackerService service) => new(service, AppInfo.ClientId(service.ToString()) ?? "", AppInfo.Version, Rerouted);
+
+    /// <summary>Nur bei Prüfungen mit eigenem Datenordner: Statt der echten Dienste antwortet der Beispielserver unter dieser Adresse.</summary>
+    private static readonly string? Stage = Folders.IsTest ? Environment.GetEnvironmentVariable("PLUUU_TRACKER") : null;
+    private static readonly HttpClient? Rerouted = Stage is null ? null : new HttpClient(Reroute(new SocketsHttpHandler())) { Timeout = TimeSpan.FromSeconds(20) };
+
+    public static HttpMessageHandler Reroute(HttpMessageHandler inner) => Stage is null ? inner : new Detour(Stage, inner);
+
+    private sealed class Detour(string stage, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            if (request.RequestUri is { Scheme: "https" } address) request.RequestUri = new Uri($"{stage}/{address.Host}{address.PathAndQuery}");
+            return base.SendAsync(request, cancel);
+        }
+    }
 
     public void SetEnabled(TrackerService service, bool isEnabled) => Update(service, For(service) with { IsEnabled = isEnabled });
 
@@ -34,6 +49,41 @@ public sealed class TrackerCenter
     public void Disconnect(TrackerService service)
     {
         Messages.Remove(service);
+        Update(service, For(service) with { Token = null });
+    }
+
+    /// <summary>Laufende Erneuerungen. Trakt nimmt ein Erneuerungstoken nur einmal an, zwei zugleich würden den Benutzer abmelden.</summary>
+    private readonly Dictionary<TrackerService, Task<TrackerToken>> _renewals = [];
+
+    /// <summary>Gültiges Token, falls nötig erneuert. null ohne Anmeldung.</summary>
+    public async Task<TrackerToken?> Token(TrackerService service)
+    {
+        if (For(service).Token is not { } token || !token.NeedsRefresh() || token.RefreshToken is null) return For(service).Token;
+        if (!_renewals.TryGetValue(service, out var renewal)) _renewals[service] = renewal = Renew();
+        try { return await renewal; }
+        catch (TrackerException error) when (error.Failure == TrackerFailure.SignedOut)
+        {
+            Expire(service);
+            throw;
+        }
+
+        async Task<TrackerToken> Renew()
+        {
+            try
+            {
+                var fresh = await Client(service).Refresh(token);
+                Update(service, For(service) with { Token = fresh });
+                return fresh;
+            }
+            finally { _renewals.Remove(service); }
+        }
+    }
+
+    /// <summary>Der Dienst nimmt das Token nicht mehr an.</summary>
+    public void Expire(TrackerService service)
+    {
+        if (!IsConnected(service)) return;
+        Messages[service] = new TrackerException(TrackerFailure.SignedOut).Message;
         Update(service, For(service) with { Token = null });
     }
 
@@ -61,15 +111,10 @@ public sealed class TrackerCenter
 
     private async Task Send(TrackingEvent action, TrackedItem item, double progress, TrackerService service)
     {
-        if (For(service).Token is not { } token) return;
         var client = Client(service);
         try
         {
-            if (token.NeedsRefresh() && token.RefreshToken is not null)
-            {
-                token = await client.Refresh(token);
-                Update(service, For(service) with { Token = token });
-            }
+            if (await Token(service) is not { } token) return;
             var name = item.Episode is { } episode ? $"{item.Title} S{episode.Season} E{episode.Number}" : item.Title;
             if (service.TracksOnlyAnime())
             {

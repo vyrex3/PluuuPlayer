@@ -32,6 +32,7 @@ public sealed class AppModel
     public TitleIndex Titles { get; } = new();
     public SearchHistory Searches { get; } = new();
     public TrackerCenter Trackers { get; } = new();
+    public DiscoverCenter Discover { get; }
     public PlaybackController Playback { get; } = new();
     public PresenceCenter Presence { get; }
     public DownloadCenter Downloads { get; }
@@ -47,6 +48,7 @@ public sealed class AppModel
         Info = new ClientInfo("Pluuu Player", Environment.MachineName, device.Id, AppInfo.Version);
         if (Vault.Load<SavedSession>("anmeldung") is { } saved)
             (Client, ServerName) = (new JellyfinClient(saved.BaseUrl, Info, saved.Credentials), saved.ServerName);
+        Discover = new DiscoverCenter(Trackers, Titles);
         Downloads = new DownloadCenter(() => Client, () => Settings);
         Playback.Offline = Downloads;
         Playback.ProgressSaved += NotifyLibraryChanged;

@@ -1,0 +1,83 @@
+﻿# Prüft „Erkunden" in der echten App: Anmeldung, Merkliste, Filter, Suche, Bewertung. Die Tracker spielt der Beispielserver nach.
+# Am Ende entstehen Bilder mit den echten öffentlichen Listen. Läuft bei GitHub (windows.yml).
+param([Parameter(Mandatory)][string]$Output)
+$ErrorActionPreference = 'Stop'
+$windows = Resolve-Path "$PSScriptRoot\..\.."
+$data = Join-Path $env:TEMP "pluuu-erkunden-$PID"
+New-Item -ItemType Directory -Force $Output, $data | Out-Null
+$failures = @()
+
+function Use-App { & "$PSScriptRoot\bedienen.ps1" @args }
+function Test-That([string]$what, [bool]$isTrue) { if ($isTrue) { "OK      $what" } else { "FEHLER  $what"; $script:failures += $what } }
+function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] }) }
+function Get-Lists { Invoke-RestMethod http://127.0.0.1:8097/merkliste }
+function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
+function Start-App {
+    $script:player = Start-Process "$windows\App\bin\Release\net10.0-windows\win-x64\PluuuPlayer.exe" -PassThru
+    for ($i = 0; $i -lt 60 -and -not (Get-Process -Id $player.Id).MainWindowTitle; $i++) { Start-Sleep -Milliseconds 500 }
+    Start-Sleep -Milliseconds 1500
+}
+
+$server = Start-Process python -ArgumentList '-I', "`"$windows\Scripts\demo_server.py`"" -WindowStyle Hidden -PassThru
+$env:PLUUU_DATEN = $data
+$env:PLUUU_TRACKER = 'http://127.0.0.1:8097/tracker'
+try {
+    Start-App
+    Use-App 'set:Adresse, z. B. 192.168.1.5:8096=127.0.0.1:8097' 'click:Verbinden' 'wait:1500' 'set:Benutzername=demo' 'set:Passwort=test' 'click:Anmelden' 'wait:2500' 'click:Erkunden' 'wait:3000' "shot:$Output\e1 Ohne Anmeldung.png"
+    Test-Shown 'Öffentliche Listen erscheinen ohne Anmeldung' 'Angesagte Filme', 'Angesagte Serien', 'Bei Trakt anmelden', 'Nordlicht, 2025, auf deinem Server'
+    Test-That 'Ohne Anmeldung gibt es keine Merkliste' ((Get-Names) -notcontains 'Merkliste')
+
+    Use-App 'click:Bei Trakt anmelden' 'wait:900' 'click:Bei Trakt anmelden' 'wait:4500' 'click:Zurück' 'wait:2500' "shot:$Output\e2 Trakt.png"
+    Test-Shown 'Nach der Anmeldung kommen Merkliste und Vorschläge' 'Merkliste', 'Demnächst', 'Empfohlene Filme', 'Der gläserne Berg, 2026'
+    Use-App 'click:Papierdrachen, 2022' 'wait:2500' "shot:$Output\e3 Titel.png"
+    Test-Shown 'Die Seite eines Titels ist vollständig' 'Auf die Merkliste', 'Bewerten', 'Trailer', 'Bei Trakt ansehen', 'Nicht auf deinem Server', 'Das könnte dir auch gefallen'
+    Use-App 'click:Auf die Merkliste' 'wait:1500'
+    Test-That 'Der Titel steht auf der Merkliste' ((Get-Lists).Listen.trakt -contains "('movie', 6)")
+    Use-App 'click:Von der Merkliste nehmen' 'wait:1500' 'click:Bewerten' 'wait:700' 'click:Mit 8 bewerten' 'wait:1500'
+    $lists = Get-Lists
+    Test-That 'Der Titel ist wieder herunter' ($lists.Listen.trakt -notcontains "('movie', 6)")
+    Test-That 'Die Bewertung ist angekommen' ($lists.Bewertungen[-1].trakt.movies[0].rating -eq 8)
+    Use-App 'click:Zurück' 'wait:900' 'click:Nordlicht, 2025, auf deinem Server' 'wait:2500'
+    Test-Shown 'Die App findet den Titel auf dem Server' 'Auf deinem Server öffnen'
+    Use-App 'click:Auf deinem Server öffnen' 'wait:1800'
+    Test-Shown 'Der Titel öffnet sich vom Server' 'Weiter ab 42:00'
+
+}
+catch {
+    $failures += "$_"; "FEHLER  $_"
+    try { Use-App "shot:$Output\Fehler Erkunden.png" list } catch { "$_" }
+}
+try {
+    Use-App 'click:Erkunden' 'wait:900' 'click:Auf meinem Server' 'wait:1200' "shot:$Output\e4 Nur mein Server.png"
+    Test-That 'Der Filter zeigt nur Titel vom Server' (-not ((Get-Names) -match '^(Mitternachtsmarkt|Papierdrachen), '))
+    Use-App 'click:Auf meinem Server' 'wait:900' 'set:Trakt durchsuchen=berg' 'key:Return' 'wait:400'
+    foreach ($service in 'Simkl', 'WeTrakr', 'AniList') {
+        Use-App "click:$service" 'wait:2500' "shot:$Output\e5 $service.png"
+        Test-Shown "$service zeigt seine Listen" $(switch ($service) { 'Simkl' { 'Simkl Trending: Filme' } 'WeTrakr' { 'Beliebte Filme' } 'AniList' { 'Gerade angesagt' } })
+    }
+    Use-App 'click:Trakt' 'wait:900' 'click:Alle anzeigen: Angesagte Filme' 'wait:2000' "shot:$Output\e6 Alle.png" 'click:Zurück' 'wait:700' 'click:Überrasch mich!' 'wait:2200' "shot:$Output\e7 Überraschung.png"
+    Test-Shown '„Überrasch mich!“ öffnet einen Titel' 'Bei Trakt ansehen'
+}
+catch {
+    $failures += "$_"; "FEHLER  $_"
+    try { Use-App "shot:$Output\Fehler Erkunden 2.png" list } catch { "$_" }
+}
+finally { Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue }
+
+# Nur Bilder: dieselbe Seite mit den echten Listen. Fällt ein Dienst gerade aus, ist das kein Fehler der App.
+try {
+    Remove-Item Env:\PLUUU_TRACKER
+    Remove-Item "$data\Speicher" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "$data\tracker.geheim" -ErrorAction SilentlyContinue
+    Start-Sleep 1
+    Start-App
+    Use-App 'click:Erkunden' 'wait:7000' "shot:$Output\echt Trakt.png" 'scroll:22' 'wait:2500' "shot:$Output\echt Trakt weiter.png"
+    foreach ($service in 'Simkl', 'WeTrakr', 'AniList') { Use-App "click:$service" 'wait:7000' "shot:$Output\echt $service.png" }
+}
+catch { "HINWEIS $_" }
+finally {
+    $player, $server | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path "$data\fehler.log") { Copy-Item "$data\fehler.log" "$Output\fehler-erkunden.log"; $failures += 'Die App hat einen Fehler gemeldet'; Get-Content "$data\fehler.log" -Encoding UTF8 }
+}
+if ($failures) { "`n$($failures.Count) Fehler"; exit 1 }
+"`nAlles in Ordnung"

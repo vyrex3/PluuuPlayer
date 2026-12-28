@@ -194,7 +194,13 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
     public async Task<List<JellyfinItem>> TitleIndex(int limit = 4000) => (await Page("/Items",
     [
         ("recursive", "true"), .. Types(["Movie", "Series"]), ("enableUserData", "false"), ("enableTotalRecordCount", "false"),
-        ("enableImageTypes", "Primary"), ("imageTypeLimit", "1"), ("limit", $"{limit}"),
+        ("enableImageTypes", "Primary"), ("imageTypeLimit", "1"), ("fields", "ProviderIds"), ("limit", $"{limit}"),
+    ])).Items;
+
+    /// <summary>Treffer samt ihren Kennungen, um einen Titel aus einem anderen Katalog sicher wiederzuerkennen.</summary>
+    public async Task<List<JellyfinItem>> Lookup(string title, bool isMovie, int limit = 24) => (await Page("/Items",
+    [
+        .. Lean, ("recursive", "true"), ("searchTerm", title), .. Types([isMovie ? "Movie" : "Series"]), ("enableTotalRecordCount", "false"), ("fields", "ProviderIds"), ("limit", $"{limit}"),
     ])).Items;
 
     public async Task<List<JellyfinPerson>> People(string term, int limit = 8) =>

@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace PluuuPlayer.Trackers;
 
 /// <summary>Spricht mit Trakt, Simkl, WeTrakr, AniList und MyAnimeList. Hält selbst keine Anmeldung.</summary>
-public sealed class TrackerClient(TrackerService service, string clientId, string appVersion, HttpClient? http = null)
+public sealed partial class TrackerClient(TrackerService service, string clientId, string appVersion, HttpClient? http = null)
 {
     private static readonly HttpClient Shared = new() { Timeout = TimeSpan.FromSeconds(20) };
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
@@ -328,7 +328,11 @@ public sealed class TrackerClient(TrackerService service, string clientId, strin
     private HttpRequestMessage Request(string address, HttpContent content)
     {
         content.Headers.ContentType!.CharSet = null;
-        var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = content };
+        return Prepare(new HttpRequestMessage(HttpMethod.Post, address) { Content = content });
+    }
+
+    private HttpRequestMessage Prepare(HttpRequestMessage request)
+    {
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("User-Agent", $"pluuu-player/{appVersion}");
         if (service == TrackerService.Trakt)
@@ -340,6 +344,8 @@ public sealed class TrackerClient(TrackerService service, string clientId, strin
         {
             request.Headers.Add("wetrakr-api-version", "1");
             request.Headers.Add("wetrakr-api-key", _clientId);
+            request.Headers.Add("wetrakr-api-language", "de-DE");
+            request.Headers.Add("wetrakr-api-country", "DE");
         }
         return request;
     }
