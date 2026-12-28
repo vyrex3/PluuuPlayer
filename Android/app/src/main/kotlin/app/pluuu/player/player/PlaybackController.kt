@@ -394,7 +394,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             try {
                 return answer.await().also { openChannel = it.source.liveStreamId }
             } catch (error: CancellationException) {
-                released = app.scope.launch { app.pluuu.player.core.attempt { answer.await() }?.source?.liveStreamId?.let { id -> app.pluuu.player.core.attempt { client.closeLiveStream(id) } } }
+                released = app.scope.launch { attempt { answer.await() }?.source?.liveStreamId?.let { id -> attempt { client.closeLiveStream(id) } } }
                 throw error
             } catch (error: JellyfinException) {
                 // Der Anschluss braucht manchmal einen Moment, bis er wieder frei ist.
@@ -408,7 +408,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
     private fun releaseChannel() {
         val (id, client) = (openChannel ?: return) to (client ?: return)
         openChannel = null
-        released = app.scope.launch { app.pluuu.player.core.attempt { client.closeLiveStream(id) } }
+        released = app.scope.launch { attempt { client.closeLiveStream(id) } }
     }
 
     /** Kurzer Hinweis über dem Bild, der von selbst verschwindet. */
