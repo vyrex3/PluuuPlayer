@@ -29,12 +29,13 @@ class Device:
     def nodes(self):
         """Alles, was die App gerade zeigt, als Liste von (Text, Mitte, ausgewählt)."""
         for _ in range(6):
-            shell("rm -f /sdcard/seite.xml; uiautomator dump /sdcard/seite.xml", check=False)
+            answer = shell("rm -f /sdcard/seite.xml; uiautomator dump /sdcard/seite.xml 2>&1", check=False)
             text = shell("cat /sdcard/seite.xml", check=False)
             if text.startswith("<?xml"):
                 break
             time.sleep(1)
         else:
+            print("    Seite nicht lesbar:", answer.strip()[:200], flush=True)
             return []
         found = []
         for node in xml.fromstring(text).iter("node"):
@@ -68,7 +69,14 @@ class Device:
 
     def type(self, index, text):
         """Schreibt in das wievielte Textfeld der Seite."""
-        field = [node for node in self.nodes() if node["field"]][index]
+        for _ in range(8):
+            fields = [node for node in self.nodes() if node["field"]]
+            if len(fields) > index:
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError(f"Es gibt kein {index + 1}. Textfeld.")
+        field = fields[index]
         shell(f"input tap {field['x']} {field['y']}")
         time.sleep(1.5)
         self.write(text)

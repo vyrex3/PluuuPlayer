@@ -30,6 +30,11 @@ wait $filming
 ls -la "$RUNNER_TEMP/videos"
 python3 -u "$here/../../../Windows/Scripts/demo_server.py" --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
 adb install -r "$apk"
+# Nach dem Start räumt Android noch auf. Vorher lässt sich der Bildschirm nicht zuverlässig auslesen.
+for _ in $(seq 30); do
+  [ "$(adb shell "cut -d. -f1 /proc/loadavg" | tr -d '\r')" -lt 3 ] && break
+  sleep 3
+done
 status=0; python3 -u "$here/$test" "$output" || status=$?
 adb emu kill > /dev/null 2>&1 || true
 exit $status

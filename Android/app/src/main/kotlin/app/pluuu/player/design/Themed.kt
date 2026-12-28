@@ -409,7 +409,8 @@ fun Lettering(text: String, size: TextUnit, modifier: Modifier = Modifier, lines
         },
         size, FontWeight.Black, color, lines = lines, shadow = shadow,
     )
-    Box(modifier) {
+    // Die Kontur besteht aus vielen Kopien. Vorgelesen wird der Text nur einmal.
+    Box(modifier.clearAndSetSemantics { contentDescription = text }) {
         when (theme.spec.lettering) {
             LetteringKind.Outlined -> for ((x, y) in listOf(2f to 2f, -2f to -2f, 2f to -2f, -2f to 2f, 0f to 3f, 3f to 0f, -3f to 0f, 0f to -3f)) copy(Rgb.Ink, x, y)
             LetteringKind.Accent -> copy(theme.colors.accent.color, 3f, 3f, Shadow(Color.Black, blurRadius = 16f))

@@ -3,6 +3,7 @@ package app.pluuu.player.views
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -99,47 +100,57 @@ fun LoginView() {
         }
     }
 
+    val panel = @Composable {
+        ThemedPanel(Modifier.fillMaxWidth(), 18.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val found = server
+                if (found == null) {
+                    Words("Jellyfin-Server", size = 18.sp, weight = FontWeight.Black)
+                    Field(
+                        address, { address = it }, "Adresse, z. B. 192.168.1.5:8096", Modifier.fillMaxWidth(),
+                        KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Uri, ImeAction.Go), KeyboardActions(onGo = { connect() }),
+                    )
+                    ThemedButton("Verbinden", ::connect, isProminent = true, isEnabled = address.isNotBlank() && !isWorking)
+                } else {
+                    Words(found.second, size = 18.sp, weight = FontWeight.Black)
+                    if (found.first.baseUrl.startsWith("http://")) Words(
+                        "Die Verbindung ist unverschlüsselt. Im eigenen Heimnetz ist das üblich, unterwegs solltest du HTTPS verwenden.", size = 13.sp, opacity = 0.8f,
+                    )
+                    code?.let {
+                        Words("Quick Connect", weight = FontWeight.ExtraBold)
+                        Words(it, size = 38.sp, weight = FontWeight.Black)
+                        Words("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 13.sp, opacity = 0.8f)
+                    }
+                    Words("Mit Passwort", weight = FontWeight.ExtraBold)
+                    Field(name, { name = it }, "Benutzername", Modifier.fillMaxWidth(), KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Text, ImeAction.Next))
+                    Field(
+                        password, { password = it }, "Passwort", Modifier.fillMaxWidth(), KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password, ImeAction.Go),
+                        KeyboardActions(onGo = { signIn() }), PasswordVisualTransformation(),
+                    )
+                    Flow(12.dp) {
+                        ThemedButton("Anmelden", { signIn() }, isProminent = true, symbol = Symbols.PersonCheck, isEnabled = name.isNotBlank() && !isWorking)
+                        ThemedButton("Anderer Server", { server = null })
+                    }
+                }
+                if (isWorking) BusyRing(28.dp)
+                failure?.let { Words(it, weight = FontWeight.Bold) }
+            }
+        }
+    }
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), Alignment.Center) {
-        Column(
+        // Am Fernseher nebeneinander, damit das Eingabefeld über der Tastatur sichtbar bleibt.
+        if (LocalIsTv.current) Row(Modifier.padding(horizontal = 48.dp), Arrangement.spacedBy(40.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+                Mascot(170.dp)
+                Lettering("Pluuu Player", 38.sp)
+            }
+            Box(Modifier.weight(1.2f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp, horizontal = 8.dp)) { panel() }
+        } else Column(
             Modifier.verticalScroll(rememberScrollState()).padding(22.dp).widthIn(max = 520.dp).fillMaxWidth(), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally,
         ) {
-            Mascot(if (LocalIsTv.current) 120.dp else 160.dp)
+            Mascot(160.dp)
             Lettering("Pluuu Player", 36.sp)
-            ThemedPanel(Modifier.fillMaxWidth(), 18.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val found = server
-                    if (found == null) {
-                        Words("Jellyfin-Server", size = 18.sp, weight = FontWeight.Black)
-                        Field(
-                            address, { address = it }, "Adresse, z. B. 192.168.1.5:8096", Modifier.fillMaxWidth(),
-                            KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Uri, ImeAction.Go), KeyboardActions(onGo = { connect() }),
-                        )
-                        ThemedButton("Verbinden", ::connect, isProminent = true, isEnabled = address.isNotBlank() && !isWorking)
-                    } else {
-                        Words(found.second, size = 18.sp, weight = FontWeight.Black)
-                        if (found.first.baseUrl.startsWith("http://")) Words(
-                            "Die Verbindung ist unverschlüsselt. Im eigenen Heimnetz ist das üblich, unterwegs solltest du HTTPS verwenden.", size = 13.sp, opacity = 0.8f,
-                        )
-                        code?.let {
-                            Words("Quick Connect", weight = FontWeight.ExtraBold)
-                            Words(it, size = 38.sp, weight = FontWeight.Black)
-                            Words("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 13.sp, opacity = 0.8f)
-                        }
-                        Words("Mit Passwort", weight = FontWeight.ExtraBold)
-                        Field(name, { name = it }, "Benutzername", Modifier.fillMaxWidth(), KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Text, ImeAction.Next))
-                        Field(
-                            password, { password = it }, "Passwort", Modifier.fillMaxWidth(), KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password, ImeAction.Go),
-                            KeyboardActions(onGo = { signIn() }), PasswordVisualTransformation(),
-                        )
-                        Flow(12.dp) {
-                            ThemedButton("Anmelden", { signIn() }, isProminent = true, symbol = Symbols.PersonCheck, isEnabled = name.isNotBlank() && !isWorking)
-                            ThemedButton("Anderer Server", { server = null })
-                        }
-                    }
-                    if (isWorking) BusyRing(28.dp)
-                    failure?.let { Words(it, weight = FontWeight.Bold) }
-                }
-            }
+            panel()
         }
     }
 }
