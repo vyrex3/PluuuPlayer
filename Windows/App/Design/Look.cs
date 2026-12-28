@@ -45,6 +45,9 @@ public static class Look
 /// </summary>
 public abstract class View : Decorator
 {
+    /// <summary>Solange gesetzt, baut sich hier nichts neu. Sonst schlösse sich ein offener Farbwähler bei jeder Änderung.</summary>
+    public static readonly AttachedProperty<bool> IsHeldProperty = AvaloniaProperty.RegisterAttached<View, Control, bool>("IsHeld", inherits: true);
+
     private AppTheme? _built;
 
     protected new AppTheme Theme => Look.GetTheme(this);
@@ -70,7 +73,7 @@ public abstract class View : Decorator
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == Look.ThemeProperty && IsShown && _built != Theme) Refresh();
+        if ((change.Property == Look.ThemeProperty || change.Property == IsHeldProperty) && IsShown && !GetValue(IsHeldProperty) && _built != Theme) Refresh();
     }
 }
 

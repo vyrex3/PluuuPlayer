@@ -124,9 +124,24 @@ public static class Form
 
     public static Control Color(string label, Rgb value, Action<Rgb> changed)
     {
-        var picker = new ColorPicker { Color = value.Color, IsAlphaEnabled = false, IsAlphaVisible = false, Width = 120 }.Named(label, showsTip: false);
-        picker.ColorChanged += (_, e) => changed(Rgb.From(e.NewColor));
-        return Row(label, picker);
+        var picker = new ColorView { Color = value.Color, IsAlphaEnabled = false, IsAlphaVisible = false }.Named(label, showsTip: false);
+        var swatch = new Border { Width = 96, Height = 32, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2), Background = value.Brush, BorderBrush = Colors.Gray.Brush(0.6) };
+        var button = new SquishButton(swatch).Named(label + " ändern");
+        picker.ColorChanged += (_, e) =>
+        {
+            swatch.Background = Rgb.From(e.NewColor).Brush;
+            changed(Rgb.From(e.NewColor));
+        };
+        var flyout = new Flyout { Content = picker, Placement = PlacementMode.LeftEdgeAlignedTop };
+        View? page = null;
+        flyout.Opened += (_, _) =>
+        {
+            for (var parent = button.Parent; parent is not null; parent = parent.Parent) page = parent as View ?? page;
+            page?.SetValue(View.IsHeldProperty, true);
+        };
+        flyout.Closed += (_, _) => page?.SetValue(View.IsHeldProperty, false);
+        button.Flyout = flyout;
+        return Row(label, button);
     }
 
     /// <summary>Zeile, die zu einer weiteren Seite führt oder etwas auslöst.</summary>
