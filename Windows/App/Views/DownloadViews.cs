@@ -126,7 +126,7 @@ internal sealed class DownloadRow(JellyfinClient client, Download download) : Vi
         var picture = new Border
         {
             Width = 148, Height = 83, CornerRadius = new CornerRadius(8), ClipToBounds = true,
-            Child = Ui.Layers(new RemoteImage(AppModel.Shared.Downloads.Image(_download.Id, true) ?? client.ImageUrl(_download.Item, ImageShape.Landscape, 640)), isDone ? new PlayBadge() : null),
+            Child = Ui.Layers(new RemoteImage(AppModel.Shared.Downloads.Image(_download.Id, true) ?? client.ImageUrl(_download.Item, ImageShape.Landscape, 640), 640), isDone ? new PlayBadge() : null),
         };
         _status = Ui.Text(Status, 13, FontWeight.SemiBold, 0.75, lines: 3);
         _bar = _download.State is DownloadState.Loading or DownloadState.Paused ? new Decorator { Child = new ProgressLine(_download.Progress, 6), Margin = new Thickness(0, 4, 0, 0) } : null;

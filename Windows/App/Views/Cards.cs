@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using PluuuPlayer.Core;
 using PluuuPlayer.Design;
 using PluuuPlayer.JellyfinKit;
@@ -23,39 +24,70 @@ public static class Metrics
     public const double Edge = 28;
 }
 
-/// <summary>Bild vom Server, das genau den angebotenen Platz füllt. Lädt erst, wenn es in die Nähe des sichtbaren Bereichs kommt.</summary>
+/// <summary>
+/// Bild vom Server, das genau den angebotenen Platz füllt. Hält es nur im Speicher, solange es zu sehen ist, denn eine Startseite kann über tausend haben.
+/// </summary>
 public sealed class RemoteImage : Control
 {
     private readonly string? _url;
+    private readonly int _pixels;
     private readonly bool _fits;
     private readonly bool _showsFigure;
-    private Bitmap? _image;
+    private Picture? _picture;
     private bool _isMissing;
-    private bool _hasStarted;
+    private bool _isWanted;
 
+    /// <param name="pixels">Breite in Bildpunkten, die das Bild höchstens braucht.</param>
     /// <param name="fits">Zeigt das Bild ganz und ohne Hintergrund, etwa bei Senderlogos.</param>
-    public RemoteImage(string? url, bool fits = false, bool showsFigure = true)
+    public RemoteImage(string? url, int pixels = 1920, bool fits = false, bool showsFigure = true)
     {
-        (_url, _fits, _showsFigure, _isMissing) = (url, fits, showsFigure, url is null);
+        (_url, _pixels, _fits, _showsFigure, _isMissing) = (url, pixels, fits, showsFigure, url is null);
         ClipToBounds = true;
         IsHitTestVisible = false;
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.MediumQuality);
-        if (url is not null && ImageStore.Cached(url) is { } known) (_image, _hasStarted) = (known, true);
-        else if (url is not null) EffectiveViewportChanged += ViewportChanged;
     }
 
-    private void ViewportChanged(object? sender, Avalonia.Layout.EffectiveViewportChangedEventArgs e)
+    /// <summary>Lädt schon, bevor es zu sehen ist. Für Kacheln, die es ohnehin nur in der Nähe des sichtbaren Bereichs gibt.</summary>
+    public bool LoadsAhead { get; init; }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_hasStarted || Bounds.Width <= 0 || !e.EffectiveViewport.Inflate(300).Intersects(new Rect(Bounds.Size))) return;
+        base.OnAttachedToVisualTree(e);
+        if (LoadsAhead) Want(true);
+        else EffectiveViewportChanged += ViewportChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
         EffectiveViewportChanged -= ViewportChanged;
-        _hasStarted = true;
-        Load(_url!);
+        Want(false);
     }
 
-    private async void Load(string url)
+    /// <summary>
+    /// Außerhalb des Fensters meldet Avalonia einen leeren Bereich an der Stelle 0, 0. Ohne die Prüfung auf die Größe hielte sich jedes Bild für sichtbar.
+    /// </summary>
+    private void ViewportChanged(object? sender, Avalonia.Layout.EffectiveViewportChangedEventArgs e) =>
+        Want(e.EffectiveViewport is { Width: > 0, Height: > 0 } viewport && viewport.Intersects(new Rect(Bounds.Size)));
+
+    private async void Want(bool isWanted)
     {
-        _image = await ImageStore.Load(url);
-        _isMissing = _image is null;
+        if (_url is null || _isMissing || _isWanted == isWanted) return;
+        _isWanted = isWanted;
+        if (!isWanted)
+        {
+            if (_picture is { } old) ImageStore.Return(old);
+            _picture = null;
+            return;
+        }
+        var picture = ImageStore.TakeKnown(_url) ?? await ImageStore.Take(_url, _pixels);
+        // Inzwischen kann das Bild wieder aus dem Fenster gerutscht sein, oder ein zweiter Anlauf war schneller.
+        if (!_isWanted || _picture is not null)
+        {
+            if (picture is not null) ImageStore.Return(picture);
+            return;
+        }
+        (_picture, _isMissing) = (picture, picture is null);
         InvalidateVisual();
     }
 
@@ -64,9 +96,9 @@ public sealed class RemoteImage : Control
         var area = new Rect(Bounds.Size);
         var theme = Look.GetTheme(this);
         if (!_fits) context.DrawRectangle(theme.Colors.Surface.Brush, null, area);
-        var image = _image ?? (_isMissing && !_fits && _showsFigure ? Look.Figure(theme.Style) : null);
+        var image = _picture?.Image ?? (_isMissing && !_fits && _showsFigure ? Look.Figure(theme.Style) : null);
         if (image is null || area.Width <= 0) return;
-        var isFigure = _image is null;
+        var isFigure = _picture is null;
         double x = area.Width / image.Size.Width, y = area.Height / image.Size.Height;
         var scale = _fits || isFigure ? Math.Min(x, y) * (isFigure ? 0.8 : 1) : Math.Max(x, y);
         var size = image.Size * scale;
@@ -137,14 +169,19 @@ public sealed class ItemCard : View
         VerticalAlignment = VerticalAlignment.Top;
     }
 
+    /// <summary>Höhe einer Kachel samt Titel.</summary>
+    public static double HeightOf(ImageShape shape, double width) => width * (shape == ImageShape.Poster ? 1.5 : 9d / 16) + CaptionHeight;
+
     /// <summary>Der wievielte in der Reihe. Spätere Kacheln treten etwas später auf.</summary>
     public int Order { get; init; }
+    /// <summary>false: war schon einmal zu sehen und steht einfach da.</summary>
+    public bool Enters { get; init; } = true;
     private bool _hasEntered;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (_hasEntered) return;
+        if (_hasEntered || !Enters) return;
         _hasEntered = true;
         Animate.Enter(this, Order);
     }
@@ -158,7 +195,7 @@ public sealed class ItemCard : View
     {
         // Doppelte Punkte für scharfe Bilder auf 4K-Bildschirmen, gerundet, damit die Adresse gleich bleibt.
         var pixels = _shape == ImageShape.Poster ? 400 : 640;
-        var picture = Ui.Layers(new RemoteImage(_client.ImageUrl(_item, _shape, pixels)));
+        var picture = Ui.Layers(new RemoteImage(_client.ImageUrl(_item, _shape, pixels), pixels) { LoadsAhead = true });
         if (_item.UserData?.PlayedPercentage is > 0 and < 100 and var percentage)
             picture.Children.Add(new ProgressLine(percentage / 100).Align(vertical: VerticalAlignment.Bottom)
                 .Margin(10, 0, 10, Theme.Spec.Frame == FrameKind.Drip ? 20 : 10));
@@ -224,9 +261,10 @@ public sealed class ScrollRow : Panel
     private readonly ArrowButton _left;
     private readonly ArrowButton _right;
 
-    public ScrollRow(IEnumerable<Control> items, double spacing, double edge = Metrics.Edge, double arrowOffset = 0)
+    public ScrollRow(IEnumerable<Control> items, double spacing, double edge = Metrics.Edge, double arrowOffset = 0) : this(Ui.Row(spacing, items), edge, arrowOffset) { }
+
+    public ScrollRow(Control row, double edge = Metrics.Edge, double arrowOffset = 0)
     {
-        var row = Ui.Row(spacing, items);
         // Platz für Schatten und die leichte Vergrößerung beim Darüberfahren.
         row.Margin = new Thickness(edge, 10, edge, 12);
         _scroll = new ScrollViewer
@@ -290,14 +328,95 @@ public sealed class ItemRow : StackPanel
     {
         Spacing = 4;
         Children.Add(new TitleView(title).Margin(Metrics.Edge, 0, Metrics.Edge, 0).Entering(x: -40, y: 0));
-        Children.Add(new ScrollRow(items.Select((item, index) => new ItemCard(client, item, shape, shape == ImageShape.Poster ? Metrics.PosterWidth : Metrics.LandscapeWidth) { Order = index }),
-            Metrics.Spacing, arrowOffset: ItemCard.CaptionHeight));
+        var (list, width) = (items.ToList(), shape == ImageShape.Poster ? Metrics.PosterWidth : Metrics.LandscapeWidth);
+        Children.Add(new ScrollRow(new CardStrip(list.Count, new Size(width, ItemCard.HeightOf(shape, width)),
+            (index, order) => new ItemCard(client, list[index], shape, width) { Order = order ?? 0, Enters = order is not null }), arrowOffset: ItemCard.CaptionHeight));
     }
 
     /// <summary>Jeder Stil nennt die Reihe anders, deshalb entsteht der Titel erst mit dem Design.</summary>
     private sealed class TitleView(Func<StyleWords, string> title) : View
     {
         protected override Control Build() => new SectionTitle(title(Theme.Spec.Words));
+    }
+}
+
+/// <summary>
+/// Gleich große Kacheln nebeneinander in einer <see cref="ScrollRow"/>. Baut nur die in der Nähe des sichtbaren Bereichs, denn Server mit vielen
+/// Katalogen haben auf der Startseite fast hundert Reihen.
+/// </summary>
+public sealed class CardStrip : Panel
+{
+    /// <summary>So weit über und unter dem Fenster steht eine Reihe schon bereit.</summary>
+    private const double Ahead = 500;
+
+    private readonly int _count;
+    private readonly Size _size;
+    private readonly Func<int, int?, Control> _make;
+    private readonly Dictionary<int, Control> _shown = [];
+    private readonly HashSet<int> _seen = [];
+    private ScrollViewer? _row;
+    private ScrollViewer? _page;
+
+    /// <param name="make">Baut die Kachel zu einer Nummer. Der zweite Wert sagt, als wievielte sie auftritt, oder null, wenn sie schon einmal da war.</param>
+    public CardStrip(int count, Size size, Func<int, int?, Control> make) => (_count, _size, _make) = (count, size, make);
+
+    private double Step => _size.Width + Metrics.Spacing;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        var around = this.GetVisualAncestors().OfType<ScrollViewer>().Take(2).ToList();
+        (_row, _page) = (around.ElementAtOrDefault(0), around.ElementAtOrDefault(1));
+        if (_row is not null) _row.ScrollChanged += Moved;
+        if (_page is not null) _page.ScrollChanged += Moved;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_row is not null) _row.ScrollChanged -= Moved;
+        if (_page is not null) _page.ScrollChanged -= Moved;
+        (_row, _page) = (null, null);
+    }
+
+    private void Moved(object? sender, ScrollChangedEventArgs e) => Realize();
+
+    private void Realize()
+    {
+        if (_row is not { Viewport.Width: > 0 } row) return;
+        var top = _page is null ? 0 : this.TranslatePoint(default, _page)?.Y ?? 0;
+        var isNear = _page is null || top < _page.Bounds.Height + Ahead && top + _size.Height > -Ahead;
+        var first = isNear ? Math.Max((int)(row.Offset.X / Step) - 2, 0) : 0;
+        var last = isNear ? Math.Min((int)((row.Offset.X + row.Viewport.Width) / Step) + 2, _count - 1) : -1;
+        var isChanged = false;
+        // Wer mit der Tastatur auf einer Kachel steht, soll sie nicht verlieren.
+        foreach (var index in _shown.Keys.Where(index => (index < first || index > last) && !_shown[index].IsKeyboardFocusWithin).ToList())
+        {
+            Children.Remove(_shown[index]);
+            _shown.Remove(index);
+            isChanged = true;
+        }
+        for (var index = first; index <= last; index++)
+        {
+            if (_shown.ContainsKey(index)) continue;
+            // Die Reihenfolge der Kacheln bestimmt, wohin die Tabulatortaste führt.
+            var place = _shown.Keys.Count(other => other < index);
+            Children.Insert(place, _shown[index] = _make(index, _seen.Add(index) ? index - first : null));
+            isChanged = true;
+        }
+        if (isChanged) InvalidateMeasure();
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        foreach (var child in Children) child.Measure(_size);
+        return new Size(Math.Max(_count * Step - Metrics.Spacing, 0), _size.Height);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        foreach (var (index, child) in _shown) child.Arrange(new Rect(new Point(index * Step, 0), _size));
+        return final;
     }
 }
 

@@ -218,7 +218,7 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
             var poster = new Border
             {
                 Width = 46, Height = 66, CornerRadius = new CornerRadius(7), ClipToBounds = true, BorderBrush = Theme.Outline.Brush(), BorderThickness = new Thickness(2),
-                Child = new RemoteImage(client.ImageUrl(item, ImageShape.Poster, 400)),
+                Child = new RemoteImage(client.ImageUrl(item, ImageShape.Poster, 400), 400),
             };
             return Ui.Columns("Auto,*,Auto", 16, poster,
                 Ui.Column(3, Highlighted(), Ui.Text(details, 13, FontWeight.SemiBold, 0.75, lines: 1)).Align(vertical: VerticalAlignment.Center),

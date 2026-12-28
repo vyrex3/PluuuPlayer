@@ -285,7 +285,7 @@ internal sealed class LibraryCard(JellyfinClient client, JellyfinItem library, i
     {
         var url = client.ImageUrl(library, ImageShape.Landscape, 700);
         return Ui.Column(8,
-            new SquishButton(new Ratio(new ThemedFrame(url is null ? Fan() : new RemoteImage(url)), 16d / 9), open).Named(library.Title, showsTip: false),
+            new SquishButton(new Ratio(new ThemedFrame(url is null ? Fan() : new RemoteImage(url, 700)), 16d / 9), open).Named(library.Title, showsTip: false),
             Ui.Text(library.Title, 14, FontWeight.ExtraBold, lines: 1));
     }
 
@@ -301,7 +301,7 @@ internal sealed class LibraryCard(JellyfinClient client, JellyfinItem library, i
             return new Border
             {
                 Width = 92, Height = 138, CornerRadius = new CornerRadius(8), ClipToBounds = true, BorderBrush = Theme.Outline.Brush(), BorderThickness = new Thickness(2),
-                Child = new RemoteImage(client.ImageUrl(item, ImageShape.Poster, 400)),
+                Child = new RemoteImage(client.ImageUrl(item, ImageShape.Poster, 400), 400),
                 RenderTransform = new TransformGroup { Children = { new RotateTransform(position * 11), new TranslateTransform(position * 70, 22 + 8 * Math.Abs(position)) } },
             }.Center();
         });
@@ -393,7 +393,7 @@ internal sealed class ChannelLogo : Border
         var url = client.ImageUrl(channel, ImageShape.Poster, 240);
         var letters = Ui.Text(channel.Title.Length > 3 ? channel.Title[..3].ToUpper() : channel.Title.ToUpper(), 17, FontWeight.Black, 0.7);
         letters.Foreground = Brushes.Black;
-        Child = url is null ? letters.Center() : new RemoteImage(url, fits: true) { Margin = new Thickness(7) };
+        Child = url is null ? letters.Center() : new RemoteImage(url, 400, fits: true) { Margin = new Thickness(7) };
     }
 }
 

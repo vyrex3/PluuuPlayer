@@ -288,7 +288,7 @@ internal sealed class EpisodeRow(JellyfinClient client, JellyfinItem episode) : 
         var thumbnail = new Border
         {
             Width = Metrics.EpisodeWidth, Height = Metrics.EpisodeWidth * 9 / 16, CornerRadius = new CornerRadius(8), ClipToBounds = true,
-            Child = Ui.Layers(new RemoteImage(client.ImageUrl(episode, ImageShape.Landscape, 400)), new PlayBadge(),
+            Child = Ui.Layers(new RemoteImage(client.ImageUrl(episode, ImageShape.Landscape, 400), 400), new PlayBadge(),
                 progress is > 0 and < 100 ? new ProgressLine(progress / 100, 6).Align(vertical: VerticalAlignment.Bottom).Margin(8, 0, 8, 7) : null),
         };
         var play = new SquishButton(Ui.Columns("Auto,*", 16, thumbnail, Ui.Column(4,
@@ -341,7 +341,7 @@ internal sealed class PersonCard(JellyfinClient client, JellyfinPerson person) :
         {
             Width = Metrics.PersonWidth, Height = Metrics.PersonWidth, CornerRadius = new CornerRadius(Metrics.PersonWidth / 2), ClipToBounds = true,
             BorderBrush = line, BorderThickness = new Thickness(Theme.HasThickOutlines ? 3 : 1.5), Background = Colors.Surface.Brush,
-            Child = url is null ? Ui.Icon(Symbols.Person, 48, Colors.Accent.Brush).Center() : new RemoteImage(url, showsFigure: false),
+            Child = url is null ? Ui.Icon(Symbols.Person, 48, Colors.Accent.Brush).Center() : new RemoteImage(url, 240, showsFigure: false),
         }.Align(HorizontalAlignment.Center);
         TextBlock Line(string? text, double size, FontWeight weight, double opacity)
         {

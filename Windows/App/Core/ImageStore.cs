@@ -2,14 +2,32 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Media.Imaging;
+using SkiaSharp;
 
 namespace PluuuPlayer.Core;
 
-/// <summary>Lädt Bilder und hält sie im Speicher und auf der Festplatte. Nach einem Fehler versucht es die App erneut.</summary>
+/// <summary>Ein entpacktes Bild im Speicher und wie viele Ansichten es gerade zeigen.</summary>
+public sealed class Picture
+{
+    internal Picture(string url, Bitmap image) => (Url, Image, Bytes) = (url, image, image.PixelSize.Width * image.PixelSize.Height * 4L);
+
+    public Bitmap Image { get; }
+    internal string Url { get; }
+    internal long Bytes { get; }
+    internal int Users { get; set; }
+    internal bool IsGone { get; set; }
+}
+
+/// <summary>
+/// Lädt Bilder und hält sie im Speicher und auf der Festplatte. Nach einem Fehler versucht es die App erneut. Wer ein Bild zeigt, holt es mit
+/// <see cref="Take"/> und gibt es mit <see cref="Return"/> zurück. Bilder liegen außerhalb von .NET, dessen Aufräumer sieht ihre Größe nicht und
+/// käme viel zu spät. Deshalb gibt die App sie selbst frei. Alles außer dem Laden läuft auf dem Thread der Oberfläche.
+/// </summary>
 public static class ImageStore
 {
     private const long DiskLimit = 512L * 1024 * 1024;
-    private const long MemoryLimit = 220L * 1024 * 1024;
+    /// <summary>So viel bleibt für Bilder liegen, die gerade niemand zeigt. Der Weg zurück geht damit ohne Nachladen.</summary>
+    private const long MemoryLimit = 96L * 1024 * 1024;
 
     private static readonly string Folder = Folders.Create(Path.Combine(Folders.Cache, "Bilder"));
     private static readonly HttpClient Http = new(new SocketsHttpHandler
@@ -18,53 +36,70 @@ public static class ImageStore
     })
     { Timeout = TimeSpan.FromSeconds(30) };
 
-    /// <summary>Zuletzt benutzte Bilder stehen vorn. Nur auf dem Thread der Oberfläche verwenden.</summary>
-    private static readonly LinkedList<(string Key, Bitmap Image, long Bytes)> Recent = [];
-    private static readonly Dictionary<string, LinkedListNode<(string Key, Bitmap Image, long Bytes)>> Known = [];
+    private static readonly Dictionary<string, Picture> Known = [];
+    /// <summary>Bilder, die gerade niemand zeigt. Das zuletzt benutzte steht vorn.</summary>
+    private static readonly LinkedList<Picture> Idle = [];
+    private static long _idleBytes;
     /// <summary>Laufende Anfragen. Braucht eine zweite Kachel dasselbe Bild, wartet sie mit, statt es noch einmal zu laden.</summary>
-    private static readonly Dictionary<string, Task<Bitmap?>> Running = [];
+    private static readonly Dictionary<string, Task<Picture?>> Running = [];
     private static readonly SemaphoreSlim Decoders = new(2);
-    private static long _bytes;
 
-    public static Bitmap? Cached(string url)
+    /// <summary>Holt ein Bild, das schon im Speicher liegt.</summary>
+    public static Picture? TakeKnown(string url)
     {
-        if (!Known.TryGetValue(url, out var node)) return null;
-        Recent.Remove(node);
-        Recent.AddFirst(node);
-        return node.Value.Image;
+        if (!Known.TryGetValue(url, out var picture)) return null;
+        if (picture.Users++ == 0 && Idle.Remove(picture)) _idleBytes -= picture.Bytes;
+        return picture;
     }
 
-    public static async Task<Bitmap?> Load(string url)
+    /// <param name="width">Breite in Bildpunkten, die gebraucht wird. Manche Server liefern trotzdem das Original, das entpackt die App kleiner.</param>
+    public static async Task<Picture?> Take(string url, int width)
     {
-        if (Cached(url) is { } cached) return cached;
-        if (Running.TryGetValue(url, out var running)) return await running;
-        var task = Task.Run(() => Fetch(url));
-        Running[url] = task;
-        var image = await task;
-        Running.Remove(url);
-        if (image is null || Known.ContainsKey(url)) return image;
-        long bytes = image.PixelSize.Width * image.PixelSize.Height * 4L;
-        Known[url] = Recent.AddFirst((url, image, bytes));
-        _bytes += bytes;
-        // Aus dem Speicher genommene Bilder räumt .NET weg, sobald keine Kachel sie mehr zeigt.
-        while (_bytes > MemoryLimit && Recent.Last is { } oldest)
+        while (true)
         {
-            _bytes -= oldest.Value.Bytes;
-            Known.Remove(oldest.Value.Key);
-            Recent.RemoveLast();
+            if (TakeKnown(url) is { } known) return known;
+            if (!Running.TryGetValue(url, out var running)) Running[url] = running = Load(url, width);
+            // Zwischen Laden und Weiterlaufen kann das Bild schon wieder verdrängt sein. Dann noch einmal von vorn.
+            if (await running is not { IsGone: true }) return TakeKnown(url);
         }
-        return image;
+    }
+
+    public static void Return(Picture picture)
+    {
+        if (--picture.Users > 0) return;
+        Idle.AddFirst(picture);
+        _idleBytes += picture.Bytes;
+        while (_idleBytes > MemoryLimit && Idle.Last is { } oldest)
+        {
+            Idle.RemoveLast();
+            Known.Remove(oldest.Value.Url);
+            _idleBytes -= oldest.Value.Bytes;
+            oldest.Value.IsGone = true;
+            // Was noch auf dem Bildschirm steht, hält sich seine eigene Kopie des Verweises.
+            oldest.Value.Image.Dispose();
+        }
+    }
+
+    private static async Task<Picture?> Load(string url, int width)
+    {
+        var image = await Task.Run(() => Fetch(url, width));
+        Running.Remove(url);
+        if (image is null) return null;
+        var picture = new Picture(url, image) { Users = 1 };
+        Known[url] = picture;
+        Return(picture);
+        return picture;
     }
 
     /// <summary>Laden und Entpacken laufen abseits der Oberfläche, damit das Scrollen flüssig bleibt.</summary>
-    private static async Task<Bitmap?> Fetch(string url)
+    private static async Task<Bitmap?> Fetch(string url, int width)
     {
-        if (!url.Contains("://")) return await Decode(url);
+        if (!url.Contains("://")) return await Decode(url, width);
         // Jede Adresse enthält eine Prüfsumme des Bildes. Was einmal geladen ist, bleibt also gültig.
         var file = Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..40]);
         if (File.Exists(file))
         {
-            if (await Decode(file) is { } saved) return saved;
+            if (await Decode(file, width) is { } saved) return saved;
             File.Delete(file);
         }
         for (var attempt = 0; attempt < 3; attempt++)
@@ -79,20 +114,23 @@ public static class ImageStore
                 var part = $"{file}.{Environment.CurrentManagedThreadId}";
                 await File.WriteAllBytesAsync(part, await response.Content.ReadAsByteArrayAsync());
                 File.Move(part, file, overwrite: true);
-                if (await Decode(file) is { } image) return image;
+                if (await Decode(file, width) is { } image) return image;
             }
             catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { }
         }
         return null;
     }
 
-    private static async Task<Bitmap?> Decode(string file)
+    private static async Task<Bitmap?> Decode(string file, int width)
     {
         await Decoders.WaitAsync();
         try
         {
+            using (var codec = SKCodec.Create(file))
+                if (codec is null) return null;
+                else if (codec.Info.Width <= width * 1.3) width = 0;
             await using var stream = File.OpenRead(file);
-            return new Bitmap(stream);
+            return width > 0 ? Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.MediumQuality) : new Bitmap(stream);
         }
         catch (Exception) { return null; }
         finally { Decoders.Release(); }
