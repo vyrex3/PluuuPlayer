@@ -1,6 +1,6 @@
 #!/bin/bash
 # Startet auf dem Cloud-Rechner einen Emulator, dazu Testfilme und den Beispielserver, und führt eine Prüfung aus.
-# Aufruf: bash Android/Scripts/cloud/emulator.sh <Systemabbild> <Gerät> <Prüfung.py> <APK> <Ausgabe>
+# Aufruf: bash Android/Scripts/cloud/emulator.sh <Systemabbild> <Gerät> <Prüfung.py> <APK> <Ausgabe> [Teil]
 set -euo pipefail
 image=$1 profile=$2 test=$3 apk=$4 output=$5
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +35,6 @@ for _ in $(seq 30); do
   [ "$(adb shell "cut -d. -f1 /proc/loadavg" | tr -d '\r')" -lt 3 ] && break
   sleep 3
 done
-status=0; python3 -u "$here/$test" "$output" || status=$?
+status=0; python3 -u "$here/$test" "$output" "${6:-}" || status=$?
 adb emu kill > /dev/null 2>&1 || true
 exit $status

@@ -215,16 +215,19 @@ def downloads():
 
 
 d.check("Anmelden", login, is_needed=True)
-d.check("Startseite", home)
-d.check("Mediathek", library)
-d.check("Live-TV", live)
-d.check("Filmseite", details)
-d.check("Suche und Serie", series)
-d.check("Abspielen", play("Salzwind", "13 Player"))
-d.check("Spulen und Beenden", controls)
-d.check("Quelle wählen, DTS und TrueHD", versions)
-d.check("Einstellungen und Figur", settings)
-d.check("Stile", styles)
-d.check("Tracker", trackers)
-d.check("Downloads", downloads)
+# Zwei Hälften, die unabhängig voneinander auf zwei Rechnern laufen.
+if sys.argv[2] == "Seiten":
+    d.check("Startseite", home)
+    d.check("Mediathek", library)
+    d.check("Live-TV", live)
+    d.check("Filmseite", details)
+    d.check("Suche und Serie", series)
+    d.check("Einstellungen und Figur", settings)
+    d.check("Stile", styles)
+    d.check("Tracker", trackers)
+else:
+    d.check("Abspielen", play("Salzwind", "13 Player"))
+    d.check("Spulen und Beenden", controls)
+    d.check("Quelle wählen, DTS und TrueHD", versions)
+    d.check("Downloads", downloads)
 d.finish()

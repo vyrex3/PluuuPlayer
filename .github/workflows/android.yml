@@ -93,7 +93,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Handy, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py }
+          - { name: Handy Seiten, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Seiten }
+          - { name: Handy Player, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Player }
           - { name: Fernseher, image: "system-images;android-28;android-tv;x86", device: tv_1080p, test: fernseher-test.py }
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +105,7 @@ jobs:
         run: |
           run=$(grep -oP '\[Test \K\d+' <<< "$MESSAGE" || echo ${{ github.run_id }})
           gh run download "$run" -n apk -D apk
-      - run: bash Android/Scripts/cloud/emulator.sh "${{ matrix.image }}" "${{ matrix.device }}" "${{ matrix.test }}" "apk/Pluuu Player.apk" "$RUNNER_TEMP/ergebnis"
+      - run: bash Android/Scripts/cloud/emulator.sh "${{ matrix.image }}" "${{ matrix.device }}" "${{ matrix.test }}" "apk/Pluuu Player.apk" "$RUNNER_TEMP/ergebnis" "${{ matrix.part }}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
