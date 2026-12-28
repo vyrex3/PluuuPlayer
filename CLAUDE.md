@@ -35,6 +35,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 
 ## Branches
 - `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
+- `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. `windows`: Windows-App. `android`: Android-App.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Zweiter Weg zum Bauen: Codemagic
@@ -93,5 +94,15 @@ SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wied
 **Windows 0.6.1 (28.12.2026):** Anzeige in Discord, anfangs aus. Im Cloud-Test mit nachgebautem Discord geprüft, noch nicht mit dem echten.
 **Windows 0.6.2 (28.12.2026):** WeTrakr freigeschaltet. Anmeldecode vom Dienst geprüft, Anmeldung bis zum Ende noch nicht. Auf dem iPhone ab dem nächsten Build.
 **Windows 0.6.3:** Knopf „Code kopieren“ bei der Anmeldung an Trakt, Simkl und WeTrakr. Auf dem iPhone fehlt er noch, dort kopiert die App den Code nur von selbst.
+**Windows 0.7.0:** Lebendige Figur links oben (reagiert, schläft ein, spricht), Seite „Deine Figur" (Kostüm, Kopf, Brille, Augen, Farben, Verhalten),
+mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test geprüft, Installationsdatei übergeben.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
 Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende.
+
+## Android-App (Branch `android`, Ordner `Android/`)
+- Kotlin, Jetpack Compose und Media3, eine APK für Handy, Tablet, Fire TV und Android TV. Alles dazu steht in `Android/README.md` auf dem Branch.
+- Auf dem PC fehlt das Android-SDK. Gebaut und im Emulator geprüft wird nur bei GitHub: Push auf `android` ohne `[skip ci]` im Titel.
+- Der Schlüssel zum Unterschreiben liegt in `Dokumente\Pluuu Player Schlüssel` auf dem PC des Nutzers und als GitHub-Secret. Nie einchecken, nie neu erzeugen:
+  Mit einem anderen Schlüssel lässt sich keine neue Fassung mehr über die alte installieren. `versionCode` bei jeder Fassung erhöhen.
+- Fertige FFmpeg-Pakete für Media3 stehen unter GPL. Der eigene Tondecoder kommt aus `Android/Scripts/ffmpeg.sh` (LGPL).
+- Neuere Fire TV Sticks mit Vega OS (4K Select, HD von 2026, 4K der 3. Generation) nehmen keine APK an.
