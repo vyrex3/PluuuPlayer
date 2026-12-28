@@ -112,8 +112,10 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
 - Der Schlüssel zum Unterschreiben liegt in `Dokumente\Pluuu Player Schlüssel` auf dem PC des Nutzers und als GitHub-Secret. Nie einchecken, nie neu erzeugen:
   Mit einem anderen Schlüssel lässt sich keine neue Fassung mehr über die alte installieren. `versionCode` bei jeder Fassung erhöhen.
 - Fertige FFmpeg-Pakete für Media3 stehen unter GPL. Der eigene Tondecoder kommt aus `Android/Scripts/ffmpeg.sh` (LGPL).
-- Prüfung im Emulator (Handy, Fernseher mit Android 14 und 9) läuft bei jedem Bau mit, Ergebnis als `bilder-…`. **0.7.0** am 28.12.2026
-  als APK übergeben, alle Prüfungen bestanden, auf echten Geräten noch nicht gelaufen.
+- Prüfung im Emulator (Handy, Fernseher mit Android 14 und 9) läuft bei jedem Bau mit, Ergebnis als `bilder-…`. **0.7.0** und **0.8.0** („Erkunden“, dazu
+  Fehlerbehebungen bei Downloads und gemerkter Stelle) am 28.12.2026 als APK übergeben, alle Prüfungen bestanden, auf echten Geräten noch nicht gelaufen.
+- Auf dem Handy liegen die Einstellungen seit 0.8.0 hinter dem Zahnrad oben rechts, unten steht dafür „Erkunden“. Auf dem iPhone genauso.
+- „[live]“ im Titel eines Commits auf `android` fragt im Kern-Test auch die echten Listen der Tracker ab. Bei Apple macht das `-f live=true`.
 - Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`. Bei neuen Versionen nur die Datei ersetzen, und nur mit
   Zustimmung des Nutzers.
 - Neuere Fire TV Sticks mit Vega OS (4K Select, HD von 2026, 4K der 3. Generation) nehmen keine APK an.
