@@ -515,7 +515,7 @@ internal sealed class TrackPanel : View
                 () => _ = _playback.SelectVersion(version.Id), 1) { Focusable = false })) : null,
             _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Qualität",
                 "Das Original kommt unverändert an. Alles andere rechnet der Server kleiner, das spart Daten und hilft bei langsamem Internet.",
-                StreamQualities.All.Select(value => Row(value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.#} GB pro Stunde" : value.Title(), value == _playback.Quality, () =>
+                StreamQualities.All.Select(value => Row(value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.##} GB pro Stunde" : value.Title(), value == _playback.Quality, () =>
                 {
                     Save(known => known with { Quality = value });
                     _ = _playback.SetQuality(value);

@@ -140,7 +140,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         var resume = shown.ResumeSeconds;
         var isPlayed = shown.UserData?.Played == true;
         var quality = new ThemedButton(App.Settings.Quality.Title(), symbol: Symbols.Sliders);
-        quality.Flyout = Menus.Choice(StreamQualities.All, App.Settings.Quality, value => value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.#} GB pro Stunde" : value.Title(), value =>
+        quality.Flyout = Menus.Choice(StreamQualities.All, App.Settings.Quality, value => value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.##} GB pro Stunde" : value.Title(), value =>
         {
             App.Settings = App.Settings with { Quality = value };
             Refresh();

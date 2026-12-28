@@ -23,7 +23,7 @@ function Test-Part([string]$name, [scriptblock]$steps) {
         $script:failures += "${name}: $_"; "FEHLER  $_"
         try { Use-App "shot:$Output\Fehler $name.png" list } catch { "$_" }
         # Ein offener Player soll die nächste Prüfung nicht stören.
-        try { if ((Get-Names) -contains 'Schließen') { Use-App 'click:Schließen' 'wait:1500' } } catch { "$_" }
+        try { Use-App 'click:Schließen' 'wait:1500' } catch { "Kein offener Player" }
     }
 }
 
@@ -42,10 +42,11 @@ try {
         Use-App 'click:Programm' 'wait:2000' "shot:$Output\l2 Programm.png"
         $names = Get-Names
         Test-That 'Die Programmübersicht zeigt Sendungen mit Uhrzeit' (@($names -match '^Nordfunk 1, \d\d:\d\d: ').Count -ge 2)
-        Test-That 'Ein Sender ohne Programm bleibt in der Liste' ($names -contains 'Nachtmusik: Keine Angaben')
         Use-App 'click:20:15' 'wait:2000' "shot:$Output\l3 Abend.png" 'click:Später' 'wait:1500' 'click:Jetzt läuft' 'wait:1200'
         Use-App 'set:Sender suchen=zzz' 'wait:1500'
         Test-Shown 'Eine Suche ohne Treffer sagt das auch' 'Nichts gefunden'
+        Use-App 'set:Sender suchen=nachtm' 'wait:1500'
+        Test-Shown 'Ein Sender ohne Programm bleibt in der Liste' 'Nachtmusik: Keine Angaben'
         Use-App 'set:Sender suchen=Sender 550' 'wait:1500' "shot:$Output\l4 Suche.png"
         Test-That 'Auch der letzte von 457 Sendern lässt sich finden' ((Get-Names) -contains 'Programm von Sender 550')
         Use-App 'set:Sender suchen=' 'click:Lieblingssender' 'wait:900'

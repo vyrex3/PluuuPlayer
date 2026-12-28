@@ -447,6 +447,8 @@ public abstract class TileGrid<T> : Panel
     protected virtual int FewestColumns => 2;
     protected virtual double Gap => Metrics.Spacing;
     protected virtual double HeightFor(double width) => width * 1.5 + ItemCard.CaptionHeight;
+    /// <summary>Platz, den eine Kachel beim Messen angeboten bekommt.</summary>
+    protected virtual double SlotFor(double width) => RowHeight;
 
     /// <param name="make">Baut eine Kachel. Der zweite Wert sagt, als wievielte sie auftritt.</param>
     /// <param name="key">Woran sich ein unveränderter Titel erkennen lässt.</param>
@@ -480,7 +482,7 @@ public abstract class TileGrid<T> : Panel
         var width = double.IsFinite(available.Width) ? available.Width : 1000;
         _columns = Math.Max((int)((width + Gap) / (Smallest + Gap)), FewestColumns);
         _width = (width - (_columns - 1) * Gap) / _columns;
-        foreach (var child in _shown.Values) child.Measure(new Size(_width, RowHeight));
+        foreach (var child in _shown.Values) child.Measure(new Size(_width, SlotFor(_width)));
         var rows = (_items.Count + _columns - 1) / _columns;
         return new Size(width, rows * RowHeight);
     }

@@ -202,6 +202,7 @@ internal sealed class ChannelGrid(LiveModel model, bool isGuide, Func<JellyfinIt
     protected override int FewestColumns => 1;
     protected override double Gap => isGuide ? 8 : 16;
     protected override double HeightFor(double width) => isGuide ? 74 : 124;
+    protected override double SlotFor(double width) => HeightFor(width);
 
     /// <summary>Nach einer Minute, neuem Programm oder einem Sprung auf der Zeitachse.</summary>
     public void Update()
@@ -285,11 +286,14 @@ internal sealed class GuideRow(JellyfinClient client, LiveModel model, JellyfinI
         var isRunning = program?.Start <= now && program?.End > now;
         var text = program?.Title ?? (model.Programs(channel.Id) is null ? "Programm lädt …" : "Keine Angaben");
         var colors = isRunning ? Colors.Accent : Colors.Surface;
+        var title = Ui.Text(text, 13, FontWeight.ExtraBold, lines: 2);
+        // In schmalen Feldern lieber abschneiden als mitten im Wort umbrechen.
+        title.TextWrapping = TextWrapping.WrapWithOverflow;
         var box = new Border
         {
             Background = colors.Color.Brush(program is null ? 0.35 : isRunning ? 1 : 0.92), CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 5), Margin = new Thickness(0, 0, 4, 0), ClipToBounds = true,
             BorderBrush = Theme.Outline.Brush(program is null ? 0.25 : 1), BorderThickness = new Thickness(1.5),
-            Child = Ui.Column(1, Ui.Text(text, 13, FontWeight.ExtraBold, lines: 2), program is null ? null : Ui.Text($"{Formats.Clock(program.Start)} – {Formats.Clock(program.End)}", 11, FontWeight.SemiBold, 0.8, lines: 1))
+            Child = Ui.Column(1, title, program is null ? null : Ui.Text($"{Formats.Clock(program.Start)} – {Formats.Clock(program.End)}", 11, FontWeight.SemiBold, 0.8, lines: 1))
                 .Align(vertical: VerticalAlignment.Center),
         };
         TextElement.SetForeground(box, colors.Text.Brush());

@@ -56,12 +56,23 @@ function Find-Item([string]$name) {
 }
 
 # Nur das eigene Fenster, nie was sonst auf dem Bildschirm ist
-function Save-Window([string]$file) {
-    $h = Get-Window 'Pluuu Player'; $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+function Get-Picture($h, $r) {
     $picture = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
     $canvas = [Drawing.Graphics]::FromImage($picture); $target = $canvas.GetHdc()
     [void][Win]::PrintWindow($h, $target, 2)
-    $canvas.ReleaseHdc($target); $canvas.Dispose(); $picture.Save($file); $picture.Dispose()
+    $canvas.ReleaseHdc($target); $canvas.Dispose(); $picture
+}
+function Save-Window([string]$file, [bool]$withControls = $true) {
+    $h = Get-Window 'Pluuu Player'; $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+    $picture = Get-Picture $h $r
+    # Die Bedienung des Players liegt in einem eigenen, durchsichtigen Fenster darüber. Durchsichtiges kommt dort schwarz an.
+    $over = Get-Window 'Pluuu Player Bedienung'
+    if ($withControls -and $over -ne [IntPtr]::Zero) {
+        $o = New-Object Win+Rect; [void][Win]::GetWindowRect($over, [ref]$o)
+        $controls = Get-Picture $over $o; $controls.MakeTransparent([Drawing.Color]::Black)
+        $canvas = [Drawing.Graphics]::FromImage($picture); $canvas.DrawImage($controls, $o.Left - $r.Left, $o.Top - $r.Top); $canvas.Dispose(); $controls.Dispose()
+    }
+    $picture.Save($file); $picture.Dispose()
 }
 
 foreach ($step in $Steps) {
@@ -101,7 +112,9 @@ foreach ($step in $Steps) {
             foreach ($title in 'Pluuu Player Bedienung', 'Pluuu Player') {
                 $h = Get-Window $title
                 if ($h -eq [IntPtr]::Zero) { continue }
-                $Element::FromHandle($h).FindAll($Below, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
+                # Ganz ohne Bedingung scheitert die Abfrage im Player. Mit der Frage nach dem Namen klappt sie.
+                $named = New-Object System.Windows.Automation.NotCondition((New-Rule $Element::NameProperty ''))
+                $Element::FromHandle($h).FindAll($Below, $named) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
                     ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') | $($_.Current.Name)" }
             }
         }
@@ -112,7 +125,7 @@ foreach ($step in $Steps) {
             [void](New-Item -ItemType Directory -Force $folder)
             $clock = [Diagnostics.Stopwatch]::StartNew(); $number = 0
             while ($clock.Elapsed.TotalSeconds -lt [double]$seconds) {
-                Save-Window (Join-Path $folder ('{0:0000}.png' -f $number++))
+                Save-Window (Join-Path $folder ('{0:0000}.png' -f $number++)) $false
                 $rest = $number * 1000 / 15 - $clock.ElapsedMilliseconds
                 if ($rest -gt 0) { Start-Sleep -Milliseconds $rest }
             }
