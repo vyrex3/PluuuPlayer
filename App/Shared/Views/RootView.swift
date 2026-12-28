@@ -155,6 +155,7 @@ struct MainView: View {
         }
         #if os(iOS)
         .tabViewStyle(.sidebarAdaptable)
+        .task { await app.downloads.syncPositions() }
         #endif
         .onChange(of: isWide, initial: true) { _, isWide in
             app.hasCategoryTabs = isWide

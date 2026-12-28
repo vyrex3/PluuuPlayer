@@ -221,8 +221,9 @@ extension TrackerClient {
             var found = try await Self.trakt(getTrakt(path + "?extended=full,images", nil).json, item.kind)
             // Die Listen gibt es nur auf Englisch, zu jedem Titel aber fast immer auch eine deutsche Beschreibung.
             let local = await german?.json.list ?? []
-            if let title = local.lazy.compactMap({ $0["title"].text }).first, title != found?.title {
-                found?.otherTitle = found?.title
+            let english = found?.title
+            if let title = local.lazy.compactMap({ $0["title"].text }).first, title != english {
+                found?.otherTitle = english
                 found?.title = title
             }
             if let overview = local.lazy.compactMap({ $0["overview"].text }).first { found?.overview = overview }

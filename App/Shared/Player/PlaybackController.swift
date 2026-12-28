@@ -122,13 +122,13 @@ final class PlaybackController: ObservableObject {
     /// Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.
     func selectVersion(_ id: String?) async {
         guard id != plan?.source.id else { return }
-        await open(version: id, selection: TranscodeSelection(), at: engine.clock.currentTime)
+        await open(version: id, selection: TranscodeSelection(), at: reportedPosition)
     }
 
     /// Wechselt Tonspur oder Untertitel, wenn der Server den Film umwandelt.
     func select(_ newValue: TranscodeSelection) async {
         guard newValue != selection else { return }
-        await open(version: plan?.source.id, selection: newValue, at: engine.clock.currentTime)
+        await open(version: plan?.source.id, selection: newValue, at: reportedPosition)
     }
 
     /// Öffnet den Film und probiert dabei alle Wege der Reihe nach, bis einer läuft.
@@ -140,6 +140,7 @@ final class PlaybackController: ObservableObject {
         generation += 1
         let current = generation
         finishReporting()
+        openedAt = position
         self.selection = selection
         failure = nil
         notice = nil
@@ -248,10 +249,13 @@ final class PlaybackController: ObservableObject {
         let end = duration > 0 ? duration : .greatestFiniteMagnitude
         let target = min(max(seconds, 0), end)
         pendingSeek = target
+        openedAt = target
         Task { await engine.seek(to: target) }
     }
 
     private var pendingSeek: Double?
+    /// Stelle, an der der Film geöffnet wurde. Gilt, bis der Player selbst eine kennt.
+    private var openedAt = 0.0
 
     private func showSeekNotice() {
         notice = "Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version."
@@ -406,22 +410,29 @@ final class PlaybackController: ObservableObject {
     private func track(_ event: TrackingEvent) {
         guard event != lastTracked, let item, let client, item.kind != .channel else { return }
         lastTracked = event
-        let position = engine.state == .ended ? duration : engine.clock.currentTime
+        let position = reportedPosition
         onTracking?(event, item, duration > 0 ? position / duration * 100 : 0, client)
     }
 
     // MARK: - Fortschritt melden
 
+    /// Stelle für Server und Tracker. Schließt man den Film, bevor er läuft, bleibt so die gemerkte Stelle erhalten.
+    private var reportedPosition: Double {
+        if engine.state == .ended { return duration }
+        let now = engine.clock.currentTime
+        return now > 0 ? now : openedAt
+    }
+
     private func startReporting(_ plan: PlaybackPlan, method: StreamCandidate.Method, client: JellyfinClient) {
         hasReportedStart = true
         progressTask = Task { [weak self] in
-            guard let start = self?.engine.clock.currentTime else { return }
+            guard let start = self?.reportedPosition else { return }
             try? await client.reportStart(plan, method: method, seconds: start)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled, let self else { return }
                 try? await client.reportProgress(
-                    plan, method: method, seconds: self.engine.clock.currentTime,
+                    plan, method: method, seconds: self.reportedPosition,
                     isPaused: self.engine.state == .paused
                 )
             }
@@ -434,7 +445,7 @@ final class PlaybackController: ObservableObject {
         progressTask = nil
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
-        let position = engine.state == .ended ? duration : engine.clock.currentTime
+        let position = reportedPosition
         if method == .local, let item { offline?.remember(position, of: duration, for: item) }
         Task { [weak self] in
             do {

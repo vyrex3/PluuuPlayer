@@ -26,6 +26,8 @@ struct Download: Codable, Identifiable {
     var expected: Int64 = 0
     /// Zuletzt geschaute Stelle, solange der Server sie noch nicht kennt.
     var position: Double?
+    /// Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht.
+    var isWatched: Bool?
     var addedAt = Date.now
 
     var id: String { item.id }
@@ -405,10 +407,19 @@ extension DownloadCenter: OfflineLibrary {
 
     func remember(_ position: Double, of duration: Double, for item: JellyfinItem) {
         // Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn.
-        update(item.id) { $0.position = duration > 0 && position / duration > 0.92 ? 0 : position }
+        let isWatched = duration > 0 && position / duration > 0.92
+        update(item.id) {
+            $0.position = isWatched ? 0 : position
+            $0.isWatched = isWatched
+        }
     }
 
-    func markSynced(_ itemId: String) { update(itemId) { $0.position = nil } }
+    func markSynced(_ itemId: String) {
+        update(itemId) {
+            $0.position = nil
+            $0.isWatched = nil
+        }
+    }
 
     func episode(after item: JellyfinItem) -> JellyfinItem? {
         guard let series = item.seriesId else { return nil }
@@ -421,9 +432,16 @@ extension DownloadCenter: OfflineLibrary {
     func syncPositions() async {
         guard let client = client() else { return }
         for download in downloads {
-            guard let position = download.position, position > 0 else { continue }
-            guard (try? await client.reportOffline(itemId: download.id, mediaSourceId: download.sourceID, seconds: position)) != nil
-            else { return }
+            let position = download.position ?? 0
+            do {
+                if download.isWatched == true {
+                    try await client.setPlayed(true, itemId: download.id)
+                } else if position > 0 {
+                    try await client.reportOffline(itemId: download.id, mediaSourceId: download.sourceID, seconds: position)
+                } else {
+                    continue
+                }
+            } catch { return }
             markSynced(download.id)
         }
     }
