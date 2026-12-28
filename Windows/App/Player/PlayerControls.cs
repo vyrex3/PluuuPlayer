@@ -406,7 +406,7 @@ internal sealed class LiveBar(PlaybackController playback) : View
             {
                 Text = _isBehind ? "Zurück zu Live" : "LIVE", FontSize = 13.5, FontWeight = FontWeight.Black, Foreground = Brushes.White,
             }),
-        }, playback.SeekToLive) { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
+        }, playback.SeekToLive) { Focusable = false, VerticalAlignment = VerticalAlignment.Center }.Named(_isBehind ? "Zurück zu Live" : "LIVE", showsTip: false);
         var next = playback.Item is { } item ? _model?.Next(item.Id) : null;
         Control? after = next is null ? null : Ui.Text($"Danach um {Formats.Clock(next.Start)}: {next.Title}", 13.5, FontWeight.Bold, 0.9, lines: 1);
         if (playback.Item is not { } channel || AppModel.Shared.ProgramOn(channel) is not { } program) return Ui.Columns("Auto,*", 14, pill.Sized(height: 40), after);

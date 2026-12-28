@@ -120,6 +120,9 @@ public sealed class PlaybackController
 
     // Videofläche
 
+    /// <summary>Rechner ohne Tonausgang, etwa in der Cloud, prüfen mit <c>PLUUU_TON=null</c>. Gilt nur mit eigenem Datenordner.</summary>
+    private static readonly string Output = Folders.IsTest && Environment.GetEnvironmentVariable("PLUUU_TON") is { Length: > 0 } wanted ? wanted : "wasapi";
+
     /// <summary>Startet libmpv in der Videofläche des Fensters.</summary>
     public void Attach(nint window)
     {
@@ -130,7 +133,7 @@ public sealed class PlaybackController
             ("input-default-bindings", "no"), ("input-vo-keyboard", "no"), ("input-cursor", "no"), ("input-media-keys", "yes"),
             // gpu-next beherrscht HDR10 und rechnet Dolby Vision um.
             ("vo", "gpu-next"), ("gpu-api", "d3d11"), ("hwdec", "auto-safe"), ("target-colorspace-hint", "auto"),
-            ("idle", "yes"), ("keep-open", "yes"), ("force-window", "no"), ("ao", "wasapi"), ("audio-channels", "auto-safe"), ("volume-max", "100"),
+            ("idle", "yes"), ("keep-open", "yes"), ("force-window", "no"), ("ao", Output), ("audio-channels", "auto-safe"), ("volume-max", "100"),
             ("cache", "yes"), ("demuxer-max-bytes", "200MiB"), ("demuxer-max-back-bytes", "100MiB"), ("network-timeout", "30"),
             // Ohne Prüfung des Zertifikats könnte jemand im selben Netz das Token mitlesen.
             ("tls-verify", "yes"), ("user-agent", $"PluuuPlayer/{AppInfo.Version}"),

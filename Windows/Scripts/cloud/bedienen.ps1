@@ -55,6 +55,20 @@ function Find-Item([string]$name) {
     throw "Nicht gefunden: $name"
 }
 
+# Geht Element für Element vor. Langsamer, aber ein einzelnes kaputtes Element verdeckt dann nicht alle anderen.
+function Get-Everything($root) {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $open = New-Object System.Collections.Stack; $open.Push($root)
+    while ($open.Count) {
+        $item = $open.Pop()
+        try { $child = $walker.GetFirstChild($item) } catch { Write-Host "HINWEIS nicht lesbar unter: $($item.Current.ControlType.ProgrammaticName) '$($item.Current.Name)'"; continue }
+        while ($child) {
+            $child; $open.Push($child)
+            try { $child = $walker.GetNextSibling($child) } catch { Write-Host "HINWEIS nicht lesbar nach: $($child.Current.ControlType.ProgrammaticName) '$($child.Current.Name)'"; $child = $null }
+        }
+    }
+}
+
 # Nur das eigene Fenster, nie was sonst auf dem Bildschirm ist
 function Get-Picture($h, $r) {
     $picture = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
@@ -112,9 +126,9 @@ foreach ($step in $Steps) {
             foreach ($title in 'Pluuu Player Bedienung', 'Pluuu Player') {
                 $h = Get-Window $title
                 if ($h -eq [IntPtr]::Zero) { continue }
-                # Ganz ohne Bedingung scheitert die Abfrage im Player. Mit der Frage nach dem Namen klappt sie.
-                $named = New-Object System.Windows.Automation.NotCondition((New-Rule $Element::NameProperty ''))
-                $Element::FromHandle($h).FindAll($Below, $named) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
+                $root = $Element::FromHandle($h)
+                $found = try { $root.FindAll($Below, [System.Windows.Automation.Condition]::TrueCondition) } catch { Get-Everything $root }
+                $found | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
                     ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') | $($_.Current.Name)" }
             }
         }

@@ -30,6 +30,8 @@ function Test-Part([string]$name, [scriptblock]$steps) {
 $server = Start-Process python -ArgumentList '-I', "`"$windows\Scripts\demo_server.py`"", '--sender', '450', '--videos', "`"$Videos`"" -WindowStyle Hidden -PassThru
 $env:PLUUU_DATEN = $data
 $env:PLUUU_TRACKER = 'http://127.0.0.1:8097/tracker'
+# Der Rechner bei GitHub hat keinen Tonausgang. Dieser hier schluckt alles, auch Dolby Digital.
+$env:PLUUU_TON = 'null'
 $player = Start-Process "$windows\App\bin\Release\net10.0-windows\win-x64\PluuuPlayer.exe" -PassThru
 try {
     for ($i = 0; $i -lt 60 -and -not (Get-Process -Id $player.Id).MainWindowTitle; $i++) { Start-Sleep -Milliseconds 500 }
@@ -100,9 +102,9 @@ try {
     Test-Part 'DTS' {
         Use-App 'click:Einstellungen' 'wait:1500' 'pick:DTS umwandeln in=Dolby Digital 5.1' 'wait:600' 'click:Filme' 'wait:1500' 'click:Föhnsturm, 2024' 'wait:1500' 'click:Abspielen'
         Test-That 'Der Film mit DTS läuft' (Wait-Until { (Get-Reports | Where-Object { $_.ItemId -eq 'm8' -and $_.Pfad -eq 'Sessions/Playing' }) } 20)
-        # Der Rechner bei GitHub hat keinen Tonausgang. Die App muss das merken und weiterspielen.
         Use-App 'wait:8000' 'key:M' 'wait:400' "shot:$Output\d1 DTS.png"
-        Test-That 'Ohne passendes Ausgabegerät läuft der Film weiter' (Wait-Until { (Get-Reports | Where-Object { $_.ItemId -eq 'm8' -and $_.Pfad -like '*Progress' -and $_.PositionTicks -gt 50000000 }) } 15)
+        Test-Shown 'DTS kommt als Dolby Digital heraus' 'DTS → Dolby Digital 5.1'
+        Test-That 'Der Film läuft dabei weiter' (Wait-Until { (Get-Reports | Where-Object { $_.ItemId -eq 'm8' -and $_.Pfad -like '*Progress' -and $_.PositionTicks -gt 50000000 }) } 15)
         Use-App 'click:Schließen' 'wait:1500'
     }
 

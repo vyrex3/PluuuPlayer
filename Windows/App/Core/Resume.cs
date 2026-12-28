@@ -15,8 +15,8 @@ public sealed class ResumeCenter
     private readonly DiscoverCenter _discover;
     private readonly TitleIndex _titles;
     private readonly Dictionary<string, Mark> _marks = [];
-    /// <summary>Was es auf dem Server nicht gibt, sucht die App in dieser Sitzung nicht noch einmal.</summary>
-    private readonly HashSet<string> _missing = [];
+    /// <summary>Was es auf dem Server nicht gibt, sucht die App erst nach einer Viertelstunde wieder.</summary>
+    private readonly Dictionary<string, DateTime> _missing = [];
     private List<JellyfinItem> _items = [];
     private string _names = "";
     private string _active = "";
@@ -121,13 +121,13 @@ public sealed class ResumeCenter
     private async Task<JellyfinItem?> Find(PausedTitle title, JellyfinClient client)
     {
         var key = $"{title.Item.Key}-{title.Season}-{title.Number}";
-        if (_missing.Contains(key)) return null;
+        if (_missing.TryGetValue(key, out var asked) && DateTime.UtcNow - asked < TimeSpan.FromMinutes(15)) return null;
         try
         {
             var found = await _discover.FindOnServer(title.Item, client);
             if (found is not null)
                 found = title.Number is { } number ? await client.Episode(found.Id, title.Season ?? 1, number) : await client.Item(found.Id);
-            if (found is null) _missing.Add(key);
+            if (found is null) _missing[key] = DateTime.UtcNow;
             return found;
         }
         catch (JellyfinException) { return null; }
