@@ -13,10 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: Kern testen
+  build:
+    name: Testen und bauen
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: Android
@@ -27,5 +27,16 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('Android/gradle/libs.versions.toml') }}-tests
-      - run: gradle :kit:test --console=plain
+          key: gradle-${{ hashFiles('Android/gradle/libs.versions.toml', 'Android/**/*.gradle.kts') }}
+          restore-keys: gradle-
+      - name: Kern testen
+        run: gradle :kit:test --console=plain
+      - name: APK bauen
+        run: |
+          gradle :app:assembleRelease --console=plain
+          mkdir -p ausgabe && cp app/build/outputs/apk/release/app-release.apk "ausgabe/Pluuu Player.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: Android/ausgabe
+          retention-days: 14
