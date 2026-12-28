@@ -183,6 +183,7 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             val text = when (error) {
                 is DownloadException -> error.message
                 is IOException -> "Die Verbindung ist abgebrochen. Tippe auf „Noch mal versuchen“, es geht an derselben Stelle weiter."

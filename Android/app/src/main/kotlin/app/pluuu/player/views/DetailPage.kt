@@ -1,5 +1,6 @@
 package app.pluuu.player.views
 
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -91,6 +92,7 @@ fun DetailPage(item: JellyfinItem) {
         try {
             details = client.item(item.id)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
         similar = found.await()
@@ -222,6 +224,7 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
             val next = seasons.firstOrNull { it.id == wanted } ?: seasons.firstOrNull { (it.number ?: 1) > 0 } ?: seasons.firstOrNull()
             if (next != null) select(next, isForced = true)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
         isSearching = false
@@ -233,6 +236,7 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
         try {
             known[season.id] = client.episodes(series.id, season.id)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
     }

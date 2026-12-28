@@ -172,6 +172,7 @@ class CategoryModel(val category: Category, private val client: JellyfinClient, 
                 items = items + page
                 isFinished = pager.isFinished || page.isEmpty()
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 failure = Formats.errorText(error)
             }
         }
@@ -228,6 +229,7 @@ class LiveModel(private val client: JellyfinClient) {
             loadedAt = System.currentTimeMillis()
             DiskCache.save(key, found)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             val text = Formats.errorText(error)
             if (channels == null) failure = text
         }

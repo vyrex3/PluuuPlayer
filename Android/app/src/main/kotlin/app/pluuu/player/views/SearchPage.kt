@@ -1,5 +1,6 @@
 package app.pluuu.player.views
 
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,6 +109,7 @@ fun SearchPage() {
             if (hits.isEmpty()) correction = app.titles.correction(query)
             finished = query
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
     }

@@ -1,5 +1,6 @@
 package app.pluuu.player.views
 
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ fun LoginView() {
             try {
                 action()
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 failure = Formats.errorText(error)
             }
             isWorking = false

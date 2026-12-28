@@ -1,5 +1,6 @@
 package app.pluuu.player.player
 
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -281,6 +282,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
                 }
                 failure = JellyfinException.notPlayable(lastError?.let { "Keine der Quellen läuft auf diesem Gerät" }).message
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 failure = Formats.errorText(error)
             }
         }

@@ -1,5 +1,6 @@
 package app.pluuu.player.views
 
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -122,6 +123,7 @@ fun SourcePicker(request: SourceRequest) {
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
             if (found.size < 2 && (request.isDownload || app.settings.sourceChoice != SourceChoice.Always)) app.choose(found.firstOrNull(), request) else versions = found
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
     }

@@ -1,5 +1,6 @@
 package app.pluuu.player.views
 
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -238,6 +239,7 @@ private fun GridPage(emptyMessage: String, next: suspend (Int) -> List<JellyfinI
             items = items + fresh
             isFinished = fresh.isEmpty()
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
         done = request
@@ -281,6 +283,7 @@ fun FoldersPage() {
         try {
             libraries = client.libraries().filter { it.isVideoLibrary }
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
     }
@@ -387,6 +390,7 @@ fun ChannelPage(channel: JellyfinItem) {
         try {
             programs = client.programs(channel.id)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
     }
