@@ -18,6 +18,10 @@ on:
         description: Screenshots im Simulator machen
         type: boolean
         default: false
+      live:
+        description: Auch die echten öffentlichen Listen der Tracker abfragen
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +43,11 @@ jobs:
       - name: Schreibweise der App prüfen
         run: find App -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
       - run: swift test --package-path JellyfinKit
+        env:
+          PLUUU_LIVE: ${{ inputs.live && '1' || '' }}
+          TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
+          WETRAKR_CLIENT_ID: ${{ vars.WETRAKR_CLIENT_ID }}
 
   app:
     name: App bauen (${{ matrix.platform }})
