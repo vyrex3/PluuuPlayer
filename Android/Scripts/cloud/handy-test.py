@@ -212,7 +212,7 @@ def downloads():
     assert playing[0], "Die geladene Datei läuft nicht."
 
 
-d.check("Anmelden", login)
+d.check("Anmelden", login, is_needed=True)
 d.check("Startseite", home)
 d.check("Mediathek", library)
 d.check("Live-TV", live)

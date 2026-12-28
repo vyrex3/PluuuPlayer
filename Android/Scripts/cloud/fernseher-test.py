@@ -46,7 +46,7 @@ def login():
     d.shot("01 Anmeldung")
     walk("DPAD_DOWN", "Adresse", 4)
     d.shot("02 Feld ausgewählt")
-    adb("shell", "input text '127.0.0.1:8097'")
+    d.write("127.0.0.1:8097")
     walk("DPAD_DOWN", "Verbinden", 4)
     d.key("DPAD_CENTER")
     d.find("482913", 30)
@@ -84,7 +84,7 @@ def play():
     area("Suche")
     d.key("DPAD_RIGHT")
     walk("DPAD_UP", "Filme, Serien", 6)
-    adb("shell", "input text 'salz'")
+    d.write("salz")
     time.sleep(3)
     walk("DPAD_DOWN", "Salzwind", 4)
     d.shot("09 Suche")
@@ -146,7 +146,7 @@ def settings():
     d.key("BACK")
 
 
-d.check("Anmelden mit Quick Connect", login)
+d.check("Anmelden mit Quick Connect", login, is_needed=True)
 d.check("Startseite und Leiste", home)
 d.check("Filme und Filmseite", film)
 d.check("Suchen und abspielen", play)

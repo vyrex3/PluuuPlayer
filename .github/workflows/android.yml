@@ -1,12 +1,14 @@
 name: Android
 
 # Baut die APK für Handy, Tablet und Fire TV. Läuft bei jedem Push auf „android", dessen Titel kein [skip ci] enthält.
+# Steht [Test <Run-ID>] im Titel, wird nichts gebaut, sondern nur die APK aus jenem Lauf noch einmal geprüft.
 on:
   push:
     branches: [android]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,6 +17,7 @@ concurrency:
 jobs:
   tests:
     name: Kern testen
+    if: ${{ !contains(github.event.head_commit.message, '[Test ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,6 +32,7 @@ jobs:
   # Dauert einige Minuten, deshalb nur, wenn sich das Skript geändert hat.
   decoder:
     name: Tondecoder
+    if: ${{ !contains(github.event.head_commit.message, '[Test ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -82,6 +86,7 @@ jobs:
   devices:
     name: Testen (${{ matrix.name }})
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || contains(github.event.head_commit.message, '[Test ')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -92,10 +97,13 @@ jobs:
           - { name: Fernseher, image: "system-images;android-28;android-tv;x86", device: tv_1080p, test: fernseher-test.py }
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: apk
-          path: apk
+      - name: APK holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          run=$(grep -oP '\[Test \K\d+' <<< "$MESSAGE" || echo ${{ github.run_id }})
+          gh run download "$run" -n apk -D apk
       - run: bash Android/Scripts/cloud/emulator.sh "${{ matrix.image }}" "${{ matrix.device }}" "${{ matrix.test }}" "apk/Pluuu Player.apk" "$RUNNER_TEMP/ergebnis"
       - uses: actions/upload-artifact@v7
         if: always()

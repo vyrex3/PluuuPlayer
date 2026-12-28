@@ -48,7 +48,7 @@ class Device:
     def texts(self):
         return [node["text"] for node in self.nodes()]
 
-    def find(self, wanted, seconds=25, last=False):
+    def find(self, wanted, seconds=15, last=False):
         """Sucht erst die genaue Beschriftung, dann eine, die so beginnt."""
         end = time.time() + seconds
         while True:
@@ -61,18 +61,31 @@ class Device:
                 raise AssertionError(f"„{wanted}“ nicht gefunden. Zu sehen: {[node['text'] for node in nodes][:40]}")
             time.sleep(0.7)
 
-    def tap(self, wanted, seconds=25, last=False):
+    def tap(self, wanted, seconds=15, last=False):
         node = self.find(wanted, seconds, last)
         shell(f"input tap {node['x']} {node['y']}")
         time.sleep(1.2)
 
     def type(self, index, text):
         """Schreibt in das wievielte Textfeld der Seite."""
-        fields = [node for node in self.nodes() if node["field"]]
-        shell(f"input tap {fields[index]['x']} {fields[index]['y']}")
-        time.sleep(1)
-        shell(f"input text '{text}'")
-        time.sleep(0.6)
+        field = [node for node in self.nodes() if node["field"]][index]
+        shell(f"input tap {field['x']} {field['y']}")
+        time.sleep(1.5)
+        self.write(text)
+
+    def write(self, text):
+        """Tippt in das ausgewählte Feld und sieht nach, ob alles angekommen ist. Der Emulator verschluckt sonst Zeichen."""
+        for _ in range(4):
+            for start in range(0, len(text), 4):
+                shell(f"input text '{text[start:start + 4]}'")
+                time.sleep(0.3)
+            time.sleep(1)
+            now = next((node["text"] for node in self.nodes() if node["field"] and node["focused"]), "")
+            if now == text or now == "•" * len(text):
+                return
+            shell("input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["KEYCODE_DEL"] * (len(now) + 2)))
+            time.sleep(0.5)
+        raise AssertionError(f"Im Feld steht „{now}“ statt „{text}“.")
 
     def key(self, *names):
         for name in names:
@@ -109,7 +122,7 @@ class Device:
         process = shell(f"pidof {PACKAGE}", check=False).strip()
         return any(f"/{process} " in line and "state:started" in line for line in shell("dumpsys audio", check=False).splitlines())
 
-    def check(self, name, action):
+    def check(self, name, action, is_needed=False):
         """Führt eine Prüfung aus. Schlägt sie fehl, geht es trotzdem weiter, das Bild zeigt den Stand."""
         begin = time.time()
         try:
@@ -127,6 +140,8 @@ class Device:
             if not self.is_running():
                 self.start()
                 time.sleep(4)
+            if is_needed:
+                self.finish()
 
     def finish(self):
         log = adb("logcat", "-d", "-v", "time", check=False)
