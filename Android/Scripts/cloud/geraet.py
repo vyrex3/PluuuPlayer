@@ -46,6 +46,9 @@ class Device:
         found = []
         for node in xml.fromstring(text).iter("node"):
             label = node.get("text") or node.get("content-desc") or node.get("hint")
+            if node.get("focused") == "true" and not label and not node.get("class", "").endswith("EditText"):
+                # Knöpfe tragen ihre Beschriftung bei Compose auf einer eigenen Ebene darunter.
+                label = next((name for below in node.iter("node") if (name := below.get("content-desc") or below.get("text"))), None)
             left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
             if (label or node.get("class", "").endswith("EditText")) and right > left and bottom > top:
                 found.append({"text": label or "", "x": (left + right) // 2, "y": (top + bottom) // 2, "field": node.get("class", "").endswith("EditText"),
