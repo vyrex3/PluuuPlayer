@@ -45,10 +45,20 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     }
 
     public struct UserData: Codable, Hashable, Sendable {
-        public let playbackPositionTicks: Int64?
-        public let playedPercentage: Double?
-        public let played: Bool?
-        public let unplayedItemCount: Int?
+        public var playbackPositionTicks: Int64?
+        public var playedPercentage: Double?
+        public var played: Bool?
+        public var unplayedItemCount: Int?
+        /// Wann zuletzt geschaut, zum Vergleich mit dem Stand anderer Dienste.
+        public var lastPlayedDate: String?
+        public var isFavorite: Bool?
+
+        public init(playbackPositionTicks: Int64? = nil, playedPercentage: Double? = nil) {
+            self.playbackPositionTicks = playbackPositionTicks
+            self.playedPercentage = playedPercentage
+        }
+
+        public var lastPlayed: Date? { lastPlayedDate.flatMap(LiveProgram.date) }
     }
 
     public let id: String
@@ -79,7 +89,7 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public let providerIds: [String: String?]?
     /// Nur bei Sendern: Programmplatz und laufende Sendung.
     public let channelNumber: String?
-    public let currentProgram: LiveProgram?
+    public var currentProgram: LiveProgram?
 
     public var title: String { name ?? "Ohne Titel" }
 
@@ -145,6 +155,7 @@ public struct LiveProgram: Codable, Hashable, Identifiable, Sendable {
     public let overview: String?
     public let startDate: String?
     public let endDate: String?
+    public let channelId: String?
 
     public var title: String { name ?? "Ohne Titel" }
     public var start: Date? { startDate.flatMap(Self.date) }

@@ -61,6 +61,10 @@ public struct PlaybackPlan: Sendable {
     public let playSessionId: String?
     public let candidates: [StreamCandidate]
     public let externalSubtitles: [ExternalSubtitle]
+    /// Der Server soll umwandeln, weil es kleiner sein soll. Das Original ist dann nur die Notlösung.
+    public var prefersTranscode = false
+    /// Gewünscht war eine umgewandelte Fassung, der Server bietet aber keine an.
+    public var lacksTranscode = false
 
     public init(
         itemId: String, source: JellyfinMediaSource, versions: [JellyfinMediaSource], playSessionId: String? = nil,
@@ -81,7 +85,7 @@ public struct PlaybackPlan: Sendable {
         if source.isLive { return candidates }
         func rank(_ candidate: StreamCandidate) -> Int {
             if candidate.method == .local { return 0 }
-            if candidate.method == .transcode { return 1 }
+            if candidate.method == .transcode { return prefersTranscode ? -1 : 1 }
             switch support[candidate] ?? .unreachable {
             case .supported: return 0
             case .unsupported: return 2
@@ -120,20 +124,22 @@ struct PlaybackReport: Encodable {
 extension JellyfinClient {
     public func playbackPlan(
         itemId: String, mediaSourceId: String? = nil, like previous: JellyfinMediaSource? = nil,
-        selection: TranscodeSelection = TranscodeSelection()
+        selection: TranscodeSelection = TranscodeSelection(), options: StreamOptions = StreamOptions()
     ) async throws -> PlaybackPlan {
+        // Nur ohne das Original nennt der Server eine Adresse für die umgewandelte Fassung.
+        let isDirect = options.quality == .original && !options.forcesTranscode
         struct Body: Encodable {
             let userId: String?
             let mediaSourceId: String?
             let audioStreamIndex: Int?
             let subtitleStreamIndex: Int?
             let alwaysBurnInSubtitleWhenTranscoding: Bool
-            let maxStreamingBitrate = DeviceProfile.maxBitrate
-            let enableDirectPlay = true
-            let enableDirectStream = true
+            let maxStreamingBitrate: Int
+            let enableDirectPlay: Bool
+            let enableDirectStream: Bool
             let enableTranscoding = true
             let autoOpenLiveStream = true
-            let deviceProfile = DeviceProfile()
+            let deviceProfile: DeviceProfile
         }
         let response: PlaybackInfoResponse = try await send(
             "POST", "/Items/\(itemId)/PlaybackInfo", query: userQuery,
@@ -144,15 +150,19 @@ extension JellyfinClient {
                 mediaSourceId: mediaSourceId,
                 audioStreamIndex: selection.audioIndex,
                 subtitleStreamIndex: selection.subtitleIndex,
-                alwaysBurnInSubtitleWhenTranscoding: selection.subtitleIndex != nil
+                alwaysBurnInSubtitleWhenTranscoding: selection.subtitleIndex != nil,
+                maxStreamingBitrate: options.quality.limits.bitrate,
+                enableDirectPlay: isDirect,
+                enableDirectStream: isDirect,
+                deviceProfile: DeviceProfile(options)
             )
         )
-        return try plan(itemId: itemId, mediaSourceId: mediaSourceId, like: previous, response: response)
+        return try plan(itemId: itemId, mediaSourceId: mediaSourceId, like: previous, response: response, options: options)
     }
 
     func plan(
         itemId: String, mediaSourceId: String? = nil, like previous: JellyfinMediaSource? = nil,
-        response: PlaybackInfoResponse
+        response: PlaybackInfoResponse, options: StreamOptions = StreamOptions()
     ) throws -> PlaybackPlan {
         let sources = response.mediaSources ?? []
         guard let source = sources.first(where: { mediaSourceId != nil && $0.id == mediaSourceId })
@@ -162,14 +172,10 @@ extension JellyfinClient {
             throw JellyfinError.notPlayable(response.errorCode)
         }
 
-        var candidates: [StreamCandidate] = []
+        let own = ["Authorization": authorizationHeader]
         let remote = remoteCandidate(source)
-        // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter
-        // erlauben keine zweite Verbindung, deshalb ist der direkte Weg dort nur die Notlösung.
-        let prefersServer = source.isLive && remote?.isPlaylist != true
-        if let remote, !prefersServer { candidates.append(remote) }
         // Auch wenn der Server „kein Direct Play" meldet: Der Player kann mehr, als der Server annimmt.
-        candidates.append(StreamCandidate(
+        let server = StreamCandidate(
             method: .server,
             url: url("/Videos/\(itemId)/stream", query: [
                 URLQueryItem(name: "static", value: "true"),
@@ -179,16 +185,24 @@ extension JellyfinClient {
                 URLQueryItem(name: "tag", value: source.eTag),
                 URLQueryItem(name: "liveStreamId", value: source.liveStreamId),
             ].filter { $0.value != nil }),
-            headers: ["Authorization": authorizationHeader]
-        ))
-        if let path = source.transcodingUrl, let transcodingURL = url(serverPath: path) {
-            candidates.append(StreamCandidate(
-                method: .transcode, url: transcodingURL, headers: ["Authorization": authorizationHeader]
-            ))
+            headers: own
+        )
+        let transcode = source.transcodingUrl.flatMap { url(serverPath: $0) }.map { StreamCandidate(method: .transcode, url: $0, headers: own) }
+        let ways: [StreamCandidate?] = if !source.isLive {
+            [remote, server, transcode]
+        } else if remote?.isPlaylist == true {
+            // Playlisten reicht der Server nur ohne ihren Inhalt durch.
+            [remote, transcode, server]
+        } else {
+            // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter
+            // erlauben keine zweite Verbindung, deshalb ist der direkte Weg dort nur die Notlösung.
+            [server, transcode, remote]
         }
-        if let remote, prefersServer { candidates.append(remote) }
+        var candidates = ways.compactMap { $0 }
+        let wantsTranscode = options.forcesTranscode || !options.quality.fits(source)
+        if wantsTranscode, let transcode { candidates = [transcode] + candidates.filter { $0 != transcode } }
 
-        return PlaybackPlan(
+        var plan = PlaybackPlan(
             itemId: itemId,
             source: source,
             versions: sources,
@@ -196,6 +210,9 @@ extension JellyfinClient {
             candidates: candidates,
             externalSubtitles: source.subtitleStreams.compactMap(externalSubtitle)
         )
+        plan.prefersTranscode = wantsTranscode && transcode != nil
+        plan.lacksTranscode = wantsTranscode && transcode == nil
+        return plan
     }
 
     /// Online-Quellen öffnet die App wie die Jellyfin-Weboberfläche direkt. Ältere Server reichen sie nur durch
@@ -203,7 +220,10 @@ extension JellyfinClient {
     private func remoteCandidate(_ source: JellyfinMediaSource) -> StreamCandidate? {
         guard source.protocol == "Http", let path = source.path, let url = URL(string: path),
               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = url.host?.lowercased(), !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+              let host = url.host?.lowercased(), !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host),
+              // Einen geteilten Sender nennt der Server unter seiner inneren Adresse, von außen ist sie nicht zu erreichen.
+              // Der Weg über den Server führt zum selben Strom.
+              !path.lowercased().contains("/livetv/livestreamfiles/")
         else { return nil }
         var headers = (source.requiredHttpHeaders ?? [:]).compactMapValues { $0 }
         if host == baseURL.host?.lowercased(), url.port == baseURL.port {

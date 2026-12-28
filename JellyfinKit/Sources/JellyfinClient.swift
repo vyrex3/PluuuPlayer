@@ -17,6 +17,7 @@ public enum JellyfinError: LocalizedError, Equatable {
         case .serverNotFound: "Unter dieser Adresse antwortet kein Jellyfin-Server."
         case .notJellyfin: "Der Server antwortet, ist aber kein Jellyfin-Server."
         case .unauthorized: "Anmeldung abgelehnt. Prüfe Benutzername und Passwort."
+        case .http(403): "Dein Benutzer darf das auf diesem Server nicht. Der Verwalter kann es in Jellyfin freischalten."
         case .http(let status): "Der Server meldet einen Fehler (HTTP \(status))."
         case .notPlayable(let reason): "Dieser Titel lässt sich nicht abspielen\(reason.map { " (\($0))" } ?? "")."
         }
@@ -303,36 +304,6 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    // MARK: - Live-TV
-
-    /// Alle Sender mit der laufenden Sendung, nach Programmplatz sortiert.
-    public func channels() async throws -> [JellyfinItem] {
-        let page: ItemsPage = try await send("GET", "/LiveTv/Channels", query: userQuery + [
-            URLQueryItem(name: "addCurrentProgram", value: "true"),
-            URLQueryItem(name: "enableImageTypes", value: "Primary"),
-            URLQueryItem(name: "limit", value: "1000"),
-        ])
-        return page.items.enumerated().sorted {
-            let left = $0.element.channelNumber.flatMap(Double.init) ?? .infinity
-            let right = $1.element.channelNumber.flatMap(Double.init) ?? .infinity
-            return (left, $0.offset) < (right, $1.offset)
-        }.map(\.element)
-    }
-
-    /// Was auf einem Sender läuft und danach kommt.
-    public func programs(on channelId: String, from now: Date = .now, limit: Int = 30) async throws -> [LiveProgram] {
-        struct Page: Decodable { let items: [LiveProgram] }
-        let page: Page = try await send("GET", "/LiveTv/Programs", query: userQuery + [
-            URLQueryItem(name: "channelIds", value: channelId),
-            URLQueryItem(name: "minEndDate", value: now.formatted(.iso8601)),
-            URLQueryItem(name: "sortBy", value: "StartDate"),
-            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
-            URLQueryItem(name: "fields", value: "Overview"),
-            URLQueryItem(name: "limit", value: String(limit)),
-        ])
-        return page.items
-    }
-
     // MARK: - Downloads
 
     /// Ob der Verwalter des Servers diesem Benutzer Downloads erlaubt.
@@ -404,6 +375,17 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "fields", value: "Overview"),
         ])
         return page.items
+    }
+
+    /// Eine bestimmte Folge einer Serie. Manche Plugins kennen keine Staffeln, dann hilft die ganze Liste.
+    public func episode(_ number: Int, season: Int, of seriesId: String) async throws -> JellyfinItem? {
+        func isWanted(_ item: JellyfinItem) -> Bool { item.indexNumber == number && (item.parentIndexNumber ?? 1) == season }
+        let page: ItemsPage = try await send("GET", "/Shows/\(seriesId)/Episodes", query: userQuery + [
+            URLQueryItem(name: "season", value: String(season)),
+            URLQueryItem(name: "fields", value: "Overview"),
+        ])
+        if let found = page.items.first(where: isWanted) { return found }
+        return try await allEpisodes(of: seriesId).first(where: isWanted)
     }
 
     public func nextEpisode(after item: JellyfinItem) async throws -> JellyfinItem? {
@@ -548,9 +530,11 @@ public struct JellyfinClient: Sendable {
     }
 
     func send<Response: Decodable>(
-        _ method: String, _ path: String, query: [URLQueryItem] = []
+        _ method: String, _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = 30
     ) async throws -> Response {
-        try JellyfinJSON.decoder().decode(Response.self, from: await perform(request(method, path, query: query)))
+        var request = request(method, path, query: query)
+        request.timeoutInterval = timeout
+        return try JellyfinJSON.decoder().decode(Response.self, from: await perform(request))
     }
 
     func send<Response: Decodable, Body: Encodable>(

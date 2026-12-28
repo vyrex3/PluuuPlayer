@@ -384,6 +384,131 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(try makeClient().plan(itemId: "c", response: response).ordered(by: [:]).first?.method, .remote)
     }
 
+    private func plan(_ source: String, _ options: StreamOptions = StreamOptions()) throws -> PlaybackPlan {
+        let response = try decode(PlaybackInfoResponse.self, #"{"PlaySessionId":"s","MediaSources":[{"Id":"c",\#(source)}]}"#)
+        return try makeClient().plan(itemId: "c", response: response, options: options)
+    }
+
+    private func ways(_ plan: PlaybackPlan) -> [StreamCandidate.Method] {
+        plan.ordered(by: Dictionary(uniqueKeysWithValues: plan.candidates.map { ($0, RangeSupport.supported) })).map(\.method)
+    }
+
+    func testPlaylistFallsBackToTranscodeBeforeServer() throws {
+        let plan = try plan(#""Protocol":"Http","Path":"https://tv.example/1.m3u8","LiveStreamId":"l","TranscodingUrl":"/videos/c/live.m3u8""#)
+        XCTAssertEqual(ways(plan), [.remote, .transcode, .server])
+    }
+
+    func testSharedStreamIsNeverOpenedUnderItsInnerAddress() throws {
+        let path = "http://10.0.0.5:8096/LiveTv/LiveStreamFiles/9f/stream.ts"
+        XCTAssertEqual(ways(try plan(#""Protocol":"Http","Path":"\#(path)","LiveStreamId":"l""#)), [.server])
+    }
+
+    // MARK: - Programmübersicht
+
+    private static let noon = Date(timeIntervalSince1970: 1_798_459_200)
+
+    private func program(_ id: String, _ start: Double, _ end: Double) throws -> LiveProgram {
+        let (first, last) = (Self.noon.addingTimeInterval(start * 60), Self.noon.addingTimeInterval(end * 60))
+        return try decode(LiveProgram.self, """
+        {"Id":"\(id)","Name":"\(id)","ChannelId":"c","StartDate":"\(JellyfinClient.moment(first))","EndDate":"\(JellyfinClient.moment(last))"}
+        """)
+    }
+
+    private func check(_ programs: [LiveProgram], _ expected: [(String?, Double, Double)], line: UInt = #line) {
+        let cells = Guide.cells(programs, from: Self.noon, span: 7200)
+        XCTAssertEqual(cells.map { $0.program?.id }, expected.map(\.0), line: line)
+        for (cell, wanted) in zip(cells, expected) {
+            XCTAssertEqual(cell.start, wanted.1, accuracy: 0.001, line: line)
+            XCTAssertEqual(cell.width, wanted.2, accuracy: 0.001, line: line)
+        }
+    }
+
+    func testGuideCells() throws {
+        check([try program("a", -40, 30), try program("b", 30, 90), try program("c", 90, 300)], [("a", 0, 0.25), ("b", 0.25, 0.5), ("c", 0.75, 0.25)])
+        check([try program("a", 30, 60)], [(nil, 0, 0.25), ("a", 0.25, 0.25), (nil, 0.5, 0.5)])
+        check([], [(nil, 0, 1)])
+        // Überschneidungen und Vergangenes
+        let messy = [
+            try program("b", 45, 120), try program("a", 0, 60), try program("alt", -90, 0), try program("leer", 20, 20), try program("innen", 10, 50),
+        ]
+        check(messy, [("a", 0, 0.5), ("b", 0.5, 0.5)])
+    }
+
+    func testNowAndNext() throws {
+        let programs = [try program("c", 60, 120), try program("a", -30, 10), try program("b", 10, 60)]
+        XCTAssertEqual(Guide.current(programs, at: Self.noon)?.id, "a")
+        // Genau zum Wechsel läuft schon die neue Sendung.
+        XCTAssertEqual(Guide.current(programs, at: Self.noon.addingTimeInterval(600))?.id, "b")
+        XCTAssertNil(Guide.current(programs, at: Self.noon.addingTimeInterval(18000)))
+        XCTAssertEqual(Guide.upcoming(programs, after: Self.noon, count: 5).map(\.id), ["b", "c"])
+        let merged = Guide.merged([try program("a", 0, 30), try program("b", 30, 60)], [try program("b", 40, 60), try program("c", 60, 90)])
+        XCTAssertEqual(merged.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(merged[1].start, Self.noon.addingTimeInterval(2400))
+        XCTAssertEqual(merged[1].channelId, "c")
+    }
+
+    func testGuideTimes() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 3600))
+        func time(_ text: String) throws -> Date { try XCTUnwrap(LiveProgram.date(text)) }
+        XCTAssertEqual(Guide.halfHour(try time("2026-12-28T18:59:59Z")), try time("2026-12-28T18:30:00Z"))
+        XCTAssertEqual(Guide.evening(try time("2026-12-28T07:00:00Z"), calendar: calendar), try time("2026-12-28T19:15:00Z"))
+        XCTAssertEqual(Guide.evening(try time("2026-12-28T20:00:00Z"), calendar: calendar), try time("2026-12-28T19:15:00Z"))
+        XCTAssertEqual(Guide.evening(try time("2026-12-28T22:00:00Z"), calendar: calendar), try time("2026-12-29T19:15:00Z"))
+    }
+
+    func testChannelSearch() throws {
+        let channel = try decode(JellyfinItem.self, #"{"Id":"1","Name":"Küste TV","ChannelNumber":"12","UserData":{"IsFavorite":true}}"#)
+        XCTAssertEqual(channel.userData?.isFavorite, true)
+        let running = try program("Krimi am Abend", 0, 30)
+        XCTAssertEqual(
+            ["", "kuste", "12", "1", "KRIMI", "sport"].map { Guide.matches(channel, current: running, term: $0) }, [true, true, true, false, true, false]
+        )
+    }
+
+    // MARK: - Qualität
+
+    func testQualityDecidesWhoConverts() throws {
+        let large = #""Protocol":"File","Bitrate":25000000,"TranscodingUrl":"/videos/c/master.m3u8","MediaStreams":[{"Type":"Video","Height":2160}]"#
+        let small = #""Protocol":"File","Bitrate":4000000,"TranscodingUrl":"/videos/c/master.m3u8","MediaStreams":[{"Type":"Video","Height":720}]"#
+        XCTAssertEqual(ways(try plan(large)), [.server, .transcode])
+        XCTAssertEqual(ways(try plan(large, StreamOptions(quality: .fullHD))), [.transcode, .server])
+        // Was schon klein genug ist, bleibt das Original.
+        XCTAssertEqual(ways(try plan(small, StreamOptions(quality: .hd))), [.server, .transcode])
+        let missing = try plan(#""Protocol":"File""#, StreamOptions(quality: .sd))
+        XCTAssertTrue(missing.lacksTranscode)
+        XCTAssertEqual(ways(missing), [.server])
+    }
+
+    func testQualityKnowsWhatFits() throws {
+        func fits(_ fields: String, height: Int = 1080) throws -> Bool {
+            StreamQuality.fullHD.fits(try decode(JellyfinMediaSource.self, #"{\#(fields)"MediaStreams":[{"Type":"Video","Height":\#(height)}]}"#))
+        }
+        XCTAssertTrue(try fits(#""Size":3600000000,"RunTimeTicks":36000000000,"#))
+        XCTAssertFalse(try fits(#""Size":9000000000,"RunTimeTicks":36000000000,"#))
+        XCTAssertTrue(try fits(#""Bitrate":8000000,"#, height: 1088))
+        XCTAssertFalse(try fits(#""Bitrate":8000000,"#, height: 2160))
+        XCTAssertFalse(try fits(""))
+    }
+
+    func testProfileAsksForTheWantedQuality() throws {
+        func profile(_ options: StreamOptions) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JellyfinJSON.encoder().encode(DeviceProfile(options))) as? [String: Any])
+        }
+        let small = try profile(StreamOptions(quality: .hd)), forced = try profile(StreamOptions(forcesTranscode: true))
+        XCTAssertEqual(small["MaxStreamingBitrate"] as? Int, 5_000_000)
+        let limit = try XCTUnwrap((small["CodecProfiles"] as? [[String: Any]])?.first)
+        XCTAssertEqual((limit["Conditions"] as? [[String: Any]])?.first?["Value"] as? String, "720")
+        XCTAssertEqual((forced["TranscodingProfiles"] as? [[String: Any]])?.first?["Container"] as? String, "ts")
+        XCTAssertEqual((forced["CodecProfiles"] as? [Any])?.count, 0)
+    }
+
+    func testQualityNames() {
+        XCTAssertEqual(StreamQuality.original.description, "Original (Direct Play)")
+        XCTAssertEqual(StreamQuality.fullHD.description, "1080p · 10 Mbit/s · höchstens 4,5 GB pro Stunde")
+        XCTAssertEqual(StreamQuality.fullHDHigh.description, "1080p · 20 Mbit/s · höchstens 9 GB pro Stunde")
+    }
+
     // MARK: - Suchvorschläge
 
     func testSuggestionsPreferTitleStart() throws {

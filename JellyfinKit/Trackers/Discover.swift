@@ -658,6 +658,9 @@ extension TrackerClient {
         }
     }
 
+    /// Alle Einträge einer Liste, die nur angemeldet zu haben ist.
+    func nodes(_ address: String, _ token: TrackerToken) async throws -> [JSONNode] { try await get(address, token).json.list }
+
     private func get(_ address: String, _ token: TrackerToken?) async throws -> Answer {
         var request = baseRequest(address)
         request.httpMethod = "GET"

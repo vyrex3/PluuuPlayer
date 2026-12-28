@@ -14,9 +14,10 @@ struct DeviceProfile: Encodable {
         let type = "Video"
         let context = "Streaming"
         let `protocol` = "hls"
-        let container = "mp4"
-        let videoCodec = "hevc,h264"
-        let audioCodec = "eac3,ac3,aac"
+        /// H.264 und AAC in einem Transportstrom ist das älteste und verträglichste Format, gerade für Sender.
+        let container: String
+        let videoCodec: String
+        let audioCodec: String
         let maxAudioChannels = "6"
         let minSegments = 2
         let breakOnNonKeyFrames = true
@@ -27,8 +28,30 @@ struct DeviceProfile: Encodable {
         let method: String
     }
 
+    struct CodecLimit: Encodable {
+        struct Condition: Encodable {
+            let condition = "LessThanEqual"
+            let property = "Height"
+            let value: String
+            let isRequired = false
+        }
+
+        let type = "Video"
+        let conditions: [Condition]
+    }
+
+    init(_ options: StreamOptions = StreamOptions()) {
+        maxStreamingBitrate = options.quality.limits.bitrate
+        transcodingProfiles = [
+            options.forcesTranscode
+                ? Transcoding(container: "ts", videoCodec: "h264", audioCodec: "aac,ac3")
+                : Transcoding(container: "mp4", videoCodec: "hevc,h264", audioCodec: "eac3,ac3,aac"),
+        ]
+        codecProfiles = options.quality == .original ? [] : [CodecLimit(conditions: [.init(value: String(options.quality.limits.height))])]
+    }
+
     let name = "Pluuu Player"
-    let maxStreamingBitrate = DeviceProfile.maxBitrate
+    let maxStreamingBitrate: Int
     let maxStaticBitrate = DeviceProfile.maxBitrate
     let directPlayProfiles = [
         DirectPlay(
@@ -37,7 +60,8 @@ struct DeviceProfile: Encodable {
             audioCodec: DeviceProfile.audioCodecs.joined(separator: ",")
         ),
     ]
-    let transcodingProfiles = [Transcoding()]
+    let transcodingProfiles: [Transcoding]
+    let codecProfiles: [CodecLimit]
     let subtitleProfiles = DeviceProfile.subtitleFormats.flatMap {
         [Subtitle(format: $0, method: "Embed"), Subtitle(format: $0, method: "External")]
     }
