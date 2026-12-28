@@ -10,7 +10,7 @@ Digital, Liederkennung. Alles ist gepusht.
 | Fassung | Branch, Ordner auf dem PC | Fertige Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
 | Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.9.0.exe` | alle Cloud-Prüfungen. Installiert ist beim Nutzer noch 0.8.0 |
-| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.9.0.apk`, öffentlich (Release `apk`) noch 0.8.0 | Emulator mit Android 15, 14, 9 und 7.1, kein echtes Gerät |
+| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.9.0.apk`, auch öffentlich (Release `apk`) | Emulator mit Android 15, 14, 9 und 7.1, kein echtes Gerät |
 | iPhone, iPad | `ios-0.9.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.9.0.ipa` | bei Codemagic gebaut, Tests der Logik. Noch nie gelaufen, auch nicht im Simulator |
 | Apple TV | wie iPhone | `Builds/AppleTV/Pluuu Player 0.9.0 Apple TV.ipa` | wie iPhone |
 
@@ -22,10 +22,9 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
 1. Rückmeldungen zu 0.9.0 abwarten, vor allem: Lädt Live-TV jetzt auf seinem Server? Kommt DTS als Dolby Digital am Gerät an? Laufen iPhone und Apple TV?
 2. Simulator-Bilder von iPhone und Apple TV fehlen. Am 28.12.2026 gab es bei GitHub den ganzen Abend keinen Mac, weder `xcode-27` noch `macos-26`.
    `Builds/Hilfen/mac.sh 4` stößt den Lauf mit Bildern so lange neu an, bis einer frei ist. Neu dabei sind die Ansichten `guide`, `controls` und `menu`.
-3. Öffentliche APK (Release `apk`) auf 0.9.0 heben, wenn der Nutzer zustimmt.
-4. „Erkunden“ und „Weiterschauen“ mit echten Konten: liefen bisher nur mit nachgespielten Diensten.
-5. Dem Nutzer angeboten, noch nicht beauftragt: Speicher von „Erkunden“ in Windows senken (etwa 570 MB, Startseite 183 MB).
-6. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
+3. „Erkunden“ und „Weiterschauen“ mit echten Konten: liefen bisher nur mit nachgespielten Diensten.
+4. Dem Nutzer angeboten, noch nicht beauftragt: Speicher von „Erkunden“ in Windows senken (etwa 570 MB, Startseite 183 MB).
+5. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Umgang mit dem Nutzer
 - Deutsch, einfach und kurz erklären. Hat nur Windows, keinen Mac, und ein eigenes iPhone zum Testen (Sideloadly).
@@ -155,6 +154,6 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
 - Der Player dreht das Handy quer. Ob die Seite darunter die breite Ansicht nimmt, darf sich dabei nicht ändern (`isWide` in `Shell.kt`), sonst verliert sie
   ihre Stelle und den geöffneten Titel.
 - „[live]“ im Titel eines Commits auf `android` fragt im Kern-Test auch die echten Listen der Tracker ab. Bei Apple macht das `-f live=true`.
-- Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`, seit 28.12.2026 Version 0.8.0. Bei neuen Versionen nur die Datei ersetzen, und nur mit
+- Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`, seit 28.12.2026 Version 0.9.0. Bei neuen Versionen nur die Datei ersetzen, und nur mit
   Zustimmung des Nutzers.
 - Neuere Fire TV Sticks mit Vega OS (4K Select, HD von 2026, 4K der 3. Generation) nehmen keine APK an.
