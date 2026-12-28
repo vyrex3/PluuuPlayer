@@ -186,15 +186,21 @@ extension TrackerClient {
     private func graphQL<Result: Decodable>(
         _ query: String, _ variables: [String: JSONValue], token: TrackerToken? = nil
     ) async throws -> Result? {
+        try await graphQLData(query, variables, token: token).flatMap { try decode(GraphQLResponse<Result>.self, $0).data }
+    }
+
+    /// Antwort von AniList, noch nicht gelesen. nil, wenn es den Titel nicht gibt.
+    func graphQLData(_ query: String, _ variables: [String: JSONValue], token: TrackerToken? = nil) async throws -> Data? {
         var request = try jsonRequest("https://graphql.anilist.co", [
             "query": .string(query), "variables": .object(variables),
         ])
         if let token { request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization") }
         let (data, status) = try await send(request)
         switch status {
-        case 200: return try decode(GraphQLResponse<Result>.self, data).data
+        case 200: return data
         case 404: return nil
         case 400 where token != nil, 401: throw TrackerError.signedOut
+        case 429: throw TrackerError.busy
         default: throw TrackerError.http(status)
         }
     }

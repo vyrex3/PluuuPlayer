@@ -22,6 +22,11 @@ final class TrackerCenter {
     /// Meldungen laufen nacheinander, damit „Stopp" nie „Start" überholt.
     private var queue: Task<Void, Never>?
 
+    /// Wird nach jedem An- und Abmelden gerufen.
+    @ObservationIgnored var onSession: (TrackerService) -> Void = { _ in }
+    /// Laufende Erneuerungen. Trakt nimmt ein Erneuerungstoken nur einmal an, zwei zugleich würden den Benutzer abmelden.
+    @ObservationIgnored private var renewals: [TrackerService: Task<TrackerToken, any Error>] = [:]
+
     init() {
         accounts = Keychain.load(Self.storageKey) ?? [:]
     }
@@ -40,11 +45,37 @@ final class TrackerCenter {
             $0.isEnabled = true
         }
         messages[service] = nil
+        onSession(service)
     }
 
     func disconnect(_ service: TrackerService) {
         update(service) { $0.token = nil }
         messages[service] = nil
+        onSession(service)
+    }
+
+    /// Der Dienst nimmt das Token nicht mehr an.
+    func expire(_ service: TrackerService) {
+        guard isConnected(service) else { return }
+        disconnect(service)
+        messages[service] = TrackerError.signedOut.localizedDescription
+    }
+
+    /// Gültiges Token, falls nötig erneuert. nil ohne Anmeldung.
+    func token(for service: TrackerService) async throws -> TrackerToken? {
+        guard let token = account(service).token, token.needsRefresh(), token.refreshToken != nil else { return account(service).token }
+        let renewal = renewals[service] ?? Task {
+            defer { renewals[service] = nil }
+            let fresh = try await client(for: service).refresh(token)
+            // Wer sich inzwischen abgemeldet hat, bleibt abgemeldet.
+            if account(service).token == token { update(service) { $0.token = fresh } }
+            return fresh
+        }
+        renewals[service] = renewal
+        do { return try await renewal.value } catch {
+            if error as? TrackerError == .signedOut { expire(service) }
+            throw error
+        }
     }
 
     func client(for service: TrackerService) -> TrackerClient {
@@ -86,13 +117,9 @@ final class TrackerCenter {
     }
 
     private func send(_ event: TrackingEvent, _ item: TrackedItem, progress: Double, to service: TrackerService) async {
-        guard var token = account(service).token else { return }
         let client = client(for: service)
         do {
-            if token.needsRefresh(), token.refreshToken != nil {
-                token = try await client.refresh(token)
-                update(service) { $0.token = token }
-            }
+            guard let token = try await token(for: service) else { return }
             if service.tracksOnlyAnime {
                 // Diese Dienste kennen keinen laufenden Film, nur gesehene Folgen.
                 guard item.isAnime, event == .stop, progress >= 80 else { return }
@@ -107,7 +134,7 @@ final class TrackerCenter {
                 }
             }
         } catch {
-            if error as? TrackerError == .signedOut { update(service) { $0.token = nil } }
+            if error as? TrackerError == .signedOut { expire(service) }
             messages[service] = error.localizedDescription
         }
     }

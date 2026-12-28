@@ -64,6 +64,9 @@ public enum TrackerError: LocalizedError, Equatable {
     case expired
     case signedOut
     case unknownTitle
+    case listFull
+    case alreadyListed
+    case busy
     case http(Int)
     case invalidResponse
 
@@ -74,6 +77,9 @@ public enum TrackerError: LocalizedError, Equatable {
         case .expired: "Der Code ist abgelaufen. Starte die Verbindung neu."
         case .signedOut: "Die Anmeldung ist abgelaufen. Verbinde den Dienst neu."
         case .unknownTitle: "Der Dienst kennt diesen Titel nicht."
+        case .listFull: "Deine Liste ist beim Dienst voll. Mehr Platz gibt es dort nur mit einem bezahlten Konto."
+        case .alreadyListed: "Der Titel steht dort schon auf einer anderen Liste, zum Beispiel „Schaue ich“ oder „Fertig“."
+        case .busy: "Der Dienst braucht eine kurze Pause. Versuch es in einer Minute noch einmal."
         case .http(let status): "Der Dienst meldet einen Fehler (HTTP \(status))."
         case .invalidResponse: "Der Dienst hat unerwartet geantwortet."
         }
@@ -118,7 +124,7 @@ public enum TrackingEvent: String, Sendable {
 
 /// JSON-Wert, der sich ohne eigene Typen für jede Anfrage zusammensetzen lässt.
 enum JSONValue: Encodable, Equatable {
-    case string(String), int(Int), double(Double), object([String: JSONValue])
+    case string(String), int(Int), double(Double), object([String: JSONValue]), array([JSONValue])
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
@@ -127,6 +133,7 @@ enum JSONValue: Encodable, Equatable {
         case .int(let value): try container.encode(value)
         case .double(let value): try container.encode(value)
         case .object(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
         }
     }
 }

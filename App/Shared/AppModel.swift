@@ -53,6 +53,7 @@ final class AppModel {
     let searches = SearchHistory()
     let titles = TitleIndex()
     let trackers = TrackerCenter()
+    @ObservationIgnored private(set) lazy var discover = DiscoverCenter(trackers: trackers, titles: titles)
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
     let playback: PlaybackController?
     #if os(iOS)

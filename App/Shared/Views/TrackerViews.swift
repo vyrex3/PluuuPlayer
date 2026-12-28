@@ -37,7 +37,7 @@ struct TrackersView: View {
 }
 
 /// Anmelden mit einem Tipp: Die Seite des Dienstes öffnet sich in der App und schließt sich danach von selbst.
-private struct TrackerView: View {
+struct TrackerView: View {
     let service: TrackerService
 
     @Environment(AppModel.self) private var app

@@ -273,15 +273,22 @@ public struct TrackerClient: Sendable {
     }
 
     func formRequest(_ address: String, _ fields: [(String, String)]) -> URLRequest {
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        func encoded(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
         var request = baseRequest(address)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(fields.map { "\(encoded($0.0))=\(encoded($0.1))" }.joined(separator: "&").utf8)
+        request.httpBody = Data(Self.form(fields).utf8)
         return request
     }
 
-    private func baseRequest(_ address: String) -> URLRequest {
+    static func form(_ fields: [(String, String)]) -> String {
+        fields.map { "\(encoded($0.0))=\(encoded($0.1))" }.joined(separator: "&")
+    }
+
+    static func encoded(_ text: String) -> String {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
+    func baseRequest(_ address: String) -> URLRequest {
         var request = URLRequest(url: URL(string: address)!)
         request.httpMethod = "POST"
         request.timeoutInterval = 20
@@ -294,6 +301,8 @@ public struct TrackerClient: Sendable {
         case .weTrakr:
             request.setValue("1", forHTTPHeaderField: "wetrakr-api-version")
             request.setValue(clientID, forHTTPHeaderField: "wetrakr-api-key")
+            request.setValue("de-DE", forHTTPHeaderField: "wetrakr-api-language")
+            request.setValue("DE", forHTTPHeaderField: "wetrakr-api-country")
         case .simkl, .aniList, .myAnimeList:
             break
         }

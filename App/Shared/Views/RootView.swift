@@ -1,5 +1,6 @@
 import JellyfinKit
 import SwiftUI
+import TrackerKit
 import UIKit
 
 struct RootView: View {
@@ -31,6 +32,8 @@ struct RootView: View {
 }
 
 extension RootView {
+    private static var isTelevision: Bool { UIDevice.current.userInterfaceIdiom == .tv }
+
     @ViewBuilder
     private func main(_ client: JellyfinClient) -> some View {
         #if DEBUG
@@ -43,6 +46,8 @@ extension RootView {
         case .figure: NavigationStack { MascotDesignView() }
         case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
         case .trackers: NavigationStack { TrackersView() }
+        // Auf dem iPhone haben die Einstellungen keinen eigenen Bereich.
+        case .settings where !Self.isTelevision: NavigationStack { SettingsView().navigationTitle("Einstellungen") }
         case .controls, .menu: demoPlayer
         case .motion: Color.clear.themedPage()
         default: MainView(client: client)
@@ -85,10 +90,10 @@ private extension View {
 }
 
 enum AppArea: Hashable {
-    case home, category(Category), libraries, downloads, search, settings
+    case home, category(Category), libraries, discover, downloads, search, settings
 }
 
-/// Auf dem iPhone fünf Bereiche unten. Auf iPad und Apple TV ist Platz für jede Kategorie als eigenen Bereich.
+/// Auf dem iPhone fünf Bereiche unten, die Einstellungen öffnet dort das Zahnrad oben rechts. Auf iPad und Apple TV ist Platz für jede Kategorie als eigenen Bereich.
 struct MainView: View {
     let client: JellyfinClient
 
@@ -130,6 +135,9 @@ struct MainView: View {
                     }
                 }
             }
+            Tab("Erkunden", systemImage: "safari.fill", value: AppArea.discover) {
+                page { DiscoverView(client: client).areaTitle("Erkunden") }
+            }
             #if os(iOS)
             Tab("Downloads", systemImage: "arrow.down.circle.fill", value: AppArea.downloads) {
                 page { DownloadsView(client: client).navigationTitle("Downloads") }
@@ -139,8 +147,10 @@ struct MainView: View {
             Tab("Suche", systemImage: symbols.search, value: AppArea.search) {
                 page { SearchView(client: client) }
             }
-            Tab("Einstellungen", systemImage: symbols.settings, value: AppArea.settings) {
-                NavigationStack { SettingsView().areaTitle("Einstellungen") }
+            if isWide {
+                Tab("Einstellungen", systemImage: symbols.settings, value: AppArea.settings) {
+                    NavigationStack { SettingsView().areaTitle("Einstellungen") }
+                }
             }
         }
         #if os(iOS)
@@ -155,12 +165,24 @@ struct MainView: View {
             #endif
             // Wird das Fenster auf dem iPad schmal, gibt es die einzelnen Kategorien unten nicht mehr.
             if !isWide, case .category(let category) = app.area { app.open(category) }
+            if !isWide, app.area == .settings { app.area = .home }
         }
     }
 
     private func page(@ViewBuilder content: () -> some View) -> some View {
         NavigationStack {
-            content().navigationDestination(for: JellyfinItem.self) { item in
+            content()
+            #if os(iOS)
+            .toolbar {
+                if !isWide {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink { SettingsView().navigationTitle("Einstellungen") } label: { Image(systemName: symbols.settings) }
+                            .accessibilityLabel("Einstellungen")
+                    }
+                }
+            }
+            #endif
+            .navigationDestination(for: JellyfinItem.self) { item in
                 switch item.kind {
                 case .collection: ItemGrid(client: client, parent: item).navigationTitle(item.title)
                 case .channel: ChannelView(client: client, channel: item)
@@ -169,6 +191,8 @@ struct MainView: View {
             }
             .navigationDestination(for: JellyfinPerson.self) { PersonView(client: client, person: $0) }
             .navigationDestination(for: GenreLink.self) { GenreView(client: client, genre: $0.name) }
+            .navigationDestination(for: DiscoverList.self) { DiscoverListView(client: client, list: $0) }
+            .navigationDestination(for: DiscoverItem.self) { DiscoverDetailView(client: client, item: $0) }
         }
     }
 }

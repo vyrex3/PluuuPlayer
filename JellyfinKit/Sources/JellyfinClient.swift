@@ -271,6 +271,23 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "enableTotalRecordCount", value: "false"),
             URLQueryItem(name: "enableImageTypes", value: "Primary"),
             URLQueryItem(name: "imageTypeLimit", value: "1"),
+            URLQueryItem(name: "fields", value: "ProviderIds"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return page.items
+    }
+
+    /// Sucht einen bestimmten Titel, mit den Kennungen, an denen man ihn sicher erkennt.
+    public func lookup(_ title: String, isMovie: Bool, limit: Int = 24) async throws -> [JellyfinItem] {
+        let page: ItemsPage = try await send("GET", "/Items", query: userQuery + [
+            URLQueryItem(name: "recursive", value: "true"),
+            URLQueryItem(name: "includeItemTypes", value: isMovie ? "Movie" : "Series"),
+            URLQueryItem(name: "searchTerm", value: title),
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+            URLQueryItem(name: "enableImageTypes", value: "Primary"),
+            URLQueryItem(name: "enableImageTypes", value: "Backdrop"),
+            URLQueryItem(name: "imageTypeLimit", value: "1"),
+            URLQueryItem(name: "fields", value: "ProviderIds"),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
         return page.items
