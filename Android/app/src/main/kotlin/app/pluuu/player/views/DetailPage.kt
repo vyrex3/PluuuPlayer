@@ -67,6 +67,7 @@ import app.pluuu.player.design.entering
 import app.pluuu.player.design.isLively
 import app.pluuu.player.design.shade
 import app.pluuu.player.design.themedFrame
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
@@ -108,7 +109,7 @@ fun DetailPage(item: JellyfinItem) {
             ThemedPanel(edge.widthIn(max = 860.dp).entering(5)) { Words(shown.overview!!) }
         }
         failure?.let { text -> item("fehler") { ThemedPanel(edge) { Words(text) } } }
-        series?.let { episodes(it, app.scope::launch) }
+        series?.let { episodes(it, app.scope) }
         val people = shown.people.orEmpty()
         val cast = people.filter { it.isActor }.ifEmpty { people }.take(30)
         if (cast.isNotEmpty()) item("schauspieler") { CastRow(cast) }
@@ -235,15 +236,14 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
     }
 }
 
-private fun LazyListScope.episodes(model: SeriesModel, launch: (kotlin.coroutines.CoroutineContext, kotlinx.coroutines.CoroutineStart, suspend kotlinx.coroutines.CoroutineScope.() -> Unit) -> Unit) {
-    fun start(action: suspend () -> Unit) = launch(kotlin.coroutines.EmptyCoroutineContext, kotlinx.coroutines.CoroutineStart.DEFAULT) { action() }
+private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope) {
     if (model.seasons.isEmpty()) {
         item("staffeln") {
             Box(Modifier.fillMaxWidth(), Alignment.Center) {
                 if (model.isSearching) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     BusyRing()
                     Words("Staffeln werden gesucht …", weight = FontWeight.Bold)
-                } else MascotMessage("Keine Folgen gefunden", model.failure ?: "Der Server kennt zu dieser Serie noch keine Folgen.") { ThemedButton("Noch mal suchen", { start { model.load() } }) }
+                } else MascotMessage("Keine Folgen gefunden", model.failure ?: "Der Server kennt zu dieser Serie noch keine Folgen.") { ThemedButton("Noch mal suchen", { scope.launch { model.load() } }) }
             }
         }
         return
@@ -251,7 +251,7 @@ private fun LazyListScope.episodes(model: SeriesModel, launch: (kotlin.coroutine
     item("staffeln") {
         val app = LocalApp.current
         LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(model.seasons, { it.id }) { season -> ThemedButton(season.title, { start { model.select(season) } }, isProminent = season.id == model.selected?.id) }
+            items(model.seasons, { it.id }) { season -> ThemedButton(season.title, { scope.launch { model.select(season) } }, isProminent = season.id == model.selected?.id) }
             val open = model.episodes.orEmpty().filter { app.downloads[it.id] == null }
             if (open.isNotEmpty()) item("laden") { ThemedButton("Staffel laden", { open.forEach { app.downloads.add(it) } }, symbol = Symbols.DownloadLine) }
         }

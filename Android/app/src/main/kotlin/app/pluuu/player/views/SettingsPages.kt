@@ -1,0 +1,520 @@
+package app.pluuu.player.views
+
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pluuu.kit.DeviceCode
+import app.pluuu.kit.TrackerClient
+import app.pluuu.kit.TrackerException
+import app.pluuu.kit.TrackerFailure
+import app.pluuu.kit.TrackerService
+import app.pluuu.kit.TrackerToken
+import app.pluuu.player.BuildConfig
+import app.pluuu.player.core.ButtonSize
+import app.pluuu.player.core.DownloadQuality
+import app.pluuu.player.core.Formats
+import app.pluuu.player.core.PlayerLook
+import app.pluuu.player.core.PlayerSettings
+import app.pluuu.player.core.SourceChoice
+import app.pluuu.player.design.AppStyle
+import app.pluuu.player.design.AppTheme
+import app.pluuu.player.design.AskDialog
+import app.pluuu.player.design.BarStyle
+import app.pluuu.player.design.BusyRing
+import app.pluuu.player.design.ButtonLook
+import app.pluuu.player.design.ButtonShape
+import app.pluuu.player.design.Capsule
+import app.pluuu.player.design.ColorRow
+import app.pluuu.player.design.Extra
+import app.pluuu.player.design.EyeKind
+import app.pluuu.player.design.Eyewear
+import app.pluuu.player.design.Field
+import app.pluuu.player.design.Flow
+import app.pluuu.player.design.Headwear
+import app.pluuu.player.design.Level
+import app.pluuu.player.design.LinkRow
+import app.pluuu.player.design.Liveliness
+import app.pluuu.player.design.LocalInk
+import app.pluuu.player.design.LocalIsTv
+import app.pluuu.player.design.LocalTheme
+import app.pluuu.player.design.Mascot
+import app.pluuu.player.design.MascotLook
+import app.pluuu.player.design.MessageRow
+import app.pluuu.player.design.Motion
+import app.pluuu.player.design.Pattern
+import app.pluuu.player.design.PickerRow
+import app.pluuu.player.design.Pressable
+import app.pluuu.player.design.Reaction
+import app.pluuu.player.design.Section
+import app.pluuu.player.design.SectionTitle
+import app.pluuu.player.design.Skin
+import app.pluuu.player.design.SliderRow
+import app.pluuu.player.design.Sticker
+import app.pluuu.player.design.Symbols
+import app.pluuu.player.design.Temper
+import app.pluuu.player.design.TextRow
+import app.pluuu.player.design.ThemeColors
+import app.pluuu.player.design.ThemedButton
+import app.pluuu.player.design.ThemedPanel
+import app.pluuu.player.design.ToggleRow
+import app.pluuu.player.design.ValueRow
+import app.pluuu.player.design.Words
+import app.pluuu.player.design.Label
+import app.pluuu.player.design.presets
+import app.pluuu.player.design.rememberMascotCue
+import app.pluuu.player.design.rounded
+import app.pluuu.player.design.spec
+import app.pluuu.player.design.themedFrame
+import app.pluuu.player.player.SeekTrack
+import app.pluuu.player.player.TransportButtons
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+sealed interface SettingsPage {
+    val title: String
+
+    data object Design : SettingsPage { override val title = "Aussehen" }
+    data object Figure : SettingsPage { override val title = "Deine Figur" }
+    data object Player : SettingsPage { override val title = "Player gestalten" }
+    data object Trackers : SettingsPage { override val title = "Tracker" }
+    data class Tracker(val service: TrackerService) : SettingsPage { override val title get() = service.name }
+    data object Licenses : SettingsPage { override val title = "Lizenzen" }
+}
+
+private val languages = listOf("", "de", "en", "fr", "es", "it", "ja", "ko", "tr", "pl", "ru")
+
+@Composable
+private fun FormPage(content: @Composable () -> Unit) = Column(
+    Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(metrics.edge, 4.dp, metrics.edge, 40.dp).widthIn(max = 760.dp), Arrangement.spacedBy(24.dp),
+) { content() }
+
+@Composable
+fun SettingsContent(page: SettingsPage) = when (page) {
+    SettingsPage.Design -> DesignPage()
+    SettingsPage.Figure -> FigurePage()
+    SettingsPage.Player -> PlayerDesignPage()
+    SettingsPage.Trackers -> TrackersPage()
+    is SettingsPage.Tracker -> TrackerPage(page.service)
+    SettingsPage.Licenses -> LicensesPage()
+}
+
+@Composable
+fun SettingsRoot() {
+    val (app, open) = LocalApp.current to LocalOpen.current
+    val settings = app.settings
+    var asksSignOut by remember { mutableStateOf(false) }
+    fun change(change: (PlayerSettings) -> PlayerSettings) {
+        app.settings = change(app.settings)
+    }
+    fun language(code: String, none: String) = if (code.isEmpty()) none else Formats.language(code) ?: code
+    FormPage {
+        Section(null, "Stil, Farben und Knöpfe für die App und den Player selbst gestalten und die Figur anziehen.") {
+            LinkRow(Symbols.Palette, "Aussehen") { open(Route.Settings(SettingsPage.Design)) }
+            LinkRow(Symbols.Sparkles, "Deine Figur") { open(Route.Settings(SettingsPage.Figure)) }
+            LinkRow(Symbols.PlayBox, "Player gestalten") { open(Route.Settings(SettingsPage.Player)) }
+        }
+        Section("Vor dem Abspielen", "Fragt nach, welche Fassung eines Films laufen soll, zum Beispiel 4K oder 1080p.") {
+            PickerRow("Quelle wählen", SourceChoice.entries, settings.sourceChoice, { it.title }) { value -> change { it.copy(sourceChoice = value) } }
+        }
+        Section(
+            "Bild und Ton",
+            "Dolby und DTS gehen unverändert an Fernseher oder Receiver, wenn das Gerät sie annimmt. Hörst du nichts, schalte das Durchreichen aus. Dann rechnet die App den Ton selbst um.",
+        ) {
+            ToggleRow("Ton durchreichen", settings.passesAudioThrough) { value -> change { it.copy(passesAudioThrough = value) } }
+            if (app.codecs.isTv) ToggleRow("Bildrate an den Film anpassen", settings.matchesFrameRate) { value -> change { it.copy(matchesFrameRate = value) } }
+            PickerRow("Sprache", languages, settings.audioLanguage, { language(it, "Standard der Datei") }) { value -> change { it.copy(audioLanguage = value) } }
+        }
+        Section("Untertitel und Wiedergabe") {
+            PickerRow("Untertitel", languages, settings.subtitleLanguage, { language(it, "Aus") }) { value -> change { it.copy(subtitleLanguage = value) } }
+            ToggleRow("Nächste Folge automatisch abspielen", settings.playsNextEpisode) { value -> change { it.copy(playsNextEpisode = value) } }
+        }
+        Section("Downloads", "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p.") {
+            PickerRow("Qualität", DownloadQuality.entries, settings.downloadQuality, { it.title }) { value -> change { it.copy(downloadQuality = value) } }
+            ToggleRow("Nur im WLAN laden", settings.downloadsOnlyOnWifi) { value -> change { it.copy(downloadsOnlyOnWifi = value) } }
+        }
+        Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden.") { LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) } }
+        Section("Konto") {
+            ValueRow("Server", app.serverName)
+            ValueRow("Benutzer", app.client?.credentials?.userName.orEmpty())
+            LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { asksSignOut = true }
+        }
+        Section(null, "Pluuu Player ${BuildConfig.VERSION_NAME} für Android") { LinkRow(Symbols.Info, "Open-Source-Lizenzen") { open(Route.Settings(SettingsPage.Licenses)) } }
+    }
+    if (asksSignOut) AskDialog("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem Gerät.", "Abmelden", { asksSignOut = false }, app::signOut)
+}
+
+// Aussehen
+
+/** Hier gestaltet man die App selbst: Farben, Knöpfe und Hintergrund. Alles wirkt sofort. */
+@Composable
+private fun DesignPage() {
+    val app = LocalApp.current
+    val theme = app.theme
+    fun change(change: (AppTheme) -> AppTheme) {
+        app.theme = change(app.theme)
+    }
+    FormPage {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SectionTitle("So sieht es aus") }
+                Mascot(76.dp)
+            }
+            Flow(12.dp) {
+                ThemedButton("Abspielen", {}, isProminent = true, symbol = Symbols.Play)
+                ThemedButton("Von vorn", {})
+            }
+            Flow(8.dp) { listOf("2025", "4K", "Dolby Vision").forEach { Sticker(it) } }
+            ThemedPanel(Modifier.fillMaxWidth()) { Words("Texte stehen in Kästen wie diesem.") }
+        }
+        Section("Stil", "Ein neuer Stil bringt passende Farben und Knöpfe mit. Danach kannst du alles einzeln ändern.") {
+            StylePicker(theme.style, false) { style ->
+                if (style == null) return@StylePicker
+                change { it.switchedTo(style) }
+                // Folgt der Player der App, bekommt er auch ihre Zeitleiste.
+                if (app.playerLook.style == null) app.playerLook = app.playerLook.withStyle(null, style)
+            }
+        }
+        Section("Farbthema") {
+            LazyRow(contentPadding = PaddingValues(16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(presets, { it.name }) { preset ->
+                    Tile(preset.name, preset.colors == theme.colors, { change { it.copy(colors = preset.colors) } }) {
+                        Box(Modifier.size(94.dp, 58.dp).themedFrame(12f).background(preset.colors.background.color), Alignment.Center) {
+                            listOf(preset.colors.surface, preset.colors.accent, preset.colors.highlight).forEachIndexed { index, color ->
+                                Box(Modifier.offset(((index - 1) * 19).dp).size(26.dp).background(color.color, Capsule).border(2.dp, Color.Black, Capsule))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Section("Eigene Farben") {
+            fun set(change: (ThemeColors) -> ThemeColors) = change { it.copy(colors = change(it.colors)) }
+            ColorRow("Hintergrund", theme.colors.background) { value -> set { it.copy(background = value) } }
+            ColorRow("Kästen", theme.colors.surface) { value -> set { it.copy(surface = value) } }
+            ColorRow("Knöpfe", theme.colors.accent) { value -> set { it.copy(accent = value) } }
+            ColorRow("Aufkleber", theme.colors.highlight) { value -> set { it.copy(highlight = value) } }
+        }
+        Section("Knöpfe") {
+            PickerRow("Form", ButtonShape.entries, theme.buttonShape, { it.title }) { value -> change { it.copy(buttonShape = value) } }
+            PickerRow("Stil", ButtonLook.entries, theme.buttonLook, { it.title }) { value -> change { it.copy(buttonLook = value) } }
+        }
+        Section("Animationen", "Wie Seiten, Kacheln und Knöpfe auftreten.") {
+            PickerRow("Animationen in der App", Liveliness.entries, theme.liveliness, { it.title }) { value -> change { it.copy(liveliness = value) } }
+        }
+        Section("Animierter Hintergrund", "Im Stromsparmodus steht er still. Ruckelt ein älterer Fernseher-Stick, stell ihn hier aus.") {
+            PickerRow("Bewegung", Motion.entries, theme.motion, { it.title }) { value -> change { it.copy(motion = value) } }
+            if (theme.motion != Motion.Off) {
+                PickerRow("Tempo", Level.entries, theme.motionSpeed, { it.speedTitle }) { value -> change { it.copy(motionSpeed = value) } }
+                PickerRow("Menge", Level.entries, theme.motionAmount, { it.amountTitle }) { value -> change { it.copy(motionAmount = value) } }
+            }
+        }
+        Section("Zeichenstil") {
+            PickerRow("Muster", Pattern.entries, theme.pattern, { it.title }) { value -> change { it.copy(pattern = value) } }
+            ToggleRow("Dicke Konturen", theme.hasThickOutlines) { value -> change { it.copy(hasThickOutlines = value) } }
+        }
+        Section { LinkRow(Symbols.Retry, "Alles zurücksetzen", isDestructive = true) { change { AppTheme.standard(it.style) } } }
+    }
+}
+
+/** Kachel mit Beschriftung und einem Haken, wenn sie gewählt ist. */
+@Composable
+private fun Tile(name: String, isSelected: Boolean, onClick: () -> Unit, picture: @Composable () -> Unit) = Pressable(onClick, label = name, shape = rounded(14f), focusScale = 1.05f) {
+    Column(Modifier.padding(2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        picture()
+        Label(if (isSelected) Symbols.CheckCircle else Symbols.Circle, name, 12.5.sp)
+    }
+}
+
+/** Auswahl der Stile als Kacheln, jede in ihrem eigenen Aussehen. */
+@Composable
+private fun StylePicker(selection: AppStyle?, includesAppStyle: Boolean, onChoose: (AppStyle?) -> Unit) {
+    val current = LocalApp.current.theme
+    val choices: List<AppStyle?> = (if (includesAppStyle) listOf<AppStyle?>(null) else emptyList()) + AppStyle.entries
+    LazyRow(contentPadding = PaddingValues(16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(choices) { style ->
+            val theme = style?.let(AppTheme::standard) ?: current
+            Tile(style?.spec?.title ?: "Wie die App", style == selection, { onChoose(style) }) {
+                CompositionLocalProvider(LocalTheme provides theme) {
+                    Box(Modifier.size(100.dp, 80.dp).themedFrame(12f).background(theme.colors.surface.color), Alignment.Center) { Mascot(60.dp, look = MascotLook(), isAlive = false) }
+                }
+            }
+        }
+    }
+}
+
+// Figur
+
+/** Hier zieht man die Figur an, färbt sie um und legt fest, wie sie sich verhält. */
+@Composable
+private fun FigurePage() {
+    val app = LocalApp.current
+    val look = app.mascot
+    val cue = rememberMascotCue()
+    fun change(reaction: Reaction? = null, change: (MascotLook) -> MascotLook) {
+        app.mascot = change(app.mascot)
+        reaction?.let(cue::play)
+    }
+    FormPage {
+        ThemedPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                Mascot(if (LocalIsTv.current) 150.dp else 170.dp, Modifier.padding(top = 26.dp), cue = cue)
+                Flow {
+                    ThemedButton("Überrasch mich!", { change(Reaction.Party) { it.shuffled() } }, isProminent = true, symbol = Symbols.Wand)
+                    ThemedButton("Hüpfen", { cue.play(Reaction.Hop) })
+                    ThemedButton("Drehen", { cue.play(Reaction.Spin) })
+                    ThemedButton("Herzen", { cue.play(Reaction.Love) })
+                    ThemedButton("Party", { cue.play(Reaction.Party) })
+                }
+            }
+        }
+        Section("Name") { Box(Modifier.padding(12.dp, 6.dp)) { Field(look.name, { value -> change { it.copy(name = value.take(16)) } }, "Name der Figur", Modifier.fillMaxWidth()) } }
+        Section("Kostüm", "„Passend zum Stil“ zieht die Figur um, sobald du der App einen anderen Stil gibst.") {
+            Parts("Passend zum Stil", AppStyle.entries, look.costume, { it.spec.title }, { known, value -> known.copy(costume = value) }) { change(Reaction.Nod, it) }
+        }
+        Section("Kopf") { Parts("Vom Kostüm", Headwear.entries, look.head, { it.title }, { known, value -> known.copy(head = value) }) { change(Reaction.Nod, it) } }
+        Section("Brille") { Parts("Vom Kostüm", Eyewear.entries, look.glasses, { it.title }, { known, value -> known.copy(glasses = value) }) { change(Reaction.Nod, it) } }
+        Section("Dazu") { Parts("Vom Kostüm", Extra.entries, look.extra, { it.title }, { known, value -> known.copy(extra = value) }) { change(Reaction.Nod, it) } }
+        Section("Augen") { Parts("Vom Kostüm", EyeKind.entries, look.eyes, { it.title }, { known, value -> known.copy(eyes = value) }) { change(Reaction.Nod, it) } }
+        Section("Muster") { Parts("Vom Kostüm", Skin.entries, look.skin, { it.title }, { known, value -> known.copy(skin = value) }) { change(Reaction.Nod, it) } }
+        Section("Farben") {
+            ToggleRow("Eigene Farben", look.usesOwnColors) { value -> change { it.copy(usesOwnColors = value) } }
+            if (look.usesOwnColors) {
+                ColorRow("Körper", look.body) { value -> change { it.copy(body = value) } }
+                ColorRow("Blatt", look.leaf) { value -> change { it.copy(leaf = value) } }
+                ColorRow("Schnabel", look.beak) { value -> change { it.copy(beak = value) } }
+            }
+        }
+        Section("Verhalten", "Passiert lange nichts, schläft die Figur ein.") {
+            PickerRow("Bewegung", Temper.entries, look.temper, { it.title }) { value -> change { it.copy(temper = value) } }
+            PickerRow("Tempo", Level.entries, look.speed, { it.speedTitle }) { value -> change { it.copy(speed = value) } }
+            ToggleRow("Sprechblasen", look.talks) { value -> change { it.copy(talks = value) } }
+        }
+        Section { LinkRow(Symbols.Retry, "Alles zurücksetzen", isDestructive = true) { change(Reaction.Spin) { MascotLook() } } }
+    }
+}
+
+/** Auswahl als Reihe kleiner Figuren. Jede zeigt, wie die eigene damit aussähe. */
+@Composable
+private fun <T> Parts(automatic: String, choices: List<T>, selected: T?, title: (T) -> String, with: (MascotLook, T?) -> MascotLook, onChange: ((MascotLook) -> MascotLook) -> Unit) {
+    val (look, theme) = LocalApp.current.mascot to LocalTheme.current
+    LazyRow(contentPadding = PaddingValues(16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(listOf<T?>(null) + choices) { choice ->
+            Tile(choice?.let(title) ?: automatic, choice == selected, { onChange { with(it, choice) } }) {
+                Box(Modifier.size(98.dp, 86.dp).themedFrame(12f).background(theme.colors.background.color), Alignment.Center) { Mascot(66.dp, look = with(look, choice), isAlive = false) }
+            }
+        }
+    }
+}
+
+// Player
+
+@Composable
+private fun PlayerDesignPage() {
+    val app = LocalApp.current
+    val look = app.playerLook
+    fun change(change: (PlayerLook) -> PlayerLook) {
+        app.playerLook = change(app.playerLook)
+    }
+    FormPage {
+        CompositionLocalProvider(LocalTheme provides look.theme(app.theme), LocalInk provides if (look.usesOwnColors) look.controls.color else Color.White) {
+            Box(
+                Modifier.fillMaxWidth().height(230.dp).background(Brush.verticalGradient(listOf(Color(0xFF008080), Color(0xFF4B0082), Color.Black)), rounded(18f)).background(Color.Black.copy(alpha = look.dimming), rounded(18f))
+                    .padding(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Words("Nordlicht", size = 17.sp, weight = FontWeight.ExtraBold)
+                    if (look.showsFormats) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Dolby Vision", "Dolby Atmos").forEach { Sticker(it) } }
+                }
+                TransportButtons(look.copy(buttonSize = ButtonSize.Small), isPlaying = true, isBusy = false, modifier = Modifier.align(Alignment.Center))
+                Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+                    Words(
+                        "So sehen Untertitel aus.", Modifier.background(if (look.hasSubtitleBox) Color.Black.copy(alpha = 0.65f) else Color.Transparent, rounded(5f)).padding(8.dp, 2.dp),
+                        (16 * look.subtitleSize).sp, FontWeight.Bold, look.subtitleColor.color,
+                    )
+                    SeekTrack(look.bar, 0.36f, Modifier.fillMaxWidth().height(28.dp), 0.6f)
+                }
+            }
+        }
+        Section("Stil") { StylePicker(look.style, true) { style -> change { it.withStyle(style, app.theme.style) } } }
+        Section("Bedienung") {
+            PickerRow("Knopfgröße", ButtonSize.entries, look.buttonSize, { it.title }) { value -> change { it.copy(buttonSize = value) } }
+            PickerRow("Zeitleiste", BarStyle.entries, look.bar, { it.title }) { value -> change { it.copy(bar = value) } }
+            PickerRow("Sprungweite", PlayerLook.SKIP_CHOICES, look.skipSeconds, { "$it Sekunden" }) { value -> change { it.copy(skipSeconds = value) } }
+            ToggleRow("Bild- und Tonformat anzeigen", look.showsFormats) { value -> change { it.copy(showsFormats = value) } }
+        }
+        Section("Farben") {
+            ToggleRow("Eigene Farben", look.usesOwnColors) { value -> change { it.copy(usesOwnColors = value) } }
+            if (look.usesOwnColors) {
+                ColorRow("Play-Knopf und Leiste", look.accent) { value -> change { it.copy(accent = value) } }
+                ColorRow("Symbole und Schrift", look.controls) { value -> change { it.copy(controls = value) } }
+            }
+            SliderRow("Abdunkeln", look.dimming, 0f..0.8f) { value -> change { it.copy(dimming = value) } }
+        }
+        Section("Untertitel") {
+            SliderRow("Größe", look.subtitleSize, 0.6f..1.8f) { value -> change { it.copy(subtitleSize = value) } }
+            ColorRow("Farbe", look.subtitleColor) { value -> change { it.copy(subtitleColor = value) } }
+            ToggleRow("Dunkler Kasten", look.hasSubtitleBox) { value -> change { it.copy(hasSubtitleBox = value) } }
+        }
+        Section { LinkRow(Symbols.Retry, "Alles zurücksetzen", isDestructive = true) { change { PlayerLook() } } }
+    }
+}
+
+// Tracker
+
+@Composable
+private fun TrackersPage() {
+    val (app, open) = LocalApp.current to LocalOpen.current
+    FormPage {
+        Section(null, "Was du hier schaust, landet automatisch in deinem Verlauf. Als gesehen zählt es ab 80 %.") {
+            for (service in TrackerService.entries) LinkRow(
+                null, service.name, isChecked = app.trackers.isConnected(service),
+                note = app.trackers.messages[service] ?: if (!app.trackers.isAvailable(service)) "Noch nicht freigeschaltet" else if (service.tracksOnlyAnime) "Nur Anime" else "Filme, Serien und Anime",
+            ) { open(Route.Settings(SettingsPage.Tracker(service))) }
+        }
+    }
+}
+
+/** Anmelden bei einem Dienst: Die Seite des Dienstes öffnet sich im Browser, die App wartet auf die Bestätigung. */
+@Composable
+private fun TrackerPage(service: TrackerService) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val isTv = LocalIsTv.current
+    var code by remember { mutableStateOf<DeviceCode?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var hasCopied by remember { mutableStateOf(false) }
+    fun launchPage(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    suspend fun copy(text: String) = runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Code", text))) }
+
+    suspend fun token(client: TrackerClient): TrackerToken {
+        if (service.usesDeviceCode) {
+            val found = client.requestDeviceCode()
+            code = found
+            // Am Fernseher gibt es meist keinen Browser. Dort gibt man den Code am Handy ein.
+            if (!isTv) {
+                copy(found.userCode)
+                launchPage(found.verificationUrl)
+            }
+            return client.waitForApproval(found)
+        }
+        val (verifier, state) = TrackerClient.makeVerifier() to UUID.randomUUID().toString()
+        launchPage(client.authorizationUrl(verifier, state))
+        val link = withTimeoutOrNull(600_000) { app.trackers.links.first { it.startsWith("${TrackerService.CALLBACK_SCHEME}://${service.name.lowercase()}", ignoreCase = true) } }
+        return client.tokenFromCallback(link ?: throw TrackerException(TrackerFailure.Expired), verifier, state)
+    }
+    fun signIn() {
+        failure = null
+        job = scope.launch {
+            try {
+                app.trackers.connect(service, token(app.trackers.client(service)))
+            } catch (_: CancellationException) {
+            } catch (error: TrackerException) {
+                failure = error.message
+            } catch (_: IOException) {
+                failure = "Keine Verbindung zum Dienst."
+            }
+            code = null
+            job = null
+        }
+    }
+    FormPage {
+        Section(null, if (service.tracksOnlyAnime) "Gesehene Folgen von Anime werden automatisch in deiner Liste eingetragen." else "Filme und Folgen werden beim Schauen automatisch eingetragen.") {
+            when {
+                app.trackers.isConnected(service) -> {
+                    MessageRow(Symbols.CheckCircle, "Angemeldet")
+                    ToggleRow("Automatisch eintragen", app.trackers.account(service).isEnabled) { app.trackers.setEnabled(service, it) }
+                    app.trackers.messages[service]?.let { TextRow(it) }
+                    LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { app.trackers.disconnect(service) }
+                }
+                !app.trackers.isAvailable(service) -> TextRow("${service.name} ist in dieser Version noch nicht freigeschaltet.")
+                isTv && !service.usesDeviceCode -> TextRow("${service.name} braucht zum Anmelden einen Browser. Das geht am Handy, am Fernseher noch nicht.")
+                job == null -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { ThemedButton("Bei ${service.name} anmelden", ::signIn, isProminent = true, symbol = Symbols.PersonCheck) }
+                else -> Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+                    val known = code
+                    if (known == null) Words("Bestätige die Anmeldung im Browser. Danach öffnet sich Pluuu Player von selbst wieder.") else {
+                        Words(if (isTv) "Öffne am Handy ${known.verificationUrl.substringBefore('?').removePrefix("https://")} und gib ein:" else "Falls die Seite nach einem Code fragt (er ist schon kopiert):")
+                        Words(known.userCode, size = 36.sp, weight = FontWeight.Black)
+                        if (!isTv) ThemedButton(
+                            if (hasCopied) "Kopiert" else "Code kopieren",
+                            {
+                                scope.launch {
+                                    copy(known.userCode)
+                                    hasCopied = true
+                                    delay(2000)
+                                    hasCopied = false
+                                }
+                            },
+                            symbol = if (hasCopied) Symbols.Check else Symbols.Copy,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BusyRing(24.dp)
+                        Words("Warte auf deine Anmeldung …")
+                    }
+                    Flow(12.dp) {
+                        if (known != null && !isTv) ThemedButton("Anmeldeseite öffnen", { launchPage(known.verificationUrl) }, isProminent = true, symbol = Symbols.OpenOutside)
+                        ThemedButton("Abbrechen", { job?.cancel() })
+                    }
+                }
+            }
+        }
+        failure?.let { text -> Section { MessageRow(Symbols.Warning, text) } }
+    }
+}
+
+/** Hinweise zu den eingebundenen Bibliotheken. */
+@Composable
+private fun LicensesPage() = FormPage {
+    val components = listOf(
+        Triple("AndroidX und Media3", "Apache-2.0, © The Android Open Source Project", "github.com/androidx"), Triple("FFmpeg", "LGPL-2.1 oder neuer, nur Tondecoder, als eigene Bibliothek", "ffmpeg.org"),
+        Triple("OkHttp und Okio", "Apache-2.0, © Square", "github.com/square/okhttp"), Triple("Coil", "Apache-2.0", "github.com/coil-kt/coil"),
+        Triple("Kotlin", "Apache-2.0, © JetBrains", "github.com/JetBrains/kotlin"), Triple("Material Design Icons", "Apache-2.0, © Pictogrammers", "pictogrammers.com"),
+        Triple("Nunito", "SIL Open Font License 1.1", "github.com/googlefonts/nunito"),
+    )
+    Section { for ((name, license, source) in components) LinkRow(null, name, note = "$license\n$source") {} }
+}
