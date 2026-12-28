@@ -107,14 +107,8 @@ def play(title, name):
         d.key("BACK")
         d.tap(title)
         d.tap("Abspielen", 20)
-        end = time.time() + 40
-        while time.time() < end and not d.player()[0]:
-            time.sleep(1)
-        first = d.player()
-        time.sleep(5)
-        second = d.player()
+        d.watch()
         d.shot(name)
-        assert first[0] and second[1] > first[1] + 2, f"Die Wiedergabe läuft nicht: {first}, {second}"
         assert d.has_sound(), "Kein Ton."
     return run
 
@@ -130,20 +124,17 @@ def versions():
         if name == "DTS":
             d.shot("17 Quelle wählen")
         d.tap(wanted)
-        end = time.time() + 30
-        while time.time() < end and not d.player()[0]:
-            time.sleep(1)
-        first = d.player()
-        time.sleep(4)
-        second, sound = d.player(), d.has_sound()
+        try:
+            d.watch()
+            assert d.has_sound(), "Kein Ton."
+        except AssertionError as error:
+            problems.append(f"{name}: {error}")
         # Ein Druck in die Mitte zeigt die Bedienung und damit, welches Format läuft.
         shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
         time.sleep(1)
         d.shot(f"17 {name}")
         d.key("BACK")
         time.sleep(3)
-        if second[1] < first[1] + 2 or not sound:
-            problems.append(f"{name}: {first}, {second}, Ton: {sound}")
     d.key("BACK")
     assert not problems, "; ".join(problems)
 

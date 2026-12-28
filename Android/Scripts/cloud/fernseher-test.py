@@ -93,15 +93,10 @@ def play():
     d.find("Abspielen", 20)
     time.sleep(1.5)
     d.key("DPAD_CENTER")
-    end = time.time() + 40
-    while time.time() < end and not d.player()[0]:
-        time.sleep(1)
-    first = d.player()
+    time.sleep(3)
     d.shot("10 Player")
-    time.sleep(6)
-    second = d.player()
+    d.watch()
     d.shot("11 Bild ohne Bedienung")
-    assert first[0] and second[1] > first[1] + 3, f"Die Wiedergabe läuft nicht: {first}, {second}"
     assert d.has_sound(), "Kein Ton."
 
 

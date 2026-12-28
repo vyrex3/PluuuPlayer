@@ -134,6 +134,19 @@ class Device:
         match = re.search(rf"package={PACKAGE}.*?state=PlaybackState {{state=(?:\w+\()?(\d+)\)?, position=(-?\d+)", text, re.S)
         return (match[1] == "3", int(match[2]) / 1000) if match else (False, -1.0)
 
+    def watch(self, seconds=45):
+        """Wartet, bis der Film angelaufen ist, und prüft dann über sechs Sekunden, ob die Zeit stetig weitergeht."""
+        end = time.time() + seconds
+        while time.time() < end:
+            isPlaying, position = self.player()
+            if isPlaying and position > 1:
+                break
+            time.sleep(1)
+        first = self.player()
+        time.sleep(6)
+        second = self.player()
+        assert first[0] and second[1] > first[1] + 3, f"Die Wiedergabe läuft nicht: {first}, {second}"
+
     def has_sound(self):
         """Ob Android gerade Ton von der App bekommt. Ohne passenden Decoder liefe nur das Bild."""
         process = shell(f"pidof {PACKAGE}", check=False).strip()

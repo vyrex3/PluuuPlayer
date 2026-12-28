@@ -14,16 +14,6 @@ def reports():
     return json.load(urllib.request.urlopen("http://127.0.0.1:8097/berichte"))
 
 
-def wait_for_film(seconds=45):
-    end = time.time() + seconds
-    while time.time() < end and not d.player()[0]:
-        time.sleep(1)
-    first = d.player()
-    time.sleep(6)
-    second = d.player()
-    assert first[0] and second[1] > first[1] + 3, f"Die Wiedergabe läuft nicht: {first}, {second}"
-
-
 def login():
     d.start()
     time.sleep(8)
@@ -49,7 +39,7 @@ def play():
     time.sleep(4)
     d.shot("05 Quelle wählen")
     d.key("DPAD_CENTER")
-    wait_for_film()
+    d.watch()
     d.shot("06 Player")
     assert d.has_sound(), "Kein Ton."
     d.key("DPAD_CENTER")
