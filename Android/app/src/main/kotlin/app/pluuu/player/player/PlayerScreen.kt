@@ -164,7 +164,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                 }
                 playback.failure?.let { message ->
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), Alignment.Center) {
-                        CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message) { playback.start(playback.item ?: request.item, request.versionId, false) } }
+                        CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message, retry = playback::retry) }
                     }
                 }
                 // Ohne sichtbare Knöpfe braucht die Fernbedienung trotzdem ein Ziel.

@@ -237,6 +237,12 @@ class PlaybackController(private val context: Context, private val app: AppModel
         open(version, previous, TranscodeSelection(), if (fromBeginning) 0.0 else resume, local)
     }
 
+    /** Nach einem Fehler noch einmal, an derselben Stelle. */
+    fun retry() {
+        retries = 0
+        open(plan?.source?.id, null, selection, if (isLive) 0.0 else position, plan?.takeIf { active?.method == StreamMethod.Local })
+    }
+
     /** Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle. */
     fun selectVersion(id: String?) {
         if (id != plan?.source?.id) open(id, null, TranscodeSelection(), position)

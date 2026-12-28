@@ -3,6 +3,7 @@ package app.pluuu.player.core
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinJson
 import app.pluuu.kit.TrackerException
@@ -11,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -113,11 +115,20 @@ object Vault {
         null
     } catch (_: IndexOutOfBoundsException) {
         null
+    } catch (_: ProviderException) {
+        null
     }
 
-    fun write(account: String, text: String) {
+    /** Der Schlüsselspeicher mancher Geräte fällt aus. Dann gilt die Anmeldung nur, bis die App endet, statt dass sie abstürzt. */
+    fun write(account: String, text: String) = try {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         file(account).replaceWith(byteArrayOf(cipher.iv.size.toByte()) + cipher.iv + cipher.doFinal(text.toByteArray()))
+    } catch (error: GeneralSecurityException) {
+        Log.w("Pluuu", "Nicht gespeichert", error)
+        delete(account)
+    } catch (error: ProviderException) {
+        Log.w("Pluuu", "Nicht gespeichert", error)
+        delete(account)
     }
 
     fun delete(account: String) {
