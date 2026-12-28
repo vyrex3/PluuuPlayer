@@ -36,7 +36,8 @@ internal sealed record AuthenticationResult(AuthenticationResult.UserInfo User, 
 
 public enum ItemKind { Movie, Series, Season, Episode, Video, Channel, Collection, Other }
 
-public sealed record UserData(long? PlaybackPositionTicks, double? PlayedPercentage, bool? Played, int? UnplayedItemCount);
+/// <param name="LastPlayedDate">Wann zuletzt geschaut, zum Vergleich mit dem Stand anderer Dienste.</param>
+public sealed record UserData(long? PlaybackPositionTicks, double? PlayedPercentage, bool? Played, int? UnplayedItemCount, DateTimeOffset? LastPlayedDate = null, bool? IsFavorite = null);
 
 public sealed record JellyfinItem
 {
@@ -115,7 +116,7 @@ public sealed record JellyfinPerson(string Id, string? Name, string? Role, strin
 
 /// <summary>Eine Sendung im Fernsehprogramm.</summary>
 public sealed partial record LiveProgram(
-    string Id, string? Name, string? EpisodeTitle, string? Overview, string? StartDate, string? EndDate)
+    string Id, string? Name, string? EpisodeTitle, string? Overview, string? StartDate, string? EndDate, string? ChannelId = null)
 {
     [JsonIgnore] public string Title => Name ?? "Ohne Titel";
     [JsonIgnore] public DateTimeOffset? Start => Parse(StartDate);

@@ -31,13 +31,20 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 Form.Link(Symbols.PlayBox, "Player gestalten", () => Open(new PlayerDesignPage(Client)))),
             Form.Section("Vor dem Abspielen", "Fragt nach, welche Fassung eines Films laufen soll, zum Beispiel 4K oder 1080p.",
                 Form.Picker("Quelle wählen", settings.SourceChoice, choice => choice.Title(), value => Change(known => known with { SourceChoice = value }))),
+            Form.Section("Qualität und Puffer",
+                "Beim Original kommt der Film unverändert an. Sonst rechnet dein Server ihn vorher kleiner, das spart Daten und hilft bei langsamem Internet. "
+                + "Ein großer Puffer überbrückt Aussetzer im Netz. Er braucht bis zu 500 MB Arbeitsspeicher, der sehr große bis zu 1 GB, und der Film startet etwas später.",
+                Form.Picker("Qualität beim Schauen", settings.Quality, value => value.Title(), value => Change(known => known with { Quality = value })),
+                Form.Picker("Puffer", settings.Buffer, value => value.Title(), value => Change(known => known with { Buffer = value }))),
             Form.Section("Bild", "Rechnet niedrig aufgelöste Videos auf die Größe des Bildschirms hoch. Das fordert den Grafikchip. HDR und Dolby Vision bleiben immer unverändert.",
                 Form.Picker("Hochskalierung", settings.Upscaling, value => value.Title(), value => Change(known => known with { Upscaling = value })),
                 Form.Toggle("Anime automatisch erkennen", settings.DetectsAnime, value => Change(known => known with { DetectsAnime = value }))),
             Form.Section("Ton",
                 "Nur einschalten, wenn ein Receiver oder eine Soundbar an HDMI hängt. Dolby Atmos, TrueHD, DTS-HD und DTS:X kommen dort dann unverändert an. "
-                + "Ausgeschaltet decodiert der PC selbst, verlustfreie Spuren bis 7.1 ohne Verlust.",
+                + "Ausgeschaltet decodiert der PC selbst, verlustfreie Spuren bis 7.1 ohne Verlust. "
+                + "Versteht dein Fernseher kein DTS, wandle es in Dolby Digital oder PCM um. „Automatisch“ reicht DTS nur beim Durchreichen weiter und nimmt sonst PCM.",
                 Form.Toggle("Ton an Receiver durchreichen", settings.PassesAudioThrough, value => Change(known => known with { PassesAudioThrough = value })),
+                Form.Picker("DTS umwandeln in", settings.Dts, value => value.Title(), value => Change(known => known with { Dts = value })),
                 Form.Picker("Sprache", Languages, settings.AudioLanguage, code => LanguageTitle(code, "Standard der Datei"), value => Change(known => known with { AudioLanguage = value }))),
             Form.Section("Untertitel und Wiedergabe", null,
                 Form.Picker("Untertitel", Languages, settings.SubtitleLanguage, code => LanguageTitle(code, "Aus"), value => Change(known => known with { SubtitleLanguage = value })),
@@ -46,6 +53,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p. Ein neuer Ordner gilt für neue Downloads.",
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
                 Form.Link(Symbols.Folder, "Speicherort", ChooseFolder, note: settings.Downloads)),
+            Form.Section("Liederkennung", null, Form.Link(Symbols.Music, "Welches Lied läuft?", () => Open(new SongPage(Client)))),
             Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden oder in Discord zeigen, was du gerade schaust.",
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
@@ -75,7 +83,7 @@ public sealed class KeysPage(JellyfinClient client) : Page(client)
         Form.Section("Im Player", null, new[]
         {
             ("Leertaste oder K", "Pause und weiter"), ("← und →", "Zurück und vor"), ("Umschalt + ← und →", "Eine Minute springen"), ("↑ und ↓", "Lautstärke"), ("M", "Stumm"),
-            ("F oder Doppelklick", "Vollbild"), ("Esc", "Vollbild verlassen, dann schließen"), ("A", "Nächste Tonspur"), ("U", "Nächste Untertitel"),
+            ("F oder Doppelklick", "Vollbild"), ("Esc", "Vollbild verlassen, dann schließen"), ("A", "Nächste Tonspur"), ("U", "Nächste Untertitel"), ("L", "Welches Lied läuft?"),
             ("N", "Nächste Folge"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
         }.Select(entry => Form.Value(entry.Item1, entry.Item2))),
         Form.Section("In der Mediathek", null, new[]
@@ -338,6 +346,26 @@ public sealed class DiscordPage(JellyfinClient client) : Page(client)
             : [Ui.Text("Discord ist in dieser Version noch nicht freigeschaltet.")])));
 }
 
+/// <summary>Was die Liederkennung tut und der eigene Schlüssel dafür.</summary>
+public sealed class SongPage(JellyfinClient client) : Page(client)
+{
+    public override string Title => "Liederkennung";
+
+    protected override Control Build()
+    {
+        var key = new TextBox { Text = App.Songs.Key, PasswordChar = '•', MinWidth = 300, PlaceholderText = "Leer: zehn Lieder am Tag" }.Named("Schlüssel von AudD", showsTip: false);
+        key.TextChanged += (_, _) => { if ((key.Text ?? "").Trim() != App.Songs.Key) App.Songs.Key = key.Text ?? ""; };
+        return Ui.Scroll(Form.Page(
+            Form.Section("So geht es", "Die Taste L tut dasselbe.",
+                Form.Message(Symbols.Music, "Drück im Player auf die Note, während Musik läuft. Die App zeigt dann Titel, Künstler und Album."),
+                Form.Message(Symbols.Info, "Dafür gehen die letzten zehn Sekunden Ton an den Dienst AudD, sonst nichts. Ohne Knopfdruck verlässt kein Ton deinen PC."),
+                Form.Message(Symbols.Warning, "Shazam selbst lässt andere Apps unter Windows nicht zu. AudD erkennt Lieder auf dieselbe Weise.")),
+            Form.Section("Eigener Schlüssel", "Ohne Schlüssel sind zehn Erkennungen am Tag frei. Mit einem Konto bei AudD gibt es 300 zum Testen innerhalb von 14 Tagen, danach kostet der Dienst Geld. Der Schlüssel bleibt verschlüsselt auf diesem PC.",
+                Form.Row("Schlüssel", key),
+                Form.Link(Symbols.OpenOutside, "Schlüssel bei AudD holen", () => _ = TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(new Uri("https://dashboard.audd.io/"))))));
+    }
+}
+
 public sealed class TrackersPage(JellyfinClient client) : Page(client)
 {
     public override string Title => "Tracker";
@@ -394,6 +422,7 @@ public sealed class TrackerPage(JellyfinClient client, TrackerService service) :
             [
                 Form.Message(Symbols.CheckCircle, "Angemeldet"),
                 Form.Toggle("Automatisch eintragen", App.Trackers.For(service).IsEnabled, value => App.Trackers.SetEnabled(service, value)),
+                TrackerClient.KeepsPosition(service) ? Form.Toggle($"Weiterschauen, wo {service} aufgehört hat", App.Trackers.For(service).Resumes, value => App.Trackers.SetResumes(service, value)) : null,
                 App.Trackers.Messages.GetValueOrDefault(service) is { } message ? Ui.Text(message) : null,
                 Form.Link(Symbols.Logout, "Abmelden", () => App.Trackers.Disconnect(service), isDestructive: true),
             ];
@@ -403,7 +432,8 @@ public sealed class TrackerPage(JellyfinClient client, TrackerService service) :
         else rows = [new ThemedButton($"Bei {service} anmelden", true, SignIn, Symbols.PersonCheck).Align(HorizontalAlignment.Center).Margin(0, 10, 0, 12)];
         return Ui.Scroll(Form.Page(
             Form.Section(null, service.TracksOnlyAnime() ? "Gesehene Folgen von Anime werden automatisch in deiner Liste eingetragen."
-                : "Filme und Folgen werden beim Schauen automatisch eingetragen.", rows),
+                : "Filme und Folgen werden beim Schauen automatisch eingetragen. Mit „Weiterschauen“ stehen angefangene Titel auch dann auf der Startseite, wenn du sie "
+                    + "woanders geschaut hast, und starten an der Stelle, die sich der Dienst gemerkt hat.", rows),
             _failure is null ? null : Form.Section(null, null, Form.Message(Symbols.Warning, _failure))));
     }
 

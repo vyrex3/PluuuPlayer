@@ -50,7 +50,7 @@ public class JellyfinKitTests
     [Fact]
     public void DeviceProfileUsesServerSpelling()
     {
-        var json = JsonSerializer.SerializeToElement(DeviceProfile.Value, JellyfinJson.Options);
+        var json = JsonSerializer.SerializeToElement(DeviceProfile.For(new StreamOptions()), JellyfinJson.Options);
         var direct = json.GetProperty("DirectPlayProfiles")[0];
         Assert.Equal("Video", direct.GetProperty("Type").GetString());
         Assert.Contains("truehd", direct.GetProperty("AudioCodec").GetString());

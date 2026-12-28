@@ -5,16 +5,19 @@ using System.Text.RegularExpressions;
 
 namespace PluuuPlayer.JellyfinKit;
 
-public class JellyfinException(string message, bool isUnauthorized = false) : Exception(message)
+public class JellyfinException(string message, bool isUnauthorized = false, int status = 0) : Exception(message)
 {
     public bool IsUnauthorized { get; } = isUnauthorized;
+    /// <summary>Fehlernummer des Servers, 0 ohne Antwort.</summary>
+    public int Status { get; } = status;
 
     public static JellyfinException InvalidAddress => new("Das ist keine gültige Serveradresse.");
     public static JellyfinException ServerNotFound => new("Unter dieser Adresse antwortet kein Jellyfin-Server.");
     public static JellyfinException NotJellyfin => new("Der Server antwortet, ist aber kein Jellyfin-Server.");
     public static JellyfinException Unauthorized => new("Anmeldung abgelehnt. Prüfe Benutzername und Passwort.", isUnauthorized: true);
     public static JellyfinException Unexpected => new("Der Server hat unerwartet geantwortet.");
-    public static JellyfinException Http(int status) => new($"Der Server meldet einen Fehler (HTTP {status}).");
+    public static JellyfinException Http(int status) => new(status == 403
+        ? "Dein Benutzer darf das auf diesem Server nicht. Der Verwalter kann es in Jellyfin freischalten." : $"Der Server meldet einen Fehler (HTTP {status}).", status: status);
     public static JellyfinException NotPlayable(string? reason = null) =>
         new($"Dieser Titel lässt sich nicht abspielen{(reason is null ? "" : $" ({reason})")}.");
 }
@@ -207,24 +210,6 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         (await Page("/Persons", [("searchTerm", term), ("limit", $"{limit}")]))
         .Items.Select(item => new JellyfinPerson(item.Id, item.Name, null, null, item.ImageTag("Primary"))).ToList();
 
-    // Live-TV
-
-    /// <summary>Alle Sender mit der laufenden Sendung, nach Programmplatz sortiert.</summary>
-    public async Task<List<JellyfinItem>> Channels() =>
-        (await Page("/LiveTv/Channels", [("addCurrentProgram", "true"), ("enableImageTypes", "Primary"), ("limit", "1000")]))
-        .Items.OrderBy(item => double.TryParse(item.ChannelNumber, System.Globalization.CultureInfo.InvariantCulture, out var number)
-            ? number : double.PositiveInfinity).ToList();
-
-    private sealed record ProgramPage(List<LiveProgram> Items);
-
-    /// <summary>Was auf einem Sender läuft und danach kommt.</summary>
-    public async Task<List<LiveProgram>> Programs(string channelId, DateTimeOffset? from = null, int limit = 30) =>
-        (await Send<ProgramPage>(HttpMethod.Get, "/LiveTv/Programs",
-        [
-            .. UserQuery, ("channelIds", channelId), ("minEndDate", (from ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ")),
-            ("sortBy", "StartDate"), ("enableTotalRecordCount", "false"), ("fields", "Overview"), ("limit", $"{limit}"),
-        ])).Items;
-
     // Downloads
 
     private sealed record UserResponse(UserPolicy? Policy);
@@ -254,6 +239,14 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
     /// <summary>Alle Folgen einer Serie ohne den Umweg über Staffeln, sortiert. Manche Plugins liefern keine Staffeln.</summary>
     public async Task<List<JellyfinItem>> AllEpisodes(string seriesId) => (await Page("/Items",
         [("parentId", seriesId), ("recursive", "true"), .. Types(["Episode"]), ("sortBy", "ParentIndexNumber"), ("sortBy", "IndexNumber"), ("fields", "Overview")])).Items;
+
+    /// <summary>Eine bestimmte Folge einer Serie. Manche Plugins kennen keine Staffeln, dann hilft die ganze Liste.</summary>
+    public async Task<JellyfinItem?> Episode(string seriesId, int season, int number)
+    {
+        bool IsWanted(JellyfinItem item) => item.IndexNumber == number && (item.ParentIndexNumber ?? 1) == season;
+        var found = (await Page($"/Shows/{seriesId}/Episodes", [("season", $"{season}"), ("fields", "Overview")])).Items.FirstOrDefault(IsWanted);
+        return found ?? (await AllEpisodes(seriesId)).FirstOrDefault(IsWanted);
+    }
 
     public async Task<JellyfinItem?> NextEpisode(JellyfinItem item) => item is not { Kind: ItemKind.Episode, SeriesId: { } seriesId } ? null
         : (await Page($"/Shows/{seriesId}/Episodes", [("startItemId", item.Id), ("limit", "2"), ("isMissing", "false")]))

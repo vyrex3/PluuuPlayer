@@ -3,6 +3,9 @@
 Aufruf: python demo_server.py [--port 8097] [--videos ORDNER]
 Anmelden mit beliebigem Namen und dem Passwort "test". Quick Connect bestätigt sich nach ein paar Sekunden selbst.
 Im Ordner dürfen film.mkv (1080p), hdr.mkv (4K) und klein.mkv (720p) liegen. Ohne Videos gehen alle Seiten, nur kein Abspielen.
+Dazu, wenn vorhanden: dts.mkv (Ton in DTS 5.1, für „Föhnsturm"), sender.ts (läuft auf allen Sendern) und klein.m3u8 mit seinen Stücken (die umgewandelte Fassung).
+Live-TV hat nur einen Anschluss: Solange ein Sender offen ist, lässt sich kein zweiter öffnen. „Sport Direkt" lässt sich nie öffnen, „Kinderwelle"
+schickt ohne Umwandeln nichts. Unter /sender-offen und /anfragen steht, was die App offen hält und bestellt hat.
 Die Inhalte entsprechen App/Shared/Demo/Demo.swift.
 """
 import argparse, colorsys, datetime, functools, importlib.util, json, os, re, struct, time, zlib
@@ -15,6 +18,7 @@ parser.add_argument("--videos", default="")
 parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
 parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
 parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
+parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
 TICKS = 10_000_000
 # Die nachgespielten Tracker liegen in der Datei daneben.
@@ -51,7 +55,7 @@ MOVIES = [
           UserData={"PlaybackPositionTicks": 2520 * TICKS, "PlayedPercentage": 32}, MediaSources=[{"Id": "s1", "MediaStreams": STREAMS}]),
     title("m2", "Der letzte Zug", 2024, RunTimeTicks=90 * TICKS),
     title("m3", "Salzwind", 2023, UserData={"Played": True}, **known("Movie", 2)),
-    title("m4", "Neonregen", 2026), title("m5", "Stille Wasser", 2022), title("m6", "Kometenjahr", 2025),
+    title("m4", "Neonregen", 2026, **known("Movie", 3), RunTimeTicks=100 * TICKS), title("m5", "Stille Wasser", 2022), title("m6", "Kometenjahr", 2025),
     title("m7", "Das Uhrwerk", 2021), title("m8", "Föhnsturm", 2024),
 ]
 SERIES = [
@@ -90,6 +94,32 @@ REPORTS = []
 PICTURES = set()
 
 
+# Geöffnete Sender und was die App über /PlaybackInfo bestellt hat
+OPEN = {}
+WANTED = []
+SHOWS_ON_TV = ["Abendnachrichten", "Küstenwache Ost", "Salzwind", "Handball: Finale", "Pluuu und die Sterne", "Unter dem Eis", "Klaviernacht", "Wetter", "Spätfilm: Neonregen", "Hafenviertel"]
+
+
+def has_video(name):
+    return bool(options.videos) and os.path.isfile(os.path.join(options.videos, name))
+
+
+def schedule(channel):
+    """Programm eines Senders über zwei Tage, bei jedem Aufruf gleich. „Nachtmusik" hat keins."""
+    number = int(channel[1:])
+    if number == 6:
+        return []
+    begin = datetime.datetime.now(datetime.timezone.utc).replace(minute=0, second=0, microsecond=0) - datetime.timedelta(hours=3)
+    end, found, index = begin + datetime.timedelta(hours=48), [], number
+    while begin < end:
+        length = datetime.timedelta(minutes=[30, 45, 90, 60, 15][index % 5])
+        text = lambda moment: moment.strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+        found.append({"Id": f"g{number}-{int(begin.timestamp())}", "ChannelId": channel, "Name": SHOWS_ON_TV[index % 10], "StartDate": text(begin), "EndDate": text(begin + length),
+                      "Overview": "Eine Sendung zum Ausprobieren, mit einer Beschreibung über zwei Zeilen."})
+        begin, index = begin + length, index + 1
+    return found
+
+
 def program(id, name, start, minutes):
     begin = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=start)
     text = lambda moment: moment.strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
@@ -99,8 +129,9 @@ def program(id, name, start, minutes):
 def channels():
     names = ["Nordfunk 1", "Kanal Blau", "Kino Eins", "Sport Direkt", "Kinderwelle", "Doku Plus", "Nachtmusik"]
     shows = ["Abendnachrichten", "Küstenwache Ost", "Salzwind", "Handball: Finale", "Pluuu und die Sterne", "Unter dem Eis", "Klaviernacht"]
-    return [title(f"c{n}", name, 2026, "TvChannel", images=False, ChannelNumber=str(n + 1), CurrentProgram=program(f"g{n}", shows[n], -12 - n * 7, 60 + n * 10))
-            for n, name in enumerate(names)]
+    found = [title(f"c{n}", name, 2026, "TvChannel", images=False, ChannelNumber=str(n + 1), UserData={"IsFavorite": n in (0, 5)}, CurrentProgram=program(f"g{n}", shows[n], -12 - n * 7, 60 + n * 10))
+             for n, name in enumerate(names)]
+    return found + [title(f"c{100 + n}", f"Sender {101 + n}", 2026, "TvChannel", images=False, ChannelNumber=str(101 + n)) for n in range(options.sender)]
 
 
 @functools.lru_cache(200)
@@ -174,6 +205,27 @@ class Server(BaseHTTPRequestHandler):
             except (ConnectionError, OSError):
                 self.close_connection = True
 
+    def channel(self, name):
+        """Schickt den Sender in Echtzeit, wie ein echter."""
+        path = os.path.join(options.videos, name)
+        size, step = os.path.getsize(path), 32 * 1024
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp2t")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        # Der Film im Ordner dauert zwei Minuten. Die ersten Sekunden kommen sofort, der Rest etwas schneller als nötig.
+        pause, sent = 120 * step / size * 0.8, 0
+        try:
+            with open(path, "rb") as file:
+                while data := file.read(step):
+                    self.wfile.write(data)
+                    sent += len(data)
+                    if sent > size / 12:
+                        time.sleep(pause)
+        except (ConnectionError, OSError):
+            pass
+
     def signed_in(self):
         return 'Token="demo"' in (self.headers.get("Authorization") or "")
 
@@ -195,23 +247,38 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({}, 401)
         if path.endswith("/PlaybackInfo"):
             id = path.split("/")[1]
+            isDirect = data.get("EnableDirectPlay", True)
+            profile = data.get("DeviceProfile") or {}
+            WANTED.append({"Id": id, "Direkt": isDirect, "Bitrate": data.get("MaxStreamingBitrate"), "Umwandeln": ((profile.get("TranscodingProfiles") or [{}])[0]).get("Container"),
+                           "Ton": ((profile.get("DirectPlayProfiles") or [{}])[0]).get("AudioCodec", "")})
+            converted = {"TranscodingUrl": f"/videos/{id}/master.m3u8?PlaySessionId=p"} if has_video("klein.m3u8") and not isDirect else {}
             if id.startswith("c"):
-                source = {"Id": id, "Name": "Sender", "Protocol": "File", "LiveStreamId": "live", "IsInfiniteStream": True, "MediaStreams": []}
+                if OPEN or id == "c3":
+                    return self.reply({"message": "M3U simultaneous stream limit has been reached."}, 500)
+                OPEN[f"live-{id}-{len(WANTED)}"] = id
+                source = {"Id": id, "Name": "Sender", "Protocol": "File", "LiveStreamId": list(OPEN)[-1], "IsInfiniteStream": True, "MediaStreams": [], **converted}
                 return self.reply({"PlaySessionId": "p", "MediaSources": [source]})
             subtitle = {"Index": 9, "Type": "Subtitle", "Codec": "subrip", "Language": "ger", "Title": "Deutsch", "IsExternal": True,
                         "DeliveryUrl": f"/Videos/{id}/untertitel/Stream.srt"}
             if id == "m1":
                 return self.reply({"PlaySessionId": "p", "MediaSources": [
-                    {"Id": key, "Name": name, "Size": int(size * 1e9), "Protocol": "File", "SupportsDirectPlay": True, "RunTimeTicks": 90 * TICKS,
-                     "MediaStreams": [subtitle]} for key, size, name in VERSIONS]})
+                    {"Id": key, "Name": name, "Size": int(size * 1e9), "Protocol": "File", "SupportsDirectPlay": isDirect, "RunTimeTicks": 90 * TICKS,
+                     "MediaStreams": [subtitle], **converted} for key, size, name in VERSIONS]})
+            if id == "m8" and has_video("dts.mkv"):
+                return self.reply({"PlaySessionId": "p", "MediaSources": [{"Id": "dts", "Name": "1080p German DTS", "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "mkv", "RunTimeTicks": 90 * TICKS, **converted,
+                    "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080}, {"Index": 1, "Type": "Audio", "Codec": "dts", "Channels": 6, "Language": "ger"}]}]})
             path = os.path.join(options.videos, "film.mkv")
             size = os.path.getsize(path) if os.path.isfile(path) else 0
-            source = {"Id": "s", "Name": "1080p German", "Size": size, "Protocol": "File", "SupportsDirectPlay": True, "Container": "mkv", "RunTimeTicks": 90 * TICKS,
+            source = {"Id": "s", "Name": "1080p German", "Size": size, "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "mkv", "RunTimeTicks": 90 * TICKS, **converted,
                       "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080, "VideoRangeType": "SDR"},
                                        {"Index": 1, "Type": "Audio", "Codec": "ac3", "Channels": 6, "Language": "ger"}, subtitle]}
             return self.reply({"PlaySessionId": "p", "MediaSources": [source]})
         if path.startswith("Sessions/"):
             REPORTS.append({"Pfad": path, "Zeit": round(time.time(), 1), **data})
+            if path.endswith("Stopped"):
+                OPEN.pop(data.get("LiveStreamId"), None)
+        if path == "LiveStreams/Close":
+            OPEN.pop(parse_qs(url.query).get("liveStreamId", [""])[0], None)
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -260,12 +327,30 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({"Secret": secret, "Code": "482913", "Authenticated": time.time() - float(secret) > 25})
         if path == "berichte":
             return self.reply(REPORTS)
+        if path == "sender-offen":
+            return self.reply(list(OPEN.values()))
+        if path == "anfragen":
+            return self.reply(WANTED)
         if not self.signed_in():
             return self.reply({}, 401)
         if path.endswith("Stream.srt"):
             return self.reply(SUBTITLE.encode(), kind="application/x-subrip")
+        if parts[0] == "videos":
+            # Umgewandelte Fassung: Playlist und Stücke liegen fertig im Ordner.
+            name = "klein.m3u8" if parts[-1] == "master.m3u8" else os.path.basename(parts[-1])
+            if not has_video(name):
+                return self.reply({}, 404)
+            with open(os.path.join(options.videos, name), "rb") as file:
+                return self.reply(file.read(), kind="application/vnd.apple.mpegurl" if name.endswith("m3u8") else "video/mp2t")
+        if parts[0] == "Videos" and parts[1].startswith("c"):
+            if parts[1] == "c4":
+                # Der Anbieter nimmt die Verbindung an und schweigt.
+                time.sleep(60)
+                return self.reply({}, 504)
+            if has_video("sender.ts"):
+                return self.channel("sender.ts")
         if parts[0] == "Videos":
-            return self.video({"a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
+            return self.video({"dts": "dts.mkv", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
         everything = MOVIES + SERIES + ANIME + EPISODES
         if path == "UserViews":
             return self.page(LIBRARIES)
@@ -287,9 +372,11 @@ class Server(BaseHTTPRequestHandler):
             wanted = query["searchTerm"][0].lower()
             return self.page([title(id, name, 1990, "Person") for id, name in (("p1", "Nela Brandt"), ("p4", "Theo Nebel")) if wanted in name.lower()])
         if path == "LiveTv/Channels":
-            return self.page(channels())
+            return self.page([{key: value for key, value in item.items() if key != "CurrentProgram"} if query.get("addCurrentProgram") == ["false"] else item for item in channels()], query)
         if path == "LiveTv/Programs":
-            return self.reply({"Items": [program(f"n{n}", name, -12 + n * 45, 45) for n, name in enumerate(["Abendnachrichten", "Wetter", "Küstenwache Ost", "Spätfilm: Neonregen"])]})
+            after, before = query.get("minEndDate", [""])[0][:19], query.get("maxStartDate", ["9"])[0][:19]
+            found = [entry for channel in query.get("channelIds", [""])[0].split(",") if channel for entry in schedule(channel) if entry["EndDate"][:19] >= after and entry["StartDate"][:19] <= before]
+            return self.reply({"Items": found[:int(query.get("limit", [99999])[0])]})
         if path == "Items/Suggestions":
             return self.page(SERIES[:3] + MOVIES[-3:])
         if path == "Shows/t1/Seasons":

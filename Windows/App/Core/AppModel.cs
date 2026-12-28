@@ -33,6 +33,8 @@ public sealed class AppModel
     public SearchHistory Searches { get; } = new();
     public TrackerCenter Trackers { get; } = new();
     public DiscoverCenter Discover { get; }
+    public ResumeCenter Resume { get; }
+    public SongCenter Songs { get; } = new();
     public PlaybackController Playback { get; } = new();
     public PresenceCenter Presence { get; }
     public DownloadCenter Downloads { get; }
@@ -49,6 +51,7 @@ public sealed class AppModel
         if (Vault.Load<SavedSession>("anmeldung") is { } saved)
             (Client, ServerName) = (new JellyfinClient(saved.BaseUrl, Info, saved.Credentials), saved.ServerName);
         Discover = new DiscoverCenter(Trackers, Titles);
+        Resume = new ResumeCenter(Trackers, Discover, Titles);
         Downloads = new DownloadCenter(() => Client, () => Settings);
         Playback.Offline = Downloads;
         Playback.ProgressSaved += NotifyLibraryChanged;
@@ -117,8 +120,12 @@ public sealed class AppModel
 
     public LiveModel Live(JellyfinClient client) => _live ??= new LiveModel(client);
 
+    /// <summary>Was auf einem Sender gerade läuft. Während des Schauens wechselt die Sendung.</summary>
+    public LiveProgram? ProgramOn(JellyfinItem channel) => _live?.Current(channel.Id) ?? (channel.CurrentProgram is { } known && known.End > DateTimeOffset.Now ? known : null);
+
     private void ForgetLibrary()
     {
+        Resume.Forget();
         _categories.Clear();
         _live = null;
         Titles.Close();
@@ -153,6 +160,7 @@ public sealed class AppModel
 
     public void Play(JellyfinItem item, bool fromBeginning = false)
     {
+        item = Resume.Apply(item);
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         var asks = Settings.SourceChoice != SourceChoice.Never && item.Kind != ItemKind.Channel && !Downloads.IsFinished(item.Id);
         if (asks) FindVersions(item, fromBeginning, isDownload: false, isAlways: Settings.SourceChoice == SourceChoice.Always);

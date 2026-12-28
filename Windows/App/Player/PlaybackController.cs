@@ -69,6 +69,9 @@ public sealed class PlaybackController
     public bool IsFinished { get; private set; }
     public Upscaling Upscaling { get; private set; }
     public bool PassesAudioThrough { get; private set; }
+    public DtsOutput Dts { get; private set; }
+    public StreamQuality Quality { get; private set; }
+    public BufferSize Buffer { get; private set; } = BufferSize.Normal;
     public double Speed { get; private set; } = 1;
     public double Volume { get; private set; } = 100;
     public bool IsMuted { get; private set; }
@@ -95,6 +98,12 @@ public sealed class PlaybackController
     private DateTime _retriedAt;
     private double _engineDuration;
     private double _cacheEnd;
+    /// <summary>Ein geöffneter Sender, den der Server noch nicht als laufend kennt. Den muss die App selbst wieder freigeben.</summary>
+    private string? _openChannel;
+    /// <summary>Läuft gerade die Umrechnung von DTS in Dolby Digital, und für welche Spur.</summary>
+    private int? _dolbyTrack;
+    /// <summary>Das Ausgabegerät nimmt kein Dolby Digital an. Gilt, bis die App oder die Einstellung neu startet.</summary>
+    private bool _isDolbyRefused;
     private DispatcherTimer? _progress;
     private TrackingEvent _lastTracked = TrackingEvent.Stop;
     private TaskCompletionSource<string?>? _loading;
@@ -166,6 +175,7 @@ public sealed class PlaybackController
         Track(TrackingEvent.Stop);
         FinishReporting();
         var current = ++_generation;
+        (Quality, Buffer, Dts) = (settings.Quality, settings.Buffer, settings.Dts);
         (_client, Item, _settings, _retries) = (client, item, settings, 0);
         (Position, _engineDuration, HasPicture, IsFinished, Failure, _isTooSlow, _drops) = (0, 0, false, false, null, false, default);
         PassesAudioThrough = settings.PassesAudioThrough;
@@ -180,6 +190,14 @@ public sealed class PlaybackController
 
     /// <summary>Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.</summary>
     public Task SelectVersion(string? id) => id == Plan?.Source.Id ? Task.CompletedTask : Open(id, null, new TranscodeSelection(), Position);
+
+    /// <summary>Wechselt zwischen Original und einer kleineren Fassung und bleibt an derselben Stelle.</summary>
+    public Task SetQuality(StreamQuality quality)
+    {
+        if (quality == Quality) return Task.CompletedTask;
+        Quality = quality;
+        return Active?.Method == StreamMethod.Local ? Task.CompletedTask : Open(IsLive ? null : Plan?.Source.Id, null, new TranscodeSelection(), Position);
+    }
 
     /// <summary>Wechselt Tonspur oder Untertitel, wenn der Server den Film umwandelt.</summary>
     public Task Select(TranscodeSelection selection) => selection == Selection ? Task.CompletedTask : Open(Plan?.Source.Id, null, selection, Position);
@@ -198,7 +216,11 @@ public sealed class PlaybackController
         Changed?.Invoke();
         try
         {
-            var plan = local ?? await client.PlaybackPlan(item.Id, version, like, selection);
+            // Der Anschluss vom letzten Sender muss erst frei sein. Viele Anbieter erlauben nur einen zur selben Zeit.
+            if (item.Kind == ItemKind.Channel) await Task.WhenAny(Reported, Task.Delay(4000));
+            if (current != _generation) return;
+            var plan = local ?? await RequestPlan(client, item, version, like, selection, new StreamOptions(Quality), current);
+            if (plan is null) return;
             var support = plan.Source.IsLive ? [] : await StreamProbe.Support(plan.Candidates);
             if (current != _generation) return;
             Plan = plan;
@@ -207,33 +229,106 @@ public sealed class PlaybackController
             if (selection != new TranscodeSelection() && candidates.Any(way => way.Method == StreamMethod.Transcode))
                 candidates.RemoveAll(way => way.Method != StreamMethod.Transcode);
 
-            string? lastError = null;
             foreach (var candidate in candidates)
             {
-                Prepare(mpv, plan, candidate, position);
-                _loading = new TaskCompletionSource<string?>();
-                mpv.Command("loadfile", candidate.Url, "replace");
-                lastError = await _loading.Task;
-                if (current != _generation) return;
-                if (lastError is not null) continue;
-                Active = candidate;
-                _isOpening = false;
-                AddExternalSubtitles(mpv, plan, client, current);
-                StartReporting(plan, candidate.Method, client);
-                Track(TrackingEvent.Start);
-                Changed?.Invoke();
+                if (await Attempt(mpv, plan, candidate, position, client, current) is not { } isRunning) return;
+                if (!isRunning) continue;
+                if (plan.LacksTranscode) Say("Der Server kann diesen Titel nicht verkleinern. Es läuft das Original.");
                 return;
             }
-            Failure = JellyfinException.NotPlayable(lastError is null ? null : "Keine der Quellen hat geantwortet").Message;
+            // Letzter Ausweg: Der Server soll den Titel in das Format umwandeln, das überall läuft.
+            if (local is null)
+            {
+                await ReleaseChannel();
+                if (current != _generation) return;
+                var other = await RequestPlan(client, item, item.Kind == ItemKind.Channel ? null : plan.Source.Id, null, selection, new StreamOptions(Quality, ForcesTranscode: true), current);
+                if (other is null) return;
+                if (other.Candidates.FirstOrDefault(way => way.Method == StreamMethod.Transcode) is { } way)
+                {
+                    Plan = other;
+                    if (await Attempt(mpv, other, way, position, client, current) is not { } isRunning || isRunning) return;
+                }
+            }
+            Failure = IsLive ? "Dieser Sender liefert gerade kein Bild. Probier einen anderen oder versuch es später noch einmal."
+                : JellyfinException.NotPlayable("Keine der Quellen hat geantwortet").Message;
         }
         catch (OperationCanceledException) { return; }
         catch (Exception error)
         {
             if (current != _generation) return;
-            Failure = Formats.ErrorText(error);
+            Failure = item.Kind == ItemKind.Channel && error is JellyfinException { Status: >= 409 }
+                ? "Der Server konnte den Sender nicht öffnen. Vielleicht läuft über diesen Anschluss schon ein anderer Sender, oder der Anbieter antwortet nicht." : Formats.ErrorText(error);
         }
+        await ReleaseChannel();
+        if (current != _generation) return;
         _isOpening = false;
         Changed?.Invoke();
+    }
+
+    /// <summary>Fragt den Server nach den Wegen zum Titel. null, wenn inzwischen etwas anderes laufen soll.</summary>
+    private async Task<PlaybackPlan?> RequestPlan(
+        JellyfinClient client, JellyfinItem item, string? version, JellyfinMediaSource? like, TranscodeSelection selection, StreamOptions options, int current)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var plan = await client.PlaybackPlan(item.Id, version, like, selection, options);
+                if (current == _generation)
+                {
+                    _openChannel = plan.Source.LiveStreamId;
+                    return plan;
+                }
+                // Wer schon weitergeschaltet hat, darf den alten Sender nicht belegt lassen.
+                if (plan.Source.LiveStreamId is { } id) await Quietly(client.CloseLiveStream(id));
+                return null;
+            }
+            // Der Anschluss braucht manchmal einen Moment, bis er wieder frei ist.
+            catch (JellyfinException error) when (item.Kind == ItemKind.Channel && error.Status >= 409 && attempt == 0)
+            {
+                await Task.Delay(1500);
+                if (current != _generation) return null;
+            }
+        }
+    }
+
+    /// <summary>Probiert einen Weg. null, wenn inzwischen etwas anderes laufen soll.</summary>
+    private async Task<bool?> Attempt(Mpv mpv, PlaybackPlan plan, StreamCandidate candidate, double position, JellyfinClient client, int current)
+    {
+        Prepare(mpv, plan, candidate, position);
+        var loading = _loading = new TaskCompletionSource<string?>();
+        mpv.Command("loadfile", candidate.Url, "replace");
+        // Ein Sender, der nichts schickt, soll nicht ewig aufhalten. Beim Umwandeln braucht der Server für das erste Stück länger.
+        if (plan.Source.IsLive && await Task.WhenAny(loading.Task, Task.Delay(TimeSpan.FromSeconds(candidate.Method == StreamMethod.Transcode ? 40 : 15))) != loading.Task)
+        {
+            if (current != _generation) return null;
+            loading.TrySetResult("Keine Antwort");
+            mpv.Command("stop");
+        }
+        var error = await loading.Task;
+        if (current != _generation) return null;
+        if (error is not null) return false;
+        Active = candidate;
+        _isOpening = false;
+        AddExternalSubtitles(mpv, plan, client, current);
+        StartReporting(plan, candidate.Method, client);
+        Track(TrackingEvent.Start);
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>Gibt einen Sender frei, der geöffnet wurde, aber nie lief. Läuft er, erledigt das die Meldung zum Schluss.</summary>
+    private Task ReleaseChannel()
+    {
+        if (_openChannel is not { } id || _client is not { } client) return Task.CompletedTask;
+        _openChannel = null;
+        return Quietly(client.CloseLiveStream(id));
+    }
+
+    private static async Task Quietly(Task request)
+    {
+        try { await request; }
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException) { }
     }
 
     private void Prepare(Mpv mpv, PlaybackPlan plan, StreamCandidate candidate, double position)
@@ -245,6 +340,12 @@ public sealed class PlaybackController
         mpv.Set("force-media-title", Item?.SeriesName is { } series ? $"{series} – {Item.Title}" : Item?.Title ?? "");
         // Beim Fernsehen lässt sich so weit zurückspulen, wie der Zwischenspeicher reicht, etwa zehn Minuten.
         mpv.Set("demuxer-max-back-bytes", isLive ? "600MiB" : "100MiB");
+        // Der Puffer: so viel lädt der Player voraus, und so viele Sekunden müssen da sein, bevor es losgeht oder nach einem Aussetzer weitergeht.
+        var (megabytes, startSeconds) = Buffer.Limits();
+        mpv.Set("demuxer-max-bytes", $"{megabytes}MiB");
+        mpv.Set("cache-pause-initial", candidate.Method != StreamMethod.Local);
+        // Einem Sender fehlt die Zukunft, er kann nur wenig vorhalten.
+        mpv.Set("cache-pause-wait", isLive ? Math.Min(startSeconds, 4) : startSeconds);
         mpv.Set("force-seekable", isLive);
         mpv.Set("alang", Codes(_settings.AudioLanguage));
         mpv.Set("slang", Codes(_settings.SubtitleLanguage));
@@ -252,6 +353,8 @@ public sealed class PlaybackController
         mpv.Set("sid", "auto");
         mpv.Set("speed", 1);
         mpv.Set("pause", false);
+        _dolbyTrack = null;
+        mpv.Set("af", "");
         ApplyAudio(mpv);
         ApplyUpscaling(mpv);
 
@@ -322,8 +425,26 @@ public sealed class PlaybackController
         var (current, at) = (_generation, IsLive ? 0 : Position);
         DispatcherTimer.RunOnce(() =>
         {
-            if (current == _generation) _ = Open(Plan?.Source.Id, null, Selection, at);
+            if (current == _generation) _ = Open(IsLive ? null : Plan?.Source.Id, null, Selection, at);
         }, TimeSpan.FromSeconds(++_retries));
+    }
+
+    /// <summary>
+    /// Speichert die letzten Sekunden samt Ton aus dem Zwischenspeicher in eine Datei, für die Liederkennung. Öffnet dafür keine zweite Verbindung.
+    /// </summary>
+    public async Task<bool> SaveSound(string file, double seconds)
+    {
+        if (_mpv is not { } mpv || !HasPicture || ActiveAudio is null) return false;
+        string At(double time) => Math.Max(time, 0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        // Kurz nach dem Start oder dem Spulen ist hinter der Stelle noch nichts da. Dann zählt, was als Nächstes kommt.
+        var end = Position;
+        var start = end - seconds;
+        File.Delete(file);
+        var isDone = await mpv.Run("dump-cache", At(start), At(end), file);
+        if (isDone && new FileInfo(file) is { Exists: true, Length: > 20_000 }) return true;
+        File.Delete(file);
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        return _mpv == mpv && await mpv.Run("dump-cache", At(Position - seconds), At(Position), file) && File.Exists(file);
     }
 
     public async Task<JellyfinItem?> NextEpisode()
@@ -373,14 +494,21 @@ public sealed class PlaybackController
     private bool CheckSeekable()
     {
         if (IsSeekable || !HasPicture) return true;
-        Notice = "Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version.";
+        Say("Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version.");
+        return false;
+    }
+
+    /// <summary>Kurzer Hinweis über dem Bild, der von selbst verschwindet.</summary>
+    private void Say(string text)
+    {
+        Notice = text;
         Changed?.Invoke();
         DispatcherTimer.RunOnce(() =>
         {
+            if (Notice != text) return;
             Notice = null;
             Changed?.Invoke();
-        }, TimeSpan.FromSeconds(4));
-        return false;
+        }, TimeSpan.FromSeconds(5));
     }
 
     public void SetSpeed(double speed) => _mpv?.Set("speed", Math.Clamp(speed, 0.25, 4));
@@ -426,11 +554,64 @@ public sealed class PlaybackController
         mpv.Set("sub-margin-y", 40);
     }
 
+    public void SetDts(DtsOutput output)
+    {
+        (Dts, _isDolbyRefused) = (output, false);
+        if (_mpv is { } mpv) ApplyAudio(mpv);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Gilt sofort für das Vorausladen, die Sekunden vor dem Start ab dem nächsten Titel.</summary>
+    public void SetBuffer(BufferSize size)
+    {
+        Buffer = size;
+        _mpv?.Set("demuxer-max-bytes", $"{size.Limits().Megabytes}MiB");
+        Changed?.Invoke();
+    }
+
     private void ApplyAudio(Mpv mpv)
     {
         // Ein Receiver bekommt den Ton unverändert. Kann das Gerät ein Format nicht, decodiert libmpv es selbst.
-        mpv.Set("audio-spdif", PassesAudioThrough ? "ac3,eac3,dts-hd,truehd" : "");
+        mpv.Set("audio-spdif", !PassesAudioThrough ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
+        ApplyDolby(mpv, isForced: true);
+    }
+
+    private static bool IsDts(Track track) => track.Codec is "dts" or "dca";
+
+    /// <summary>Rechnet DTS in Dolby Digital 5.1 um, wenn es so eingestellt ist. Das versteht fast jeder Fernseher und jede Soundbar.</summary>
+    private void ApplyDolby(Mpv mpv, bool isForced = false)
+    {
+        // Nimmt das Ausgabegerät kein Dolby Digital an, schaltet libmpv die Tonspur ganz ab. Dann geht es mit PCM weiter.
+        if (_dolbyTrack is { } lost && AudioTracks.Count > 0 && ActiveAudio is null)
+        {
+            RefuseDolby(mpv, lost);
+            return;
+        }
+        var wanted = Dts == DtsOutput.DolbyDigital && !_isDolbyRefused && ActiveAudio is { Channels: > 2 } track && IsDts(track) ? track.Id : (int?)null;
+        if (!isForced && wanted == _dolbyTrack) return;
+        var isNew = wanted is not null && wanted != _dolbyTrack;
+        _dolbyTrack = wanted;
+        mpv.Set("audio-exclusive", PassesAudioThrough || wanted is not null);
+        mpv.Set("af", wanted is null ? "" : "lavcac3enc=bitrate=640");
+        if (!isNew) return;
+        CheckLater(_generation);
+
+        void CheckLater(int current) => DispatcherTimer.RunOnce(() =>
+        {
+            if (current != _generation || _mpv != mpv || _dolbyTrack != wanted || IsPassedThrough) return;
+            // Solange nichts läuft, lässt sich noch nichts sagen.
+            if (IsPaused || IsBusy) CheckLater(current);
+            else RefuseDolby(mpv, wanted!.Value);
+        }, TimeSpan.FromSeconds(5));
+    }
+
+    private void RefuseDolby(Mpv mpv, int track)
+    {
+        (_isDolbyRefused, _dolbyTrack) = (true, null);
+        mpv.Set("af", "");
         mpv.Set("audio-exclusive", PassesAudioThrough);
+        mpv.Set("aid", track.ToString());
+        Say("Dein Ausgabegerät nimmt kein Dolby Digital an. Der Ton läuft als PCM.");
     }
 
     /// <summary>Lohnt sich nur, wenn das Video kleiner ist als die Fläche, auf der es läuft.</summary>
@@ -470,6 +651,8 @@ public sealed class PlaybackController
 
     public bool IsTranscoding => Active?.Method == StreamMethod.Transcode;
     public bool IsLive => Item?.Kind == ItemKind.Channel || Plan?.Source.IsLive == true;
+    /// <summary>Bis hierhin ist der Film schon geladen.</summary>
+    public double Buffered => Math.Max(_cacheEnd, Position);
     /// <summary>Wie weit das Bild beim Fernsehen hinter der laufenden Sendung liegt.</summary>
     public double BehindLive => IsLive && _cacheEnd > 0 ? Math.Max(_cacheEnd - Position, 0) : 0;
     public void SeekToLive() => _mpv?.Command("seek", Math.Max(_cacheEnd - 3, 0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), "absolute+keyframes");
@@ -484,6 +667,7 @@ public sealed class PlaybackController
         {
             if (ActiveAudio is not { Codec: { } codec } track) return null;
             var isSurroundFormat = codec is "truehd" or "eac3" or "ac3" or "dts" or "dca";
+            if (_dolbyTrack == track.Id && IsPassedThrough) return $"{track.FormatName} → Dolby Digital 5.1";
             return IsPassedThrough || !isSurroundFormat || _outputChannels == 0 ? track.FormatName
                 : $"{track.FormatName} → PCM {MediaBadges.ChannelLayout(_outputChannels) ?? $"{_outputChannels}.0"}";
         }
@@ -507,6 +691,7 @@ public sealed class PlaybackController
         {
             if (IsTranscoding) return "Der Server wandelt diesen Titel um. Der Originalton ist dabei nicht möglich.";
             if (ActiveAudio is not { } track) return "";
+            if (_dolbyTrack is not null && IsPassedThrough) return "DTS wird in Dolby Digital 5.1 umgerechnet, mit 640 kbit/s.";
             if (IsPassedThrough) return "Der Ton geht unverändert an deinen Receiver, samt Atmos oder DTS:X.";
             return track.IsLossless ? "Lossless ist aktiv: Die Tonspur wird ohne Verlust ausgegeben."
                 : "Diese Tonspur liegt schon in der Datei komprimiert vor.";
@@ -554,7 +739,10 @@ public sealed class PlaybackController
                 if (wasPaused != IsPaused && !_isOpening && !IsFinished && Active is not null) Track(IsPaused ? TrackingEvent.Pause : TrackingEvent.Start);
                 break;
             case "eof-reached": if (value is true && !_isOpening && Item is not null) Interrupted(); return;
-            case "track-list": ReadTracks(value as string); break;
+            case "track-list":
+                ReadTracks(value as string);
+                if (_mpv is { } player) ApplyDolby(player);
+                break;
             case "video-target-params/gamma":
                 _outputGamma = value as string;
                 UpscalingMayChange();
@@ -644,7 +832,8 @@ public sealed class PlaybackController
 
     private void StartReporting(PlaybackPlan plan, StreamMethod method, JellyfinClient client)
     {
-        _hasReportedStart = true;
+        // Ab jetzt gibt der Server den Sender mit der letzten Meldung selbst frei.
+        (_hasReportedStart, _openChannel) = (true, null);
         Send(client.ReportStart(plan, method, Position));
         _progress = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background,
             (_, _) => Send(client.ReportProgress(plan, method, Position, IsPaused)));
@@ -666,6 +855,7 @@ public sealed class PlaybackController
     {
         _progress?.Stop();
         _progress = null;
+        if (!_hasReportedStart && _openChannel is not null) Reported = ReleaseChannel();
         if (!_hasReportedStart || Plan is not { } plan || _client is not { } client || Active is not { } active) return;
         _hasReportedStart = false;
         var position = IsFinished ? Duration : Position;

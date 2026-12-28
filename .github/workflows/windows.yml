@@ -89,3 +89,27 @@ jobs:
           name: ${{ matrix.result }}
           path: ${{ runner.temp }}/ergebnis
           retention-days: 7
+
+  live:
+    name: Live-TV, Ton und Weiterschauen
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+      - run: Windows\Scripts\get-libmpv.ps1
+      - run: Windows\Scripts\cloud\videos.ps1 -Folder $env:RUNNER_TEMP\videos
+      - run: dotnet build Windows\App -c Release; exit $LASTEXITCODE
+      - run: Windows\Scripts\cloud\live-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-live
+          path: ${{ runner.temp }}/ergebnis
+          retention-days: 7

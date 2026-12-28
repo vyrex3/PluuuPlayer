@@ -104,9 +104,25 @@ def change(service, body, isOn):
             (LISTS[service].add if isOn else LISTS[service].discard)((kind, number))
 
 
+# Angefangene Titel: Neonregen bei 25 %, Hafenviertel S1 E3 bei 40 %. Beides liegt auf dem Beispielserver.
+def paused(service):
+    if service == "wetrakr":
+        return {"movies": [wetrakr("movie", find(MOVIES, 3)) | {"playback": {"status": "paused", "progress_percent": 25, "tracked_at": later(-1)}}],
+                "episodes": [{"type": "episode", "id": 9, "season_number": 1, "number": 3, "title": "Lotsen", "show": {"id": 5101, "title": "Hafenviertel", "ids": ids("show", 1)},
+                              "playback": {"status": "paused", "progress_percent": 40, "tracked_at": later(-2)}}]}
+    make = trakt if service == "trakt" else lambda kind, row: simkl(kind, row) | {"ids": {"simkl": row[0], **{key: str(value) for key, value in ids(kind, row[0]).items()}}}
+    return [{"id": 1, "progress": 25, "paused_at": later(-1), "type": "movie", "movie": make("movie", find(MOVIES, 3))},
+            {"id": 2, "progress": 40, "paused_at": later(-2), "type": "episode", "episode": {"season": 1, "number": 3, "title": "Lotsen"}, "show": make("show", find(SHOWS, 1))}]
+
+
+SONG = {"status": "success", "result": {"artist": "Die Leuchttürme", "title": "Salz auf der Haut", "album": "Gezeiten", "release_date": "2024-05-17", "song_link": "https://example.invalid/lied"}}
+
+
 def answer(method, host, path, query, body, signed):
     """Antwort als (Status, Inhalt, Kopfzeilen)."""
     query = {key: values[0] for key, values in parse_qs(query).items()}
+    if host == "api.audd.io":
+        return 200, SONG, {}
     if "oauth" in path:
         return *device(path, body), {}
     if host == "api.trakt.tv":
@@ -131,6 +147,8 @@ def answer_trakt(method, path, query, body, signed):
     if own and not signed:
         return 401, {}, {}
     parts = path.split("/")
+    if path == "sync/playback":
+        return 200, paused("trakt"), {}
     if path == "sync/watchlist" and method == "GET":
         return 200, [{"type": kind, "listed_at": later(-number), kind: trakt(kind, find(MOVIES if kind == "movie" else SHOWS, number))} for kind, number in sorted(LISTS["trakt"])], {}
     if path.startswith("sync/watchlist"):
@@ -176,6 +194,8 @@ def answer_simkl(method, host, path, query, body, signed):
         return 200, found | {"users_recommendations": [simkl(kind, other) for other in rows if other is not row][:4]}, {}
     if not signed:
         return 401, {"error": "user_token_required"}, {}
+    if path == "sync/playback":
+        return 200, paused("simkl"), {}
     if parts[:2] == ["sync", "all-items"]:
         kind = {"movies": "movie", "shows": "show"}.get(parts[2])
         rows = MOVIES if kind == "movie" else SHOWS
@@ -195,6 +215,8 @@ def answer_wetrakr(method, path, query, body, signed):
     parts = path.split("/")
     if (parts[0] == "sync" or query.get("mode") == "following") and not signed:
         return 401, {"message": "No authorized!"}, {}
+    if parts[:3] == ["sync", "tracking", "playing"]:
+        return 200, paused("wetrakr")[parts[3]], {}
     if parts[:3] == ["sync", "tracking", "planning"]:
         kind, rows = ("movie", MOVIES) if parts[3] == "movies" else ("show", SHOWS)
         return 200, [wetrakr(kind, find(rows, number)) for name, number in sorted(LISTS["wetrakr"]) if name == kind][:int(query.get("limit", 20))], {}
@@ -255,7 +277,9 @@ def handle(server, method):
     path, _, query = server.path.partition("?")
     _, _, host, *rest = path.split("/")
     length = int(server.headers.get("Content-Length") or 0)
-    raw = server.rfile.read(length).decode() if length else ""
+    data = server.rfile.read(length) if length else b""
+    # Die Liederkennung schickt eine Tondatei, die muss hier niemand lesen.
+    raw = "" if "multipart" in (server.headers.get("Content-Type") or "") else data.decode()
     form = "x-www-form-urlencoded" in (server.headers.get("Content-Type") or "")
     body = {key: values[0] for key, values in parse_qs(raw).items()} if form else json.loads(raw or "{}")
     status, value, headers = answer(method, host, unquote("/".join(rest)), query, body, "demo-tracker" in (server.headers.get("Authorization") or ""))

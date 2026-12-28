@@ -13,6 +13,12 @@ public enum Upscaling { Off, LowResolution, FullHd, Anime }
 /// <summary>Welche Fassung ein Download nimmt, wenn der Server mehrere kennt.</summary>
 public enum DownloadQuality { Ask, Best, FullHd, Small }
 
+/// <summary>Wie viel vom Film die App im Voraus lädt.</summary>
+public enum BufferSize { Small, Normal, Large, Huge }
+
+/// <summary>Was aus DTS wird. Viele Fernseher und Soundbars verstehen es nicht.</summary>
+public enum DtsOutput { Automatic, Pcm, DolbyDigital }
+
 /// <summary>Was Freunde in Discord sehen.</summary>
 public enum DiscordDetail { Off, AppOnly, Title }
 
@@ -24,6 +30,10 @@ public sealed record PlayerSettings
     public bool DetectsAnime { get; init; } = true;
     /// <summary>Gibt Dolby und DTS unverändert an einen Receiver weiter, samt Atmos und DTS:X.</summary>
     public bool PassesAudioThrough { get; init; }
+    public DtsOutput Dts { get; init; } = DtsOutput.Automatic;
+    /// <summary>Kleiner als das Original rechnet der Server den Film vorher um.</summary>
+    public StreamQuality Quality { get; init; } = StreamQuality.Original;
+    public BufferSize Buffer { get; init; } = BufferSize.Normal;
     /// <summary>Leer: Standardspur der Datei.</summary>
     public string AudioLanguage { get; init; } = "";
     /// <summary>Leer: keine Untertitel.</summary>
@@ -49,6 +59,22 @@ public static class SettingTitles
     public static string Title(this Upscaling upscaling) => upscaling switch
     {
         Upscaling.Off => "Aus", Upscaling.LowResolution => "Bis 720p", Upscaling.FullHd => "Bis 1080p", _ => "Anime (Anime4K)",
+    };
+
+    public static string Title(this BufferSize size) => size switch
+    {
+        BufferSize.Small => "Klein", BufferSize.Normal => "Normal", BufferSize.Large => "Groß", _ => "Sehr groß",
+    };
+
+    /// <summary>Arbeitsspeicher in Megabyte und Sekunden, die vor dem ersten Bild da sein müssen.</summary>
+    public static (int Megabytes, int StartSeconds) Limits(this BufferSize size) => size switch
+    {
+        BufferSize.Small => (60, 1), BufferSize.Normal => (200, 2), BufferSize.Large => (500, 5), _ => (1000, 12),
+    };
+
+    public static string Title(this DtsOutput output) => output switch
+    {
+        DtsOutput.Automatic => "Automatisch", DtsOutput.Pcm => "PCM", _ => "Dolby Digital 5.1",
     };
 
     public static string Title(this DiscordDetail detail) => detail switch

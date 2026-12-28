@@ -437,6 +437,16 @@ public abstract class TileGrid<T> : Panel
 
     /// <summary>Kurz vor dem Ende der Liste.</summary>
     public event Action? NearEnd;
+    /// <summary>Diese Einträge sind gerade zu sehen.</summary>
+    public event Action<IReadOnlyList<T>>? RangeChanged;
+
+    public int Count => _items.Count;
+
+    // Maße. Plakate sind die Vorgabe.
+    protected virtual double Smallest => Metrics.PosterWidth * 0.95;
+    protected virtual int FewestColumns => 2;
+    protected virtual double Gap => Metrics.Spacing;
+    protected virtual double HeightFor(double width) => width * 1.5 + ItemCard.CaptionHeight;
 
     /// <param name="make">Baut eine Kachel. Der zweite Wert sagt, als wievielte sie auftritt.</param>
     /// <param name="key">Woran sich ein unveränderter Titel erkennen lässt.</param>
@@ -463,14 +473,13 @@ public abstract class TileGrid<T> : Panel
         Realize();
     }
 
-    private double RowHeight => _width * 1.5 + ItemCard.CaptionHeight + Metrics.Spacing;
+    private double RowHeight => HeightFor(_width) + Gap;
 
     protected override Size MeasureOverride(Size available)
     {
         var width = double.IsFinite(available.Width) ? available.Width : 1000;
-        var smallest = Metrics.PosterWidth * 0.95;
-        _columns = Math.Max((int)((width + Metrics.Spacing) / (smallest + Metrics.Spacing)), 2);
-        _width = (width - (_columns - 1) * Metrics.Spacing) / _columns;
+        _columns = Math.Max((int)((width + Gap) / (Smallest + Gap)), FewestColumns);
+        _width = (width - (_columns - 1) * Gap) / _columns;
         foreach (var child in _shown.Values) child.Measure(new Size(_width, RowHeight));
         var rows = (_items.Count + _columns - 1) / _columns;
         return new Size(width, rows * RowHeight);
@@ -479,7 +488,7 @@ public abstract class TileGrid<T> : Panel
     protected override Size ArrangeOverride(Size final)
     {
         foreach (var (index, child) in _shown)
-            child.Arrange(new Rect(index % _columns * (_width + Metrics.Spacing), index / _columns * RowHeight, _width, RowHeight - Metrics.Spacing));
+            child.Arrange(new Rect(index % _columns * (_width + Gap), index / _columns * RowHeight, _width, RowHeight - Gap));
         return final;
     }
 
@@ -504,6 +513,12 @@ public abstract class TileGrid<T> : Panel
         if (isChanged) InvalidateMeasure();
         // Schon vor dem Ende nachladen, dann merkt man beim Scrollen nichts davon.
         if (_items.Count > 0 && last >= _items.Count - 1 - 2 * _columns) NearEnd?.Invoke();
+        if (isChanged) ReportRange();
+    }
+
+    protected void ReportRange()
+    {
+        if (RangeChanged is not null && _shown.Count > 0) RangeChanged([.. _shown.Keys.Where(index => index < _items.Count).Order().Select(index => _items[index])]);
     }
 }
 

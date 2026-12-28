@@ -209,39 +209,6 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
     }
 }
 
-/// <summary>Senderliste mit den laufenden Sendungen.</summary>
-public sealed class LiveModel(JellyfinClient client)
-{
-    public List<JellyfinItem>? Channels { get; private set; }
-    public string? Failure { get; private set; }
-    public event Action? Changed;
-    private DateTime _loadedAt;
-
-    public async Task Open()
-    {
-        var key = client.CacheKey("sender");
-        if (Channels is null && await DiskCache.Load<List<JellyfinItem>>(key) is { } saved)
-        {
-            Channels ??= saved;
-            Changed?.Invoke();
-        }
-        // Das Programm ändert sich laufend, öfter als einmal in der Minute aber nicht.
-        if (DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(1)) return;
-        try
-        {
-            Channels = await client.Channels();
-            Failure = null;
-            _loadedAt = DateTime.UtcNow;
-            DiskCache.Save(key, Channels);
-        }
-        catch (Exception error)
-        {
-            if (Channels is null) Failure = Formats.ErrorText(error);
-        }
-        Changed?.Invoke();
-    }
-}
-
 /// <summary>Kennt alle Titel des Servers in Kurzform. Damit erscheinen Suchvorschläge schon beim ersten Buchstaben.</summary>
 public sealed class TitleIndex
 {

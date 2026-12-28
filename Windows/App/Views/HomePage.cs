@@ -50,20 +50,52 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
     {
         base.OnAttachedToVisualTree(e);
         App.LibraryChanged += Update;
+        App.Resume.Changed += ShowResume;
         Update();
+        _ = App.Resume.Open(Client);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         App.LibraryChanged -= Update;
+        App.Resume.Changed -= ShowResume;
     }
 
     private void Update()
     {
         if (_version == App.LibraryVersion) return;
+        var isFirst = _version is null;
         _version = App.LibraryVersion;
         Load();
+        if (!isFirst) RefreshResume();
+    }
+
+    /// <summary>Nach dem Schauen kennt der Dienst die neue Stelle, sobald er die letzte Meldung hat.</summary>
+    private async void RefreshResume()
+    {
+        await App.Trackers.Reported;
+        await App.Resume.Open(Client, isForced: true);
+    }
+
+    private void ShowResume()
+    {
+        if (_rows is null) return;
+        if (_rows.Count == 0) Refresh();
+        else Fill();
+    }
+
+    /// <summary>Oben die Reihe der Dienste. Was dort steht, muss darunter nicht noch einmal stehen.</summary>
+    private IEnumerable<Shelf> Arranged()
+    {
+        var own = App.Resume.Shelf;
+        if (own is not null) yield return own;
+        var known = own?.Items.Select(item => item.Id).ToHashSet() ?? [];
+        foreach (var shelf in _rows ?? [])
+        {
+            if (shelf.Kind != ShelfKind.Resume) yield return shelf;
+            else if (shelf.Items.Where(item => !known.Contains(item.Id)).Select(App.Resume.Apply).ToList() is { Count: > 0 } rest) yield return shelf with { Items = rest };
+        }
     }
 
     protected override Control Build()
@@ -74,14 +106,14 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         Fill();
         return Ui.Layers(_scroll,
             _rows is null && _failure is not null ? new FailureView(_failure, Load) : _rows is null ? new BusyMascot()
-            : _isComplete && _rows.Count == 0 ? new EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") : null);
+            : _isComplete && _rows.Count == 0 && App.Resume.Shelf is null ? new EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") : null);
     }
 
     private void Fill()
     {
         _list.Children.Clear();
         _list.Children.Add(_tiles);
-        _list.Children.AddRange(_shelves.Rows(_rows ?? []));
+        _list.Children.AddRange(_shelves.Rows(Arranged()));
         if (_rows is not null && !_isComplete) _list.Children.Add(new BusyRing());
     }
 

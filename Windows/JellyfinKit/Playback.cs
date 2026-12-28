@@ -34,6 +34,12 @@ public sealed record PlaybackPlan(
     IReadOnlyList<StreamCandidate> Candidates,
     IReadOnlyList<ExternalSubtitle> ExternalSubtitles)
 {
+    /// <summary>Der Server soll umwandeln, weil es kleiner oder in einem anderen Tonformat sein soll. Das Original ist dann nur die Notlösung.</summary>
+    public bool PrefersTranscode { get; init; }
+
+    /// <summary>Gewünscht war eine umgewandelte Fassung, der Server bietet aber keine an.</summary>
+    public bool LacksTranscode { get; init; }
+
     /// <summary>
     /// Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
     /// spulen kann. Sonst ist die umgewandelte Fassung besser, denn darin gehen Spulen und Tonspur-Wechsel.
@@ -45,7 +51,7 @@ public sealed record PlaybackPlan(
         return [.. Candidates.OrderBy(candidate => candidate.Method switch
         {
             StreamMethod.Local => 0,
-            StreamMethod.Transcode => 1,
+            StreamMethod.Transcode => PrefersTranscode ? -1 : 1,
             _ => support.GetValueOrDefault(candidate, RangeSupport.Unreachable) switch
             {
                 RangeSupport.Supported => 0,
@@ -90,18 +96,36 @@ internal static class DeviceProfile
     private static readonly string[] SubtitleFormats =
         ["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "pgssub", "sup", "dvdsub", "dvbsub"];
 
-    public static readonly object Value = new
+    public static object For(StreamOptions options) => new
     {
         Name = "Pluuu Player",
-        MaxStreamingBitrate = MaxBitrate,
+        MaxStreamingBitrate = options.Quality.Limits().Bitrate,
         MaxStaticBitrate = MaxBitrate,
-        DirectPlayProfiles = new[] { new { Type = "Video", Container = Containers, VideoCodec = VideoCodecs, AudioCodec = AudioCodecs } },
+        DirectPlayProfiles = new[]
+        {
+            new
+            {
+                Type = "Video", Container = Containers, VideoCodec = VideoCodecs,
+                AudioCodec = options.ServerConvertsDts ? string.Join(',', AudioCodecs.Split(',').Except(["dts", "dca"])) : AudioCodecs,
+            },
+        },
         TranscodingProfiles = new[]
         {
             new
             {
-                Type = "Video", Context = "Streaming", Protocol = "hls", Container = "mp4", VideoCodec = "hevc,h264",
-                AudioCodec = "eac3,ac3,aac", MaxAudioChannels = "6", MinSegments = 2, BreakOnNonKeyFrames = true,
+                Type = "Video", Context = "Streaming", Protocol = "hls",
+                // H.264 und AAC in einem Transportstrom: das älteste und verträglichste Format, gerade für Sender.
+                Container = options.ForcesTranscode ? "ts" : "mp4", VideoCodec = options.ForcesTranscode ? "h264" : "hevc,h264",
+                AudioCodec = options.ForcesTranscode ? "aac,ac3" : options.ServerConvertsDts ? "ac3,eac3,aac" : "eac3,ac3,aac",
+                MaxAudioChannels = "6", MinSegments = 2, BreakOnNonKeyFrames = true,
+            },
+        },
+        CodecProfiles = options.Quality == StreamQuality.Original ? [] : new[]
+        {
+            new
+            {
+                Type = "Video",
+                Conditions = new[] { new { Condition = "LessThanEqual", Property = "Height", Value = $"{options.Quality.Limits().Height}", IsRequired = false } },
             },
         },
         SubtitleProfiles = SubtitleFormats.SelectMany(format =>
@@ -112,8 +136,11 @@ internal static class DeviceProfile
 public sealed partial class JellyfinClient
 {
     public async Task<PlaybackPlan> PlaybackPlan(
-        string itemId, string? mediaSourceId = null, JellyfinMediaSource? like = null, TranscodeSelection? selection = null, CancellationToken cancel = default)
+        string itemId, string? mediaSourceId = null, JellyfinMediaSource? like = null, TranscodeSelection? selection = null, StreamOptions? options = null,
+        CancellationToken cancel = default)
     {
+        options ??= new StreamOptions();
+        var isDirect = options is { Quality: StreamQuality.Original, ForcesTranscode: false };
         // Plugins suchen Online-Quellen erst jetzt, das kann dauern.
         var response = await Send<PlaybackInfoResponse>(HttpMethod.Post, $"/Items/{itemId}/PlaybackInfo", UserQuery, new
         {
@@ -122,18 +149,21 @@ public sealed partial class JellyfinClient
             AudioStreamIndex = selection?.AudioIndex,
             SubtitleStreamIndex = selection?.SubtitleIndex,
             AlwaysBurnInSubtitleWhenTranscoding = selection?.SubtitleIndex is not null,
-            MaxStreamingBitrate = DeviceProfile.MaxBitrate,
-            EnableDirectPlay = true,
-            EnableDirectStream = true,
+            MaxStreamingBitrate = options.Quality.Limits().Bitrate,
+            // Nur ohne das Original nennt der Server eine Adresse für die umgewandelte Fassung.
+            EnableDirectPlay = isDirect,
+            EnableDirectStream = isDirect,
             EnableTranscoding = true,
             AutoOpenLiveStream = true,
-            DeviceProfile = DeviceProfile.Value,
+            DeviceProfile = DeviceProfile.For(options),
         }, timeout: 90, cancel);
-        return Plan(itemId, response, mediaSourceId, like);
+        return Plan(itemId, response, mediaSourceId, like, options);
     }
 
-    internal PlaybackPlan Plan(string itemId, PlaybackInfoResponse response, string? mediaSourceId = null, JellyfinMediaSource? like = null)
+    internal PlaybackPlan Plan(
+        string itemId, PlaybackInfoResponse response, string? mediaSourceId = null, JellyfinMediaSource? like = null, StreamOptions? options = null)
     {
+        options ??= new StreamOptions();
         var sources = response.MediaSources ?? [];
         var source = sources.FirstOrDefault(source => mediaSourceId is not null && source.Id == mediaSourceId)
             ?? (like is null ? null : VersionInfo.Closest(like, sources))
@@ -141,23 +171,29 @@ public sealed partial class JellyfinClient
             ?? throw JellyfinException.NotPlayable(response.ErrorCode);
 
         var own = new Dictionary<string, string> { ["Authorization"] = AuthorizationHeader };
-        List<StreamCandidate> candidates = [];
         var remote = RemoteCandidate(source);
-        // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter
-        // erlauben keine zweite Verbindung, deshalb ist der direkte Weg dort nur die Notlösung.
-        var prefersServer = source.IsLive && remote?.IsPlaylist != true;
-        if (remote is not null && !prefersServer) candidates.Add(remote);
         // Auch wenn der Server „kein Direct Play" meldet: Der Player kann mehr, als der Server annimmt.
-        candidates.Add(new StreamCandidate(StreamMethod.Server, Url($"/Videos/{itemId}/stream",
+        var server = new StreamCandidate(StreamMethod.Server, Url($"/Videos/{itemId}/stream",
         [
             ("static", "true"), ("mediaSourceId", source.Id), ("playSessionId", response.PlaySessionId), ("deviceId", Info.DeviceId),
             ("tag", source.ETag), ("liveStreamId", source.LiveStreamId),
-        ]), own));
-        if (source.TranscodingUrl is { } path) candidates.Add(new StreamCandidate(StreamMethod.Transcode, ServerUrl(path), own));
-        if (remote is not null && prefersServer) candidates.Add(remote);
+        ]), own);
+        var transcode = source.TranscodingUrl is { } path ? new StreamCandidate(StreamMethod.Transcode, ServerUrl(path), own) : null;
+        StreamCandidate?[] ways = source.IsLive
+            // Sender, die nicht als Playlist kommen, holt der Server nur einmal ab und verteilt sie. Viele Anbieter erlauben keine zweite
+            // Verbindung, deshalb ist der direkte Weg dort nur die Notlösung. Playlisten reicht der Server dagegen nur ohne ihren Inhalt durch.
+            ? remote?.IsPlaylist == true ? [remote, transcode, server] : [server, transcode, remote]
+            : [remote, server, transcode];
 
+        var wantsTranscode = options.ForcesTranscode || !options.Quality.Fits(source)
+            || options.ServerConvertsDts && source.MainAudio?.Codec?.ToLowerInvariant() is "dts" or "dca";
+        var candidates = ways.OfType<StreamCandidate>().ToList();
+        if (wantsTranscode && transcode is not null) candidates = [transcode, .. candidates.Where(way => way != transcode)];
         return new PlaybackPlan(itemId, source, sources, response.PlaySessionId, candidates,
-            source.SubtitleStreams.Select(ExternalSubtitle).OfType<ExternalSubtitle>().ToList());
+            source.SubtitleStreams.Select(ExternalSubtitle).OfType<ExternalSubtitle>().ToList())
+        {
+            PrefersTranscode = wantsTranscode && transcode is not null, LacksTranscode = wantsTranscode && transcode is null,
+        };
     }
 
     /// <summary>
@@ -168,6 +204,8 @@ public sealed partial class JellyfinClient
     {
         if (source.Protocol != "Http" || !Uri.TryCreate(source.Path, UriKind.Absolute, out var url)
             || url.Scheme is not ("http" or "https") || url.IsLoopback) return null;
+        // Einen geteilten Sender nennt der Server unter seiner inneren Adresse, von außen ist sie nicht zu erreichen. Der Weg über den Server führt zum selben Strom.
+        if (url.AbsolutePath.Contains("/LiveTv/LiveStreamFiles/", StringComparison.OrdinalIgnoreCase)) return null;
         var headers = (source.RequiredHttpHeaders ?? []).Where(header => header.Value is not null)
             .ToDictionary(header => header.Key, header => header.Value!);
         if (Owns(url)) headers["Authorization"] = AuthorizationHeader;

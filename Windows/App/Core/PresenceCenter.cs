@@ -88,7 +88,7 @@ public sealed class PresenceCenter
         var poster = isLive ? null : Poster(item.SeriesId ?? item.Id);
         if (isLive)
         {
-            var program = item.CurrentProgram is { } now && now.Progress(DateTimeOffset.Now) is > 0 and < 1 ? now.Title : "Live-TV";
+            var program = AppModel.Shared.ProgramOn(item)?.Title ?? "Live-TV";
             return new DiscordActivity(item.Title, _playback.IsPaused ? $"Pausiert · {program}" : program, _playback.IsPaused ? null : since);
         }
         var (title, subtitle) = item.SeriesName is { } series

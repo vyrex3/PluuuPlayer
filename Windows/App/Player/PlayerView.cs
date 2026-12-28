@@ -121,7 +121,7 @@ public sealed class PlayerView : Panel
         if (!_isClosed && _playback.IsFinished)
         {
             if (next is null) _close();
-            else await _playback.Start(next, null, _client, AppModel.Shared.Settings, fromBeginning: false);
+            else await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
         }
         _isStartingNext = false;
     }
@@ -130,7 +130,7 @@ public sealed class PlayerView : Panel
     {
         if (_isStartingNext) return;
         _isStartingNext = true;
-        if (await _playback.NextEpisode() is { } next && !_isClosed) await _playback.Start(next, null, _client, AppModel.Shared.Settings, fromBeginning: false);
+        if (await _playback.NextEpisode() is { } next && !_isClosed) await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
         _isStartingNext = false;
     }
 
@@ -210,12 +210,13 @@ public sealed class PlayerView : Panel
             case Key.N or Key.MediaNextTrack: PlayNext(); break;
             case Key.A: _controls.CycleAudio(); break;
             case Key.U: _controls.CycleSubtitles(); break;
+            case Key.L: _controls.FindSong(); break;
             case Key.OemPlus or Key.Add: _playback.SetSpeed(Math.Min(_playback.Speed + 0.25, 3)); break;
             case Key.OemMinus or Key.Subtract: _playback.SetSpeed(Math.Max(_playback.Speed - 0.25, 0.25)); break;
             case >= Key.D0 and <= Key.D9: _playback.SeekTo(_playback.Duration * (e.Key - Key.D0) / 10); break;
             case >= Key.NumPad0 and <= Key.NumPad9: _playback.SeekTo(_playback.Duration * (e.Key - Key.NumPad0) / 10); break;
             case Key.Escape:
-                if (_controls.CloseMenu()) break;
+                if (_controls.CloseMenu() || _controls.CloseSong()) break;
                 if (IsMini) ToggleMini();
                 else if (IsFullScreen) ToggleFullScreen();
                 else _close();

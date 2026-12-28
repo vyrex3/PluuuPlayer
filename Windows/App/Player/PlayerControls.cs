@@ -3,6 +3,7 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -29,6 +30,7 @@ internal sealed class PlayerControls : View
     private Decorator? _notice;
     private Decorator? _failure;
     private Decorator? _menu;
+    private Decorator? _song;
     private BusyRing? _busy;
     private TextBlock? _title;
     private TextBlock? _subtitle;
@@ -54,6 +56,7 @@ internal sealed class PlayerControls : View
         base.OnAttachedToVisualTree(e);
         _playback.Changed += Update;
         _playback.TimeChanged += UpdateTime;
+        AppModel.Shared.Songs.Changed += ShowSong;
         _hide.Start();
     }
 
@@ -62,6 +65,8 @@ internal sealed class PlayerControls : View
         base.OnDetachedFromVisualTree(e);
         _playback.Changed -= Update;
         _playback.TimeChanged -= UpdateTime;
+        AppModel.Shared.Songs.Changed -= ShowSong;
+        AppModel.Shared.Songs.Close();
         _hide.Stop();
         _click?.Stop();
     }
@@ -184,9 +189,11 @@ internal sealed class PlayerControls : View
         _notice = new Decorator { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(40, 0, 40, 130) };
         _failure = new Decorator();
         _menu = new Decorator { HorizontalAlignment = HorizontalAlignment.Right };
+        _song = new Decorator { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(_isCompact ? 10 : 28, 0, 28, _isCompact ? 60 : 130) };
+        ShowSong();
         _shownVolume = null;
         Dispatcher.UIThread.Post(() => SetVisible(_isVisible));
-        return Ui.Layers(_shade, picture, _busy, _bars, _notice, _menu, _failure);
+        return Ui.Layers(_shade, picture, _busy, _bars, _notice, _song, _menu, _failure);
     }
 
     private Decorator? _volumeIcon;
@@ -215,7 +222,7 @@ internal sealed class PlayerControls : View
         }
         var item = _playback.Item;
         _title!.Text = item?.Title ?? "";
-        _subtitle!.Text = item?.CurrentProgram?.Title ?? (item?.SeriesName is null ? "" : string.Join(" · ", new[] { item.SeriesName, item.EpisodeLabel }.OfType<string>()));
+        _subtitle!.Text = (_playback.IsLive && item is not null ? AppModel.Shared.ProgramOn(item)?.Title : null) ?? (item?.SeriesName is null ? "" : string.Join(" · ", new[] { item.SeriesName, item.EpisodeLabel }.OfType<string>()));
         _subtitle.IsVisible = _subtitle.Text.Length > 0;
         _transport!.Set(!_playback.IsPaused, _playback.IsBusy);
         _busy!.IsVisible = !_isVisible && _playback.IsBusy;
@@ -240,6 +247,7 @@ internal sealed class PlayerControls : View
                     Update();
                 }),
                 Tool(Symbols.MiniPlayer, _player.IsMini ? "Großes Fenster" : "Kleines Fenster im Vordergrund", _player.ToggleMini),
+                _isCompact ? null : Tool(Symbols.Music, "Welches Lied läuft?", FindSong),
                 _isCompact ? null : Tool(Symbols.Subtitles, "Sprache, Untertitel und Bild", ToggleMenu),
                 Tool(_player.IsFullScreen ? Symbols.FullscreenExit : Symbols.Fullscreen, _player.IsFullScreen ? "Vollbild verlassen" : "Vollbild", _player.ToggleFullScreen));
         }
@@ -272,6 +280,27 @@ internal sealed class PlayerControls : View
         if (!_isVisible) return;
         _scrubber?.Update();
         _live?.Update();
+    }
+
+    // Lied
+
+    /// <summary>Hört kurz hin und zeigt links unten, welches Lied gerade läuft.</summary>
+    public void FindSong()
+    {
+        Touch();
+        _ = AppModel.Shared.Songs.Listen(_playback);
+    }
+
+    public bool CloseSong()
+    {
+        if (AppModel.Shared.Songs.State == SongState.Idle) return false;
+        AppModel.Shared.Songs.Close();
+        return true;
+    }
+
+    private void ShowSong()
+    {
+        if (_song is not null) _song.Child = AppModel.Shared.Songs.State == SongState.Idle ? null : new SongCard(AppModel.Shared.Songs, FindSong);
     }
 
     // Menü
@@ -337,12 +366,34 @@ internal sealed class LiveBar(PlaybackController playback) : View
 {
     private bool _isBehind;
     private int _minute = -1;
+    private LiveModel? _model;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (AppModel.Shared.Client is { } client) _model = AppModel.Shared.Live(client);
+        if (_model is not null) _model.ProgramsChanged += Refresh;
+        Need();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_model is not null) _model.ProgramsChanged -= Refresh;
+    }
+
+    /// <summary>Auch wer lange auf einem Sender bleibt, soll sehen, was danach kommt.</summary>
+    private void Need()
+    {
+        if (playback.Item is { Kind: ItemKind.Channel } channel) _model?.Need([channel.Id], DateTimeOffset.Now, DateTimeOffset.Now.AddHours(3));
+    }
 
     public void Update()
     {
         var isBehind = playback.BehindLive > 15;
         if (isBehind == _isBehind && _minute == DateTime.Now.Minute) return;
         (_isBehind, _minute) = (isBehind, DateTime.Now.Minute);
+        Need();
         Refresh();
     }
 
@@ -356,9 +407,47 @@ internal sealed class LiveBar(PlaybackController playback) : View
                 Text = _isBehind ? "Zurück zu Live" : "LIVE", FontSize = 13.5, FontWeight = FontWeight.Black, Foreground = Brushes.White,
             }),
         }, playback.SeekToLive) { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
-        if (playback.Item?.CurrentProgram is not { } program) return pill.Align(HorizontalAlignment.Left).Sized(height: 40);
-        return Ui.Columns("Auto,Auto,*,Auto", 14, pill, Ui.Text(Formats.Clock(program.Start), 14, FontWeight.Bold),
-            new SeekTrack(BarStyle.Line) { Fraction = program.Progress(DateTimeOffset.Now) ?? 0, Height = 40, IsHitTestVisible = false }, Ui.Text(Formats.Clock(program.End), 14, FontWeight.Bold));
+        var next = playback.Item is { } item ? _model?.Next(item.Id) : null;
+        Control? after = next is null ? null : Ui.Text($"Danach um {Formats.Clock(next.Start)}: {next.Title}", 13.5, FontWeight.Bold, 0.9, lines: 1);
+        if (playback.Item is not { } channel || AppModel.Shared.ProgramOn(channel) is not { } program) return Ui.Columns("Auto,*", 14, pill.Sized(height: 40), after);
+        return Ui.Column(0, after, Ui.Columns("Auto,Auto,*,Auto", 14, pill, Ui.Text(Formats.Clock(program.Start), 14, FontWeight.Bold),
+            new SeekTrack(BarStyle.Line) { Fraction = program.Progress(DateTimeOffset.Now) ?? 0, Height = 40, IsHitTestVisible = false }, Ui.Text(Formats.Clock(program.End), 14, FontWeight.Bold)));
+    }
+}
+
+/// <summary>Zeigt das erkannte Lied, oder dass die App gerade hinhört.</summary>
+internal sealed class SongCard(SongCenter songs, Action again) : View
+{
+    protected override Control Build()
+    {
+        var close = new SquishButton(Ui.Icon(Symbols.Close, 20).Center().Margin(8, 8, 8, 8), songs.Close) { Focusable = false, VerticalAlignment = VerticalAlignment.Top }.Named("Lied schließen");
+        Control content;
+        switch (songs.State)
+        {
+            case SongState.Listening:
+                content = Ui.Row(14, new BusyRing(30), Ui.Text("Ich höre kurz hin …", 16, FontWeight.Bold));
+                break;
+            case SongState.Found when songs.Song is { } song:
+                var facts = string.Join(" · ", new[] { song.Album, song.Year?.ToString() }.OfType<string>());
+                var copy = new ThemedButton("Kopieren", symbol: Symbols.Copy) { Focusable = false };
+                copy.Click += async (_, _) =>
+                {
+                    if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(song.Line);
+                    copy.Content = Ui.Label(Symbols.Check, "Kopiert", 15, FontWeight.ExtraBold);
+                };
+                content = Ui.Columns("Auto,*", 16,
+                    song.Artwork is null ? Ui.Icon(Symbols.Music, 54) : new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Child = new RemoteImage(song.Artwork, 400) }.Sized(96, 96),
+                    Ui.Column(4, Ui.Text(song.Title, 19, FontWeight.Black, lines: 2), Ui.Text(song.Artist, 15.5, FontWeight.Bold, lines: 1),
+                        facts.Length == 0 ? null : Ui.Text(facts, 13, FontWeight.SemiBold, 0.8, lines: 1),
+                        Ui.Flow(10, song.Link is { } link ? new ThemedButton("Anhören", true, () => _ = TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(new Uri(link)), Symbols.OpenOutside) { Focusable = false } : null, copy)
+                            .Margin(0, 8, 0, 0)));
+                break;
+            default:
+                content = Ui.Column(12, Form.Message(Symbols.Music, songs.Failure ?? ""), new ThemedButton("Noch einmal", true, again) { Focusable = false });
+                break;
+        }
+        content.MaxWidth = 460;
+        return new ThemedPanel(Ui.Columns("*,Auto", 12, content, close));
     }
 }
 
@@ -380,7 +469,9 @@ internal sealed class TrackPanel : View
 
     private string State => string.Join("|", _playback.AudioTracks.Concat(_playback.SubtitleTracks).Select(track => $"{track.Type}{track.Id}{track.IsSelected}"))
         + _playback.Selection + _playback.Plan?.Source.Id + _playback.Speed + _playback.Upscaling + _playback.PassesAudioThrough + _playback.VideoFormat + _playback.AudioFormat
-        + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable;
+        + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable + _playback.Quality + _playback.Dts + _playback.Buffer;
+
+    private static void Save(Func<PlayerSettings, PlayerSettings> change) => AppModel.Shared.Settings = change(AppModel.Shared.Settings);
 
     public void Update()
     {
@@ -422,12 +513,30 @@ internal sealed class TrackPanel : View
             plan?.Versions.Count > 1 ? Form.Section("Version", null, plan.Versions.Select(version => new SquishButton(
                 Ui.Columns("*,Auto", 12, new VersionRow(version), version.Id == plan.Source.Id ? Ui.Icon(Symbols.Check, 20) : null).Margin(0, 8, 0, 8),
                 () => _ = _playback.SelectVersion(version.Id), 1) { Focusable = false })) : null,
+            _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Qualität",
+                "Das Original kommt unverändert an. Alles andere rechnet der Server kleiner, das spart Daten und hilft bei langsamem Internet.",
+                StreamQualities.All.Select(value => Row(value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.#} GB pro Stunde" : value.Title(), value == _playback.Quality, () =>
+                {
+                    Save(known => known with { Quality = value });
+                    _ = _playback.SetQuality(value);
+                }))),
             Form.Section("Tonqualität", _playback.LosslessStatus, Form.Toggle("Ton an Receiver durchreichen", _playback.PassesAudioThrough, value =>
             {
                 if (value == _playback.PassesAudioThrough) return;
                 _playback.SetPassthrough(value);
-                AppModel.Shared.Settings = AppModel.Shared.Settings with { PassesAudioThrough = value };
+                Save(known => known with { PassesAudioThrough = value });
             })),
+            _playback.AudioTracks.Any(track => track.Codec is "dts" or "dca") ? Form.Section("DTS umwandeln in", null, Enum.GetValues<DtsOutput>().Select(value => Row(value.Title(), value == _playback.Dts, () =>
+            {
+                Save(known => known with { Dts = value });
+                _playback.SetDts(value);
+            }))) : null,
+            Form.Section("Puffer", "So viel lädt die App voraus. Ein großer Puffer überbrückt Aussetzer im Netz, der Film startet dann etwas später.",
+                Enum.GetValues<BufferSize>().Select(value => Row(value.Title(), value == _playback.Buffer, () =>
+                {
+                    Save(known => known with { Buffer = value });
+                    _playback.SetBuffer(value);
+                }))),
             Form.Section("Hochskalierung", _playback.UpscalingStatus, Enum.GetValues<Upscaling>().Select(value => Row(value.Title(), value == _playback.Upscaling, () => _playback.SetUpscaling(value)))),
             Form.Section("Tempo", null, Speeds.Select(speed => Row($"{speed:0.##}×", Math.Abs(speed - _playback.Speed) < 0.01, () => _playback.SetSpeed(speed)))),
             Form.Section("Wiedergabe", null, Form.Value("Bild", _playback.VideoFormat), Form.Value("Ton", _playback.AudioFormat ?? "–"),

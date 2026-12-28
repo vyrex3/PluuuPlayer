@@ -6,7 +6,13 @@ namespace PluuuPlayer.Core;
 /// <summary>Verwaltet die verbundenen Dienste und meldet ihnen, was gerade läuft.</summary>
 public sealed class TrackerCenter
 {
-    public sealed record Account { public TrackerToken? Token { get; init; } public bool IsEnabled { get; init; } = true; }
+    public sealed record Account
+    {
+        public TrackerToken? Token { get; init; }
+        public bool IsEnabled { get; init; } = true;
+        /// <summary>Ob die App dort weitermacht, wo der Dienst aufgehört hat.</summary>
+        public bool Resumes { get; init; }
+    }
 
     private readonly Dictionary<TrackerService, Account> _accounts = Vault.Load<Dictionary<TrackerService, Account>>("tracker") ?? [];
     private (string Id, Task<TrackedItem?> Item)? _current;
@@ -25,7 +31,7 @@ public sealed class TrackerCenter
 
     /// <summary>Nur bei Prüfungen mit eigenem Datenordner: Statt der echten Dienste antwortet der Beispielserver unter dieser Adresse.</summary>
     private static readonly string? Stage = Folders.IsTest ? Environment.GetEnvironmentVariable("PLUUU_TRACKER") : null;
-    private static readonly HttpClient? Rerouted = Stage is null ? null : new HttpClient(Reroute(new SocketsHttpHandler())) { Timeout = TimeSpan.FromSeconds(20) };
+    internal static readonly HttpClient? Rerouted = Stage is null ? null : new HttpClient(Reroute(new SocketsHttpHandler())) { Timeout = TimeSpan.FromSeconds(20) };
 
     public static HttpMessageHandler Reroute(HttpMessageHandler inner) => Stage is null ? inner : new Detour(Stage, inner);
 
@@ -40,10 +46,12 @@ public sealed class TrackerCenter
 
     public void SetEnabled(TrackerService service, bool isEnabled) => Update(service, For(service) with { IsEnabled = isEnabled });
 
+    public void SetResumes(TrackerService service, bool resumes) => Update(service, For(service) with { Resumes = resumes });
+
     public void Connect(TrackerService service, TrackerToken token)
     {
         Messages.Remove(service);
-        Update(service, new Account { Token = token });
+        Update(service, new Account { Token = token, Resumes = For(service).Resumes });
     }
 
     public void Disconnect(TrackerService service)

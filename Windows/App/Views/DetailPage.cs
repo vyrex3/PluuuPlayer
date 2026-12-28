@@ -22,7 +22,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     private bool _hasEntered;
 
     /// <summary>Bis die vollständigen Daten da sind, reicht die Kurzfassung aus der Liste.</summary>
-    private JellyfinItem Shown => _details ?? item;
+    private JellyfinItem Shown => App.Resume.Apply(_details ?? item);
 
     public override string Title => item.Title;
     public override bool BleedsToTop => true;
@@ -31,6 +31,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     {
         base.OnAttachedToVisualTree(e);
         App.LibraryChanged += Update;
+        App.Resume.Changed += Refresh;
         Update();
     }
 
@@ -38,6 +39,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     {
         base.OnDetachedFromVisualTree(e);
         App.LibraryChanged -= Update;
+        App.Resume.Changed -= Refresh;
     }
 
     private async void Update()
@@ -137,9 +139,17 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     {
         var resume = shown.ResumeSeconds;
         var isPlayed = shown.UserData?.Played == true;
+        var quality = new ThemedButton(App.Settings.Quality.Title(), symbol: Symbols.Sliders);
+        quality.Flyout = Menus.Choice(StreamQualities.All, App.Settings.Quality, value => value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.#} GB pro Stunde" : value.Title(), value =>
+        {
+            App.Settings = App.Settings with { Quality = value };
+            Refresh();
+        });
+        quality.Named("Qualität beim Schauen");
         return Ui.Flow(12,
             new ThemedButton(resume > 5 ? $"Weiter ab {Formats.PlaybackTime(resume)}" : "Abspielen", true, () => App.Play(shown), Symbols.Play),
             resume > 5 ? new ThemedButton("Von vorn", false, () => App.Play(shown, fromBeginning: true)) : null,
+            quality,
             new ThemedButton(Ui.Icon(isPlayed ? Symbols.Eye : Symbols.EyeLine, 22), false, () => SetPlayed(!isPlayed)).Named(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren"),
             new DownloadButton(shown));
     }

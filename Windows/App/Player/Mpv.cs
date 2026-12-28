@@ -13,7 +13,7 @@ public sealed partial class Mpv : IDisposable
 
     private enum Format { None = 0, String = 1, Flag = 3, Int64 = 4, Double = 5 }
 
-    private enum EventId { None = 0, Shutdown = 1, LogMessage = 2, StartFile = 6, EndFile = 7, FileLoaded = 8, Seek = 20, PlaybackRestart = 21, PropertyChange = 22 }
+    private enum EventId { None = 0, Shutdown = 1, LogMessage = 2, CommandReply = 5, StartFile = 6, EndFile = 7, FileLoaded = 8, Seek = 20, PlaybackRestart = 21, PropertyChange = 22 }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Event { public EventId Id; public int Error; public ulong UserData; public nint Data; }
@@ -75,6 +75,23 @@ public sealed partial class Mpv : IDisposable
 
     public void Command(params string[] arguments) => mpv_command_async(_handle, 0, [.. arguments, null]);
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, TaskCompletionSource<bool>> _replies = [];
+    private long _lastReply;
+
+    /// <summary>Wie <see cref="Command"/>, sagt aber Bescheid, wenn der Befehl fertig ist. true, wenn er geklappt hat.</summary>
+    public Task<bool> Run(params string[] arguments)
+    {
+        var id = (ulong)Interlocked.Increment(ref _lastReply);
+        var reply = _replies[id] = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_isClosing || mpv_command_async(_handle, id, [.. arguments, null]) < 0) Answer(id, false);
+        return reply.Task;
+    }
+
+    private void Answer(ulong id, bool isDone)
+    {
+        if (_replies.TryRemove(id, out var reply)) reply.TrySetResult(isDone);
+    }
+
     public void Set(string name, string value)
     {
         var text = Marshal.StringToCoTaskMemUTF8(value);
@@ -104,6 +121,7 @@ public sealed partial class Mpv : IDisposable
             switch (next.Id)
             {
                 case EventId.Shutdown: _isClosing = true; break;
+                case EventId.CommandReply: Answer(next.UserData, next.Error >= 0); break;
                 case EventId.FileLoaded: FileLoaded?.Invoke(); break;
                 case EventId.PlaybackRestart: PlaybackRestarted?.Invoke(); break;
                 case EventId.EndFile:
@@ -129,6 +147,7 @@ public sealed partial class Mpv : IDisposable
         }
         // Räumt auf dem eigenen Thread auf: Dabei schließt der Player sein Fenster und braucht dafür die Oberfläche.
         mpv_terminate_destroy(_handle);
+        foreach (var id in _replies.Keys) Answer(id, false);
         _ended.SetResult();
     }
 

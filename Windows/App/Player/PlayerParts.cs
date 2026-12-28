@@ -131,15 +131,18 @@ internal sealed class TransportButtons : View
 internal sealed class SeekTrack : Control
 {
     public static readonly StyledProperty<double> FractionProperty = AvaloniaProperty.Register<SeekTrack, double>(nameof(Fraction));
+    public static readonly StyledProperty<double> BufferedProperty = AvaloniaProperty.Register<SeekTrack, double>(nameof(Buffered));
     public static readonly StyledProperty<bool> IsActiveProperty = AvaloniaProperty.Register<SeekTrack, bool>(nameof(IsActive));
 
     /// <summary>Von 0 bis 1.</summary>
     public double Fraction { get => GetValue(FractionProperty); set => SetValue(FractionProperty, value); }
+    /// <summary>Wie weit der Film schon geladen ist, von 0 bis 1.</summary>
+    public double Buffered { get => GetValue(BufferedProperty); set => SetValue(BufferedProperty, value); }
     public bool IsActive { get => GetValue(IsActiveProperty); set => SetValue(IsActiveProperty, value); }
 
     private readonly BarStyle _bar;
 
-    static SeekTrack() => AffectsRender<SeekTrack>(FractionProperty, IsActiveProperty, Look.ThemeProperty);
+    static SeekTrack() => AffectsRender<SeekTrack>(FractionProperty, BufferedProperty, IsActiveProperty, Look.ThemeProperty);
 
     public SeekTrack(BarStyle bar) => _bar = bar;
 
@@ -157,13 +160,16 @@ internal sealed class SeekTrack : Control
         var position = Bounds.Width * Math.Clamp(Fraction, 0, 1);
         var done = new Rect(0, track.Y, position, height);
         var shape = new RoundedRect(track, _bar == BarStyle.Segments ? 0 : height / 2);
+        var ready = new Rect(0, track.Y, Bounds.Width * Math.Clamp(Buffered, 0, 1), height);
+        // Auf einer weißen Leiste zeigt sich das Geladene als Tönung, auf einer durchsichtigen als helleres Stück.
+        var loaded = _bar is BarStyle.Tube or BarStyle.Candy ? accent.Color.Brush(0.35) : Colors.White.Brush(0.35);
 
         if (_bar == BarStyle.Segments)
         {
             for (double x = 0; x < Bounds.Width; x += 9)
             {
                 var width = Math.Min(6.5, Bounds.Width - x);
-                context.DrawRectangle(x + width / 2 <= position ? accent.Brush : Colors.White.Brush(0.3), null, new Rect(x, track.Y, width, height));
+                context.DrawRectangle(x + width / 2 <= position ? accent.Brush : Colors.White.Brush(x + width / 2 <= ready.Width ? 0.6 : 0.3), null, new Rect(x, track.Y, width, height));
             }
         }
         else
@@ -173,6 +179,7 @@ internal sealed class SeekTrack : Control
             using (context.PushClip(shape))
             {
                 context.DrawRectangle(Colors.White.Brush(_bar is BarStyle.Tube or BarStyle.Candy ? 1 : 0.3), null, track);
+                if (ready.Width > position) context.DrawRectangle(loaded, null, ready);
                 context.DrawRectangle(_bar != BarStyle.Energy ? accent.Brush : new LinearGradientBrush
                 {
                     StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
@@ -289,5 +296,7 @@ internal sealed class Scrubber : Panel
         _time.Text = Formats.PlaybackTime(time);
         _rest.Text = "-" + Formats.PlaybackTime(duration - time);
         _track.Fraction = time / duration;
+        // Ganz genau muss es nicht sein. So zeichnet sich die Leiste nicht bei jeder Meldung neu.
+        _track.Buffered = Math.Round(_playback.Buffered / duration, 3);
     }
 }
