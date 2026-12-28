@@ -35,7 +35,8 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 
 ## Branches
 - `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
-- `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. `windows`: Windows-App. `android`: Android-App.
+- `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. **Noch nie gebaut:** Am 28.12.2026
+  bekam GitHub den ganzen Tag keinen Mac („not acquired by Runner", Überlastung). Die Schreibweise ist auf Linux geprüft. `windows`: Windows-App. `android`: Android-App.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Zweiter Weg zum Bauen: Codemagic
@@ -105,4 +106,5 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
 - Der Schlüssel zum Unterschreiben liegt in `Dokumente\Pluuu Player Schlüssel` auf dem PC des Nutzers und als GitHub-Secret. Nie einchecken, nie neu erzeugen:
   Mit einem anderen Schlüssel lässt sich keine neue Fassung mehr über die alte installieren. `versionCode` bei jeder Fassung erhöhen.
 - Fertige FFmpeg-Pakete für Media3 stehen unter GPL. Der eigene Tondecoder kommt aus `Android/Scripts/ffmpeg.sh` (LGPL).
+- Prüfung im Emulator (Handy, Fernseher mit Android 14 und 9) läuft bei jedem Bau mit, Ergebnis als `bilder-…`. Auf echten Geräten noch nicht gelaufen.
 - Neuere Fire TV Sticks mit Vega OS (4K Select, HD von 2026, 4K der 3. Generation) nehmen keine APK an.
