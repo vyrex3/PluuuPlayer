@@ -103,9 +103,13 @@ public sealed class DiscoverModel
         if (_wasConnected == IsConnected) return;
         _wasConnected = IsConnected;
         _loadedAt = default;
+        // Was noch unterwegs ist, gehört zum alten Stand.
+        _run++;
+        IsLoading = false;
         foreach (var row in Rows.Where(row => row.NeedsLogin)) _pages.Remove(row.Id);
         if (!IsConnected) Save();
-        Changed?.Invoke();
+        // Ist die Seite gerade zu sehen, kommen die eigenen Listen gleich dazu.
+        if (Changed is not null) _ = Open();
     }
 
     public async Task Open(bool isForced = false)
@@ -124,6 +128,7 @@ public sealed class DiscoverModel
         {
             await _trackers.Client(Service).LoadAll(Rows, await _trackers.Token(Service), (row, page, error) =>
             {
+                if (run != _run) return;
                 if (page is null)
                 {
                     if (error is TrackerException { Failure: TrackerFailure.SignedOut }) _trackers.Expire(Service);
@@ -150,9 +155,19 @@ public sealed class DiscoverModel
     private void Save() => DiskCache.Save(CacheKey, new Saved { Pages = new(_pages), IsConnected = IsConnected });
 
     /// <summary>Weitere Seiten einer Reihe für „Alle anzeigen".</summary>
-    public async Task<DiscoverPage> Load(DiscoverRow row, int page) => await _trackers.Client(Service).Load(row, page, row.NeedsLogin ? await _trackers.Token(Service) : null);
-    public async Task<DiscoverPage> Search(string term, int page) => await _trackers.Client(Service).SearchTitles(term, page, TrackerClient.SearchNeedsLogin(Service) ? await _trackers.Token(Service) : null);
-    public Task<DiscoverDetails> Details(DiscoverItem item) => _trackers.Client(Service).Details(item);
+    public async Task<DiscoverPage> Load(DiscoverRow row, int page)
+    {
+        var token = row.NeedsLogin ? await _trackers.Token(Service) : null;
+        return await Task.Run(() => _trackers.Client(Service).Load(row, page, token));
+    }
+
+    public async Task<DiscoverPage> Search(string term, int page)
+    {
+        var token = TrackerClient.SearchNeedsLogin(Service) ? await _trackers.Token(Service) : null;
+        return await Task.Run(() => _trackers.Client(Service).SearchTitles(term, page, token));
+    }
+
+    public Task<DiscoverDetails> Details(DiscoverItem item) => Task.Run(() => _trackers.Client(Service).Details(item));
 
     public async Task SetWatchlist(DiscoverItem item, bool isOn)
     {

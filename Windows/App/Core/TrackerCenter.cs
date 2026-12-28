@@ -72,7 +72,8 @@ public sealed class TrackerCenter
             try
             {
                 var fresh = await Client(service).Refresh(token);
-                Update(service, For(service) with { Token = fresh });
+                // Wer sich inzwischen abgemeldet hat, bleibt abgemeldet.
+                if (For(service).Token == token) Update(service, For(service) with { Token = fresh });
                 return fresh;
             }
             finally { _renewals.Remove(service); }

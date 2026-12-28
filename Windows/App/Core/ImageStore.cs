@@ -34,7 +34,11 @@ public static class ImageStore
     {
         MaxConnectionsPerServer = 8, AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(5),
     }))
-    { Timeout = TimeSpan.FromSeconds(30) };
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+        // Ohne Namen gibt Trakt keine Bilder heraus.
+        DefaultRequestHeaders = { UserAgent = { new System.Net.Http.Headers.ProductInfoHeaderValue("pluuu-player", AppInfo.Version) } },
+    };
 
     private static readonly Dictionary<string, Picture> Known = [];
     /// <summary>Bilder, die gerade niemand zeigt. Das zuletzt benutzte steht vorn.</summary>

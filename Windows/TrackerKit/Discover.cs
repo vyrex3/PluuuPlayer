@@ -122,7 +122,7 @@ public sealed partial class TrackerClient
             {
                 try
                 {
-                    var pages = await LoadAniList([.. group], 1, token, cancel);
+                    var pages = await Task.Run(() => LoadAniList([.. group], 1, token, cancel), cancel);
                     foreach (var row in group) found(row, pages.GetValueOrDefault(row.Id) ?? new DiscoverPage([]), null);
                 }
                 catch (Exception error) when (IsExpected(error, cancel)) { foreach (var row in group) found(row, null, error); }
@@ -130,9 +130,10 @@ public sealed partial class TrackerClient
             return;
         }
         // Eigene Listen nacheinander, so verlangt es Simkl. Der Rest liegt fertig bereit und darf gleichzeitig kommen.
+        // Gelesen wird abseits der Oberfläche, die Listen sind groß. Gemeldet wird dort, wo der Aufrufer wartet.
         async Task One(DiscoverRow row)
         {
-            try { found(row, await Load(row, 1, token, cancel), null); }
+            try { found(row, await Task.Run(() => Load(row, 1, token, cancel), cancel), null); }
             catch (Exception error) when (IsExpected(error, cancel)) { found(row, null, error); }
         }
         async Task Own() { foreach (var row in wanted.Where(row => row.NeedsLogin)) await One(row); }
@@ -354,7 +355,7 @@ public sealed partial class TrackerClient
         var address = row == "heimkino" ? $"https://data.simkl.in/discover/dvd/releases_{size}.json"
             : $"https://data.simkl.in/discover/trending/{folder}/{(row.StartsWith("heute", StringComparison.Ordinal) ? "today" : "month")}_{size}.json";
         var found = Items((await GetSimkl(address, null, cancel)).Json, node => Simkl(node, type) is { } item
-            ? item with { Note = Positive(Number(node, "watched")) is { } count && row != "heimkino" ? $"{count:N0} haben es {(row.StartsWith("heute", StringComparison.Ordinal) ? "heute" : "im Monat")} geschaut" : null } : null);
+            ? item with { Note = Positive(Number(node, "watched")) is { } count && row != "heimkino" ? $"{count:N0} Zuschauer" : null } : null);
         return new DiscoverPage([.. found.Skip((page - 1) * PageSize).Take(PageSize)], page == 1 ? null : found.Count, page * PageSize < 500 && (page == 1 || found.Count > page * PageSize));
     }
 
@@ -426,8 +427,8 @@ public sealed partial class TrackerClient
                 var path = list switch { "angesagt" => "trending", "beliebt" => "popular", _ => "planning" };
                 return Pages(await GetWeTrakr($"/discover/{path}?filter_type={kind}&page={page}&limit={PageSize}&extended={kind}_level_1", null, cancel), page, node => WeTrakr(node) is { } item ? item with
                 {
-                    Note = list == "vorgemerkt" && Positive(Number(node, "people_planning")) is { } planning ? $"{planning:N0} haben es vorgemerkt"
-                        : list == "angesagt" && Positive(Number(node, "people_watched")) is { } watched ? $"{watched:N0} haben es geschaut" : null,
+                    Note = list == "vorgemerkt" && Positive(Number(node, "people_planning")) is { } planning ? $"{planning:N0}-mal vorgemerkt"
+                        : list == "angesagt" && Positive(Number(node, "people_watched")) is { } watched ? $"{watched:N0} Zuschauer" : null,
                 } : null) with { Total = null };
         }
     }

@@ -50,7 +50,10 @@ catch {
 try {
     Use-App 'click:Erkunden' 'wait:900' 'click:Auf meinem Server' 'wait:1200' "shot:$Output\e4 Nur mein Server.png"
     Test-That 'Der Filter zeigt nur Titel vom Server' (-not ((Get-Names) -match '^(Mitternachtsmarkt|Papierdrachen), '))
-    Use-App 'click:Auf meinem Server' 'wait:900' 'set:Trakt durchsuchen=berg' 'key:Return' 'wait:400'
+    Use-App 'click:Auf meinem Server' 'wait:900' 'set:Trakt durchsuchen=berg' 'key:Return' 'wait:1800'
+    $names = Get-Names
+    Test-That 'Die Suche findet nur Passendes' ($names -contains 'Der gläserne Berg, 2026' -and $names -notcontains 'Papierdrachen, 2022')
+    Use-App 'click:Zurück' 'wait:900'
     foreach ($service in 'Simkl', 'WeTrakr', 'AniList') {
         Use-App "click:$service" 'wait:2500' "shot:$Output\e5 $service.png"
         Test-Shown "$service zeigt seine Listen" $(switch ($service) { 'Simkl' { 'Simkl Trending: Filme' } 'WeTrakr' { 'Beliebte Filme' } 'AniList' { 'Gerade angesagt' } })

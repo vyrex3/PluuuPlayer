@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Pipes;
 using Avalonia;
 using Avalonia.Controls;
@@ -23,6 +24,8 @@ internal static class Program
         // Läuft die App schon, übernimmt sie das Fenster und die Antwort von AniList.
         if (Links.HandOver(arguments)) return;
         Links.Register();
+        // Alle Texte sind deutsch, also auch Zahlen und Tage, egal wie Windows eingestellt ist.
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(arguments);
     }
 
