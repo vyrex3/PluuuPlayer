@@ -12,7 +12,7 @@ let package = Package(
     targets: [.target(name: "Logik", dependencies: [.product(name: "JellyfinKit", package: "JellyfinKit"), .product(name: "TrackerKit", package: "JellyfinKit")])]
 )
 EOF
-for file in Discover Trackers Library/Category Library/DiskCache Library/TitleIndex Player/StreamProbe Player/TimeFormat; do
+for file in Discover Trackers Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat; do
   # Netzwerk liegt auf Linux in einem eigenen Modul, SwiftUI und Apples Frameworks gibt es dort nicht.
   { echo 'import FoundationNetworking'; grep -vE '^import (SwiftUI|UIKit)$' "$root/App/Shared/$file.swift"; } > "$work/Sources/Logik/$(basename "$file").swift"
 done
