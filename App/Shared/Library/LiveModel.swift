@@ -104,7 +104,9 @@ final class LiveModel {
     }
 
     /// Sorgt dafür, dass für diese Sender in diesem Zeitraum Programm da ist.
-    func need(_ channelIds: [String], from: Date, to: Date) {
+    func need(_ channelIds: [String], from start: Date, to end: Date) {
+        // Auf halbe Stunden gerundet. Sonst wäre eine Minute später schon wieder eine Minute zu wenig da.
+        let from = Guide.halfHour(start), to = Guide.halfHour(end).addingTimeInterval(1800)
         for id in channelIds {
             // Programmlisten ändern sich. Nach einer halben Stunde fragt die App noch einmal nach.
             if let have = known[id], have.from <= from, have.to >= to, -have.loadedAt.timeIntervalSinceNow < 1800 { continue }
