@@ -197,20 +197,22 @@ private fun Shell(askForNotifications: () -> Unit) {
             if (!isWide && navigator.area in setOf(Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders)) navigator.open(Area.Library)
             if (isWide && navigator.area == Area.Library) navigator.open(Area.Movies)
         }
+        var isInMenu by remember { mutableStateOf(false) }
         val content = @Composable { modifier: Modifier ->
             val route = navigator.stack.last()
             val focus = remember { FocusRequester() }
             var hasFocus by remember { mutableStateOf(false) }
-            // Am Fernseher liegt die Auswahl nach dem Öffnen und Schließen einer Seite in ihr, nicht wieder in der Leiste. Nach dem Film ebenso.
+            // Am Fernseher liegt die Auswahl beim Start, nach dem Öffnen und Schließen einer Seite und nach dem Film im Inhalt, nicht in der Leiste.
             val isPlaying = app.playRequest != null
             var hasPlayed by remember { mutableStateOf(false) }
             if (isTv) LaunchedEffect(route, isPlaying) {
                 if (isPlaying) hasPlayed = true
-                if (isPlaying || !hasPlayed && abs(navigator.direction) != 1) return@LaunchedEffect
+                if (isPlaying || !hasPlayed && abs(navigator.direction) == 2) return@LaunchedEffect
                 hasPlayed = false
                 delay(250)
-                repeat(50) {
-                    if (hasFocus) return@LaunchedEffect
+                repeat(50) { attempt ->
+                    // Wer inzwischen selbst in die Leiste gegangen ist, bleibt dort.
+                    if (hasFocus || attempt > 3 && isInMenu) return@LaunchedEffect
                     runCatching { focus.requestFocus() }
                     delay(120)
                 }
@@ -238,8 +240,12 @@ private fun Shell(askForNotifications: () -> Unit) {
                 }
             }
         }
-        if (isWide) Row {
-            Sidebar(navigator)
+        if (isTv) {
+            // Aufgeklappt liegt die Leiste über der Seite. Schöbe sie die Seite beiseite, müsste ein Fire TV Stick alles ständig neu anordnen.
+            content(Modifier.fillMaxSize().padding(start = 72.dp))
+            Sidebar(navigator) { isInMenu = it }
+        } else if (isWide) Row {
+            Sidebar(navigator) {}
             content(Modifier.weight(1f).fillMaxHeight())
         } else Column {
             content(Modifier.weight(1f).fillMaxWidth())
@@ -323,7 +329,7 @@ private val narrowAreas = listOf(Area.Home, Area.Library, Area.Downloads, Area.S
 
 /** Leiste mit allen Bereichen und der Figur. Am Fernseher klappt sie auf, sobald man hineingeht. */
 @Composable
-private fun Sidebar(navigator: Navigator) {
+private fun Sidebar(navigator: Navigator, onFocus: (Boolean) -> Unit) {
     val theme = LocalTheme.current
     val isTv = LocalIsTv.current
     var hasFocus by remember { mutableStateOf(false) }
@@ -334,8 +340,11 @@ private fun Sidebar(navigator: Navigator) {
     val tall = if (isTv) 42.dp else 46.dp
     val top by animateDpAsState((tall + 4.dp) * index, spring(0.65f, Spring.StiffnessMediumLow), label = "Markierung")
     Column(
-        Modifier.width(width).fillMaxHeight().background(theme.colors.surface.color.copy(alpha = 0.82f)).statusBarsPadding().navigationBarsPadding().onFocusChanged { hasFocus = it.hasFocus }
-            .focusProperties { onEnter = { selected.requestFocus() } }.focusGroup().padding(horizontal = 12.dp),
+        Modifier.width(width).fillMaxHeight().background(theme.colors.surface.color.copy(alpha = if (isTv && hasFocus) 0.97f else 0.82f)).statusBarsPadding().navigationBarsPadding()
+            .onFocusChanged {
+                hasFocus = it.hasFocus
+                onFocus(it.hasFocus)
+            }.focusProperties { onEnter = { selected.requestFocus() } }.focusGroup().padding(horizontal = 12.dp),
     ) {
         Box(Modifier.padding(top = if (isTv) 18.dp else 12.dp, bottom = 8.dp).height(if (isTv) 60.dp else 92.dp)) {
             MascotCorner(if (isOpen && !isTv) 92.dp else 50.dp, { navigator.openFigure() }, isFocusable = !isTv)
