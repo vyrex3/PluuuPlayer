@@ -58,7 +58,7 @@ internal sealed class App : Application
     private static void LogReaderErrors() => AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
     {
         var trace = new System.Diagnostics.StackTrace(1).ToString();
-        if (!trace.Contains("AutomationPeer") && !trace.Contains("AutomationNode")) return;
+        if (!trace.Contains("Automation")) return;
         try { File.AppendAllText(Path.Combine(Folders.Settings, "vorlesen.log"), $"{e.Exception.GetType().Name}: {e.Exception.Message}\n{trace}\n\n"); }
         catch (IOException) { }
     };

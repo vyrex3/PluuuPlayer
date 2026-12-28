@@ -364,6 +364,13 @@ internal sealed class PlayerControls : View
 /// <summary>Statt der Zeitleiste bei Sendern: was läuft und ob man gerade zeitversetzt schaut.</summary>
 internal sealed class LiveBar(PlaybackController playback) : View
 {
+    private readonly TextBlock _after = Ui.Text("", 13.5, FontWeight.Bold, 0.9, lines: 1);
+    private readonly TextBlock _start = Ui.Text("", 14, FontWeight.Bold);
+    private readonly TextBlock _end = Ui.Text("", 14, FontWeight.Bold);
+    private readonly TextBlock _state = new() { FontSize = 13.5, FontWeight = FontWeight.Black, Foreground = Brushes.White };
+    private readonly Border _pill = new() { CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 7) };
+    private SquishButton? _button;
+    private SeekTrack? _track;
     private bool _isBehind;
     private int _minute = -1;
     private LiveModel? _model;
@@ -372,14 +379,14 @@ internal sealed class LiveBar(PlaybackController playback) : View
     {
         base.OnAttachedToVisualTree(e);
         if (AppModel.Shared.Client is { } client) _model = AppModel.Shared.Live(client);
-        if (_model is not null) _model.ProgramsChanged += Refresh;
+        if (_model is not null) _model.ProgramsChanged += Show;
         Need();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        if (_model is not null) _model.ProgramsChanged -= Refresh;
+        if (_model is not null) _model.ProgramsChanged -= Show;
     }
 
     /// <summary>Auch wer lange auf einem Sender bleibt, soll sehen, was danach kommt.</summary>
@@ -394,24 +401,35 @@ internal sealed class LiveBar(PlaybackController playback) : View
         if (isBehind == _isBehind && _minute == DateTime.Now.Minute) return;
         (_isBehind, _minute) = (isBehind, DateTime.Now.Minute);
         Need();
-        Refresh();
+        Show();
     }
 
+    /// <summary>Baut die Leiste nur einmal. Danach ändern sich nur die Texte, sonst verlören Vorleseprogramme und die Maus jedes Mal den Knopf.</summary>
     protected override Control Build()
     {
-        var pill = new SquishButton(new Border
-        {
-            Background = _isBehind ? Avalonia.Media.Colors.White.Brush(0.25) : Color.FromRgb(230, 40, 40).Brush(), CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 7),
-            Child = Ui.Row(8, new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(5), Background = Brushes.White }, new TextBlock
-            {
-                Text = _isBehind ? "Zurück zu Live" : "LIVE", FontSize = 13.5, FontWeight = FontWeight.Black, Foreground = Brushes.White,
-            }),
-        }, playback.SeekToLive) { Focusable = false, VerticalAlignment = VerticalAlignment.Center }.Named(_isBehind ? "Zurück zu Live" : "LIVE", showsTip: false);
+        foreach (Control part in new Control[] { _after, _start, _end, _pill }) (part.Parent as Panel)?.Children.Remove(part);
+        (_state.Parent as Panel)?.Children.Remove(_state);
+        if (_button is not null) _button.Content = null;
+        _pill.Child = Ui.Row(8, new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(5), Background = Brushes.White }, _state);
+        _button = new SquishButton(_pill, playback.SeekToLive) { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
+        _track = new SeekTrack(BarStyle.Line) { Height = 40, IsHitTestVisible = false };
+        Show();
+        return Ui.Column(0, _after, Ui.Columns("Auto,Auto,*,Auto", 14, _button, _start, _track, _end));
+    }
+
+    private void Show()
+    {
+        if (_button is null || _track is null) return;
+        _state.Text = _isBehind ? "Zurück zu Live" : "LIVE";
+        _button.Named(_state.Text, showsTip: false);
+        _pill.Background = _isBehind ? Avalonia.Media.Colors.White.Brush(0.25) : Color.FromRgb(230, 40, 40).Brush();
         var next = playback.Item is { } item ? _model?.Next(item.Id) : null;
-        Control? after = next is null ? null : Ui.Text($"Danach um {Formats.Clock(next.Start)}: {next.Title}", 13.5, FontWeight.Bold, 0.9, lines: 1);
-        if (playback.Item is not { } channel || AppModel.Shared.ProgramOn(channel) is not { } program) return Ui.Columns("Auto,*", 14, pill.Sized(height: 40), after);
-        return Ui.Column(0, after, Ui.Columns("Auto,Auto,*,Auto", 14, pill, Ui.Text(Formats.Clock(program.Start), 14, FontWeight.Bold),
-            new SeekTrack(BarStyle.Line) { Fraction = program.Progress(DateTimeOffset.Now) ?? 0, Height = 40, IsHitTestVisible = false }, Ui.Text(Formats.Clock(program.End), 14, FontWeight.Bold)));
+        _after.IsVisible = next is not null;
+        _after.Text = next is null ? "" : $"Danach um {Formats.Clock(next.Start)}: {next.Title}";
+        var program = playback.Item is { } channel ? AppModel.Shared.ProgramOn(channel) : null;
+        _start.IsVisible = _track.IsVisible = _end.IsVisible = program is not null;
+        if (program is null) return;
+        (_start.Text, _end.Text, _track.Fraction) = (Formats.Clock(program.Start), Formats.Clock(program.End), program.Progress(DateTimeOffset.Now) ?? 0);
     }
 }
 

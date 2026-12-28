@@ -86,6 +86,8 @@ public sealed class LiveModel(JellyfinClient client)
     /// <summary>Sorgt dafür, dass für diese Sender in diesem Zeitraum Programm da ist.</summary>
     public void Need(IEnumerable<string> channelIds, DateTimeOffset from, DateTimeOffset to)
     {
+        // Auf halbe Stunden gerundet. Sonst wäre eine Minute später schon wieder eine Minute zu wenig da.
+        (from, to) = (Guide.HalfHour(from), Guide.HalfHour(to).AddMinutes(30));
         foreach (var id in channelIds)
         {
             // Programmlisten ändern sich. Nach einer halben Stunde fragt die App noch einmal nach.
