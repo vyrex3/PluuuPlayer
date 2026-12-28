@@ -23,6 +23,7 @@ Zwischenspeicher), APK, danach sechs Emulatoren gleichzeitig: dreimal Handy (And
 Die APK liegt danach als `apk` beim Lauf, Bilder und Protokolle als `bilder-…`. Ein Durchgang dauert etwa zwölf Minuten.
 
 - `[Test <Run-ID>]` im Titel prüft nur die APK aus jenem Lauf noch einmal, ohne neu zu bauen.
+- Scheitert ein Teil mit Code 56 oder liegt eine fremde Meldung über der App, war es die Cloud. Dann mit `gh run rerun <Run-ID> --failed` wiederholen.
 - Ein Push auf `android-test` läuft neben dem auf `android`, statt ihn abzubrechen.
 - Getestet wird mit dem Beispielserver aus `Windows/Scripts/` und mit echten Tonproben (DTS-HD MA, TrueHD Atmos) aus der Testsammlung von FFmpeg.
 
