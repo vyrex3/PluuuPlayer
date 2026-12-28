@@ -30,7 +30,9 @@ def login():
     d.find("Benutzername", 30)
     d.find("482913", 20)
     d.type(0, "Demo")
-    d.type(1, "test")
+    # Das zweite Feld liegt unter der Tastatur, die Eingabetaste springt hinein.
+    d.key("ENTER")
+    d.write("test")
     d.shot("02 Passwort")
     d.key("ENTER")
     d.find("Mediathek", 40)
