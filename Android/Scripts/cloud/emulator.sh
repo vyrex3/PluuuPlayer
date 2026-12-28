@@ -14,8 +14,10 @@ films() {
   { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; } > /dev/null
   # Zwei echte Tonproben aus der Testsammlung von FFmpeg, denn selbst erzeugtes TrueHD entspricht nicht dem von Discs.
   local samples=https://fate-suite.ffmpeg.org films="$RUNNER_TEMP/videos"
-  curl -sfL --retry 3 -o "$RUNNER_TEMP/ton.dts" $samples/dts/master_audio_7.1_24bit.dts
-  curl -sfL --retry 3 -o "$RUNNER_TEMP/ton.thd" $samples/truehd/atmos.thd
+  # Der Server dort bricht manchmal mitten im Laden ab.
+  local load=(curl -sfL --retry 8 --retry-all-errors --retry-delay 4)
+  "${load[@]}" -o "$RUNNER_TEMP/ton.dts" $samples/dts/master_audio_7.1_24bit.dts
+  "${load[@]}" -o "$RUNNER_TEMP/ton.thd" $samples/truehd/atmos.thd
   # Drei Tonarten, die Android selbst nicht kann. So zeigt sich, ob der eigene Decoder arbeitet.
   local picture=(-y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24")
   local rest=(-map 0:v -map 1:a -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
@@ -46,6 +48,8 @@ for _ in $(seq 30); do
   [ "$(timeout 20 adb shell "cut -d. -f1 /proc/loadavg" | tr -d '\r')" -lt 3 ] && break
   sleep 3
 done
+# Auf alten Fassungen stürzt manchmal ein Dienst von Google ab, und seine Meldung liegt dann über der App.
+timeout 60 adb shell 'pm disable-user --user 0 com.google.android.configupdater; am force-stop com.google.android.configupdater; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS' > /dev/null 2>&1 || true
 echo "Prüfung beginnt nach $SECONDS s"
 status=0; timeout 900 python3 -u "$here/$test" "$output" "${6:-}" || status=$?
 timeout 20 adb emu kill > /dev/null 2>&1 || true
