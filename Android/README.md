@@ -19,8 +19,12 @@ Aussehen, Texte und Logik entsprechen der Windows- und der iPhone-App.
 ## Bauen
 
 Jeder Push auf `android` ohne `[skip ci]` im Titel startet `.github/workflows/android.yml`: Tests, Tondecoder (aus dem
-Zwischenspeicher), APK, danach je ein Emulator für Handy (Android 15) und Fernseher (Android 9). Die APK liegt danach als
-`apk` beim Lauf, Bilder und Protokolle als `bilder-…`.
+Zwischenspeicher), APK, danach vier Emulatoren gleichzeitig: zweimal Handy (Android 15), Fernseher mit Android 14 und mit
+Android 9. Die APK liegt danach als `apk` beim Lauf, Bilder und Protokolle als `bilder-…`. Ein Durchgang dauert etwa zwölf Minuten.
+
+- `[Test <Run-ID>]` im Titel prüft nur die APK aus jenem Lauf noch einmal, ohne neu zu bauen.
+- Ein Push auf `android-test` läuft neben dem auf `android`, statt ihn abzubrechen.
+- Getestet wird mit dem Beispielserver aus `Windows/Scripts/` und mit echten Tonproben (DTS-HD MA, TrueHD Atmos) aus der Testsammlung von FFmpeg.
 
 Android nimmt eine neue Fassung nur an, wenn sie mit demselben Schlüssel unterschrieben ist und `versionCode` steigt. Der
 Schlüssel kommt aus den Secrets `ANDROID_KEY` und `ANDROID_KEY_PASSWORD` und liegt nie im Repo. Fehlen sie, entsteht eine
@@ -47,3 +51,10 @@ Testfassung mit einem Wegwerf-Schlüssel.
 
 Die fertigen FFmpeg-Pakete für Media3 (Jellyfin, NextLib) stehen unter GPL und sind deshalb tabu. `ffmpeg.sh` baut nur
 Tondecoder ohne `--enable-gpl` und bricht ab, falls sich das je ändert.
+
+## Noch offen
+
+- Auf keinem echten Gerät gelaufen. Zu prüfen: eigener Server mit Online-Quellen, Dolby Vision und HDR, Durchreichen an einen Receiver,
+  Tempo der bewegten Hintergründe auf älteren Fire TV Sticks (lassen sich unter „Aussehen“ abschalten)
+- Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende. AniList geht am Fernseher nicht, dort fehlt der Browser
+- Lossless-Schalter, Hochskalierung und Discord gibt es hier nicht
