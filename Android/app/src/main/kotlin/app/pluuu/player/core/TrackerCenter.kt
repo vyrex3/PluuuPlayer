@@ -8,6 +8,7 @@ import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
+import app.pluuu.kit.SharedHttp
 import app.pluuu.kit.TrackedEpisode
 import app.pluuu.kit.TrackedItem
 import app.pluuu.kit.TrackerClient
@@ -19,6 +20,7 @@ import app.pluuu.kit.TrackingEvent
 import app.pluuu.player.BuildConfig
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -27,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 /** Verwaltet die verbundenen Dienste und meldet ihnen, was gerade läuft. */
-class TrackerCenter(private val scope: CoroutineScope) {
+class TrackerCenter(private val scope: CoroutineScope, private val server: () -> JellyfinClient?) {
     @Serializable
     data class Account(val token: TrackerToken? = null, val isEnabled: Boolean = true)
 
@@ -43,10 +45,31 @@ class TrackerCenter(private val scope: CoroutineScope) {
     /** Adressen, mit denen ein Dienst aus dem Browser zur App zurückkehrt. */
     val links = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
+    /** Wird nach jedem An- und Abmelden gerufen. */
+    var onSession: (TrackerService) -> Unit = {}
+
+    /** Laufende Erneuerungen. Trakt nimmt ein Erneuerungstoken nur einmal an, zwei zugleich würden den Benutzer abmelden. */
+    private val renewals = mutableMapOf<TrackerService, Deferred<TrackerToken>>()
+
+    /**
+     * Nur bei Prüfungen: Der Beispielserver spielt die Dienste selbst nach. Er läuft auf dem eigenen Gerät und nennt seinen Benutzer „demo“,
+     * bei echten Servern steht dort eine lange Nummer.
+     */
+    val stage: String? get() = server()?.takeIf { it.credentials?.userId == "demo" && it.baseUrl.startsWith("http://127.0.0.1:") }?.let { "${it.baseUrl}/tracker/" }
+
+    /** Leitet Anfragen an die Dienste zum Beispielserver um. Ein echtes Token bekommt er dabei nie zu sehen. */
+    private val rerouted by lazy {
+        SharedHttp.newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            val address = stage?.let { request.url.toString().replaceFirst("https://", it) } ?: return@addInterceptor chain.proceed(request)
+            chain.proceed(request.newBuilder().url(address).apply { if (request.header("Authorization") != "Bearer demo-tracker") removeHeader("Authorization") }.build())
+        }.build()
+    }
+
     fun account(service: TrackerService) = accounts[service] ?: Account()
     fun isConnected(service: TrackerService) = account(service).token != null
     fun isAvailable(service: TrackerService) = clientId(service).isNotEmpty()
-    fun client(service: TrackerService) = TrackerClient(service, clientId(service), BuildConfig.VERSION_NAME)
+    fun client(service: TrackerService) = TrackerClient(service, clientId(service), BuildConfig.VERSION_NAME, if (stage == null) SharedHttp else rerouted)
 
     /** Öffentliche Kennung, unter der Pluuu Player beim Dienst registriert ist. Steht in app/build.gradle.kts. */
     private fun clientId(service: TrackerService) = when (service) {
@@ -62,11 +85,44 @@ class TrackerCenter(private val scope: CoroutineScope) {
     fun connect(service: TrackerService, token: TrackerToken) {
         messages.remove(service)
         update(service, Account(token))
+        onSession(service)
     }
 
     fun disconnect(service: TrackerService) {
         messages.remove(service)
         update(service, account(service).copy(token = null))
+        onSession(service)
+    }
+
+    /** Der Dienst nimmt das Token nicht mehr an. */
+    fun expire(service: TrackerService) {
+        if (!isConnected(service)) return
+        disconnect(service)
+        messages[service] = TrackerException(TrackerFailure.SignedOut).message.orEmpty()
+    }
+
+    /** Gültiges Token, falls nötig erneuert. null ohne Anmeldung. */
+    suspend fun token(service: TrackerService): TrackerToken? {
+        val token = account(service).token ?: return null
+        if (!token.needsRefresh() || token.refreshToken == null) return token
+        val renewal = renewals.getOrPut(service) {
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    val fresh = client(service).refresh(token)
+                    // Wer sich inzwischen abgemeldet hat, bleibt abgemeldet.
+                    if (account(service).token == token) update(service, account(service).copy(token = fresh))
+                    fresh
+                } finally {
+                    renewals.remove(service)
+                }
+            }
+        }
+        return try {
+            renewal.await()
+        } catch (error: TrackerException) {
+            if (error.failure == TrackerFailure.SignedOut) expire(service)
+            throw error
+        }
     }
 
     private fun update(service: TrackerService, account: Account) {
@@ -87,13 +143,9 @@ class TrackerCenter(private val scope: CoroutineScope) {
     }
 
     private suspend fun send(event: TrackingEvent, item: TrackedItem, progress: Double, service: TrackerService) {
-        var token = account(service).token ?: return
         val client = client(service)
         try {
-            if (token.needsRefresh() && token.refreshToken != null) {
-                token = client.refresh(token)
-                update(service, account(service).copy(token = token))
-            }
+            val token = token(service) ?: return
             val name = item.episode?.let { "${item.title} S${it.season} E${it.number}" } ?: item.title
             if (service.tracksOnlyAnime) {
                 // Diese Dienste kennen keinen laufenden Film, nur gesehene Folgen.
@@ -108,7 +160,7 @@ class TrackerCenter(private val scope: CoroutineScope) {
                 }
             }
         } catch (error: TrackerException) {
-            if (error.failure == TrackerFailure.SignedOut) update(service, account(service).copy(token = null))
+            if (error.failure == TrackerFailure.SignedOut) expire(service)
             messages[service] = error.message.orEmpty()
         } catch (_: IOException) {
             messages[service] = "Keine Verbindung zum Dienst."

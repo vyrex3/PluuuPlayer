@@ -63,7 +63,8 @@ class AppModel(context: Context) {
 
     val titles = TitleIndex()
     val searches = SearchHistory()
-    val trackers = TrackerCenter(scope)
+    val trackers = TrackerCenter(scope) { client }
+    val discover = DiscoverCenter(trackers, titles, scope)
     val codecs = DeviceCodecs(context)
     val downloads = DownloadCenter(context, this)
     val playback = PlaybackController(context, this)

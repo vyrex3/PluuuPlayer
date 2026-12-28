@@ -138,7 +138,7 @@ fun DetailPage(item: JellyfinItem) {
 
 /** Scrollt nur, wenn das Ausgewählte sonst nicht ganz zu sehen wäre. */
 @OptIn(ExperimentalFoundationApi::class)
-private object OnlyWhenHidden : BringIntoViewSpec {
+internal object OnlyWhenHidden : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         // Etwas Luft, damit auch die Überschrift und der Rahmen Platz haben.
         val gap = containerSize * 0.12f
@@ -153,8 +153,18 @@ private fun facts(item: JellyfinItem) = listOfNotNull(
 
 @Composable
 private fun Header(item: JellyfinItem, onSeries: () -> Unit) {
-    val (app, client, theme) = Triple(LocalApp.current, LocalClient.current, LocalTheme.current)
-    val isTv = LocalIsTv.current
+    val (app, client) = LocalApp.current to LocalClient.current
+    PageHeader(app.downloads.image(item.id, true) ?: client.backdropUrl(item, 1600) ?: client.imageUrl(item, ImageShape.Landscape, 1600), item.title) {
+        item.seriesName?.let { name ->
+            Pressable(onSeries, label = "Zur Serie") { Lettering(listOfNotNull(name, item.episodeLabel).joinToString(" · "), 17.sp, lines = 1) }
+        }
+    }
+}
+
+/** Großes Bild oben auf einer Seite, darauf der Titel. */
+@Composable
+internal fun PageHeader(picture: Any?, title: String, above: @Composable () -> Unit = {}) {
+    val (theme, isTv) = LocalTheme.current to LocalIsTv.current
     val screen = LocalWindowInfo.current.containerDpSize.height
     // Das große Bild zieht sich beim Öffnen langsam auf seine Größe zusammen.
     val zoom = remember { Animatable(1.12f) }
@@ -162,7 +172,7 @@ private fun Header(item: JellyfinItem, onSeries: () -> Unit) {
     LaunchedEffect(Unit) { if (isLively) zoom.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) else zoom.snapTo(1f) }
     Box(Modifier.fillMaxWidth().height((screen * if (isTv) 0.56f else 0.44f).coerceIn(230.dp, 460.dp)).clipToBounds()) {
         RemoteImage(
-            app.downloads.image(item.id, true) ?: client.backdropUrl(item, 1600) ?: client.imageUrl(item, ImageShape.Landscape, 1600),
+            picture,
             Modifier.fillMaxSize().graphicsLayer {
                 scaleX = zoom.value
                 scaleY = zoom.value
@@ -170,10 +180,8 @@ private fun Header(item: JellyfinItem, onSeries: () -> Unit) {
         )
         Box(Modifier.fillMaxSize().background(shade))
         Column(Modifier.align(Alignment.BottomStart).padding(metrics.edge, 0.dp, metrics.edge, 18.dp).entering(2, (-50).dp, 0.dp), Arrangement.spacedBy(4.dp)) {
-            item.seriesName?.let { name ->
-                Pressable(onSeries, label = "Zur Serie") { Lettering(listOfNotNull(name, item.episodeLabel).joinToString(" · "), 17.sp, lines = 1) }
-            }
-            Lettering(item.title, if (isTv) 40.sp else 34.sp, lines = 3)
+            above()
+            Lettering(title, if (isTv) 40.sp else 34.sp, lines = 3)
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(theme.outlineWidth.dp).background(theme.outline))
     }

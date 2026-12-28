@@ -61,7 +61,7 @@ data class TrackerToken(val accessToken: String, val refreshToken: String? = nul
 
 data class DeviceCode(val code: String, val userCode: String, val verificationUrl: String, val expiresIn: Int, val interval: Int)
 
-enum class TrackerFailure { NotRegistered, Denied, Expired, SignedOut, UnknownTitle, Http, InvalidResponse }
+enum class TrackerFailure { NotRegistered, Denied, Expired, SignedOut, UnknownTitle, ListFull, AlreadyListed, Busy, Http, InvalidResponse }
 
 class TrackerException(val failure: TrackerFailure, status: Int = 0) : Exception(
     when (failure) {
@@ -70,6 +70,9 @@ class TrackerException(val failure: TrackerFailure, status: Int = 0) : Exception
         TrackerFailure.Expired -> "Der Code ist abgelaufen. Starte die Verbindung neu."
         TrackerFailure.SignedOut -> "Die Anmeldung ist abgelaufen. Verbinde den Dienst neu."
         TrackerFailure.UnknownTitle -> "Der Dienst kennt diesen Titel nicht."
+        TrackerFailure.ListFull -> "Deine Liste ist beim Dienst voll. Mehr Platz gibt es dort nur mit einem bezahlten Konto."
+        TrackerFailure.AlreadyListed -> "Der Titel steht dort schon auf einer anderen Liste, zum Beispiel „Schaue ich“ oder „Fertig“."
+        TrackerFailure.Busy -> "Der Dienst braucht eine kurze Pause. Versuch es in einer Minute noch einmal."
         TrackerFailure.Http -> "Der Dienst meldet einen Fehler (HTTP $status)."
         TrackerFailure.InvalidResponse -> "Der Dienst hat unerwartet geantwortet."
     },
@@ -111,8 +114,8 @@ internal data class AnimeEntry(
 }
 
 /** Spricht mit Trakt, Simkl, WeTrakr, AniList und MyAnimeList. Hält selbst keine Anmeldung. */
-class TrackerClient(private val service: TrackerService, clientId: String, private val appVersion: String, private val http: OkHttpClient = SharedHttp) {
-    private val clientId = clientId.trim()
+class TrackerClient(internal val service: TrackerService, clientId: String, internal val appVersion: String, internal val http: OkHttpClient = SharedHttp) {
+    internal val clientId = clientId.trim()
     private val authAddress = if (service == TrackerService.Trakt) "https://auth.trakt.tv" else "https://api.wetrakr.com"
 
     // Anmelden mit Code (Trakt, Simkl, WeTrakr)
@@ -270,7 +273,7 @@ class TrackerClient(private val service: TrackerService, clientId: String, priva
     }
 
     /** Nur Kennungen, die alle Dienste verstehen. Zahlen müssen auch als Zahlen ankommen. */
-    private fun jsonIds(ids: Map<String, String>): JsonObject = buildJsonObject {
+    internal fun jsonIds(ids: Map<String, String>): JsonObject = buildJsonObject {
         ids["imdb"]?.takeIf { it.startsWith("tt") }?.let { put("imdb", it) }
         for (name in listOf("tmdb", "tvdb")) ids[name]?.toIntOrNull()?.let { put(name, it) }
     }
@@ -330,7 +333,7 @@ class TrackerClient(private val service: TrackerService, clientId: String, priva
         return saved["SaveMediaListEntry"] != null
     }
 
-    private suspend fun graphQl(query: String, token: TrackerToken? = null, variables: JsonObjectBuilder.() -> Unit): JsonElement? {
+    internal suspend fun graphQl(query: String, token: TrackerToken? = null, variables: JsonObjectBuilder.() -> Unit): JsonElement? {
         val (json, status) = send(
             jsonRequest("https://graphql.anilist.co", token) {
                 put("query", query)
@@ -341,6 +344,7 @@ class TrackerClient(private val service: TrackerService, clientId: String, priva
             status == 200 -> read(json)["data"]
             status == 404 -> null
             status == 401 || status == 400 && token != null -> throw TrackerException(TrackerFailure.SignedOut)
+            status == 429 -> throw TrackerException(TrackerFailure.Busy)
             else -> throw TrackerException(TrackerFailure.Http, status)
         }
     }
@@ -360,12 +364,12 @@ class TrackerClient(private val service: TrackerService, clientId: String, priva
 
     // Anfragen
 
-    private fun jsonRequest(address: String, token: TrackerToken? = null, body: JsonObjectBuilder.() -> Unit): Request =
+    internal fun jsonRequest(address: String, token: TrackerToken? = null, body: JsonObjectBuilder.() -> Unit): Request =
         request(address, token).post(buildJsonObject(body).toString().toRequestBody(JellyfinClient.jsonType)).build()
 
     internal fun formRequest(address: String, vararg fields: Pair<String, String>): Request = request(address, null).post(form(*fields).toRequestBody(FORM)).build()
 
-    private fun request(address: String, token: TrackerToken?): Request.Builder = Request.Builder().url(address).apply {
+    internal fun request(address: String, token: TrackerToken?): Request.Builder = Request.Builder().url(address).apply {
         header("Accept", "application/json")
         header("User-Agent", "pluuu-player/$appVersion")
         token?.let { header("Authorization", "Bearer ${it.accessToken}") }
@@ -375,10 +379,12 @@ class TrackerClient(private val service: TrackerService, clientId: String, priva
         } else if (service == TrackerService.WeTrakr) {
             header("wetrakr-api-version", "1")
             header("wetrakr-api-key", clientId)
+            header("wetrakr-api-language", "de-DE")
+            header("wetrakr-api-country", "DE")
         }
     }
 
-    private suspend fun send(request: Request): Pair<String, Int> {
+    internal suspend fun send(request: Request): Pair<String, Int> {
         val response = http.newCall(request).await()
         return response.text() to response.code
     }
@@ -423,7 +429,7 @@ class TrackerClient(private val service: TrackerService, clientId: String, priva
             }
         }
 
-        private fun read(json: String): JsonElement? = try {
+        internal fun read(json: String): JsonElement? = try {
             lenient.parseToJsonElement(json)
         } catch (_: SerializationException) {
             throw TrackerException(TrackerFailure.InvalidResponse)

@@ -14,6 +14,7 @@ import java.security.KeyStore
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -183,6 +184,20 @@ object Formats {
 
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
     fun clock(time: Instant?): String = time?.atZone(ZoneId.systemDefault())?.format(clock) ?: "–"
+
+    /** "Heute, 20:15", "Morgen, 20:15", "Mi., 20:15" oder "3. Jan.". */
+    fun upcoming(seconds: Long, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val time = Instant.ofEpochSecond(seconds).atZone(zone)
+        val hour = time.format(clock)
+        return when (ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), time.toLocalDate())) {
+            0L -> "Heute, $hour"
+            1L -> "Morgen, $hour"
+            in 2L..6L -> time.format(DateTimeFormatter.ofPattern("EEE", Locale.GERMANY)) + ", $hour"
+            else -> time.format(DateTimeFormatter.ofPattern("d. MMM", Locale.GERMANY))
+        }
+    }
+
+    fun trackerError(error: Exception?): String = if (error is TrackerException) error.message.orEmpty() else "Keine Verbindung zum Dienst."
 
     /** "Deutsch" für "de" oder "ger". */
     fun language(code: String?): String? = VersionInfo.languageCode(code)?.let { Locale.forLanguageTag(it.lowercase()).getDisplayLanguage(Locale.GERMAN).replaceFirstChar(Char::uppercase) }

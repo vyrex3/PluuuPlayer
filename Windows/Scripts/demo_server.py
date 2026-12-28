@@ -5,7 +5,7 @@ Anmelden mit beliebigem Namen und dem Passwort "test". Quick Connect bestätigt 
 Im Ordner dürfen film.mkv (1080p), hdr.mkv (4K) und klein.mkv (720p) liegen. Ohne Videos gehen alle Seiten, nur kein Abspielen.
 Die Inhalte entsprechen App/Shared/Demo/Demo.swift.
 """
-import argparse, colorsys, datetime, functools, json, os, re, struct, time, zlib
+import argparse, colorsys, datetime, functools, importlib.util, json, os, re, struct, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -14,8 +14,13 @@ parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
 parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
 parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
+parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
 options = parser.parse_args()
 TICKS = 10_000_000
+# Die nachgespielten Tracker liegen in der Datei daneben.
+spec = importlib.util.spec_from_file_location("demo_tracker", os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_tracker.py"))
+tracker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tracker)
 
 
 def title(id, name, year, type="Movie", images=True, **extra):
@@ -29,6 +34,10 @@ STREAMS = [
     {"Index": 0, "Type": "Video", "Codec": "hevc", "Width": 3840, "Height": 1600, "VideoRangeType": "DOVIWithHDR10Plus"},
     {"Index": 1, "Type": "Audio", "Codec": "truehd", "Profile": "Dolby TrueHD + Dolby Atmos", "Channels": 8, "IsDefault": True, "Language": "ger"},
 ]
+def known(kind, number):
+    return {"ProviderIds": {"Tmdb": str((1000 if kind == "Movie" else 2000) + number)}}
+
+
 PEOPLE = [
     {"Id": "p1", "Name": "Mara Lindqvist", "Role": "Signe", "Type": "Actor", "PrimaryImageTag": "1"},
     {"Id": "p2", "Name": "Jonas Feld", "Role": "Der Techniker", "Type": "Actor"},
@@ -36,17 +45,17 @@ PEOPLE = [
     {"Id": "p4", "Name": "Theo Brandt", "Role": "Stimme im Funk", "Type": "Actor", "PrimaryImageTag": "1"},
 ]
 MOVIES = [
-    title("m1", "Nordlicht", 2025, RunTimeTicks=7920 * TICKS, OfficialRating="FSK-12", CommunityRating=8.1, People=PEOPLE,
+    title("m1", "Nordlicht", 2025, **known("Movie", 1), RunTimeTicks=7920 * TICKS, OfficialRating="FSK-12", CommunityRating=8.1, People=PEOPLE,
           Overview="Eine Funkerin auf einer abgelegenen Polarstation empfängt ein Signal, das es nicht geben dürfte. "
                    "Während der Winter die Station einschließt, muss sie entscheiden, wem sie davon erzählt.",
           UserData={"PlaybackPositionTicks": 2520 * TICKS, "PlayedPercentage": 32}, MediaSources=[{"Id": "s1", "MediaStreams": STREAMS}]),
     title("m2", "Der letzte Zug", 2024, RunTimeTicks=90 * TICKS),
-    title("m3", "Salzwind", 2023, UserData={"Played": True}),
+    title("m3", "Salzwind", 2023, UserData={"Played": True}, **known("Movie", 2)),
     title("m4", "Neonregen", 2026), title("m5", "Stille Wasser", 2022), title("m6", "Kometenjahr", 2025),
     title("m7", "Das Uhrwerk", 2021), title("m8", "Föhnsturm", 2024),
 ]
 SERIES = [
-    title("t1", "Hafenviertel", 2024, "Series", CommunityRating=7.9, OfficialRating="FSK-16", People=PEOPLE[:3],
+    title("t1", "Hafenviertel", 2024, "Series", **known("Series", 1), CommunityRating=7.9, OfficialRating="FSK-16", People=PEOPLE[:3],
           Overview="Zwischen Kränen und Containern sucht eine Zöllnerin nach einer verschwundenen Ladung. "
                    "Doch im Hafen schuldet jeder jemandem einen Gefallen."),
     title("t2", "Orbit Neun", 2025, "Series"), title("t3", "Die Kartografin", 2023, "Series"),
@@ -71,11 +80,14 @@ LIBRARIES = [
     title("l3", "Beliebte Filme", 2025, "CollectionFolder", images=False), title("l4", "Neue Serien", 2025, "CollectionFolder", images=False),
     title("l5", "Familienabend", 2025, "CollectionFolder", images=False),
 ]
+LIBRARIES += [title(f"r{n}", f"Katalog {n + 1}", 2025, "CollectionFolder", images=False) for n in range(options.reihen)]
 VERSIONS = [
     ("a", 24.8, "4K Fassung\nNordlicht.2025.2160p.German.DL.DV.HDR10+.HEVC\n🗣️ 🇩🇪 🇬🇧"), ("b", 11.3, "4K kompakt\nNordlicht.2025.2160p.German.HDR10.HEVC.Atmos\n🗣️ 🇩🇪"),
     ("c", 6.4, "Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"), ("d", 2.1, "Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"),
 ]
 REPORTS = []
+# Welche Bilder die App geholt hat. So zeigt sich, ob sie mehr lädt, als zu sehen ist.
+PICTURES = set()
 
 
 def program(id, name, start, minutes):
@@ -166,6 +178,8 @@ class Server(BaseHTTPRequestHandler):
         return 'Token="demo"' in (self.headers.get("Authorization") or "")
 
     def do_POST(self):
+        if self.path.startswith("/tracker/"):
+            return tracker.handle(self, "POST")
         url, data = urlparse(self.path), self.body()
         path = url.path.strip("/")
         if path == "Users/AuthenticateByName":
@@ -208,10 +222,24 @@ class Server(BaseHTTPRequestHandler):
 
     def do_GET(self):
         time.sleep(options.langsam)
+        if self.path.startswith("/tracker/") and "image.tmdb.org" not in self.path and "wsrv.nl" not in self.path:
+            return tracker.handle(self, "GET")
         url = urlparse(self.path)
         path, query = unquote(url.path).strip("/"), parse_qs(url.query)
         parts, types = path.split("/"), query.get("includeItemTypes", [])
+        # Bilder, die Simkl und WeTrakr bei anderen Anbietern liegen haben
+        if path.startswith("tracker/"):
+            PICTURES.add((self.path, "Tracker"))
+            return self.reply(picture(self.path[-24:], 240, 360), kind="image/png")
+        if path == "merkliste":
+            return self.reply({"Listen": {name: sorted(map(str, entries)) for name, entries in tracker.LISTS.items()}, "Bewertungen": tracker.RATINGS})
+        if path == "bilder":
+            return self.reply(len(PICTURES))
         if "Images" in parts:
+            PICTURES.add((parts[1], parts[-1]))
+            # Plakate der Kataloge sind so groß wie echte. Acht verschiedene reichen, sonst käme der Server nicht hinterher.
+            if parts[1].startswith("k"):
+                return self.reply(picture(f"k{int(parts[1].split('-')[1]) % 8}", 332, 472), kind="image/png")
             isPoster = parts[-1] == "Primary" and not parts[1].startswith("x")
             return self.reply(picture(parts[1], *((240, 360) if isPoster else (640, 360))), kind="image/png")
         if path == "System/Info/Public":
@@ -238,6 +266,9 @@ class Server(BaseHTTPRequestHandler):
             return self.page([EPISODES[4]] + [title(f"n{n}", name, 2025, "Episode", SeriesName=series, ParentIndexNumber=1, IndexNumber=n + 2)
                                               for n, (name, series) in enumerate([("Andocken", "Orbit Neun"), ("Weiße Flecken", "Die Kartografin")])])
         if path == "Items/Latest":
+            if query["parentId"][0].startswith("r"):
+                number = int(query["parentId"][0][1:])
+                return self.reply([title(f"k{number}-{n}", f"Titel {number + 1}.{n + 1}", 1990 + n) for n in range(20)])
             return self.reply(SERIES if query["parentId"][0] == "l2" else MOVIES if query["parentId"][0] == "l1" else [])
         if path == "Users/Me":
             return self.reply({"Policy": {"EnableContentDownloading": True}})

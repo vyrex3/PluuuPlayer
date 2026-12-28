@@ -6,7 +6,7 @@ from geraet import Device, adb
 
 d = Device(sys.argv[1])
 adb("reverse", "tcp:8097", "tcp:8097")
-MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Downloads", "Suche", "Einstellungen"]
+MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Downloads", "Suche", "Einstellungen"]
 
 
 def focused():
@@ -129,6 +129,30 @@ def live():
     d.shot("13 Live-TV")
 
 
+def discover():
+    """Ohne Anmeldung: Dienst wechseln, eine Reihe durchgehen, Titel öffnen und wieder zurück."""
+    area("Erkunden")
+    d.find("Angesagte Filme", 30)
+    d.key("DPAD_RIGHT")
+    walk("DPAD_UP", "Trakt", 6)
+    d.shot("16 Erkunden")
+    walk("DPAD_RIGHT", "WeTrakr", 4)
+    d.key("DPAD_CENTER")
+    d.find("Oft vorgemerkte Filme" if "Oft vorgemerkte Filme" in d.texts() else "Angesagte Filme", 20)
+    walk("DPAD_LEFT", "Trakt", 4)
+    d.key("DPAD_CENTER")
+    d.find("Angesagte Filme", 20)
+    walk("DPAD_DOWN", "Nordlicht", 8)
+    d.shot("17 Erkunden Reihe")
+    d.key("DPAD_CENTER")
+    d.find("Auf deinem Server öffnen", 20)
+    time.sleep(1.5)
+    d.shot("18 Titel")
+    d.key("BACK")
+    time.sleep(1.5)
+    assert focused().startswith("Nordlicht"), f"Nach „Zurück“ steht die Auswahl auf „{focused()}“."
+
+
 def settings():
     area("Einstellungen")
     d.key("DPAD_RIGHT")
@@ -150,5 +174,6 @@ d.check("Filme und Filmseite", film)
 d.check("Suchen und abspielen", play)
 d.check("Fernbedienung im Player", remote)
 d.check("Live-TV", live)
+d.check("Erkunden", discover)
 d.check("Einstellungen und Figur", settings)
 d.finish()

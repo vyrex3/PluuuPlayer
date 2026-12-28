@@ -213,7 +213,7 @@ private fun Filters(genres: List<String>, genre: String?, sort: TitleSort, onSho
 }
 
 @Composable
-fun PosterGrid(items: List<JellyfinItem>, onNearEnd: () -> Unit, content: LazyGridScope.() -> Unit) {
+fun PosterGrid(items: List<*>, onNearEnd: () -> Unit, content: LazyGridScope.() -> Unit) {
     val state = rememberLazyGridState()
     val isNearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 14 } }
     // Schon vor dem Ende nachladen, dann merkt man beim Scrollen nichts davon.

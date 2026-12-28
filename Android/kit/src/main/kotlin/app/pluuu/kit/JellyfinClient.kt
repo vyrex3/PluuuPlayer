@@ -117,7 +117,14 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         "/Items",
         listOf(
             "recursive" to "true", "enableUserData" to "false", "enableTotalRecordCount" to "false", "enableImageTypes" to "Primary", "imageTypeLimit" to "1", "limit" to "$limit",
+            "fields" to "ProviderIds",
         ) + typed(listOf("Movie", "Series")),
+    ).items
+
+    /** Sucht einen bestimmten Titel, mit den Kennungen, an denen man ihn sicher erkennt. */
+    suspend fun lookup(title: String, isMovie: Boolean, limit: Int = 24): List<JellyfinItem> = page(
+        "/Items",
+        lean + listOf("recursive" to "true", "searchTerm" to title, "enableTotalRecordCount" to "false", "fields" to "ProviderIds", "limit" to "$limit") + typed(listOf(if (isMovie) "Movie" else "Series")),
     ).items
 
     suspend fun people(term: String, limit: Int = 8): List<JellyfinPerson> =

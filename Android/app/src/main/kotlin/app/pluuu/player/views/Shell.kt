@@ -64,9 +64,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import app.pluuu.kit.DiscoverItem
+import app.pluuu.kit.DiscoverRow
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinPerson
+import app.pluuu.kit.TrackerService
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Category
 import app.pluuu.player.core.HomeModel
@@ -108,6 +111,11 @@ sealed interface Route {
     data class Genre(val name: String) : Route { override val title get() = name }
     data class Person(val person: JellyfinPerson) : Route { override val title get() = person.name ?: "Person" }
     data class Settings(val page: SettingsPage) : Route { override val title get() = page.title }
+    data class DiscoverList(val service: TrackerService, val row: DiscoverRow?, val term: String = "") : Route { override val title get() = row?.title ?: "„$term“ bei $service" }
+    data class DiscoverDetail(val item: DiscoverItem) : Route {
+        override val title get() = item.title
+        override val bleeds get() = true
+    }
 
     companion object {
         fun of(item: JellyfinItem): Route = when (item.kind) {
@@ -120,7 +128,7 @@ sealed interface Route {
 
 enum class Area(val title: String, val category: Category? = null) {
     Home("Start"), Movies("Filme", Category.Movies), Series("Serien", Category.Series), Anime("Anime", Category.Anime), Live("Live-TV", Category.Live), Folders("Ordner"),
-    Library("Mediathek"), Downloads("Downloads"), Search("Suche"), Settings("Einstellungen")
+    Library("Mediathek"), Discover("Erkunden"), Downloads("Downloads"), Search("Suche"), Settings("Einstellungen")
 }
 
 /** Merkt sich für jeden Bereich, wo man war. */
@@ -295,7 +303,10 @@ private fun PageView(route: Route, navigator: Navigator, home: HomeModel, isWide
     } else Column(Modifier.fillMaxSize().then(if (isTv) Modifier.padding(top = metrics.top) else Modifier.statusBarsPadding())) {
         Row(Modifier.padding(metrics.edge, 8.dp, metrics.edge, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             if (!isRoot && !isTv) back(Modifier)
-            Words(route.title, size = if (isRoot) 31.sp else 25.sp, weight = FontWeight.Black, lines = 1)
+            Words(route.title, Modifier.weight(1f), if (isRoot) 31.sp else 25.sp, FontWeight.Black, lines = 1)
+            if (isRoot && !isWide && navigator.area != Area.Settings) Pressable({ navigator.open(Area.Settings) }, label = Area.Settings.title, shape = Capsule) {
+                Icon(symbol(Area.Settings), 26.dp, modifier = Modifier.padding(8.dp))
+            }
         }
         Box(Modifier.weight(1f)) { RouteContent(route, home, navigator, isWide) }
     }
@@ -313,6 +324,7 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
             }
             Area.Library -> LibraryHub()
             Area.Folders -> FoldersPage()
+            Area.Discover -> DiscoverScreen()
             Area.Downloads -> DownloadsPage()
             Area.Search -> SearchPage()
             Area.Settings -> SettingsRoot()
@@ -324,6 +336,8 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
         is Route.Genre -> GenrePage(route.name)
         is Route.Person -> PersonPage(route.person)
         is Route.Settings -> SettingsContent(route.page)
+        is Route.DiscoverList -> DiscoverListPage(route)
+        is Route.DiscoverDetail -> DiscoverDetailPage(route.item)
     }
 }
 
@@ -338,6 +352,7 @@ private fun symbol(area: Area): String {
     return when (area) {
         Area.Home -> symbols.home
         Area.Folders, Area.Library -> symbols.libraries
+        Area.Discover -> Symbols.Compass
         Area.Downloads -> Symbols.Download
         Area.Search -> symbols.search
         Area.Settings -> symbols.settings
@@ -345,8 +360,9 @@ private fun symbol(area: Area): String {
     }
 }
 
-private val wideAreas = listOf(Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Downloads, Area.Search, Area.Settings)
-private val narrowAreas = listOf(Area.Home, Area.Library, Area.Downloads, Area.Search, Area.Settings)
+private val wideAreas = listOf(Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Downloads, Area.Search, Area.Settings)
+/** Unten ist auf dem Handy nur für fünf Platz. Die Einstellungen öffnet dort das Zahnrad oben rechts. */
+private val narrowAreas = listOf(Area.Home, Area.Library, Area.Discover, Area.Downloads, Area.Search)
 
 /** Leiste mit allen Bereichen und der Figur. Am Fernseher klappt sie auf, sobald man hineingeht. */
 @Composable
@@ -358,7 +374,8 @@ private fun Sidebar(navigator: Navigator, onFocus: (Boolean) -> Unit) {
     val width by animateDpAsState(if (isOpen) 196.dp else 72.dp, spring(0.8f, Spring.StiffnessMediumLow), label = "Leiste")
     val selected = remember { FocusRequester() }
     val index = wideAreas.indexOf(navigator.area).coerceAtLeast(0)
-    val tall = if (isTv) 42.dp else 46.dp
+    // Alle Einträge müssen am Fernseher ohne Scrollen zu sehen sein.
+    val tall = if (isTv) 40.dp else 46.dp
     val top by animateDpAsState((tall + 4.dp) * index, spring(0.65f, Spring.StiffnessMediumLow), label = "Markierung")
     Column(
         Modifier.width(width).fillMaxHeight().background(theme.colors.surface.color.copy(alpha = if (isTv && hasFocus) 0.97f else 0.82f)).statusBarsPadding().navigationBarsPadding()
@@ -415,7 +432,7 @@ private fun BottomBar(navigator: Navigator) {
         BoxWithConstraints(Modifier.fillMaxWidth().background(theme.colors.surface.color.copy(alpha = 0.94f)).navigationBarsPadding().padding(8.dp, 6.dp)) {
             val wide = maxWidth / narrowAreas.size
             val left by animateDpAsState(wide * narrowAreas.indexOf(navigator.area).coerceAtLeast(0), spring(0.65f, Spring.StiffnessMediumLow), label = "Markierung")
-            Box(
+            if (navigator.area in narrowAreas) Box(
                 Modifier.offset(x = left + (wide - 56.dp) / 2).size(56.dp, 32.dp).background(theme.colors.accent.color, theme.buttonShape.shape)
                     .then(if (theme.hasThickOutlines) Modifier.border(2.dp, theme.outline, theme.buttonShape.shape) else Modifier),
             )

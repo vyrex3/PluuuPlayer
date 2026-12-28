@@ -166,6 +166,7 @@ def controls():
 
 
 def settings():
+    d.tap("Start")
     d.tap("Einstellungen")
     d.find("Aussehen")
     d.shot("18 Einstellungen")
@@ -203,6 +204,58 @@ def trackers():
     d.key("BACK")
 
 
+def discover():
+    """„Erkunden“ mit den nachgespielten Trackern: Dienste wechseln, anmelden, Merkliste, Bewertung, Suche, Weg zum eigenen Server."""
+    def lists():
+        return json.load(urllib.request.urlopen("http://127.0.0.1:8097/merkliste"))
+
+    d.tap("Erkunden")
+    d.find("Angesagte Filme", 30)
+    time.sleep(2)
+    d.shot("30 Erkunden")
+    for service, wanted in (("Simkl", "Simkl Trending: Filme"), ("WeTrakr", "Angesagte Filme"), ("AniList", "Gerade angesagt")):
+        d.tap(service)
+        d.find(wanted, 20)
+        time.sleep(1.5)
+        d.shot(f"31 Erkunden {service}")
+    d.tap("Trakt")
+    d.tap("Bei Trakt anmelden")
+    d.tap("Bei Trakt anmelden")
+    time.sleep(6)
+    # Die Anmeldeseite hat sich im Browser geöffnet. Zurück in die App, dort ist die Bestätigung schon da.
+    d.start()
+    d.find("Angemeldet", 30)
+    d.key("BACK")
+    d.find("Merkliste", 30)
+    d.find("Heute", 20)
+    time.sleep(1)
+    d.shot("32 Erkunden angemeldet")
+    d.tap("Orbit Neun")
+    d.find("Von der Merkliste nehmen", 20)
+    time.sleep(1.5)
+    d.shot("33 Titel")
+    d.tap("Von der Merkliste nehmen")
+    d.find("Von der Merkliste genommen.", 20)
+    assert "('show', 2)" not in lists()["Listen"]["trakt"], "Der Titel steht noch auf der Merkliste."
+    d.tap("Auf die Merkliste")
+    d.find("Steht jetzt auf deiner Merkliste.", 20)
+    d.tap("Bewerten")
+    d.tap("Mit 8 bewerten")
+    d.find("Mit 8 von 10 bewertet.", 20)
+    assert lists()["Bewertungen"][-1]["trakt"]["shows"][0]["rating"] == 8, "Die Bewertung fehlt."
+    d.key("BACK")
+    d.type(0, "nordlicht")
+    d.key("ENTER")
+    d.find("„nordlicht“ bei Trakt", 20)
+    d.tap("Nordlicht, 2025, auf deinem Server", 20)
+    d.tap("Auf deinem Server öffnen", 20)
+    d.find("Weiter ab", 20)
+    d.key("BACK", "BACK", "BACK")
+    d.tap("Alle anzeigen: Angesagte Filme", 20) if any(text.startswith("Alle anzeigen: Angesagte Filme") for text in d.texts()) else None
+    time.sleep(2)
+    d.shot("34 Alle")
+
+
 def downloads():
     d.tap("Mediathek")
     d.tap("Salzwind")
@@ -231,6 +284,7 @@ if sys.argv[2] == "Seiten":
     d.check("Einstellungen und Figur", settings)
     d.check("Stile", styles)
     d.check("Tracker", trackers)
+    d.check("Erkunden", discover)
 else:
     d.check("Abspielen", play("Salzwind", "13 Player"))
     d.check("Spulen und Beenden", controls)
