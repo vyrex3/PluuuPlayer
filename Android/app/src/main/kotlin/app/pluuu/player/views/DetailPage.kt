@@ -297,7 +297,7 @@ private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope) {
             if (open.isNotEmpty()) item("laden") { ThemedButton("Staffel laden", { open.forEach { app.downloads.add(it) } }, symbol = Symbols.DownloadLine) }
         }
     }
-    val episodes = model.episodes
+    val episodes = model.episodes?.distinctBy { it.id }
     if (episodes == null) item("folgen") { Box(Modifier.fillMaxWidth(), Alignment.Center) { BusyRing() } }
     else itemsIndexed(episodes, { _, item -> "folge-${item.id}" }) { index, episode -> EpisodeRow(episode, index) }
 }

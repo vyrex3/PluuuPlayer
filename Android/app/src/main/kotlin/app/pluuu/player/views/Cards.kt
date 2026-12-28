@@ -153,12 +153,14 @@ private fun ItemMenu(item: JellyfinItem, onClose: () -> Unit) = Sheet(onClose, 3
 @Composable
 fun ItemRow(title: String, items: List<JellyfinItem>, isWide: Boolean = false) {
     val metrics = metrics
+    // Nennt ein Server denselben Titel zweimal, stürzte die Liste sonst ab.
+    val shown = remember(items) { items.distinctBy { it.id } }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SectionTitle(title, Modifier.padding(horizontal = metrics.edge).entering(x = (-40).dp, y = 0.dp))
         LazyRow(
             Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(metrics.spacing),
         ) {
-            itemsIndexed(items, { _, item -> item.id }) { index, item ->
+            itemsIndexed(shown, { _, item -> item.id }) { index, item ->
                 CompositionLocalProvider(LocalRow provides title) {
                     ItemCard(item, Modifier.width(if (isWide) metrics.landscapeWidth else metrics.posterWidth), if (isWide) ImageShape.Landscape else ImageShape.Poster, index)
                 }

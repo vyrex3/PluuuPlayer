@@ -134,11 +134,17 @@ def discover():
     area("Erkunden")
     d.find("Angesagte Filme", 30)
     d.key("DPAD_RIGHT")
-    walk("DPAD_UP", "Trakt", 6)
+    # Ganz oben liegen die Dienste nebeneinander, „Trakt“ ganz links.
+    for _ in range(6):
+        if focused() in ("Trakt", "Simkl", "WeTrakr", "AniList"):
+            break
+        d.key("DPAD_UP")
+    walk("DPAD_LEFT", "Trakt", 4)
     d.shot("16 Erkunden")
     walk("DPAD_RIGHT", "WeTrakr", 4)
     d.key("DPAD_CENTER")
-    d.find("Oft vorgemerkte Filme" if "Oft vorgemerkte Filme" in d.texts() else "Angesagte Filme", 20)
+    time.sleep(2)
+    assert "Listen von WeTrakr" in str(d.texts()) or "Bei WeTrakr anmelden" in d.texts(), "WeTrakr ist nicht zu sehen."
     walk("DPAD_LEFT", "Trakt", 4)
     d.key("DPAD_CENTER")
     d.find("Angesagte Filme", 20)

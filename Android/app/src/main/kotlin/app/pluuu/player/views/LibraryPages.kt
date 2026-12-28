@@ -225,7 +225,7 @@ fun PosterGrid(items: List<*>, onNearEnd: () -> Unit, content: LazyGridScope.() 
     )
 }
 
-fun LazyGridScope.titles(items: List<JellyfinItem>) = itemsIndexed(items, { _, item -> item.id }) { index, item -> ItemCard(item, order = index % 8) }
+fun LazyGridScope.titles(items: List<JellyfinItem>) = itemsIndexed(items.distinctBy { it.id }, { _, item -> item.id }) { index, item -> ItemCard(item, order = index % 8) }
 
 // Seiten, die nur aus einem Raster bestehen
 
@@ -362,7 +362,7 @@ fun LiveTvPage() {
     LazyVerticalGrid(
         GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(metrics.edge, 6.dp, metrics.edge, pageEnd), horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) { itemsIndexed(channels, { _, item -> item.id }) { index, channel -> ChannelRow(channel, now, index) } }
+    ) { itemsIndexed(channels.distinctBy { it.id }, { _, item -> item.id }) { index, channel -> ChannelRow(channel, now, index) } }
 }
 
 @Composable
