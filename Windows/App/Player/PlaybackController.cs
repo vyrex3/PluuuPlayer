@@ -129,10 +129,8 @@ public sealed class PlaybackController
             ("screenshot-directory", Folders.Cache), ("media-controls", "yes"),
         ]);
         _mpv = mpv;
-        foreach (var name in new[] { "time-pos", "duration", "demuxer-cache-time", "volume", "speed", "frame-drop-count" }) mpv.ObserveNumber(name);
-        foreach (var name in new[] { "pause", "mute", "seeking", "paused-for-cache", "eof-reached", "seekable" }) mpv.ObserveFlag(name);
-        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h", "osd-width", "osd-height" })
-            mpv.ObserveText(name);
+        // Am Ende eines Films hält libmpv von selbst an. Der nächste Player beginnt trotzdem ohne Pause.
+        (IsPaused, IsMuted, IsSeeking, IsBuffering, IsSeekable) = (false, false, false, false, true);
         mpv.PropertyChanged += (name, value) => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) PropertyChanged(name, value); });
         mpv.FileLoaded += () => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) _loading?.TrySetResult(null); });
         mpv.FileEnded += error => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) FileEnded(error); });
@@ -143,6 +141,11 @@ public sealed class PlaybackController
             Changed?.Invoke();
         });
         if (AppInfo.IsVerbose) mpv.Logged += Console.WriteLine;
+        // Erst zuhören, dann fragen. Andersherum ginge der erste Stand manchmal verloren.
+        foreach (var name in new[] { "time-pos", "duration", "demuxer-cache-time", "volume", "speed", "frame-drop-count" }) mpv.ObserveNumber(name);
+        foreach (var name in new[] { "pause", "mute", "seeking", "paused-for-cache", "eof-reached", "seekable" }) mpv.ObserveFlag(name);
+        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h", "osd-width", "osd-height" })
+            mpv.ObserveText(name);
     }
 
     /// <summary>Fertig, sobald libmpv die Videofläche losgelassen hat.</summary>
