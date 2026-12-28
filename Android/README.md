@@ -19,8 +19,8 @@ Aussehen, Texte und Logik entsprechen der Windows- und der iPhone-App.
 ## Bauen
 
 Jeder Push auf `android` ohne `[skip ci]` im Titel startet `.github/workflows/android.yml`: Tests, Tondecoder (aus dem
-Zwischenspeicher), APK, danach vier Emulatoren gleichzeitig: zweimal Handy (Android 15), Fernseher mit Android 14 und mit
-Android 9. Die APK liegt danach als `apk` beim Lauf, Bilder und Protokolle als `bilder-…`. Ein Durchgang dauert etwa zwölf Minuten.
+Zwischenspeicher), APK, danach sechs Emulatoren gleichzeitig: dreimal Handy (Android 15), Fernseher mit Android 14, 9 und 7.1.
+Die APK liegt danach als `apk` beim Lauf, Bilder und Protokolle als `bilder-…`. Ein Durchgang dauert etwa zwölf Minuten.
 
 - `[Test <Run-ID>]` im Titel prüft nur die APK aus jenem Lauf noch einmal, ohne neu zu bauen.
 - Ein Push auf `android-test` läuft neben dem auf `android`, statt ihn abzubrechen.
@@ -52,12 +52,20 @@ Prüfsumme im Text anpassen:
 | H.264, HEVC, AV1, VP9 | Rechnet der Chip des Geräts. Was er nicht kann, wandelt der Server um |
 | Dolby Vision, HDR10, HDR10+, HLG | Wenn Gerät und Bildschirm es können |
 | Dolby Digital (Plus), Atmos, DTS, TrueHD | Unverändert an Fernseher oder Receiver, wenn die Verbindung es erlaubt. Sonst rechnet FFmpeg den Ton um |
+| DTS für Geräte, die es nicht verstehen | Wahl „DTS umwandeln in“: PCM (rechnet das Gerät) oder Dolby Digital (rechnet der Server) |
 | Untertitel | SRT, ASS/SSA (vereinfacht), PGS, WebVTT |
 
 ## Nur Bibliotheken ohne GPL
 
 Die fertigen FFmpeg-Pakete für Media3 (Jellyfin, NextLib) stehen unter GPL und sind deshalb tabu. `ffmpeg.sh` baut nur
 Tondecoder ohne `--enable-gpl` und bricht ab, falls sich das je ändert.
+
+## Live-TV, Weiterschauen, Qualität und Liederkennung
+
+Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier liegen sie in `kit/…/LiveTv.kt`, `Quality.kt`, `Songs.kt` und `core/Live.kt`,
+`core/Resume.kt`, `core/Songs.kt`. `player/ListeningSink.kt` behält für die Liederkennung die letzten Sekunden Ton im Arbeitsspeicher.
+
+Fire OS 6 (Android 7.1) kennt `java.time` nicht. Deshalb ist Core Library Desugaring eingeschaltet, ohne stürzt dort alles mit Uhrzeiten ab.
 
 ## Erkunden
 
@@ -70,4 +78,5 @@ Dienste nach: Heißt der Benutzer „demo“ und läuft der Server auf 127.0.0.1
 - Auf keinem echten Gerät gelaufen. Zu prüfen: eigener Server mit Online-Quellen, Dolby Vision und HDR, Durchreichen an einen Receiver,
   Tempo der bewegten Hintergründe auf älteren Fire TV Sticks (lassen sich unter „Aussehen“ abschalten)
 - Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende. AniList geht am Fernseher nicht, dort fehlt der Browser
+- Live-TV mit einem echten Anbieter
 - Lossless-Schalter, Hochskalierung und Discord gibt es hier nicht
