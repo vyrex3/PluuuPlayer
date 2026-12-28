@@ -47,9 +47,21 @@ internal sealed class App : Application
             try { File.AppendAllText(Path.Combine(Folders.Settings, "fehler.log"), $"{DateTime.Now:s} {AppInfo.Version} {e.Exception}\n\n"); }
             catch (IOException) { }
         };
+        if (Folders.IsTest) LogReaderErrors();
         ApplyDesign();
         AppModel.Shared.DesignChanged += ApplyDesign;
     }
+
+    /// <summary>
+    /// Scheitert ein Vorleseprogramm an einem Element, verschluckt Avalonia den Grund. Bei Prüfungen steht er in „vorlesen.log".
+    /// </summary>
+    private static void LogReaderErrors() => AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+    {
+        var trace = new System.Diagnostics.StackTrace(1).ToString();
+        if (!trace.Contains("AutomationPeer") && !trace.Contains("AutomationNode")) return;
+        try { File.AppendAllText(Path.Combine(Folders.Settings, "vorlesen.log"), $"{e.Exception.GetType().Name}: {e.Exception.Message}\n{trace}\n\n"); }
+        catch (IOException) { }
+    };
 
     private void ApplyDesign()
     {

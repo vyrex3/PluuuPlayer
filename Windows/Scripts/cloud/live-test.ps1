@@ -129,6 +129,7 @@ try {
 catch { $failures += "$_"; "FEHLER  $_" }
 finally {
     $player, $server | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path "$data\vorlesen.log") { Copy-Item "$data\vorlesen.log" "$Output\vorlesen.log" }
     if (Test-Path "$data\fehler.log") { Copy-Item "$data\fehler.log" "$Output\fehler-live.log"; $failures += 'Die App hat einen Fehler gemeldet'; Get-Content "$data\fehler.log" -Encoding UTF8 }
 }
 if ($failures) { "`n$($failures.Count) Fehler"; exit 1 }
