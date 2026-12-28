@@ -3,7 +3,10 @@ package app.pluuu.player.views
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +25,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +81,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** Alles zu einem Film, einer Serie oder einer Folge. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DetailPage(item: JellyfinItem) {
     val (app, client, open) = Triple(LocalApp.current, LocalClient.current, LocalOpen.current)
@@ -101,23 +108,40 @@ fun DetailPage(item: JellyfinItem) {
     val shown = details ?: item
     val metrics = metrics
     val edge = Modifier.padding(horizontal = metrics.edge)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item("kopf") { Header(shown) { scope.launch { shown.seriesId?.let { id -> attempt { client.item(id) } }?.let { open(Route.Detail(it)) } } } }
-        item("angaben") {
-            val badges = facts(shown) + shown.mediaSources?.firstOrNull()?.let(MediaBadges::of).orEmpty()
-            Flow(8.dp, edge) { badges.forEachIndexed { index, text -> Sticker(text, Modifier.entering(index)) } }
+    val list = rememberLazyListState()
+    val isTv = LocalIsTv.current
+    val content = @Composable {
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            item("kopf") { Header(shown) { scope.launch { shown.seriesId?.let { id -> attempt { client.item(id) } }?.let { open(Route.Detail(it)) } } } }
+            item("angaben") {
+                val badges = facts(shown) + shown.mediaSources?.firstOrNull()?.let(MediaBadges::of).orEmpty()
+                Flow(8.dp, edge) { badges.forEachIndexed { index, text -> Sticker(text, Modifier.entering(index)) } }
+            }
+            if (shown.isPlayable) item("knöpfe") {
+                // Kommt man mit der Fernbedienung zu den Knöpfen zurück, ist auch das große Bild wieder ganz da.
+                val top = if (isTv) Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(0) } } else Modifier
+                PlayButtons(shown, edge.entering(3).then(top))
+            }
+            if (!shown.overview.isNullOrEmpty()) item("inhalt") { ThemedPanel(edge.widthIn(max = 860.dp).entering(5)) { Words(shown.overview!!) } }
+            failure?.let { text -> item("fehler") { ThemedPanel(edge) { Words(text) } } }
+            series?.let { episodes(it, app.scope) }
+            val people = shown.people.orEmpty()
+            val cast = people.filter { it.isActor }.ifEmpty { people }.take(30)
+            if (cast.isNotEmpty()) item("schauspieler") { CastRow(cast) }
+            if (similar.isNotEmpty()) item("ähnlich") { ItemRow(theme.spec.words.similar, similar) }
         }
-        if (shown.isPlayable) item("knöpfe") { PlayButtons(shown, edge.entering(3)) }
-        if (!shown.overview.isNullOrEmpty()) item("inhalt") {
-            // Auswählbar, damit man mit der Fernbedienung an langen Texten vorbeikommt.
-            ThemedPanel(edge.widthIn(max = 860.dp).entering(5)) { Words(shown.overview!!) }
-        }
-        failure?.let { text -> item("fehler") { ThemedPanel(edge) { Words(text) } } }
-        series?.let { episodes(it, app.scope) }
-        val people = shown.people.orEmpty()
-        val cast = people.filter { it.isActor }.ifEmpty { people }.take(30)
-        if (cast.isNotEmpty()) item("schauspieler") { CastRow(cast) }
-        if (similar.isNotEmpty()) item("ähnlich") { ItemRow(theme.spec.words.similar, similar) }
+    }
+    // Am Fernseher rückt Android die Auswahl sonst immer ins obere Drittel und schiebt damit das große Bild weg.
+    if (isTv) CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenHidden) { content() } else content()
+}
+
+/** Scrollt nur, wenn das Ausgewählte sonst nicht ganz zu sehen wäre. */
+@OptIn(ExperimentalFoundationApi::class)
+private object OnlyWhenHidden : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        // Etwas Luft, damit auch die Überschrift und der Rahmen Platz haben.
+        val gap = containerSize * 0.12f
+        return if (offset < gap) offset - gap else if (offset + size > containerSize - gap) offset + size - containerSize + gap else 0f
     }
 }
 

@@ -44,7 +44,8 @@ def play():
     d.key("DPAD_DOWN", "DPAD_RIGHT", "DPAD_CENTER")
     time.sleep(4)
     d.shot("04 Filmseite")
-    d.key("DPAD_CENTER")
+    # „Von vorn“, denn der Testfilm ist kürzer als die gemerkte Stelle.
+    d.key("DPAD_RIGHT", "DPAD_CENTER")
     time.sleep(4)
     d.shot("05 Quelle wählen")
     d.key("DPAD_CENTER")

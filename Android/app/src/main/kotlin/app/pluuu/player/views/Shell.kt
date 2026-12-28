@@ -201,9 +201,13 @@ private fun Shell(askForNotifications: () -> Unit) {
             val route = navigator.stack.last()
             val focus = remember { FocusRequester() }
             var hasFocus by remember { mutableStateOf(false) }
-            // Am Fernseher liegt die Auswahl nach dem Öffnen und Schließen einer Seite in ihr, nicht wieder in der Leiste.
-            if (isTv) LaunchedEffect(route) {
-                if (abs(navigator.direction) != 1) return@LaunchedEffect
+            // Am Fernseher liegt die Auswahl nach dem Öffnen und Schließen einer Seite in ihr, nicht wieder in der Leiste. Nach dem Film ebenso.
+            val isPlaying = app.playRequest != null
+            var hasPlayed by remember { mutableStateOf(false) }
+            if (isTv) LaunchedEffect(route, isPlaying) {
+                if (isPlaying) hasPlayed = true
+                if (isPlaying || !hasPlayed && abs(navigator.direction) != 1) return@LaunchedEffect
+                hasPlayed = false
                 delay(250)
                 repeat(50) {
                     if (hasFocus) return@LaunchedEffect
