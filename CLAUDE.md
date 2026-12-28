@@ -11,18 +11,17 @@ Digital, Liederkennung. Alles ist gepusht.
 | --- | --- | --- | --- |
 | Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.9.0.exe` | alle Cloud-Prüfungen. Installiert ist beim Nutzer noch 0.8.0 |
 | Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.9.0.apk`, öffentlich (Release `apk`) noch 0.8.0 | Emulator mit Android 15, 14, 9 und 7.1, kein echtes Gerät |
-| iPhone, iPad | `ios-0.9.0`, `Builds/Arbeit/ios` | **fehlt noch**, zuletzt `Builds/iPhone/Pluuu Player 0.8.0.ipa` | Kern und Logik auf Linux gebaut und getestet. Die Oberfläche hat noch **kein Mac kompiliert**, mit Fehlern ist zu rechnen |
-| Apple TV | wie iPhone | **fehlt noch**, zuletzt 0.8.0 | wie iPhone |
+| iPhone, iPad | `ios-0.9.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.9.0.ipa` | bei Codemagic gebaut, Tests der Logik. Noch nie gelaufen, auch nicht im Simulator |
+| Apple TV | wie iPhone | `Builds/AppleTV/Pluuu Player 0.9.0 Apple TV.ipa` | wie iPhone |
 
 Aktuell ist nur diese `CLAUDE.md` auf dem Branch `windows`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>`,
 `ergebnis.sh <Run-ID> "<Handy Seiten|Handy Player|Handy Neues|Fernseher|Fernseher alt|Fernseher sehr alt>"` (Android), `warte-alles.sh <Run-ID>` (wartet, bis ein Lauf
-ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA>` (wartet auf Codemagic).
+ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet auf Codemagic, GitHub zeigt jeden Bau dort doppelt an, einmal als laufend).
 
 **Als Nächstes:**
-1. **iPhone und Apple TV 0.9.0 bauen.** Am 28.12.2026 abends gab es bei GitHub weder Macs mit `xcode-27` noch gewöhnliche (`macos-26`). Entweder später noch
-   einmal `gh workflow run build.yml --ref ios-0.9.0 -f ios=true -f appletv=true`, oder den Nutzer fragen, ob Codemagic in seinem Chrome gestartet werden darf.
-   Danach mit `screenshots=true` Bilder machen, neu dabei sind `guide`, `controls` und `menu`.
-2. Rückmeldungen zu 0.9.0 abwarten, vor allem: Lädt Live-TV jetzt auf seinem Server? Kommt DTS als Dolby Digital am Gerät an?
+1. Rückmeldungen zu 0.9.0 abwarten, vor allem: Lädt Live-TV jetzt auf seinem Server? Kommt DTS als Dolby Digital am Gerät an? Laufen iPhone und Apple TV?
+2. Simulator-Bilder von iPhone und Apple TV fehlen. Am 28.12.2026 gab es bei GitHub den ganzen Abend keinen Mac, weder `xcode-27` noch `macos-26`.
+   `Builds/Hilfen/mac.sh 4` stößt den Lauf mit Bildern so lange neu an, bis einer frei ist. Neu dabei sind die Ansichten `guide`, `controls` und `menu`.
 3. Öffentliche APK (Release `apk`) auf 0.9.0 heben, wenn der Nutzer zustimmt.
 4. „Erkunden“ und „Weiterschauen“ mit echten Konten: liefen bisher nur mit nachgespielten Diensten.
 5. Dem Nutzer angeboten, noch nicht beauftragt: Speicher von „Erkunden“ in Windows senken (etwa 570 MB, Startseite 183 MB).
@@ -153,6 +152,8 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
 - Auf dem Handy liegen die Einstellungen seit 0.8.0 hinter dem Zahnrad oben rechts, unten steht dafür „Erkunden“. Auf dem iPhone genauso.
 - **0.9.0** hat `versionCode` 90. Android 7.1 (Fire OS 6) kennt `java.time` nicht, deshalb ist Core Library Desugaring an. Vorher stürzte Live-TV dort ab.
 - Wechselt eine Seite am Fernseher ihre Liste, muss die Auswahl mit (`LocalFocusMemory`), sonst springt sie ins Menü.
+- Der Player dreht das Handy quer. Ob die Seite darunter die breite Ansicht nimmt, darf sich dabei nicht ändern (`isWide` in `Shell.kt`), sonst verliert sie
+  ihre Stelle und den geöffneten Titel.
 - „[live]“ im Titel eines Commits auf `android` fragt im Kern-Test auch die echten Listen der Tracker ab. Bei Apple macht das `-f live=true`.
 - Öffentlicher Download mit fester Adresse: Release mit dem Tag `apk`, Datei `pluuu.apk`, seit 28.12.2026 Version 0.8.0. Bei neuen Versionen nur die Datei ersetzen, und nur mit
   Zustimmung des Nutzers.
