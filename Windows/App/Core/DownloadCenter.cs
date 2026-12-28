@@ -29,6 +29,8 @@ public sealed record Download
     public string? Tag { get; init; }
     /// <summary>Zuletzt geschaute Stelle, solange der Server sie noch nicht kennt.</summary>
     public double? Position { get; init; }
+    /// <summary>Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht.</summary>
+    public bool IsWatched { get; init; }
     public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.Now;
 
     [JsonIgnore] public string Id => Item.Id;
@@ -94,15 +96,29 @@ public sealed class DownloadCenter : IOfflineLibrary
         if (this[item.Id] is { } known)
         {
             if (known.State is not (DownloadState.Failed or DownloadState.Paused)) return;
+            // Dieselbe Fassung geht weiter, wo sie aufgehört hat.
+            if (version is null || version.Id == known.SourceId)
+            {
+                Resume(item.Id);
+                return;
+            }
             Remove(item.Id);
         }
         All.Add(new Download
         {
             Item = item, SourceId = version?.Id, SourceName = version is null ? null : new VersionInfo(version).Title,
-            Folder = Path.Combine(_settings().Downloads, FolderName(item)),
+            Folder = FreeFolder(Path.Combine(_settings().Downloads, FolderName(item))),
         });
         Save();
         Pump();
+    }
+
+    /// <summary>Jeder Download bekommt seinen eigenen Ordner. Sonst hinge die neue Fassung am angefangenen Teil der alten.</summary>
+    private static string FreeFolder(string wanted)
+    {
+        var folder = wanted;
+        for (var number = 2; Directory.Exists(folder); number++) folder = $"{wanted} ({number})";
+        return folder;
     }
 
     /// <summary>"Hafenviertel S1 E2 - Strandgut" statt einer Kennung, damit man die Dateien auch im Explorer findet.</summary>
@@ -384,10 +400,13 @@ public sealed class DownloadCenter : IOfflineLibrary
     public double? Position(JellyfinItem item) => this[item.Id]?.Position;
 
     /// <summary>Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn.</summary>
-    public void Remember(double position, double duration, JellyfinItem item) =>
-        Update(item.Id, download => download with { Position = duration > 0 && position / duration > 0.92 ? 0 : position });
+    public void Remember(double position, double duration, JellyfinItem item)
+    {
+        var isWatched = duration > 0 && position / duration > 0.92;
+        Update(item.Id, download => download with { Position = isWatched ? 0 : position, IsWatched = isWatched });
+    }
 
-    public void MarkSynced(string itemId) => Update(itemId, download => download with { Position = null });
+    public void MarkSynced(string itemId) => Update(itemId, download => download with { Position = null, IsWatched = false });
 
     public JellyfinItem? EpisodeAfter(JellyfinItem item)
     {
@@ -400,9 +419,9 @@ public sealed class DownloadCenter : IOfflineLibrary
     public async Task SyncPositions()
     {
         if (_client() is not { } client) return;
-        foreach (var download in All.Where(download => download.Position > 0).ToList())
+        foreach (var download in All.Where(download => download.Position > 0 || download.IsWatched).ToList())
         {
-            try { await client.ReportOffline(download.Id, download.SourceId, download.Position!.Value); }
+            try { await (download.IsWatched ? client.SetPlayed(true, download.Id) : client.ReportOffline(download.Id, download.SourceId, download.Position ?? 0)); }
             catch (JellyfinException) { return; }
             MarkSynced(download.Id);
         }

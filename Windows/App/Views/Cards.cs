@@ -452,14 +452,13 @@ public abstract class TileGrid<T> : Panel
 
     public void SetItems(IReadOnlyList<T> items)
     {
-        // Kommen nur Titel dazu, bleiben die sichtbaren Kacheln stehen.
-        var isLonger = items.Count >= _items.Count && _items.Select(_key).SequenceEqual(items.Take(_items.Count).Select(_key));
-        _items = items;
-        if (!isLonger)
+        // Unveränderte Kacheln bleiben stehen, egal ob Titel dazukommen oder nur einzelne sich ändern.
+        foreach (var index in _shown.Keys.Where(index => index >= items.Count || !Equals(_key(_items[index]), _key(items[index]))).ToList())
         {
-            _shown.Clear();
-            Children.Clear();
+            Children.Remove(_shown[index]);
+            _shown.Remove(index);
         }
+        _items = items;
         InvalidateMeasure();
         Realize();
     }

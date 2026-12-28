@@ -172,10 +172,10 @@ internal static class DiscoverTexts
         "kino" or "heimkino" => Symbols.Film, _ => Symbols.Star,
     };
 
-    /// <summary>„★ 8,5 · 2026 · 35 Min."</summary>
+    /// <summary>„★ 8,5 · 2026 · 135 Min.", kurz genug für eine Kachel.</summary>
     public static string Facts(DiscoverItem item) => string.Join(" · ", new[]
     {
-        item.Rating is { } rating ? $"★ {rating:0.0}" : null, item.Year?.ToString(), item.Minutes is { } minutes ? Formats.ShortDuration(minutes * 60d) : null,
+        item.Rating is { } rating ? $"★ {rating:0.0}" : null, item.Year?.ToString(), item.Minutes is { } minutes ? $"{minutes} Min." : null,
     }.OfType<string>());
 
     public static string? Length(DiscoverItem item) => item.Episodes is { } count ? $"{count} {(count == 1 ? "Folge" : "Folgen")}" : null;

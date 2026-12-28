@@ -60,6 +60,10 @@ try {
     }
     Use-App 'click:Trakt' 'wait:900' 'click:Alle anzeigen: Angesagte Filme' 'wait:2000' "shot:$Output\e6 Alle.png" 'click:Zurück' 'wait:700' 'click:Überrasch mich!' 'wait:2200' "shot:$Output\e7 Überraschung.png"
     Test-Shown '„Überrasch mich!“ öffnet einen Titel' 'Bei Trakt ansehen'
+    # Das Häkchen erscheint im Raster, ohne dass man die Seite neu laden muss.
+    Use-App 'click:Filme' 'wait:1800' 'click:Neonregen, 2026' 'wait:1500' 'click:Als gesehen markieren' 'wait:1500'
+    Test-Shown '„Gesehen“ kommt beim Server an' 'Als ungesehen markieren'
+    Use-App 'click:Zurück' 'wait:1500' "shot:$Output\e8 Gesehen.png"
 }
 catch {
     $failures += "$_"; "FEHLER  $_"

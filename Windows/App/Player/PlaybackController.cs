@@ -188,6 +188,8 @@ public sealed class PlaybackController
         var current = ++_generation;
         FinishReporting();
         _loading?.TrySetCanceled();
+        // Schließt man den Film, bevor er läuft, bleibt die gemerkte Stelle auf dem Server so erhalten.
+        Position = position;
         (Selection, Failure, Notice, IsFinished, Speed, HasPicture, _isOpening) = (selection, null, null, false, 1, false, true);
         (AudioTracks, SubtitleTracks, _outputFormat, _outputGamma, _dolbyVision) = ([], [], null, null, null);
         Changed?.Invoke();

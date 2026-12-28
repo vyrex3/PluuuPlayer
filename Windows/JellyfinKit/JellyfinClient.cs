@@ -259,6 +259,15 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         : (await Page($"/Shows/{seriesId}/Episodes", [("startItemId", item.Id), ("limit", "2"), ("isMissing", "false")]))
             .Items.FirstOrDefault(next => next.Id != item.Id);
 
+    /// <summary>Was schon gesehen oder angefangen ist. Höchstens hundert Titel je Anfrage, denn die Kennungen stehen in der Adresse.</summary>
+    public async Task<Dictionary<string, UserData?>> States(IEnumerable<string> ids)
+    {
+        Dictionary<string, UserData?> states = [];
+        foreach (var part in ids.Chunk(100))
+            foreach (var item in (await Page("/Items", [("ids", string.Join(',', part)), ("enableTotalRecordCount", "false"), ("enableImages", "false")])).Items) states[item.Id] = item.UserData;
+        return states;
+    }
+
     public Task SetPlayed(bool played, string itemId) =>
         SendWithoutResult(played ? HttpMethod.Post : HttpMethod.Delete, $"/UserPlayedItems/{itemId}", UserQuery);
 

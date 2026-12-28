@@ -27,6 +27,21 @@ public static class Categories
     };
 }
 
+public static class ItemStates
+{
+    /// <summary>Dieselben Titel mit frischem Stand, damit Häkchen und Balken nach dem Anschauen stimmen.</summary>
+    public static async Task<List<JellyfinItem>> WithFreshStates(this JellyfinClient client, List<JellyfinItem> items)
+    {
+        if (items.Count == 0) return items;
+        try
+        {
+            var states = await client.States(items.Select(item => item.Id));
+            return [.. items.Select(item => states.TryGetValue(item.Id, out var state) ? item with { UserData = state } : item)];
+        }
+        catch (JellyfinException) { return items; }
+    }
+}
+
 public enum ShelfKind { Resume, NextUp, Latest, Named }
 
 /// <summary>Eine Reihe auf der Startseite oder in einer Kategorie.</summary>
@@ -73,6 +88,7 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
         var isFirst = _loadedVersion is null;
         _loadedVersion = version;
         if (Items.Count == 0) LoadMore();
+        else RefreshStates();
         if (isFirst && await DiskCache.Load<List<Shelf>>(CacheKey) is { } saved && Shelves.Count == 0)
         {
             Shelves = saved;
@@ -83,6 +99,16 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
         try { Genres = (await genres).Where(genre => !genre.Contains("anime", StringComparison.OrdinalIgnoreCase)).ToList(); }
         catch (Exception) { return; }
         HeadChanged?.Invoke();
+    }
+
+    private async void RefreshStates()
+    {
+        var before = Items;
+        var fresh = await client.WithFreshStates(before);
+        // Inzwischen dazugekommene Titel kommen ohnehin frisch vom Server.
+        if (!Items.Take(before.Count).SequenceEqual(before)) return;
+        Items = [.. fresh, .. Items.Skip(before.Count)];
+        ItemsChanged?.Invoke();
     }
 
     public void Show(string? genre, TitleSort sort)

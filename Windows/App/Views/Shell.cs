@@ -58,6 +58,8 @@ public sealed class Shell : Grid
         Children.AddRange([_sidebar, stage, _figure, _overlay]);
         SizeChanged += (_, e) => Arrange(e.NewSize);
         Show(default);
+        // Was ohne Verbindung geschaut wurde, erfährt der Server gleich beim Start.
+        _ = AppModel.Shared.Downloads.SyncPositions();
     }
 
     private void Arrange(Size size)

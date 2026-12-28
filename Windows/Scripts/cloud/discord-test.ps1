@@ -54,6 +54,12 @@ try {
     Use-App 'key:Escape'
     Test-Shown 'Nach dem Schließen leer' 'zeigt nichts'
 
+    # Die gemerkte Stelle steht schon in der ersten Meldung an den Server. So bleibt sie erhalten, auch wenn man den Film gleich wieder schließt.
+    Use-App 'wait:800' 'click:Weiter ab 42:00' 'wait:4000' 'key:Escape' 'wait:1500'
+    $start = (Invoke-RestMethod http://127.0.0.1:8097/berichte) | ForEach-Object { $_ } | Where-Object { $_.Pfad -eq 'Sessions/Playing' } | Select-Object -Last 1
+    if ($start.PositionTicks -eq 25200000000) { 'OK      Die gemerkte Stelle bleibt erhalten' } else { $failures += 'Stelle'; "FEHLER  Gemeldet wurde $($start.PositionTicks)" }
+    $script:seen = (Get-Log).Count
+
     Use-App 'wait:800' 'click:Live-TV' 'wait:1500' 'click:Kanal Blau einschalten'
     Test-Shown 'Sender mit Sendung' '"details":"Kanal Blau"', '"state":"\w' 40
     Use-App 'key:Escape'

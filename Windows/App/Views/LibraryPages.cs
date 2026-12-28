@@ -105,7 +105,8 @@ public abstract class GridPage : Page
     private readonly PosterGrid _grid;
     private readonly Panel _state = new();
     private ScrollViewer? _scroll;
-    private readonly List<JellyfinItem> _items = [];
+    private List<JellyfinItem> _items = [];
+    private int _version = AppModel.Shared.LibraryVersion;
     private bool _isLoading;
     private bool _isFinished;
     private string? _failure;
@@ -123,7 +124,26 @@ public abstract class GridPage : Page
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        App.LibraryChanged += Update;
         if (_items.Count == 0) LoadMore();
+        else Update();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        App.LibraryChanged -= Update;
+    }
+
+    /// <summary>Nach dem Anschauen stimmen die Häkchen wieder.</summary>
+    private async void Update()
+    {
+        if (_version == App.LibraryVersion || _isLoading) return;
+        _version = App.LibraryVersion;
+        _isLoading = true;
+        _items = await Client.WithFreshStates(_items);
+        _isLoading = false;
+        _grid.SetItems([.. _items]);
     }
 
     protected override Control Build()
