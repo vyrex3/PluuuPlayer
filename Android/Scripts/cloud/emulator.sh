@@ -11,7 +11,7 @@ echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sud
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
 films() {
-  sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
+  { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; } > /dev/null
   local picture=(-loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=220" -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
   # Drei Tonarten, die Android selbst nicht kann. So zeigt sich, ob der eigene Decoder arbeitet.
   ffmpeg -y "${picture[@]}" -c:a ac3 -ac 6 "$RUNNER_TEMP/videos/film.mkv" &
