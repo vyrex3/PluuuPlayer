@@ -647,7 +647,7 @@ class TitleMatcher(titles: List<JellyfinItem>) {
             val isMovie = item.kind == ItemKind.Movie
             for ((name, id) in item.providerIds.orEmpty()) {
                 val database = database(name)
-                if (database != null && !id.isNullOrEmpty()) ids.getOrPut("$database-$isMovie-$id") { item }
+                if (database != null && !id.isNullOrEmpty() && "$database-$isMovie-$id" !in ids) ids["$database-$isMovie-$id"] = item
             }
             names.getOrPut("$isMovie-${AnimeMatcher.normalized(item.title)}") { mutableListOf() } += item
         }
