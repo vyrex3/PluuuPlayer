@@ -32,4 +32,5 @@ extension Error {
     var isCancellation: Bool { self is CancellationError }
 }
 EOF
+{ echo 'import JellyfinKit'; sed -n '/^extension JellyfinItem {/,/^}/p' "$root/App/Shared/Views/HomeView.swift"; } > "$work/Sources/Logik/Mediathek.swift"
 swift build --package-path "$work"
