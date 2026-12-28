@@ -416,6 +416,20 @@ public struct JellyfinClient: Sendable {
         return page.items.first { $0.id != item.id }
     }
 
+    /// Was schon gesehen oder angefangen ist. Höchstens hundert Titel je Anfrage, denn die Kennungen stehen in der Adresse.
+    public func states(of ids: [String]) async throws -> [String: JellyfinItem.UserData] {
+        var states: [String: JellyfinItem.UserData] = [:]
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            let page: ItemsPage = try await send("GET", "/Items", query: userQuery + [
+                URLQueryItem(name: "ids", value: ids[start ..< min(start + 100, ids.count)].joined(separator: ",")),
+                URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+                URLQueryItem(name: "enableImages", value: "false"),
+            ])
+            for item in page.items { states[item.id] = item.userData }
+        }
+        return states
+    }
+
     public func setPlayed(_ played: Bool, itemId: String) async throws {
         try await sendWithoutResult(played ? "POST" : "DELETE", "/UserPlayedItems/\(itemId)", query: userQuery)
     }

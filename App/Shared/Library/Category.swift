@@ -95,7 +95,7 @@ final class CategoryModel {
         guard loadedVersion != version else { return }
         if loadedVersion == nil, let saved: [Shelf] = await DiskCache.load(cacheKey), shelves.isEmpty { shelves = saved }
         loadedVersion = version
-        if items.isEmpty { loadMore() }
+        if items.isEmpty { loadMore() } else { Task { await refreshStates() } }
         async let genres = client.genres(types: category.types)
         await loadShelves()
         if let found = try? await genres { self.genres = found.filter { !$0.localizedCaseInsensitiveContains("anime") } }
@@ -105,6 +105,11 @@ final class CategoryModel {
         loadedVersion = nil
         restart()
         await open(version: 0)
+    }
+
+    private func refreshStates() async {
+        guard let states = try? await client.states(of: items.map(\.id)) else { return }
+        items.apply(states)
     }
 
     private var cacheKey: String { client.cacheKey("kategorie-\(category.rawValue)") }
@@ -191,5 +196,14 @@ final class CategoryModel {
         let page = try? await pager.next { [client] in try await client.titles($0, startIndex: $1, limit: $2) }
         guard let page, !page.isEmpty else { return nil }
         return Shelf(id: id, kind: kind, items: Array(page.prefix(20)))
+    }
+}
+
+extension [JellyfinItem] {
+    /// Setzt den frischen Stand ein, damit Häkchen und Balken nach dem Anschauen stimmen.
+    mutating func apply(_ states: [String: JellyfinItem.UserData]) {
+        for index in indices {
+            if let state = states[self[index].id], state != self[index].userData { self[index].userData = state }
+        }
     }
 }

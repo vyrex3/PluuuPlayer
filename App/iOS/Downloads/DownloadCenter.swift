@@ -146,7 +146,11 @@ final class DownloadCenter: NSObject {
     }
 
     func pause(_ id: String) {
-        guard let task = tasks[id] else { return }
+        guard let task = tasks[id] else {
+            // Noch in der Warteschlange, es läuft also keine Übertragung.
+            if self[id]?.state == .waiting { update(id) { $0.state = .paused } }
+            return
+        }
         update(id) { $0.state = .paused }
         tasks[id] = nil
         let target = resumeFile(id)

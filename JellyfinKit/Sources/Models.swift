@@ -72,7 +72,7 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public let parentBackdropItemId: String?
     public let parentBackdropImageTags: [String]?
     public let seriesPrimaryImageTag: String?
-    public let userData: UserData?
+    public var userData: UserData?
     public let mediaSources: [JellyfinMediaSource]?
     public let people: [JellyfinPerson]?
     /// Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.

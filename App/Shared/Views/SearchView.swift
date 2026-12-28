@@ -265,6 +265,7 @@ struct GenreView: View {
     let client: JellyfinClient
     let genre: String
 
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
     @State private var items: [JellyfinItem] = []
     @State private var pager: TitlePager?
@@ -295,7 +296,10 @@ struct GenreView: View {
             }
         }
         .navigationTitle(genre)
-        .task { if items.isEmpty { await loadMore() } }
+        .task(id: app.libraryVersion) {
+            // Nach dem Anschauen stimmen die Häkchen wieder.
+            if items.isEmpty { await loadMore() } else if let states = try? await client.states(of: items.map(\.id)) { items.apply(states) }
+        }
     }
 
     private func loadMore() async {
