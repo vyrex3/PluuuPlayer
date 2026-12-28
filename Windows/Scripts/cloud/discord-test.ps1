@@ -78,9 +78,16 @@ try {
     Use-App 'click:Einstellungen' 'wait:800' 'pick:In Discord zeigen=Aus'
     Test-Shown 'Ausschalten trennt die Verbindung' 'getrennt'
 
-    # Nur bis zum Anmeldecode. Bestätigen kann ihn allein ein Mensch mit Konto bei WeTrakr.
-    Use-App 'click:Zurück' 'wait:600' 'click:Tracker' 'wait:800' "shot:$Output\4 Tracker.png" 'click:WeTrakr' 'wait:600' 'click:Bei WeTrakr anmelden' 'wait:4000' "shot:$Output\5 WeTrakr.png"
-    if ((Use-App list) -match 'Warte auf deine Anmeldung') { 'OK      WeTrakr liefert einen Anmeldecode' } else { $failures += 'WeTrakr'; 'FEHLER  WeTrakr liefert keinen Anmeldecode' }
+    # Nur bis zum Anmeldecode. Bestätigen kann ihn allein ein Mensch mit Konto beim Dienst.
+    Use-App 'click:Zurück' 'wait:600' 'click:Tracker' 'wait:800' "shot:$Output\4 Tracker.png"
+    foreach ($service in 'Trakt', 'Simkl', 'WeTrakr') {
+        Use-App "click:$service" 'wait:600' "click:Bei $service anmelden" 'wait:4500'
+        Set-Clipboard 'etwas anderes'
+        Use-App 'click:Code kopieren' 'wait:500' "shot:$Output\5 $service.png"
+        $code = Get-Clipboard
+        if ((Use-App list) -contains "Text | $code") { "OK      $service`: Code lässt sich kopieren" } else { $failures += $service; "FEHLER  $service`: kopiert wurde '$code'"; Use-App list }
+        Use-App 'click:Abbrechen' 'wait:600' 'click:Zurück' 'wait:600'
+    }
 }
 catch {
     $failures += "$_"

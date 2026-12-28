@@ -92,5 +92,6 @@ Vorführserver von Jellyfin: Anmeldung mit Passwort und Quick Connect, alle Seit
 SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wiedergabe.
 **Windows 0.6.1 (28.12.2026):** Anzeige in Discord, anfangs aus. Im Cloud-Test mit nachgebautem Discord geprüft, noch nicht mit dem echten.
 **Windows 0.6.2 (28.12.2026):** WeTrakr freigeschaltet. Anmeldecode vom Dienst geprüft, Anmeldung bis zum Ende noch nicht. Auf dem iPhone ab dem nächsten Build.
+**Windows 0.6.3:** Knopf „Code kopieren“ bei der Anmeldung an Trakt, Simkl und WeTrakr. Auf dem iPhone fehlt er noch, dort kopiert die App den Code nur von selbst.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
 Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende.

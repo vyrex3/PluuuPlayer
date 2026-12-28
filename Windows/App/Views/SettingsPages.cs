@@ -406,10 +406,10 @@ public sealed class TrackerPage(JellyfinClient client, TrackerService service) :
 
     private Control Waiting()
     {
-        Control? code = _code is null ? null : new SelectableTextBlock
+        Control? code = _code is null ? null : Ui.Row(16, new SelectableTextBlock
         {
-            Text = _code.UserCode, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 34, FontWeight = FontWeight.Black, HorizontalAlignment = HorizontalAlignment.Center,
-        };
+            Text = _code.UserCode, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 34, FontWeight = FontWeight.Black, VerticalAlignment = VerticalAlignment.Center,
+        }, CopyButton(_code.UserCode)).Align(HorizontalAlignment.Center);
         return Ui.Column(14,
             _code is null ? Ui.Text("Bestätige die Anmeldung im Browser. Danach öffnet sich Pluuu Player von selbst wieder.").Align(HorizontalAlignment.Center)
                 : Ui.Text("Falls die Seite nach einem Code fragt (er ist schon kopiert):").Align(HorizontalAlignment.Center),
@@ -417,6 +417,29 @@ public sealed class TrackerPage(JellyfinClient client, TrackerService service) :
             Ui.Row(12, new BusyRing(24), Ui.Text("Warte auf deine Anmeldung …")).Align(HorizontalAlignment.Center),
             Ui.Row(12, _code is { } known ? new ThemedButton("Anmeldeseite öffnen", true, () => Launch(known.VerificationUrl), Symbols.OpenOutside) : null,
                 new ThemedButton("Abbrechen", false, () => _connection?.Cancel())).Align(HorizontalAlignment.Center)).Margin(0, 14, 0, 16);
+    }
+
+    /// <summary>Kopiert den Code noch einmal, falls inzwischen etwas anderes in der Zwischenablage liegt.</summary>
+    private ThemedButton CopyButton(string code)
+    {
+        var button = new ThemedButton("Code kopieren", symbol: Symbols.Copy).Named("Code kopieren", showsTip: false).Align(vertical: VerticalAlignment.Center);
+        button.Click += async (_, _) =>
+        {
+            if (!await Copy(code)) return;
+            button.Content = Ui.Label(Symbols.Check, "Kopiert", 15, FontWeight.ExtraBold);
+            await Task.Delay(2000);
+            button.Content = Ui.Label(Symbols.Copy, "Code kopieren", 15, FontWeight.ExtraBold);
+        };
+        return button;
+    }
+
+    /// <returns>false, wenn gerade ein anderes Programm die Zwischenablage festhält.</returns>
+    private async Task<bool> Copy(string text)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return false;
+        try { await clipboard.SetTextAsync(text); }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or TimeoutException or InvalidOperationException) { return false; }
+        return true;
     }
 
     private void Launch(Uri url) => TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(url);
@@ -441,7 +464,7 @@ public sealed class TrackerPage(JellyfinClient client, TrackerService service) :
             _code = await tracker.RequestDeviceCode(cancel);
             Refresh();
             // Simkl füllt den Code selbst ein. Bei den anderen reicht Einfügen.
-            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(_code.UserCode);
+            await Copy(_code.UserCode);
             Launch(_code.VerificationUrl);
             return await tracker.WaitForApproval(_code, cancel);
         }
