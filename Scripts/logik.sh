@@ -2,6 +2,8 @@
 # Kompiliert die Teile der App, die ohne SwiftUI auskommen, auf Linux. So fallen Fehler auf, auch wenn gerade kein Mac frei ist.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+# Schreibfehler in allen Dateien der App, auch in denen mit SwiftUI. Ob die Namen stimmen, zeigt erst ein Mac.
+find "$root/App" -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -swift-version 5
 work=$(mktemp -d)
 mkdir -p "$work/Sources/Logik"
 cat > "$work/Package.swift" <<EOF
