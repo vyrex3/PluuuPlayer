@@ -28,7 +28,7 @@ Testfassung mit einem Wegwerf-Schlüssel.
 
 ## Installieren
 
-- **Handy und Tablet** (ab Android 6): APK öffnen und „Unbekannte Apps installieren“ für den Browser oder Dateimanager erlauben.
+- **Handy und Tablet** (ab Android 7): APK öffnen und „Unbekannte Apps installieren“ für den Browser oder Dateimanager erlauben.
 - **Fire TV** (Fire OS 6 oder neuer): unter *Mein Fire TV* die Entwickleroptionen und dort Apps aus unbekannten Quellen
   erlauben, dann die APK zum Beispiel mit der App „Downloader“ laden.
 - **Geht nicht:** Sticks mit Vega OS, denn das ist kein Android. Das sind Fire TV Stick 4K Select (2025), Fire TV Stick HD

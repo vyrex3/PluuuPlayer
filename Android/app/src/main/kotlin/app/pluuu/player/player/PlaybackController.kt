@@ -436,9 +436,9 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
     // Steuerung
 
-    fun togglePause() = setPaused(!isPaused)
+    fun togglePause() = switchPause(!isPaused)
 
-    fun setPaused(isPaused: Boolean) {
+    fun switchPause(isPaused: Boolean) {
         val player = player ?: return
         // Am Ende stehen geblieben: noch einmal von vorn.
         if (!isPaused && isFinished) seekTo(0.0)

@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         isStill = true
-        if (!isInPicture) model.playback.setPaused(true)
+        if (!isInPicture) model.playback.switchPause(true)
     }
 
     private fun askForNotifications() {

@@ -128,8 +128,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                 if (event.type != KeyEventType.KeyDown || playback.failure != null) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.MediaPlayPause, Key.Spacebar -> playback.togglePause()
-                    Key.MediaPlay -> playback.setPaused(false)
-                    Key.MediaPause -> playback.setPaused(true)
+                    Key.MediaPlay -> playback.switchPause(false)
+                    Key.MediaPause -> playback.switchPause(true)
                     Key.MediaFastForward -> playback.skip(look.skipSeconds.toDouble())
                     Key.MediaRewind -> playback.skip(-look.skipSeconds.toDouble())
                     // Ist die Bedienung ausgeblendet, springen links und rechts direkt. Alles andere blendet sie ein.

@@ -63,8 +63,13 @@ jobs:
           path: Android/app/libs
           key: ffmpeg-${{ hashFiles('Android/Scripts/ffmpeg.sh') }}
           fail-on-cache-miss: true
-      - run: |
+      - env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
           gradle :app:assembleRelease --console=plain
+          # Welcher Schlüssel unterschrieben hat, muss bei jedem Bau gleich sein.
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep SHA-256
           mkdir -p ausgabe && cp app/build/outputs/apk/release/app-release.apk "ausgabe/Pluuu Player.apk"
           ls -la ausgabe
       - uses: actions/upload-artifact@v7

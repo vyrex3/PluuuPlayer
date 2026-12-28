@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         applicationId = "app.pluuu.player"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 36
         // Android nimmt eine neue Fassung nur an, wenn diese Zahl steigt.
         versionCode = 70
