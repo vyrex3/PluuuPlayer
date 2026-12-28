@@ -108,7 +108,7 @@ class JellyfinKitTest {
         )
         assertEquals(listOf("p"), item.people!!.filter { it.isActor }.map { it.id })
         assertEquals("274862", item.providerIds!!["Tmdb"])
-        assertTrue(client.imageUrl(item.people!![0], 100)!!.startsWith("https://media.example/jellyfin/Items/p/Images/Primary?"))
+        assertTrue(client.imageUrl(item.people[0], 100)!!.startsWith("https://media.example/jellyfin/Items/p/Images/Primary?"))
     }
 
     // Wiedergabe

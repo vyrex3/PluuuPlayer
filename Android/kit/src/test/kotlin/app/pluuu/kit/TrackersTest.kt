@@ -12,6 +12,7 @@ import org.junit.Test
 
 /** Dieselben Prüfungen wie für iPhone, Apple TV und Windows. */
 class TrackersTest {
+    private val lenient = Json { ignoreUnknownKeys = true }
     private val token = TrackerToken("abc")
     private val movie = TrackedItem("Nordlicht", 2025, mapOf("imdb" to "tt1", "tmdb" to "7", "tvdb" to "x"), null, false)
     private val episode = TrackedItem("Orbit Neun", 2024, mapOf("tvdb" to "9"), TrackedEpisode(2, 3, mapOf("tvdb" to "99")), true)
@@ -94,7 +95,7 @@ class TrackersTest {
 
     @Test
     fun animeMatchIsExact() {
-        val entries = Json { ignoreUnknownKeys = true }.decodeFromString<List<AnimeEntry>>(
+        val entries = lenient.decodeFromString<List<AnimeEntry>>(
             """[{"id":1,"format":"MOVIE","title":{"romaji":"Kimi no Sora"}},{"id":2,"format":"TV","title":{"romaji":"Kimi no Sora 2"}},
              {"id":3,"format":"TV","title":{"romaji":"Kimi no Sora","english":"Your Sky!"},"synonyms":["Dein Himmel"],
               "relations":{"edges":[{"relationType":"SEQUEL","node":{"id":9,"type":"ANIME","format":"MOVIE"}},
