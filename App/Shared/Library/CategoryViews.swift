@@ -165,7 +165,7 @@ struct CategoryTiles: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ForEach(Category.allCases) { category in
+            ForEach(Array(Category.allCases.enumerated()), id: \.element) { index, category in
                 Button { app.open(category) } label: {
                     VStack(spacing: 7) {
                         Image(systemName: category.symbol).font(.title2.weight(.bold)).frame(height: 28)
@@ -179,6 +179,7 @@ struct CategoryTiles: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(SquishButtonStyle())
+                .entering(index)
             }
         }
         .padding(.horizontal)

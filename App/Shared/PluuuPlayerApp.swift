@@ -26,6 +26,7 @@ struct PluuuPlayerApp: App {
             RootView()
                 .environment(app)
                 .environment(\.theme, app.design.theme)
+                .environment(\.mascot, app.design.mascot)
                 .tint(app.design.theme.palette.accent.color)
                 .fontDesign(app.design.theme.style.spec.fontDesign)
                 .preferredColorScheme(app.design.theme.colorScheme)

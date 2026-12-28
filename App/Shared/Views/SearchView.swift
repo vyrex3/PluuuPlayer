@@ -291,7 +291,7 @@ struct GenreView: View {
             } else if items.isEmpty, pager?.isFinished == true {
                 MascotMessage(title: theme.style.spec.words.empty)
             } else if items.isEmpty {
-                ProgressView().controlSize(.large)
+                BusyMascot()
             }
         }
         .navigationTitle(genre)

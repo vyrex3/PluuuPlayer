@@ -40,6 +40,7 @@ extension RootView {
         case .search: NavigationStack { SearchView(client: client, term: "Ne") }
         case .design: NavigationStack { DesignView() }
         case .player: NavigationStack { PlayerDesignView() }
+        case .figure: NavigationStack { MascotDesignView() }
         case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
         case .trackers: NavigationStack { TrackersView() }
         case .controls, .menu: demoPlayer

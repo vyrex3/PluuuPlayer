@@ -65,7 +65,7 @@ struct LiveTVView: View {
             if let failure = model.failure {
                 FailureView(message: failure) { Task { await model.reload() } }
             } else if model.channels == nil {
-                ProgressView().controlSize(.large)
+                BusyMascot()
             } else if model.channels?.isEmpty == true {
                 MascotMessage(
                     title: "Keine Sender",

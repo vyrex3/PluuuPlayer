@@ -46,6 +46,8 @@ struct ItemCard: View {
     var shape = JellyfinClient.ImageShape.poster
     /// nil: füllt die Spalte eines Rasters.
     var width: CGFloat?
+    /// Der wievielte in der Reihe. Spätere Kacheln treten etwas später auf.
+    var order = 0
 
     @Environment(\.theme) private var theme
 
@@ -65,6 +67,7 @@ struct ItemCard: View {
             CardCaption(title: title, subtitle: subtitle)
         }
         .frame(width: width)
+        .entering(order)
     }
 
     private var aspectRatio: CGFloat { shape == .poster ? 2.0 / 3.0 : 16.0 / 9.0 }
@@ -150,13 +153,13 @@ struct ItemRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(title).padding(.horizontal)
+            SectionTitle(title).padding(.horizontal).entering(x: -40, y: 0)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Metrics.spacing) {
-                    ForEach(items) { item in
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         ItemCard(
                             client: client, item: item, shape: shape,
-                            width: shape == .poster ? Metrics.posterWidth : Metrics.landscapeWidth
+                            width: shape == .poster ? Metrics.posterWidth : Metrics.landscapeWidth, order: index
                         )
                     }
                 }

@@ -9,11 +9,13 @@ struct HomeView: View {
     @State private var rows: [Shelf]?
     @State private var isComplete = false
     @State private var failure: String?
+    @State private var showsMascotDesign = false
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
                 #if os(iOS)
+                MascotCorner(size: 88) { showsMascotDesign = true }.padding(.horizontal).padding(.bottom, -16)
                 CategoryTiles()
                 #endif
                 ForEach(rows ?? []) { ShelfRow(client: client, shelf: $0) }
@@ -22,19 +24,24 @@ struct HomeView: View {
                 }
             }
             .padding(.vertical)
+            #if os(tvOS)
+            // Links neben der Leiste mit den Bereichen ist noch Platz. So rücken die Filme nicht nach unten.
+            .overlay(alignment: .topLeading) { MascotCorner(size: 130).offset(x: 10, y: -128) }
+            #endif
         }
         .themedPage()
         .overlay {
             if let failure, rows == nil {
                 FailureView(message: failure) { Task { await load() } }
             } else if rows == nil {
-                ProgressView().controlSize(.large)
+                BusyMascot()
             } else if isComplete, rows?.isEmpty == true {
                 MascotMessage(title: theme.style.spec.words.empty, message: "Auf dem Server gibt es noch keine Filme oder Serien.")
             }
         }
         .task(id: app.libraryVersion) { await load() }
         #if os(iOS)
+        .navigationDestination(isPresented: $showsMascotDesign) { MascotDesignView() }
         .refreshable { await load() }
         #endif
     }

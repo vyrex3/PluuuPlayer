@@ -284,7 +284,7 @@ private struct ThemedButtonBody: View {
             .overlay { if isFocused { FocusRing(shape: shape) } }
             .scaleEffect(isFocused ? 1.08 : configuration.isPressed && depth == 0 ? 0.96 : 1)
             .opacity(isEnabled ? 1 : 0.5)
-            .animation(.spring(duration: 0.15), value: configuration.isPressed)
+            .animation(.spring(response: 0.25, dampingFraction: 0.55), value: configuration.isPressed)
             .animation(.spring(duration: 0.2), value: isFocused)
     }
 
@@ -308,8 +308,9 @@ private struct SquishButtonBody: View {
     var body: some View {
         configuration.label
             .overlay { if isFocused { FocusRing(shape: RoundedRectangle(cornerRadius: 16)) } }
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.93 : 1)
+            .rotationEffect(.degrees(configuration.isPressed ? -1 : 0))
+            .animation(.spring(response: 0.3, dampingFraction: 0.5), value: configuration.isPressed)
             .animation(.spring(duration: 0.2), value: isFocused)
     }
 }
@@ -498,7 +499,7 @@ struct MascotMessage<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            ThemedFigure().frame(width: 130, height: 130).accessibilityHidden(true)
+            MascotView().frame(width: 130 * Metrics.controlScale, height: 130 * Metrics.controlScale)
             Text(title).font(.system(.title2, weight: .black))
             if let message { Text(message).font(.callout) }
             actions

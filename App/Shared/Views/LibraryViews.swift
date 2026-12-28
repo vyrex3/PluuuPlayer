@@ -26,7 +26,7 @@ struct LibrariesView: View {
             if let failure {
                 FailureView(message: failure) { Task { await load() } }
             } else if libraries == nil {
-                ProgressView().controlSize(.large)
+                BusyMascot()
             }
         }
         .task { if libraries == nil { await load() } }
@@ -143,7 +143,7 @@ struct ItemGrid: View {
             if let failure, items.isEmpty {
                 FailureView(message: failure) { Task { await loadMore() } }
             } else if total == nil {
-                ProgressView().controlSize(.large)
+                BusyMascot()
             } else if items.isEmpty {
                 MascotMessage(title: theme.style.spec.words.empty)
             }

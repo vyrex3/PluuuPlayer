@@ -46,6 +46,7 @@ private struct TrackerView: View {
     #endif
     @State private var code: DeviceCode?
     @State private var showsPage = false
+    @State private var hasCopied = false
     @State private var connection: Task<Void, Never>?
     @State private var failure: String?
 
@@ -104,6 +105,20 @@ private struct TrackerView: View {
         VStack(spacing: 12) {
             Text(Self.hasBrowser ? "Falls die Seite nach einem Code fragt:" : "Öffne \(code.verificationURL.absoluteString) und gib ein:")
             Text(code.userCode).font(.largeTitle.monospaced().weight(.black)).textSelectable()
+            #if os(iOS)
+            Button {
+                UIPasteboard.general.string = code.userCode
+                hasCopied = true
+            } label: {
+                Label(hasCopied ? "Kopiert" : "Code kopieren", systemImage: hasCopied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.themed)
+            .task(id: hasCopied) {
+                guard hasCopied else { return }
+                try? await Task.sleep(for: .seconds(2))
+                hasCopied = false
+            }
+            #endif
             HStack {
                 ProgressView()
                 Text("Warte auf deine Anmeldung …").font(.callout)

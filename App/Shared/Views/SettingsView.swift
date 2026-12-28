@@ -13,11 +13,14 @@ struct SettingsView: View {
                 NavigationLink { DesignView() } label: {
                     Label("Aussehen", systemImage: "paintpalette.fill").font(.headline)
                 }
+                NavigationLink { MascotDesignView() } label: {
+                    Label("Deine Figur", systemImage: "face.smiling.inverse").font(.headline)
+                }
                 NavigationLink { PlayerDesignView() } label: {
                     Label("Player gestalten", systemImage: "play.rectangle.fill").font(.headline)
                 }
             } footer: {
-                ListNote("Stil, Farben und Knöpfe für die App und den Player selbst gestalten.")
+                ListNote("Stil, Farben und Knöpfe für die App und den Player selbst gestalten und die Figur anziehen.")
             }
             .themedRows()
 

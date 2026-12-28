@@ -24,7 +24,7 @@ struct LoginView: View {
             Form {
                 Section {
                     VStack(spacing: 6) {
-                        ThemedFigure().frame(height: 150).accessibilityHidden(true)
+                        MascotView().frame(height: 150)
                         Text("Pluuu Player")
                             .font(.system(.largeTitle, weight: .black))
                             .themedLettering()

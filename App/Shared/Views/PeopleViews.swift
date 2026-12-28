@@ -94,7 +94,7 @@ struct PersonView: View {
             if let failure {
                 FailureView(message: failure) { Task { await load() } }
             } else if titles == nil {
-                ProgressView().controlSize(.large)
+                BusyMascot()
             } else if titles?.isEmpty == true {
                 MascotMessage(title: "Nichts gefunden", message: "Auf dem Server gibt es nichts weiter mit \(person.name ?? "dieser Person").")
             }

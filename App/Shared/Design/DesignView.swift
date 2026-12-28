@@ -64,6 +64,15 @@ struct DesignView: View {
             .themedRows()
 
             Section {
+                Picker("Animationen in der App", selection: $design.theme.liveliness) {
+                    ForEach(AppTheme.Liveliness.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                ListNote("Wie Seiten, Kacheln und Knöpfe auftreten.")
+            }
+            .themedRows()
+
+            Section {
                 Picker("Bewegung", selection: $design.theme.motion) {
                     ForEach(AppTheme.Motion.allCases) { Text($0.title).tag($0) }
                 }
@@ -104,7 +113,7 @@ struct DesignView: View {
             HStack {
                 SectionTitle("So sieht es aus")
                 Spacer()
-                ThemedFigure().frame(width: 72, height: 72)
+                MascotView().frame(width: 72, height: 72)
             }
             FlowLayout {
                 Button {} label: { Label("Abspielen", systemImage: "play.fill") }.buttonStyle(.themedProminent)

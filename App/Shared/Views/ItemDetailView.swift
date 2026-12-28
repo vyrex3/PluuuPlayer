@@ -21,9 +21,9 @@ struct ItemDetailView: View {
                 header
                 VStack(alignment: .leading, spacing: 20) {
                     stickers
-                    if shown.isPlayable { playButtons }
+                    if shown.isPlayable { playButtons.entering(3) }
                     if let overview = shown.overview, !overview.isEmpty {
-                        Text(overview).frame(maxWidth: .infinity, alignment: .leading).themedPanel()
+                        Text(overview).frame(maxWidth: .infinity, alignment: .leading).themedPanel().entering(5)
                     }
                     if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
                     if shown.kind == .series { SeriesSection(client: client, series: shown) }
@@ -61,6 +61,7 @@ struct ItemDetailView: View {
                         .minimumScaleFactor(0.6)
                 }
                 .themedLettering()
+                .entering(2, x: -50, y: 0)
                 .padding()
                 .padding(.horizontal, Metrics.safeEdge)
             }
@@ -80,7 +81,8 @@ struct ItemDetailView: View {
 
     private var stickers: some View {
         FlowLayout(spacing: 8) {
-            ForEach(facts + (shown.mediaSources?.first.map(MediaBadges.badges) ?? []), id: \.self) { Sticker($0) }
+            let badges = facts + (shown.mediaSources?.first.map(MediaBadges.badges) ?? [])
+            ForEach(Array(badges.enumerated()), id: \.element) { index, badge in Sticker(badge).entering(index) }
         }
     }
 

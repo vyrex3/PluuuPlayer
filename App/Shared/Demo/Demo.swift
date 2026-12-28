@@ -8,7 +8,7 @@ import UIKit
 enum Demo {
     enum Screen: String {
         case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
-        case movies, series2, anime, live, folders, downloads, motion
+        case movies, series2, anime, live, folders, downloads, motion, figure
 
         var area: AppArea {
             switch self {

@@ -165,6 +165,8 @@ struct AppTheme: Codable, Equatable {
     var motion = Motion.auto
     var motionSpeed = Level.medium
     var motionAmount = Level.medium
+    /// Auftritte von Seiten und Kacheln, unabhängig vom Hintergrund.
+    var liveliness = Liveliness.full
 
     var activeMotion: Motion {
         guard motion == .auto else { return motion }
@@ -217,6 +219,7 @@ extension AppTheme {
         var theme = AppTheme.standard(for: style)
         theme.motionSpeed = motionSpeed
         theme.motionAmount = motionAmount
+        theme.liveliness = liveliness
         if motion == .off { theme.motion = .off }
         return theme
     }
@@ -276,9 +279,11 @@ extension EnvironmentValues {
 final class DesignStore {
     var theme: AppTheme { didSet { Preferences.save(theme, "theme") } }
     var player: PlayerLook { didSet { Preferences.save(player, "playerLook") } }
+    var mascot: MascotLook { didSet { Preferences.save(mascot, "mascot") } }
 
     init() {
         theme = Preferences.load("theme", default: .pluuu)
         player = Preferences.load("playerLook", default: PlayerLook())
+        mascot = Preferences.load("mascot", default: MascotLook())
     }
 }
