@@ -33,6 +33,11 @@ final class PlaybackController: ObservableObject {
     /// Geladene Titel spielt die App ohne Server. Diese Anbindung liefert Datei, Stelle und nächste Folge.
     var offline: OfflineLibrary?
     private var liveRetries = 0
+    private var revivedAt = Date.distantPast
+    /// Sender, den der Server für uns geöffnet hat, der aber noch nicht läuft. Läuft er, gibt ihn der Server mit der letzten Meldung frei.
+    private var openChannel: String?
+    /// Fertig, sobald der Server die letzte Stelle kennt und der alte Sender wieder frei ist.
+    private var released: Task<Void, Never>?
 
     @Published private(set) var item: JellyfinItem?
     @Published private(set) var plan: PlaybackPlan?
@@ -45,6 +50,8 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
     @Published private(set) var audioOutput = AudioOutput()
+    @Published private(set) var quality = StreamQuality.original
+    @Published private(set) var buffer = BufferSize.normal
     /// Die Engine verrät ihr Tempo nicht. Sie setzt es bei jedem neuen Titel auf 1 zurück, `open` auch hier.
     @Published private(set) var speed: Float = 1
     #if os(iOS)
@@ -107,6 +114,8 @@ final class PlaybackController: ObservableObject {
         self.item = item
         self.settings = settings
         audioOutput = settings.audioOutput
+        quality = settings.quality
+        buffer = settings.buffer
         liveRetries = 0
         let local = version == nil ? offline?.plan(for: item) : nil
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
@@ -128,8 +137,19 @@ final class PlaybackController: ObservableObject {
     /// Wechselt Tonspur oder Untertitel, wenn der Server den Film umwandelt.
     func select(_ newValue: TranscodeSelection) async {
         guard newValue != selection else { return }
-        await open(version: plan?.source.id, selection: newValue, at: reportedPosition)
+        await open(version: currentVersion, selection: newValue, at: reportedPosition)
     }
+
+    /// Wechselt zwischen Original und einer kleineren Fassung und bleibt an derselben Stelle.
+    func setQuality(_ newValue: StreamQuality) async {
+        guard newValue != quality else { return }
+        quality = newValue
+        guard item != nil, active?.method != .local else { return }
+        await open(version: currentVersion, selection: TranscodeSelection(), at: reportedPosition)
+    }
+
+    /// Ein geöffneter Sender bekommt vom Server jedes Mal eine neue Kennung. Danach darf niemand ein zweites Mal fragen.
+    private var currentVersion: String? { isLive ? nil : plan?.source.id }
 
     /// Öffnet den Film und probiert dabei alle Wege der Reihe nach, bis einer läuft.
     private func open(
@@ -139,6 +159,7 @@ final class PlaybackController: ObservableObject {
         guard let item, let client else { return }
         generation += 1
         let current = generation
+        let isChannel = item.kind == .channel
         finishReporting()
         openedAt = position
         self.selection = selection
@@ -150,9 +171,18 @@ final class PlaybackController: ObservableObject {
         defer { if current == generation { isOpening = false } }
 
         do {
-            let plan = if let local { local } else {
-                try await client.playbackPlan(itemId: item.id, mediaSourceId: version, like: previous, selection: selection)
+            if isChannel {
+                // Der Anschluss vom letzten Sender muss erst frei sein. Viele Anbieter erlauben nur einen zur selben Zeit.
+                if active != nil { engine.stop() }
+                if let released { await wait(for: released, seconds: 4) }
+                guard current == generation, !Task.isCancelled else { return }
             }
+            active = nil
+            func request(_ version: String?, like previous: JellyfinMediaSource?, _ options: StreamOptions) async throws -> PlaybackPlan? {
+                try await requestPlan(of: item, client: client, version: version, like: previous, selection: selection, options: options, current: current)
+            }
+            let answer: PlaybackPlan? = if let local { local } else { try await request(version, like: previous, StreamOptions(quality: quality)) }
+            guard let plan = answer else { return }
             var support: [StreamCandidate: RangeSupport] = [:]
             if !plan.source.isLive { support = await StreamProbe.support(for: plan.candidates) }
             guard current == generation, !Task.isCancelled else { return }
@@ -164,29 +194,118 @@ final class PlaybackController: ObservableObject {
             if selection != TranscodeSelection(), candidates.contains(where: { $0.method == .transcode }) {
                 candidates.removeAll { $0.method != .transcode }
             }
-            var lastError: Error = JellyfinError.notPlayable(nil)
+            var lastError: Error = JellyfinError.notPlayable("keine der Quellen hat geantwortet")
             for candidate in candidates {
-                do {
-                    try await engine.load(
-                        url: candidate.url,
-                        startPosition: position > 5 && !plan.source.isLive ? position : nil,
-                        options: loadOptions(for: plan, candidate: candidate)
-                    )
-                    guard current == generation else { return }
-                    active = candidate
-                    UIApplication.shared.isIdleTimerDisabled = true
-                    startReporting(plan, method: candidate.method, client: client)
+                switch await attempt(candidate, of: plan, at: position, client: client, current: current) {
+                case .running:
+                    if plan.lacksTranscode { say("Der Server kann diesen Titel nicht verkleinern. Es läuft das Original.") }
                     return
-                } catch {
-                    guard current == generation, !error.isCancellation else { return }
-                    lastError = error
+                case .overtaken: return
+                case .failed(let error): lastError = error
                 }
             }
-            failure = lastError.localizedDescription
+            // Letzter Ausweg: Der Server soll den Titel in das Format umwandeln, das überall läuft.
+            if local == nil {
+                await releaseChannel()?.value
+                guard current == generation, !Task.isCancelled else { return }
+                let options = StreamOptions(quality: quality, forcesTranscode: true)
+                guard let other = try await request(isChannel ? nil : plan.source.id, like: nil, options) else { return }
+                if let way = other.candidates.first(where: { $0.method == .transcode }) {
+                    self.plan = other
+                    switch await attempt(way, of: other, at: position, client: client, current: current) {
+                    case .running, .overtaken: return
+                    case .failed: break
+                    }
+                }
+            }
+            failure = isChannel
+                ? "Dieser Sender liefert gerade kein Bild. Probier einen anderen oder versuch es später noch einmal." : lastError.localizedDescription
         } catch {
             guard current == generation, !error.isCancellation else { return }
-            failure = error.localizedDescription
+            failure = isChannel && Self.isBusy(error)
+                ? "Der Server konnte den Sender nicht öffnen. Vielleicht läuft über diesen Anschluss schon ein anderer Sender, oder der Anbieter antwortet nicht."
+                : error.localizedDescription
         }
+        releaseChannel()
+    }
+
+    /// Fragt den Server nach den Wegen zum Titel. nil, wenn inzwischen etwas anderes laufen soll.
+    private func requestPlan(
+        of item: JellyfinItem, client: JellyfinClient, version: String?, like previous: JellyfinMediaSource?,
+        selection: TranscodeSelection, options: StreamOptions, current: Int
+    ) async throws -> PlaybackPlan? {
+        let isChannel = item.kind == .channel
+        var hasRetried = false
+        while true {
+            let request = Task {
+                try await client.playbackPlan(itemId: item.id, mediaSourceId: version, like: previous, selection: selection, options: options)
+            }
+            do {
+                // Auch wer schon weitergeschaltet hat, wartet bei einem Sender die Antwort ab. Sonst bliebe er auf dem Server belegt.
+                let plan = try await withTaskCancellationHandler { try await request.value } onCancel: { if !isChannel { request.cancel() } }
+                if current == generation {
+                    openChannel = plan.source.liveStreamId
+                    return plan
+                }
+                if let id = plan.source.liveStreamId { Task { try? await client.closeLiveStream(id) } }
+                return nil
+            } catch {
+                guard isChannel, !hasRetried, Self.isBusy(error) else { throw error }
+                // Der Anschluss braucht manchmal einen Moment, bis er wieder frei ist.
+                hasRetried = true
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard current == generation, !Task.isCancelled else { return nil }
+            }
+        }
+    }
+
+    private static func isBusy(_ error: Error) -> Bool {
+        if case .http(let status) = error as? JellyfinError { return status >= 409 }
+        return false
+    }
+
+    private enum Outcome { case running, failed(Error), overtaken }
+
+    /// Probiert einen Weg.
+    private func attempt(
+        _ candidate: StreamCandidate, of plan: PlaybackPlan, at position: Double, client: JellyfinClient, current: Int
+    ) async -> Outcome {
+        let options = loadOptions(for: plan, candidate: candidate)
+        let start = position > 5 && !plan.source.isLive ? position : nil
+        let loading = Task { [engine] in _ = try await engine.load(url: candidate.url, startPosition: start, options: options) }
+        // Ein Sender, der nichts schickt, soll nicht ewig aufhalten. Beim Umwandeln braucht der Server für das erste Stück länger.
+        let seconds: Double? = plan.source.isLive ? candidate.method == .transcode ? 40 : 15 : nil
+        let limit = Task { () -> Bool in
+            guard let seconds, (try? await Task.sleep(for: .seconds(seconds))) != nil else { return false }
+            loading.cancel()
+            return true
+        }
+        do {
+            try await withTaskCancellationHandler { try await loading.value } onCancel: { loading.cancel() }
+            limit.cancel()
+            guard current == generation else { return .overtaken }
+            active = candidate
+            UIApplication.shared.isIdleTimerDisabled = true
+            startReporting(plan, method: candidate.method, client: client)
+            return .running
+        } catch {
+            limit.cancel()
+            let isLate = await limit.value
+            // Ohne Zeitablauf heißt ein Abbruch: Etwas anderes hat übernommen.
+            guard current == generation, !Task.isCancelled, isLate || !error.isCancellation else { return .overtaken }
+            return .failed(error)
+        }
+    }
+
+    /// Gibt einen Sender frei, der geöffnet wurde, aber nie lief.
+    @discardableResult
+    private func releaseChannel() -> Task<Void, Never>? {
+        guard let id = openChannel, let client else { return nil }
+        openChannel = nil
+        // Eine eigene Aufgabe, denn die Ansicht kann schon zu sein, und dann ginge die Meldung nie hinaus.
+        let task = Task<Void, Never> { try? await client.closeLiveStream(id) }
+        released = task
+        return task
     }
 
     func stop() {
@@ -205,17 +324,21 @@ final class PlaybackController: ObservableObject {
 
     /// Ein Sender ist abgerissen. Erst holt die Engine ihn selbst zurück, danach öffnet die App ihn neu.
     private func reviveChannel() {
-        guard isLive, liveRetries < 4 else {
+        guard isLive, !isOpening else { return }
+        // Lief er zwischendurch wieder eine Weile, zählt das als neuer Versuch.
+        if -revivedAt.timeIntervalSinceNow > 180 { liveRetries = 0 }
+        guard liveRetries < 4 else {
             failure = "Der Sender liefert kein Bild mehr. Versuch es später noch einmal."
             return
         }
         liveRetries += 1
+        revivedAt = .now
         let current = generation, wait = liveRetries
         Task {
             try? await Task.sleep(for: .seconds(wait))
             guard current == generation else { return }
             if !engine.retryLiveSourceRecovery() {
-                await open(version: plan?.source.id, selection: selection, at: 0)
+                await open(version: nil, selection: selection, at: 0)
             }
         }
     }
@@ -258,7 +381,11 @@ final class PlaybackController: ObservableObject {
     private var openedAt = 0.0
 
     private func showSeekNotice() {
-        notice = "Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version."
+        say("Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version.")
+    }
+
+    private func say(_ text: String) {
+        notice = text
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
@@ -277,6 +404,15 @@ final class PlaybackController: ObservableObject {
 
     func setAudioOutput(_ newValue: AudioOutput) async {
         await change(\.audioOutput, to: newValue) { newValue.apply(to: &$0) }
+    }
+
+    func setBuffer(_ newValue: BufferSize) async {
+        // Bei Sendern und bei umgewandelten Filmen bestimmt der Server, wie weit es im Voraus geht. Dann gilt die Wahl ab dem nächsten Titel.
+        guard !isLive, !isTranscoding, active != nil else {
+            buffer = newValue
+            return
+        }
+        await change(\.buffer, to: newValue) { newValue.apply(to: &$0) }
     }
 
     /// Ändert eine Einstellung im laufenden Film. Die Engine öffnet ihn dafür an derselben Stelle neu.
@@ -352,6 +488,7 @@ final class PlaybackController: ObservableObject {
             options.dvrWindowSeconds = 600
         }
         audioOutput.apply(to: &options)
+        buffer.apply(to: &options)
         options.confirmAtmos = true
         options.preferredAudioLanguages = settings.audioLanguage.isEmpty ? [] : [settings.audioLanguage]
         options.preferredSubtitleLanguages = settings.subtitleLanguage.isEmpty ? [] : [settings.subtitleLanguage]
@@ -425,6 +562,7 @@ final class PlaybackController: ObservableObject {
 
     private func startReporting(_ plan: PlaybackPlan, method: StreamCandidate.Method, client: JellyfinClient) {
         hasReportedStart = true
+        openChannel = nil
         progressTask = Task { [weak self] in
             guard let start = self?.reportedPosition else { return }
             try? await client.reportStart(plan, method: method, seconds: start)
@@ -443,11 +581,12 @@ final class PlaybackController: ObservableObject {
     private func finishReporting() {
         progressTask?.cancel()
         progressTask = nil
+        if !hasReportedStart { releaseChannel() }
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
         let position = reportedPosition
         if method == .local, let item { offline?.remember(position, of: duration, for: item) }
-        Task { [weak self] in
+        released = Task { [weak self] in
             do {
                 try await client.reportStop(plan, method: method, seconds: position)
                 if method == .local { self?.offline?.markSynced(plan.itemId) }

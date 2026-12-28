@@ -26,12 +26,19 @@ struct PlayerScreen: View {
                 failureView(failure)
             } else {
                 PlayerControls(playback: playback, engine: playback.engine, look: look, close: { dismiss() })
+                SongCard(songs: app.songs)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 96 * Metrics.controlScale).padding(.horizontal)
             }
         }
         .environment(\.theme, playerTheme)
         .fontDesign(playerTheme.style.spec.fontDesign)
         .task { await play(request.item, version: request.versionID, fromBeginning: request.fromBeginning) }
-        .onDisappear { playback.stop() }
+        .animation(.spring(duration: 0.35), value: app.songs.state)
+        .onDisappear {
+            playback.stop()
+            app.songs.close()
+        }
         .onChange(of: playback.isFinished) { _, isFinished in
             if isFinished { Task { await playNextOrClose() } }
         }
@@ -57,7 +64,7 @@ struct PlayerScreen: View {
         // Wurde der Player inzwischen geschlossen, darf die nächste Folge nicht mehr starten.
         guard playback.isFinished else { return }
         if let next {
-            await play(next, fromBeginning: false)
+            await play(app.resume.apply(to: next), fromBeginning: false)
         } else {
             dismiss()
         }

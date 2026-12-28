@@ -9,6 +9,7 @@ struct PlayerControls: View {
     let look: PlayerLook
     let close: () -> Void
 
+    @Environment(AppModel.self) private var app
     @State private var isVisible = true
     @State private var showsTracks = false
     @State private var fillsScreen = false
@@ -32,12 +33,14 @@ struct PlayerControls: View {
                 )
                 VStack(spacing: 14) {
                     topBar
-                    if look.showsFormats {
-                        FormatLabels(labels: playback.formatLabels).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(alignment: .top) {
+                        if look.showsFormats { FormatLabels(labels: playback.formatLabels) }
+                        Spacer(minLength: 0)
+                        button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
                     }
                     Spacer()
                     if playback.isLive {
-                        LiveBar(item: playback.item, clock: engine.clock) { Task { await engine.seekToLiveEdge() } }.frame(height: 44)
+                        LiveBar(item: playback.item, clock: engine.clock) { Task { await engine.seekToLiveEdge() } }
                     } else {
                         Scrubber(playback: playback, clock: engine.clock, look: look, touched: touched)
                     }
@@ -119,7 +122,7 @@ struct PlayerControls: View {
 
     private var subtitle: String? {
         guard let item = playback.item else { return nil }
-        if let program = item.currentProgram { return program.title }
+        if let program = app.program(on: item) { return program.title }
         guard let series = item.seriesName else { return nil }
         return [series, item.episodeLabel].compactMap { $0 }.joined(separator: " · ")
     }
@@ -161,7 +164,7 @@ private struct Scrubber: View {
             HStack(spacing: 12) {
                 Text(time.playbackTime)
                 GeometryReader { geometry in
-                    SeekTrack(fraction: time / duration, bar: look.bar, isActive: isDragging)
+                    SeekTrack(fraction: time / duration, bar: look.bar, isActive: isDragging, buffered: clock.bufferedPosition / duration)
                         .contentShape(Rectangle())
                         .gesture(
                             DragGesture(minimumDistance: 0)

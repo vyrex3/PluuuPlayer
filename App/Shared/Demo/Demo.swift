@@ -8,11 +8,11 @@ import UIKit
 enum Demo {
     enum Screen: String {
         case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
-        case movies, series2, anime, live, folders, downloads, motion, figure, discover
+        case movies, series2, anime, live, guide, folders, downloads, motion, figure, discover
 
         var area: AppArea {
             switch self {
-            case .libraries, .movies, .series2, .anime, .live, .folders: .libraries
+            case .libraries, .movies, .series2, .anime, .live, .guide, .folders: .libraries
             case .settings: .settings
             case .discover: .discover
             #if os(iOS)
@@ -26,7 +26,7 @@ enum Demo {
             switch self {
             case .series2: .series
             case .anime: .anime
-            case .live: .live
+            case .live, .guide: .live
             case .folders: nil
             default: .movies
             }
@@ -137,22 +137,29 @@ private final class DemoServer: URLProtocol {
         ("a4", "Die letzte Teezeremonie", 2023), ("a5", "Fuchsfeuer", 2025), ("a6", "Turbo Ramen", 2022),
     ].map { DemoTitle(id: $0.0, name: $0.1, year: $0.2, type: "Series", extra: #","Genres":["Anime"]"#) }
 
-    /// Sender mit einer Sendung, die gerade läuft.
-    static func channels() -> [DemoTitle] {
-        let names = ["Nordfunk 1", "Kanal Blau", "Kino Eins", "Sport Direkt", "Kinderwelle", "Doku Plus", "Nachtmusik"]
-        let programs = ["Abendnachrichten", "Küstenwache Ost", "Salzwind", "Handball: Finale", "Pluuu und die Sterne", "Unter dem Eis", "Klaviernacht"]
-        return names.indices.map { index in
-            DemoTitle(id: "c\(index)", name: names[index], year: 2026, type: "TvChannel", extra: """
-            ,"ChannelNumber":"\(index + 1)","CurrentProgram":\(program("p\(index)", programs[index], start: -12 - index * 7, minutes: 60 + index * 10))
-            """, hasImages: false)
+    static let channels = ["Nordfunk 1", "Kanal Blau", "Kino Eins", "Sport Direkt", "Kinderwelle", "Doku Plus", "Nachtmusik", "Küste TV", "Regional 3", "Serienzeit"]
+        .enumerated().map { index, name in
+            DemoTitle(id: "c\(index)", name: name, year: 2026, type: "TvChannel", extra: ",\"ChannelNumber\":\"\(index + 1)\"", hasImages: false)
+        }
+
+    /// Sendungen von gestern bis morgen. Jeder Sender hat andere Längen, der vorletzte gar kein Programm.
+    static func programs(on channel: String) -> [String] {
+        guard let number = Int(channel.dropFirst()), number != 8 else { return [] }
+        let names = ["Abendnachrichten", "Küstenwache Ost", "Salzwind", "Handball: Finale", "Pluuu und die Sterne", "Unter dem Eis", "Klaviernacht", "Wetter", "Spätfilm: Neonregen"]
+        let lengths = [15, 45, 90, 105, 25, 50, 60, 10, 110]
+        var start = -12 - number * 7
+        return (0 ..< 12).map { index in
+            let pick = (number + index) % names.count
+            defer { start += lengths[pick] }
+            return program("\(channel)-\(index)", names[pick], start: start, minutes: lengths[pick], channel: channel)
         }
     }
 
-    static func program(_ id: String, _ name: String, start: Int, minutes: Int) -> String {
+    static func program(_ id: String, _ name: String, start: Int, minutes: Int, channel: String) -> String {
         let begin = Date.now.addingTimeInterval(Double(start) * 60)
         let end = begin.addingTimeInterval(Double(minutes) * 60)
         return """
-        {"Id":"\(id)","Name":"\(name)","StartDate":"\(begin.formatted(.iso8601))","EndDate":"\(end.formatted(.iso8601))"}
+        {"Id":"\(id)","ChannelId":"\(channel)","Name":"\(name)","StartDate":"\(begin.formatted(.iso8601))","EndDate":"\(end.formatted(.iso8601))"}
         """
     }
 
@@ -220,11 +227,10 @@ private final class DemoServer: URLProtocol {
         case "Persons":
             return page([DemoTitle(id: "p1", name: "Nela Brandt", year: 1990, type: "Person"), DemoTitle(id: "p4", name: "Theo Nebel", year: 1984, type: "Person")])
         case "LiveTv/Channels":
-            return page(channels())
+            return page(channels)
         case "LiveTv/Programs":
-            let shows = ["Abendnachrichten", "Wetter", "Küstenwache Ost", "Spätfilm: Neonregen"].enumerated()
-                .map { program("n\($0.offset)", $0.element, start: -12 + $0.offset * 45, minutes: 45) }
-            return Data("{\"Items\":[\(shows.joined(separator: ","))]}".utf8)
+            let wanted = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "channelIds" }?.value ?? "c0"
+            return Data("{\"Items\":[\(wanted.split(separator: ",").flatMap { programs(on: String($0)) }.joined(separator: ","))]}".utf8)
         case "Items" where query.contains("genres=Anime"):
             return page(anime)
         case "Items" where query.contains("tags=anime"):

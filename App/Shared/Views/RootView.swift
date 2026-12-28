@@ -160,7 +160,7 @@ struct MainView: View {
         .onChange(of: isWide, initial: true) { _, isWide in
             app.hasCategoryTabs = isWide
             #if DEBUG
-            if isWide, let screen = Demo.screen, [.movies, .series2, .anime, .live].contains(screen), let category = screen.category {
+            if isWide, let screen = Demo.screen, [.movies, .series2, .anime, .live, .guide].contains(screen), let category = screen.category {
                 app.open(category)
             }
             #endif

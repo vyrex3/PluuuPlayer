@@ -10,6 +10,8 @@ final class TrackerCenter {
     struct Account: Codable {
         var token: TrackerToken?
         var isEnabled = true
+        /// Ob die App dort weitermacht, wo der Dienst aufgehört hat. Fehlt in älteren Anmeldungen.
+        var resumes: Bool?
     }
 
     private static let storageKey = "trackers"
@@ -37,6 +39,15 @@ final class TrackerCenter {
 
     func setEnabled(_ isEnabled: Bool, for service: TrackerService) {
         update(service) { $0.isEnabled = isEnabled }
+    }
+
+    func setResumes(_ resumes: Bool, for service: TrackerService) {
+        update(service) { $0.resumes = resumes }
+    }
+
+    /// Wartet, bis die letzte Meldung bei den Diensten ist, aber nicht ewig.
+    func settle() async {
+        if let queue { await wait(for: queue, seconds: 5) }
     }
 
     func connect(_ service: TrackerService, with token: TrackerToken) {
@@ -169,4 +180,16 @@ final class TrackerCenter {
     private static func isAnime(_ item: JellyfinItem) -> Bool {
         item.isAnime
     }
+}
+
+/// Wartet, bis eine Aufgabe fertig ist, aber höchstens so lange. Die Aufgabe selbst läuft danach weiter.
+@MainActor
+func wait(for task: Task<Void, Never>, seconds: Double) async {
+    let limit = Task<Void, Never> { try? await Task.sleep(for: .seconds(seconds)) }
+    let waiting = Task<Void, Never> {
+        await task.value
+        limit.cancel()
+    }
+    await limit.value
+    waiting.cancel()
 }

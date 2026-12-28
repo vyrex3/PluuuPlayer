@@ -9,8 +9,9 @@ struct PlayerControls: View {
     let look: PlayerLook
     let close: () -> Void
 
-    private enum Field { case picture, back, playPause, forward, tracks }
+    private enum Field { case picture, back, playPause, forward, song, tracks }
 
+    @Environment(AppModel.self) private var app
     @State private var showsBar = false
     /// Zeigt nach einem Sprung kurz die Zeitleiste, ohne den Fokus zu verschieben.
     @State private var showsTime = false
@@ -52,7 +53,7 @@ struct PlayerControls: View {
             show()
         }
         .onExitCommand {
-            if showsBar { hide() } else { close() }
+            if app.songs.state != nil { app.songs.close() } else if showsBar { hide() } else { close() }
         }
         .task(id: lastInput) {
             try? await Task.sleep(for: .seconds(5))
@@ -129,6 +130,8 @@ struct PlayerControls: View {
                     button("\(look.skipSeconds) Sekunden vor", "goforward.\(look.skipSeconds)") { skip(Double(look.skipSeconds)) }
                         .focused($focus, equals: .forward)
                     Spacer()
+                    button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
+                        .focused($focus, equals: .song)
                     button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
                         .focused($focus, equals: .tracks)
                 }
@@ -145,7 +148,7 @@ struct PlayerControls: View {
 
     private var subtitle: String? {
         guard let item = playback.item else { return nil }
-        if let program = item.currentProgram { return program.title }
+        if let program = app.program(on: item) { return program.title }
         guard let series = item.seriesName else { return nil }
         return [series, item.episodeLabel].compactMap { $0 }.joined(separator: " · ")
     }
@@ -177,7 +180,7 @@ private struct TimeBar: View {
         let time = min(max(clock.currentTime, 0), duration)
         HStack(spacing: 24) {
             Text(time.playbackTime)
-            SeekTrack(fraction: time / duration, bar: bar).frame(height: 40)
+            SeekTrack(fraction: time / duration, bar: bar, buffered: clock.bufferedPosition / duration).frame(height: 40)
             Text("-" + (duration - time).playbackTime)
         }
         .font(.callout.monospacedDigit())

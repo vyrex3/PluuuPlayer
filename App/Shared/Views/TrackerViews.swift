@@ -97,6 +97,17 @@ struct TrackerView: View {
         } set: {
             app.trackers.setEnabled($0, for: service)
         })
+        if TrackerClient.keepsPosition(service) {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Dort weiterschauen", isOn: Binding {
+                    app.trackers.account(service).resumes == true
+                } set: {
+                    app.trackers.setResumes($0, for: service)
+                })
+                Text("Angefangenes von \(service.title) steht dann auf der Startseite ganz oben und geht an der gespeicherten Stelle weiter.")
+                    .font(.caption.weight(.semibold)).opacity(0.75)
+            }
+        }
         if let message = app.trackers.messages[service] { Text(message).font(.callout) }
         Button("Abmelden", role: .destructive) { app.trackers.disconnect(service) }
     }

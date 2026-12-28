@@ -54,6 +54,8 @@ final class AppModel {
     let titles = TitleIndex()
     let trackers = TrackerCenter()
     @ObservationIgnored private(set) lazy var discover = DiscoverCenter(trackers: trackers, titles: titles)
+    @ObservationIgnored private(set) lazy var resume = ResumeCenter(trackers: trackers, discover: discover)
+    let songs = SongCenter()
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
     let playback: PlaybackController?
     #if os(iOS)
@@ -108,6 +110,21 @@ final class AppModel {
         return model
     }
 
+    /// Was auf einem Sender gerade läuft, auch wenn er schon seit Stunden an ist.
+    func program(on channel: JellyfinItem, at now: Date = .now) -> LiveProgram? {
+        if let known = liveModel?.current(on: channel.id, at: now) { return known }
+        guard let program = channel.currentProgram, program.end.map({ $0 > now }) ?? true else { return nil }
+        return program
+    }
+
+    func nextProgram(on channel: JellyfinItem, after now: Date = .now) -> LiveProgram? { liveModel?.next(on: channel.id, after: now) }
+
+    /// Holt das Programm für den Sender, der im Player läuft.
+    func needProgram(on channel: JellyfinItem) {
+        guard let client, channel.kind == .channel else { return }
+        live(for: client).need([channel.id], from: .now, to: .now.addingTimeInterval(10800))
+    }
+
     /// Öffnet eine Kategorie: auf dem iPhone in der Mediathek, auf großen Bildschirmen als eigenen Bereich.
     func open(_ category: Category) {
         hubCategory = category
@@ -120,6 +137,7 @@ final class AppModel {
         categories = [:]
         liveModel = nil
         titles.close()
+        resume.forget()
         area = .home
     }
 
@@ -144,6 +162,7 @@ final class AppModel {
     }
 
     func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
+        let item = resume.apply(to: item)
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         var asks = settings.values.sourceChoice != .never && item.kind != .channel
         #if os(iOS)

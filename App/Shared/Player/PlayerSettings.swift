@@ -26,6 +26,32 @@ enum Upscaling: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Wie viel vom Film im Voraus geladen wird. Das überbrückt Aussetzer im Netz.
+enum BufferSize: String, Codable, CaseIterable, Identifiable {
+    case small, normal, large, huge
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .small: "Klein, etwa 20 Sekunden"
+        case .normal: "Normal, etwa 40 Sekunden"
+        case .large: "Groß, etwa 3 Minuten"
+        case .huge: "Sehr groß, etwa 10 Minuten"
+        }
+    }
+
+    /// Die Engine lädt in Stücken von etwa vier Sekunden und legt sie auf dem Gerät ab. Ist dort wenig Platz, nimmt sie weniger.
+    func apply(to options: inout LoadOptions) {
+        options.forwardBufferSegments = switch self {
+        case .small: 5
+        case .normal: nil
+        case .large: 45
+        case .huge: 150
+        }
+    }
+}
+
 /// Wann vor dem Abspielen nach der Fassung gefragt wird.
 enum SourceChoice: String, Codable, CaseIterable, Identifiable {
     case always, whenSeveral, never
@@ -97,7 +123,7 @@ enum Preferences {
 
 /// Wie der Player Tonspuren ausgibt, die Apple nicht selbst abspielt (TrueHD, DTS, DTS-HD).
 struct AudioOutput: Codable, Equatable {
-    /// An: verlustfrei bis 7.1. Aus: Dolby Digital Plus 5.1, das jeder Receiver versteht.
+    /// An: PCM, verlustfrei bis 7.1. Aus: Dolby Digital Plus 5.1, das fast jeder Receiver versteht.
     var isLossless = AudioOutput.losslessByDefault
     /// Höhenkanäle aus TrueHD Atmos und DTS:X. Hat bei solchen Titeln Vorrang vor `isLossless`.
     var rendersHeightChannels = true
@@ -127,6 +153,9 @@ final class PlayerSettings {
         /// Wählt für Titel mit dem Genre "Anime" automatisch Anime4K.
         var detectsAnime = true
         var audioOutput = AudioOutput()
+        /// Alles außer dem Original rechnet der Server vorher kleiner.
+        var quality = StreamQuality.original
+        var buffer = BufferSize.normal
         /// Leer: Standardspur der Datei.
         var audioLanguage = ""
         /// Leer: keine Untertitel.

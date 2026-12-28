@@ -124,6 +124,8 @@ struct SeekTrack: View {
     let fraction: Double
     let bar: PlayerLook.BarStyle
     var isActive = false
+    /// So weit ist der Film schon geladen.
+    var buffered = 0.0
 
     @Environment(\.theme) private var theme
 
@@ -132,6 +134,9 @@ struct SeekTrack: View {
             let position = geometry.size.width * min(max(fraction, 0), 1)
             ZStack(alignment: .leading) {
                 Rectangle().fill(.white.opacity(bar == .tube || bar == .candy ? 1 : 0.3))
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(theme.palette.accent.color.opacity(0.4)).frame(width: geometry.size.width * min(max(buffered, 0), 1))
+                    }
                     .overlay(alignment: .leading) {
                         Rectangle().fill(fill)
                             .overlay { if bar == .candy { CandyStripes().fill(.white.opacity(0.6)) } }
@@ -215,41 +220,119 @@ private struct SegmentShape: Shape {
     }
 }
 
-/// Statt der Zeitleiste bei Sendern: was läuft und ob man gerade zeitversetzt schaut.
+/// Statt der Zeitleiste bei Sendern: was läuft, was danach kommt und ob man gerade zeitversetzt schaut.
 struct LiveBar: View {
     let item: JellyfinItem?
     @ObservedObject var clock: PlaybackClock
     let backToLive: () -> Void
 
-    @Environment(\.theme) private var theme
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         let isBehind = clock.behindLiveSeconds > 15
-        HStack(spacing: 14) {
-            Button(action: backToLive) {
-                HStack(spacing: 7) {
-                    Circle().fill(Color.white.opacity(isBehind ? 0.6 : 1)).frame(width: 8, height: 8)
-                    Text(isBehind ? "Zurück zu Live" : "LIVE").font(.system(.footnote, weight: .black))
+        TimelineView(.everyMinute) { timeline in
+            let now = timeline.date
+            let program = item.flatMap { app.program(on: $0, at: now) }
+            VStack(alignment: .leading, spacing: 4) {
+                if let next = item.flatMap({ app.nextProgram(on: $0, after: now) }), let start = next.start {
+                    Text("Danach um \(start.formatted(date: .omitted, time: .shortened)): \(next.title)").lineLimit(1).opacity(0.9)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(isBehind ? Color.white.opacity(0.25) : Color.red, in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(SquishButtonStyle())
-            .disabled(!isBehind)
-            if let program = item?.currentProgram {
-                TimelineView(.everyMinute) { timeline in
-                    HStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    liveButton(isBehind)
+                    if let program {
                         Text(program.start?.formatted(date: .omitted, time: .shortened) ?? "")
-                        SeekTrack(fraction: program.progress(at: timeline.date) ?? 0, bar: .line).frame(height: 30)
+                        SeekTrack(fraction: program.progress(at: now) ?? 0, bar: .line).frame(height: 30)
                         Text(program.end?.formatted(date: .omitted, time: .shortened) ?? "")
+                    } else {
+                        Spacer(minLength: 0)
                     }
                 }
-            } else {
-                Spacer(minLength: 0)
             }
+            .task(id: now) { if let item { app.needProgram(on: item) } }
         }
         .font(.footnote.bold().monospacedDigit())
+    }
+
+    private func liveButton(_ isBehind: Bool) -> some View {
+        Button(action: backToLive) {
+            HStack(spacing: 7) {
+                Circle().fill(Color.white.opacity(isBehind ? 0.6 : 1)).frame(width: 8, height: 8)
+                Text(isBehind ? "Zurück zu Live" : "LIVE").font(.system(.footnote, weight: .black))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(isBehind ? Color.white.opacity(0.25) : Color.red, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(SquishButtonStyle())
+        .disabled(!isBehind)
+    }
+}
+
+/// Zeigt das erkannte Lied, oder dass die App gerade hinhört.
+struct SongCard: View {
+    let songs: SongCenter
+
+    @Environment(\.theme) private var theme
+    @State private var hasCopied = false
+
+    var body: some View {
+        if let state = songs.state {
+            HStack(alignment: .top, spacing: 14) {
+                content(state)
+                Spacer(minLength: 0)
+                #if os(iOS)
+                Button { songs.close() } label: { Image(systemName: "xmark").font(.headline).frame(width: 36, height: 36).contentShape(Rectangle()) }
+                    .buttonStyle(SquishButtonStyle()).accessibilityLabel("Lied schließen")
+                #endif
+            }
+            .frame(maxWidth: 360 * Metrics.controlScale)
+            .fixedSize(horizontal: false, vertical: true)
+            .themedPanel()
+            .transition(.move(edge: .leading).combined(with: .opacity))
+            .task(id: state) {
+                hasCopied = false
+                guard state != .listening else { return }
+                // Die Karte soll den Film nicht dauerhaft verdecken.
+                try? await Task.sleep(for: .seconds(20))
+                if !Task.isCancelled { songs.close() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ state: SongCenter.State) -> some View {
+        switch state {
+        case .listening:
+            ProgressView()
+            Text("Ich höre kurz hin …").font(.headline)
+        case .failed(let message):
+            Image(systemName: "music.note").font(.title2)
+            Text(message).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+        case .found(let song):
+            if let artwork = song.artwork {
+                RemoteImage(url: artwork).frame(width: 72 * Metrics.controlScale, height: 72 * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 10))
+            } else {
+                Image(systemName: "music.note").font(.largeTitle)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title).font(.headline.weight(.black)).lineLimit(2)
+                Text(song.artist).font(.subheadline.bold()).lineLimit(1)
+                let facts = [song.album, song.year.map(String.init)].compactMap { $0 }
+                if !facts.isEmpty { Text(facts.joined(separator: " · ")).font(.caption).opacity(0.8).lineLimit(1) }
+                #if os(iOS)
+                HStack(spacing: 10) {
+                    if let link = song.link { Link("Anhören", destination: link).buttonStyle(.themedProminent) }
+                    Button(hasCopied ? "Kopiert" : "Kopieren") {
+                        UIPasteboard.general.string = "\(song.artist) – \(song.title)"
+                        hasCopied = true
+                    }
+                    .buttonStyle(.themed)
+                }
+                .padding(.top, 6)
+                #endif
+            }
+            .accessibilityElement(children: .contain)
+        }
     }
 }

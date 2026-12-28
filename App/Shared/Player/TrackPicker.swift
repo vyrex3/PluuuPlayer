@@ -18,7 +18,9 @@ struct TrackPicker: View {
                     audioTracks
                     subtitleTracks
                     versions
+                    quality
                     audioQuality
+                    buffer
                     upscaling
                     speed
                     details
@@ -83,12 +85,48 @@ struct TrackPicker: View {
         }
     }
 
+    /// Original oder kleiner. Gilt wie jede Wahl hier auch für den nächsten Film.
+    @ViewBuilder
+    private var quality: some View {
+        if playback.active?.method != .local {
+            Section {
+                ForEach(StreamQuality.allCases) { option in
+                    row(option.description, isSelected: option == playback.quality) {
+                        app.settings.values.quality = option
+                        Task { await playback.setQuality(option) }
+                    }
+                }
+            } header: {
+                ListNote("Qualität")
+            } footer: {
+                ListNote("Kleinere Fassungen rechnet dein Server während des Schauens aus. Das spart Datenvolumen und hilft bei langsamem Internet.")
+            }
+        }
+    }
+
+    private var buffer: some View {
+        Section {
+            ForEach(BufferSize.allCases) { option in
+                row(option.title, isSelected: option == playback.buffer) {
+                    app.settings.values.buffer = option
+                    Task { await playback.setBuffer(option) }
+                }
+            }
+        } header: {
+            ListNote("Puffer")
+        } footer: {
+            ListNote(playback.isLive || isTranscoding ? "Bei Sendern und umgewandelten Filmen bestimmt der Server, wie viel im Voraus kommt. Die Wahl gilt ab dem nächsten Film."
+                : "So viel lädt die App im Voraus. Mehr hilft gegen Aussetzer und braucht so lange freien Speicher.")
+        }
+    }
+
     private var audioQuality: some View {
         Section {
-            Toggle("Lossless", isOn: audioSetting(\.isLossless))
+            row("PCM, ohne Verlust", isSelected: playback.audioOutput.isLossless) { audioSetting(\.isLossless).wrappedValue = true }
+            row("Dolby Digital Plus 5.1", isSelected: !playback.audioOutput.isLossless) { audioSetting(\.isLossless).wrappedValue = false }
             Toggle("Höhenkanäle (TrueHD Atmos, DTS:X)", isOn: audioSetting(\.rendersHeightChannels))
         } header: {
-            ListNote("Tonqualität")
+            ListNote("DTS und TrueHD umwandeln in")
         } footer: {
             ListNote(losslessStatus)
         }
@@ -210,14 +248,14 @@ struct TrackPicker: View {
     }
 
     private var losslessStatus: String {
-        if isTranscoding { return "Der Server wandelt diesen Titel um. Lossless ist dabei nicht möglich." }
+        if isTranscoding { return "Der Server wandelt diesen Titel um und wählt dabei auch den Ton." }
         switch playback.losslessState {
         case .active:
-            return "Lossless ist aktiv."
+            return "Der Ton kommt gerade ohne Verlust an."
         case .sourceIsLossy:
-            return "Diese Tonspur liegt schon in der Datei komprimiert vor. Lossless ändert daran nichts."
+            return "Diese Tonspur spielt dein Gerät direkt ab. Hier muss nichts umgewandelt werden."
         case .convertedToDolby:
-            return "Der Ton wird gerade in Dolby Digital Plus 5.1 umgewandelt. Mit Lossless bleibt er unverändert."
+            return "Der Ton wird gerade in Dolby Digital Plus 5.1 umgewandelt. Mit PCM bleibt er ohne Verlust."
         case .heightChannels:
             return "Du hörst Raumklang mit Höhenkanälen, berechnet aus der verlustfreien Spur. "
                 + "Für das unveränderte 7.1 schalte die Höhenkanäle aus."

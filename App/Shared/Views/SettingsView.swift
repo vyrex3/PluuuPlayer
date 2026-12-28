@@ -1,3 +1,4 @@
+import JellyfinKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -36,6 +37,23 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
+                Picker("Qualität beim Schauen", selection: $settings.values.quality) {
+                    ForEach(StreamQuality.allCases) { Text($0.description).tag($0) }
+                }
+                Picker("Puffer", selection: $settings.values.buffer) {
+                    ForEach(BufferSize.allCases) { Text($0.title).tag($0) }
+                }
+            } header: {
+                ListNote("Qualität und Puffer")
+            } footer: {
+                ListNote("""
+                Original spielt die Datei unverändert ab (Direct Play). Kleinere Fassungen rechnet dein Server während des Schauens aus, \
+                das spart Datenvolumen. Ein großer Puffer hilft gegen Aussetzer und braucht so lange freien Speicher, bei 4K bis zu 1,5 GB.
+                """)
+            }
+            .themedRows()
+
+            Section {
                 Picker("Hochskalierung", selection: $settings.values.upscaling) {
                     ForEach(Upscaling.allCases) { Text($0.title).tag($0) }
                 }
@@ -51,7 +69,10 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
-                Toggle("Lossless", isOn: $settings.values.audioOutput.isLossless)
+                Picker("DTS und TrueHD umwandeln in", selection: $settings.values.audioOutput.isLossless) {
+                    Text("PCM, ohne Verlust").tag(true)
+                    Text("Dolby Digital Plus 5.1").tag(false)
+                }
                 Toggle(
                     "Höhenkanäle (TrueHD Atmos, DTS:X)",
                     isOn: $settings.values.audioOutput.rendersHeightChannels
@@ -61,11 +82,11 @@ struct SettingsView: View {
                 ListNote("Ton")
             } footer: {
                 ListNote("""
-                Lossless gibt TrueHD, DTS-HD MA, FLAC und PCM ohne Qualitätsverlust aus. Am Apple TV braucht das \
-                einen Receiver oder eine Soundbar an HDMI oder eARC, sonst kommt nur Stereo an. Über Bluetooth \
-                wird jeder Ton komprimiert übertragen.
+                Apple-Geräte spielen DTS und TrueHD nicht selbst ab, deshalb wandelt die App sie um. PCM behält die volle Qualität. \
+                Am Apple TV braucht es für 5.1 einen Receiver oder eine Soundbar an HDMI oder eARC, sonst kommt nur Stereo an. \
+                Dolby Digital Plus versteht fast jedes Gerät. Über Bluetooth wird jeder Ton komprimiert übertragen.
 
-                Höhenkanäle brauchen iOS oder tvOS 26 und haben bei Atmos und DTS:X Vorrang vor Lossless.
+                Höhenkanäle brauchen iOS oder tvOS 26 und haben bei Atmos und DTS:X Vorrang.
                 """)
             }
             .themedRows()
@@ -99,6 +120,15 @@ struct SettingsView: View {
             }
             .themedRows()
 
+            Section {
+                NavigationLink { SongSettingsView() } label: {
+                    Label("Liederkennung", systemImage: "music.note").font(.headline)
+                }
+            } footer: {
+                ListNote("Welches Lied läuft gerade im Film? Die Note im Player sagt es dir.")
+            }
+            .themedRows()
+
             Section(title: "Konto") {
                 LabeledContent("Server", value: app.serverName)
                 LabeledContent("Benutzer", value: app.client?.credentials?.userName ?? "")
@@ -124,6 +154,40 @@ struct SettingsView: View {
                 Text(Locale.current.localizedString(forLanguageCode: code) ?? code).tag(code)
             }
         }
+    }
+}
+
+/// Was die Liederkennung tut und der eigene Schlüssel dafür.
+struct SongSettingsView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var songs = app.songs
+        Form {
+            Section(title: "So geht es") {
+                Label("Drück im Player auf die Note, während Musik läuft. Die App zeigt dann Titel, Künstler und Album.", systemImage: "music.note")
+                Label("Dafür geht ein kurzes Stück vom Ton des Films an Shazam oder AudD, sonst nichts. Das Mikrofon bleibt aus.", systemImage: "hand.raised.fill")
+                Label("Shazam lässt Apple nur zu, wenn die App mit einem bezahlten Entwicklerkonto installiert ist. Sonst fragt sie AudD.", systemImage: "info.circle.fill")
+            }
+            .themedRows()
+            Section {
+                SecureField("Leer: zehn Lieder am Tag", text: $songs.key)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                #if os(iOS)
+                Link("Schlüssel bei AudD holen", destination: URL(string: "https://dashboard.audd.io/")!)
+                #endif
+            } header: {
+                ListNote("Eigener Schlüssel für AudD")
+            } footer: {
+                ListNote("""
+                Ohne Schlüssel sind zehn Erkennungen am Tag frei. Mit einem Konto bei AudD (dashboard.audd.io) gibt es 300 zum Testen \
+                innerhalb von 14 Tagen, danach kostet der Dienst Geld. Der Schlüssel bleibt verschlüsselt auf diesem Gerät.
+                """)
+            }
+            .themedRows()
+        }
+        .themedPage()
+        .navigationTitle("Liederkennung")
     }
 }
 

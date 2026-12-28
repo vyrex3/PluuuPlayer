@@ -1,5 +1,6 @@
 import JellyfinKit
 import SwiftUI
+import TrackerKit
 
 struct HomeView: View {
     let client: JellyfinClient
@@ -11,6 +12,14 @@ struct HomeView: View {
     @State private var failure: String?
     @State private var showsMascotDesign = false
 
+    /// Oben steht, was bei Trakt, Simkl oder WeTrakr angefangen ist, falls eingeschaltet.
+    private var shelves: [Shelf] { app.resume.arranged(rows ?? []) }
+
+    private struct ResumeState: Hashable {
+        let version: Int
+        let services: [TrackerService]
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
@@ -18,7 +27,7 @@ struct HomeView: View {
                 MascotCorner(size: 88) { showsMascotDesign = true }.padding(.horizontal).padding(.bottom, -16)
                 CategoryTiles()
                 #endif
-                ForEach(rows ?? []) { ShelfRow(client: client, shelf: $0) }
+                ForEach(shelves) { ShelfRow(client: client, shelf: $0) }
                 if rows != nil, !isComplete {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
@@ -35,14 +44,20 @@ struct HomeView: View {
                 FailureView(message: failure) { Task { await load() } }
             } else if rows == nil {
                 BusyMascot()
-            } else if isComplete, rows?.isEmpty == true {
+            } else if isComplete, shelves.isEmpty {
                 MascotMessage(title: theme.style.spec.words.empty, message: "Auf dem Server gibt es noch keine Filme oder Serien.")
             }
         }
         .task(id: app.libraryVersion) { await load() }
+        .task(id: ResumeState(version: app.libraryVersion, services: app.resume.services)) {
+            await app.resume.load(client, version: app.libraryVersion)
+        }
         #if os(iOS)
         .navigationDestination(isPresented: $showsMascotDesign) { MascotDesignView() }
-        .refreshable { await load() }
+        .refreshable {
+            await load()
+            await app.resume.load(client, version: app.libraryVersion, isForced: true)
+        }
         #endif
     }
 

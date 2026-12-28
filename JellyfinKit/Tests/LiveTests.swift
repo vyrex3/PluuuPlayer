@@ -21,7 +21,7 @@ final class LiveTests: XCTestCase {
     private func check(_ service: TrackerService, _ term: String) async throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["PLUUU_LIVE"] == "1")
-        let client = TrackerClient(service: service, clientID: environment["\(service.title.uppercased())_CLIENT_ID"] ?? "", appVersion: "0.8.0")
+        let client = TrackerClient(service: service, clientID: environment["\(service.title.uppercased())_CLIENT_ID"] ?? "", appVersion: "0.9.0")
         let rows = DiscoverRow.all(for: service), findings = Findings()
         await client.loadAll(rows, token: nil) { row, result in await findings.add(service, row, result) }
         let problems = await findings.problems

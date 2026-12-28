@@ -13,7 +13,7 @@ struct ItemDetailView: View {
     @State private var failure: String?
 
     /// Bis die vollständigen Daten da sind, reicht die Kurzfassung aus der Liste.
-    private var shown: JellyfinItem { details ?? item }
+    private var shown: JellyfinItem { app.resume.apply(to: details ?? item) }
 
     var body: some View {
         ScrollView {
@@ -107,6 +107,7 @@ struct ItemDetailView: View {
             if resume > 5 {
                 Button("Von vorn") { app.play(shown, fromBeginning: true) }.buttonStyle(.themed)
             }
+            QualityMenu()
             let isPlayed = shown.userData?.played == true
             Button {
                 Task { await setPlayed(!isPlayed) }
@@ -150,5 +151,25 @@ struct ItemDetailView: View {
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
+    }
+}
+
+/// Original oder kleiner, direkt neben „Abspielen“. Die Wahl gilt auch für alle weiteren Titel.
+private struct QualityMenu: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        let quality = settings.values.quality
+        Menu {
+            Picker("Qualität beim Schauen", selection: $settings.values.quality) {
+                ForEach(StreamQuality.allCases) { Text($0.description).tag($0) }
+            }
+        } label: {
+            Label(quality == .original ? "Original" : quality.title, systemImage: "slider.horizontal.3")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.themed)
+        .accessibilityLabel("Qualität beim Schauen: \(quality.title)")
     }
 }

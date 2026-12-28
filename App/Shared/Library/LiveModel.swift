@@ -1,0 +1,149 @@
+import Foundation
+import JellyfinKit
+import Observation
+
+/// Sender und Programm. Die Sender kommen seitenweise, das Programm nur für die, die gerade zu sehen sind. So steht die Seite auch bei
+/// tausenden Sendern nach einem Augenblick da.
+@MainActor
+@Observable
+final class LiveModel {
+    private struct Known {
+        let programs: [LiveProgram]
+        let from: Date
+        let to: Date
+        let loadedAt: Date
+    }
+
+    private(set) var channels: [JellyfinItem]?
+    private(set) var failure: String?
+    private(set) var isLoading = false
+    /// Warum es gerade kein Programm gibt. Die Sender gehen trotzdem.
+    private(set) var programFailure: String?
+    private var known: [String: Known] = [:]
+
+    @ObservationIgnored private let client: JellyfinClient
+    @ObservationIgnored private var wanted: [String: (from: Date, to: Date)] = [:]
+    @ObservationIgnored private var loadedAt = Date.distantPast
+    @ObservationIgnored private var pausedUntil = Date.distantPast
+    @ObservationIgnored private var isFetching = false
+
+    private static let most = 20_000
+    private static let perRequest = 40
+
+    init(client: JellyfinClient) {
+        self.client = client
+    }
+
+    private var cacheKey: String { client.cacheKey("sender") }
+
+    /// Lädt weiter, auch wenn die Seite inzwischen zu ist. Beim nächsten Öffnen steht dann alles da.
+    func open(isForced: Bool = false) {
+        guard !isLoading, isForced || -loadedAt.timeIntervalSinceNow > 600 else { return }
+        isLoading = true
+        failure = nil
+        Task {
+            await load()
+            isLoading = false
+        }
+    }
+
+    func reload() async {
+        open(isForced: true)
+        while isLoading { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+
+    private func load() async {
+        if channels == nil, let saved: [JellyfinItem] = await DiskCache.load(cacheKey), !saved.isEmpty { channels = saved }
+        // Beim ersten Mal erscheint jede Seite sofort. Steht schon eine Liste da, bleibt sie bis zum Schluss stehen, damit nichts springt.
+        let isFirst = channels == nil
+        do {
+            var all: [JellyfinItem] = []
+            var ids: Set<String> = []
+            while all.count < Self.most {
+                let page = try await client.channels(startIndex: all.count)
+                // Mancher Server kennt keine Seiten und schickt immer alles.
+                let fresh = page.items.filter { ids.insert($0.id).inserted }
+                all += fresh
+                if isFirst { channels = Self.sorted(all) }
+                if fresh.isEmpty || page.items.count < JellyfinClient.channelPage && all.count >= page.totalRecordCount ?? 0 { break }
+            }
+            let complete = Self.sorted(all)
+            channels = complete
+            loadedAt = .now
+            DiskCache.save(complete, cacheKey)
+        } catch {
+            // Mit einem Teil der Sender lässt sich mehr anfangen als mit einer Fehlermeldung.
+            if channels?.isEmpty != false {
+                channels = nil
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    private static func sorted(_ channels: [JellyfinItem]) -> [JellyfinItem] {
+        channels.enumerated().sorted { left, right in
+            let (first, second) = (left.element.channelNumber.flatMap(Double.init) ?? .infinity, right.element.channelNumber.flatMap(Double.init) ?? .infinity)
+            return first == second ? left.offset < right.offset : first < second
+        }.map(\.element)
+    }
+
+    // MARK: - Programm
+
+    /// nil: noch nicht geladen.
+    func programs(on channelId: String) -> [LiveProgram]? { known[channelId]?.programs }
+    func current(on channelId: String, at now: Date = .now) -> LiveProgram? { Guide.current(programs(on: channelId) ?? [], at: now) }
+    func next(on channelId: String, after now: Date = .now) -> LiveProgram? {
+        Guide.upcoming(programs(on: channelId) ?? [], after: now, count: 1).first
+    }
+
+    /// Sender samt laufender Sendung, so wie der Player ihn braucht.
+    func withProgram(_ channel: JellyfinItem) -> JellyfinItem {
+        var channel = channel
+        channel.currentProgram = current(on: channel.id)
+        return channel
+    }
+
+    /// Sorgt dafür, dass für diese Sender in diesem Zeitraum Programm da ist.
+    func need(_ channelIds: [String], from: Date, to: Date) {
+        for id in channelIds {
+            // Programmlisten ändern sich. Nach einer halben Stunde fragt die App noch einmal nach.
+            if let have = known[id], have.from <= from, have.to >= to, -have.loadedAt.timeIntervalSinceNow < 1800 { continue }
+            wanted[id] = wanted[id].map { (min(from, $0.from), max(to, $0.to)) } ?? (from, to)
+        }
+        guard !isFetching, !wanted.isEmpty, .now > pausedUntil else { return }
+        isFetching = true
+        Task {
+            await fetch()
+            isFetching = false
+        }
+    }
+
+    private func fetch() async {
+        // Beim schnellen Scrollen sammelt sich so eine Anfrage an statt zwanzig.
+        try? await Task.sleep(for: .milliseconds(120))
+        while !wanted.isEmpty {
+            let part = Array(wanted.prefix(Self.perRequest))
+            for (id, _) in part { wanted[id] = nil }
+            // Der geladene Zeitraum bleibt zusammenhängend, auch nach einem Sprung zum nächsten Abend.
+            let from = part.map { id, time in known[id].map { $0.to < time.from ? $0.to : time.from } ?? time.from }.min() ?? .now
+            let to = part.map { id, time in known[id].map { $0.from > time.to ? $0.from : time.to } ?? time.to }.max() ?? .now
+            do {
+                let found = Dictionary(grouping: try await client.programs(on: part.map(\.key), from: from, to: to)) { $0.channelId ?? "" }
+                for (id, _) in part {
+                    let old = known[id]
+                    // Für diesen Zeitraum gilt nur noch die neue Auskunft. So verschwinden auch Sendungen, die der Anbieter gestrichen hat.
+                    let kept = (old?.programs ?? []).filter { ($0.end ?? from) <= from || ($0.start ?? to) >= to }
+                    known[id] = Known(
+                        programs: Guide.merged(kept, found[id] ?? []), from: min(from, old?.from ?? from), to: max(to, old?.to ?? to), loadedAt: .now
+                    )
+                }
+                programFailure = nil
+            } catch {
+                programFailure = error.localizedDescription
+                // Nicht gleich wieder fragen. Die Seite meldet sich nach einer Minute von selbst noch einmal.
+                pausedUntil = .now.addingTimeInterval(30)
+                wanted = [:]
+            }
+        }
+    }
+}
