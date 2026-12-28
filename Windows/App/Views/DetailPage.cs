@@ -18,6 +18,8 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     private int? _version;
     private SeriesSection? _series;
     private ScrollViewer? _scroll;
+    /// <summary>Kommen später mehr Angaben dazu, baut sich die Seite neu. Auftreten soll sie nur einmal.</summary>
+    private bool _hasEntered;
 
     /// <summary>Bis die vollständigen Daten da sind, reicht die Kurzfassung aus der Liste.</summary>
     private JellyfinItem Shown => _details ?? item;
@@ -67,16 +69,18 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         var people = shown.People ?? [];
         var cast = (people.Any(person => person.IsActor) ? people.Where(person => person.IsActor) : people).Take(30).ToList();
 
+        T First<T>(T control, int order) where T : Control => _hasEntered ? control : control.Entering(order);
         var info = Ui.Column(20,
-            Ui.Flow(8, Facts(shown).Concat(shown.MediaSources?.FirstOrDefault() is { } source ? MediaBadges.For(source) : []).Select(fact => new Sticker(fact))),
-            shown.IsPlayable ? PlayButtons(shown) : null,
-            string.IsNullOrEmpty(shown.Overview) ? null : new ThemedPanel(Ui.Text(shown.Overview, 15.5)).Limited(),
+            Ui.Flow(8, Facts(shown).Concat(shown.MediaSources?.FirstOrDefault() is { } source ? MediaBadges.For(source) : []).Select((fact, index) => First(new Sticker(fact), index))),
+            shown.IsPlayable ? First(PlayButtons(shown), 3) : null,
+            string.IsNullOrEmpty(shown.Overview) ? null : First(new ThemedPanel(Ui.Text(shown.Overview, 15.5)).Limited(), 5),
             _failure is null ? null : new ThemedPanel(Form.Message(Symbols.Warning, _failure)).Limited(),
             _series).Margin(Metrics.Edge, 22, Metrics.Edge, 0);
 
         _scroll = Ui.Scroll(Ui.Column(26, Header(shown), info,
             cast.Count == 0 ? null : new CastRow(Client, cast),
             _similar.Count == 0 ? null : new ItemRow(Client, words => words.Similar, _similar)).Margin(0, 0, 0, 40));
+        _hasEntered = true;
         var scroll = _scroll;
         scroll.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => scroll.Offset = offset, Avalonia.Threading.DispatcherPriority.Loaded);
         return scroll;
@@ -101,9 +105,17 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         var title = Ui.Column(4, seriesLink, new Lettering(() => Ui.Text(shown.Title, 44, FontWeight.Black, lines: 2)))
             .Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Margin(Metrics.Edge, 0, Metrics.Edge, 20);
         var border = new Border { Background = Theme.Outline.Brush(), Height = Theme.OutlineWidth, VerticalAlignment = VerticalAlignment.Bottom };
+        if (!_hasEntered)
+        {
+            title.Entering(2, x: -50, y: 0);
+            // Das große Bild zieht sich beim Öffnen langsam auf seine Größe zusammen.
+            picture.AttachedToVisualTree += (_, _) => Animate.Grow(picture, TopLevel.GetTopLevel(this)?.ClientSize ?? default, 1.12, 1100, springs: false);
+        }
         // In flachen Fenstern soll unter dem Bild noch etwas zu sehen sein.
         var height = TopLevel.GetTopLevel(this)?.ClientSize.Height ?? 800;
-        return Ui.Layers(picture, shade, title, border).Sized(height: Math.Clamp(height * 0.5, 260, 460));
+        var header = Ui.Layers(picture, shade, title, border).Sized(height: Math.Clamp(height * 0.5, 260, 460));
+        header.ClipToBounds = true;
+        return header;
     }
 
     private async void OpenSeries()

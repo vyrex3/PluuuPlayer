@@ -45,7 +45,12 @@ jobs:
         run: |
           dotnet build Windows\App -c Release -p:DiscordClientId=42; if ($LASTEXITCODE) { exit 1 }
           dotnet publish Windows\Scripts\cloud\discord_server.cs -c Release -p:PublishAot=false -o $env:RUNNER_TEMP\discord; exit $LASTEXITCODE
-      - name: App bedienen
+      - name: Figur und Animationen
+        run: |
+          $ffmpeg = (Get-ChildItem $env:RUNNER_TEMP\ffmpeg -Recurse -Filter ffmpeg.exe).FullName
+          Windows\Scripts\cloud\figur-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Ffmpeg $ffmpeg; exit $LASTEXITCODE
+      - name: Discord und Tracker
+        if: ${{ !cancelled() }}
         run: Windows\Scripts\cloud\discord-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Discord $env:RUNNER_TEMP\discord\discord_server.exe -Videos $env:RUNNER_TEMP\videos
       - uses: actions/upload-artifact@v7
         if: always()

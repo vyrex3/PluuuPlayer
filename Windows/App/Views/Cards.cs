@@ -137,6 +137,18 @@ public sealed class ItemCard : View
         VerticalAlignment = VerticalAlignment.Top;
     }
 
+    /// <summary>Der wievielte in der Reihe. Spätere Kacheln treten etwas später auf.</summary>
+    public int Order { get; init; }
+    private bool _hasEntered;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (_hasEntered) return;
+        _hasEntered = true;
+        Animate.Enter(this, Order);
+    }
+
     private string Title => _item.Kind == ItemKind.Episode ? _item.SeriesName ?? _item.Title : _item.Title;
 
     private string? Subtitle => _item.Kind == ItemKind.Episode
@@ -152,7 +164,7 @@ public sealed class ItemCard : View
                 .Margin(10, 0, 10, Theme.Spec.Frame == FrameKind.Drip ? 20 : 10));
         if (_item.UserData?.Played == true) picture.Children.Add(new PlayedMark().Align(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(0, 7, 7, 0));
 
-        var button = new SquishButton(new Ratio(new ThemedFrame(picture), _shape == ImageShape.Poster ? 2d / 3 : 16d / 9), Open)
+        var button = new SquishButton(new Ratio(new ThemedFrame(picture), _shape == ImageShape.Poster ? 2d / 3 : 16d / 9), Open, lifts: true)
             .Named(string.Join(", ", new[] { Title, Subtitle }.OfType<string>()), showsTip: false);
         button.ContextMenu = ItemMenu.For(_client, _item, this);
         return Ui.Column(8, button, Ui.Column(1,
@@ -277,8 +289,8 @@ public sealed class ItemRow : StackPanel
     public ItemRow(JellyfinClient client, Func<StyleWords, string> title, IEnumerable<JellyfinItem> items, ImageShape shape = ImageShape.Poster)
     {
         Spacing = 4;
-        Children.Add(new TitleView(title).Margin(Metrics.Edge, 0, Metrics.Edge, 0));
-        Children.Add(new ScrollRow(items.Select(item => new ItemCard(client, item, shape, shape == ImageShape.Poster ? Metrics.PosterWidth : Metrics.LandscapeWidth)),
+        Children.Add(new TitleView(title).Margin(Metrics.Edge, 0, Metrics.Edge, 0).Entering(x: -40, y: 0));
+        Children.Add(new ScrollRow(items.Select((item, index) => new ItemCard(client, item, shape, shape == ImageShape.Poster ? Metrics.PosterWidth : Metrics.LandscapeWidth) { Order = index }),
             Metrics.Spacing, arrowOffset: ItemCard.CaptionHeight));
     }
 
@@ -362,7 +374,7 @@ public sealed class PosterGrid : Panel
         for (var index = first; index <= last; index++)
         {
             if (_shown.ContainsKey(index)) continue;
-            Children.Add(_shown[index] = new ItemCard(_client, _items[index]));
+            Children.Add(_shown[index] = new ItemCard(_client, _items[index]) { Order = index % _columns + (index - first) / _columns * 2 });
             isChanged = true;
         }
         if (isChanged) InvalidateMeasure();

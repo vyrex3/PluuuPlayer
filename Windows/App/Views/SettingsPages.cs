@@ -25,8 +25,9 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
     {
         var settings = App.Settings;
         return Ui.Scroll(Form.Page(
-            Form.Section(null, "Stil, Farben und Knöpfe für die App und den Player selbst gestalten.",
+            Form.Section(null, "Stil, Farben und Knöpfe für die App und den Player selbst gestalten und die Figur links oben anziehen.",
                 Form.Link(Symbols.Palette, "Aussehen", () => Open(new DesignPage(Client))),
+                Form.Link(Symbols.Sparkles, "Deine Figur", () => Open(new FigurePage(Client))),
                 Form.Link(Symbols.PlayBox, "Player gestalten", () => Open(new PlayerDesignPage(Client)))),
             Form.Section("Vor dem Abspielen", "Fragt nach, welche Fassung eines Films laufen soll, zum Beispiel 4K oder 1080p.",
                 Form.Picker("Quelle wählen", settings.SourceChoice, choice => choice.Title(), value => Change(known => known with { SourceChoice = value }))),
@@ -153,6 +154,8 @@ public sealed class DesignPage(JellyfinClient client) : Page(client)
             Form.Section("Knöpfe", null,
                 Form.Picker("Form", theme.ButtonShape, value => value.Title(), value => App.Theme = Now with { ButtonShape = value }),
                 Form.Picker("Stil", theme.ButtonLook, value => value.Title(), value => App.Theme = Now with { ButtonLook = value })),
+            Form.Section("Animationen", "Wie Seiten, Kacheln und Knöpfe auftreten und auf die Maus reagieren.",
+                Form.Picker("Animationen in der App", theme.Liveliness, value => value.Title(), value => App.Theme = Now with { Liveliness = value })),
             Form.Section("Animierter Hintergrund", "Im Stromsparmodus, bei ausgeschalteten Animationseffekten und in einem Fenster im Hintergrund steht er still.", motion),
             Form.Section("Zeichenstil", null,
                 Form.Picker("Muster", theme.Pattern, value => value.Title(), value => App.Theme = Now with { Pattern = value }),
@@ -169,7 +172,7 @@ public sealed class DesignPage(JellyfinClient client) : Page(client)
     }
 
     private static Control Preview() => Ui.Column(16,
-        Ui.Columns("*,Auto", 0, new SectionTitle("So sieht es aus").Align(vertical: VerticalAlignment.Center), new ThemedFigure().Sized(80, 80)),
+        Ui.Columns("*,Auto", 0, new SectionTitle("So sieht es aus").Align(vertical: VerticalAlignment.Center), new Mascot().Sized(80, 80)),
         Ui.Flow(12, new ThemedButton("Abspielen", true, symbol: Symbols.Play), new ThemedButton("Von vorn")),
         Ui.Flow(8, new Sticker("2025"), new Sticker("4K"), new Sticker("Dolby Vision")),
         new ThemedPanel(Ui.Text("Texte stehen in Kästen wie diesem.")));

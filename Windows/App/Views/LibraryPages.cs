@@ -214,7 +214,7 @@ public sealed class FoldersPage(JellyfinClient client) : Page(client)
     protected override Control Build()
     {
         if (_failure is not null) return new FailureView(_failure, Load);
-        if (_libraries is null) return new BusyRing(52);
+        if (_libraries is null) return new BusyMascot();
         return Ui.Scroll(new AdaptiveGrid(260, Metrics.Spacing + 4, _libraries.Select((library, index) => new LibraryCard(Client, library, index, () => Open(library))))
             .Margin(Metrics.Edge, 8, Metrics.Edge, 40));
     }
@@ -349,7 +349,7 @@ public sealed class LiveTvPage : Page
     protected override Control Build()
     {
         if (_model.Failure is { } failure) return new FailureView(failure, () => _ = _model.Open());
-        if (_model.Channels is not { } channels) return new BusyRing(52);
+        if (_model.Channels is not { } channels) return new BusyMascot();
         if (channels.Count == 0)
             return new MascotMessage("Keine Sender", "Auf deinem Server ist noch kein Live-TV eingerichtet. Das geht in Jellyfin im Dashboard unter „Live-TV“.");
         var scroll = Ui.Scroll(new AdaptiveGrid(360, 16, channels.Select(channel => new ChannelRow(Client, channel, () => Open(channel)))).Margin(Metrics.Edge, 8, Metrics.Edge, 40));

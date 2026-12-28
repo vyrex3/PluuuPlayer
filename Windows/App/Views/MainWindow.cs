@@ -66,6 +66,7 @@ public sealed class MainWindow : Window
             Position = screen.WorkingArea.CenterRect(new PixelRect(PixelSize.FromSize(new Size(Width, Height), screen.Scaling))).Position;
         };
         ApplyDesign();
+        UpdateBackdrop();
         ShowSession();
         _app.DesignChanged += ApplyDesign;
         _app.SessionChanged += ShowSession;
@@ -93,12 +94,19 @@ public sealed class MainWindow : Window
     private void ApplyDesign()
     {
         this.Themed(_app.Theme);
+        SetValue(Look.MascotProperty, _app.Mascot);
         FontFamily = _app.Theme.Spec.FontFamily;
         Foreground = _app.Theme.Colors.Background.Text.Brush();
         Background = _app.Theme.Colors.Background.Brush;
     }
 
-    private void UpdateBackdrop() => _backdrop.IsStill = _player is not null || !IsActive || WindowState == WindowState.Minimized || SystemState.SavesPower || SystemState.ReducesMotion;
+    private void UpdateBackdrop()
+    {
+        Animate.IsReduced = SystemState.SavesPower || SystemState.ReducesMotion;
+        var isStill = _player is not null || !IsActive || WindowState == WindowState.Minimized || Animate.IsReduced;
+        _backdrop.IsStill = isStill;
+        _library.SetValue(Look.IsStillProperty, isStill);
+    }
 
     private void ShowSession()
     {
@@ -115,8 +123,8 @@ public sealed class MainWindow : Window
         _sheets.Children.Clear();
         var shade = new Border { Background = Colors.Black.Brush(0.5) };
         shade.PointerPressed += (_, _) => CloseSheet();
-        _sheets.Children.Add(shade);
-        _sheets.Children.Add(sheet);
+        _sheets.Children.Add(shade.Entering(y: 0));
+        _sheets.Children.Add(sheet.Popping());
     }
 
     public void CloseSheet() => _sheets.Children.Clear();

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
@@ -221,7 +222,7 @@ public abstract class PlainButton : Button
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         RenderTransform = TransformOperations.Identity;
-        Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(130) }];
+        Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(190), Easing = new BackEaseOut() }];
         if (action is not null) Click += (_, e) =>
         {
             e.Handled = true;
@@ -311,8 +312,9 @@ public sealed class ThemedButton : PlainButton
         Foreground = (theme.ButtonLook == ButtonLook.Outline ? theme.Colors.Background.Text : Fill(theme).Text).Brush();
         Opacity = IsEnabled ? 1 : 0.5;
         var depth = theme.ButtonLook == ButtonLook.Comic ? theme.Depth : 0;
-        RenderTransform = TransformOperations.Parse(
-            IsPressed ? depth > 0 ? $"translateY({depth}px)" : "scale(0.96)" : IsPointerOver ? "scale(1.03)" : "scale(1)");
+        // Immer dieselben Schritte in derselben Reihenfolge, nur dann gehen die Zustände weich ineinander über.
+        var (y, scale) = IsPressed ? (depth, depth > 0 ? 1 : 0.95) : IsPointerOver ? (depth > 0 ? -1 : 0, 1.05) : (0d, 1d);
+        RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"translateY({y}px) scale({scale})"));
         InvalidateVisual();
     }
 
@@ -358,11 +360,18 @@ public sealed class ThemedButton : PlainButton
 public sealed class SquishButton : PlainButton
 {
     private readonly double _hoverScale;
+    private readonly bool _lifts;
 
-    public SquishButton(Control content, Action? action = null, double hoverScale = 1.03) : base(content, action) => _hoverScale = hoverScale;
+    /// <param name="lifts">Hebt sich beim Darüberfahren und kippt dabei leicht, wie eine Karte in der Hand.</param>
+    public SquishButton(Control content, Action? action = null, double hoverScale = 1.03, bool lifts = false) : base(content, action) =>
+        (_hoverScale, _lifts) = (hoverScale, lifts);
 
-    protected override void StateChanged() => RenderTransform = TransformOperations.Parse(
-        FormattableString.Invariant($"scale({(IsPressed ? 0.96 : IsPointerOver ? _hoverScale : 1)})"));
+    protected override void StateChanged()
+    {
+        var isLifted = _lifts && IsPointerOver && !IsPressed && Animate.IsFull(this);
+        var scale = IsPressed ? 0.95 : IsPointerOver ? isLifted ? 1.05 : _hoverScale : 1;
+        RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"translateY({(isLifted ? -5 : 0)}px) scale({scale}) rotate({(isLifted ? -0.8 : 0)}deg)"));
+    }
 
     public override void Render(DrawingContext context)
     {
@@ -527,6 +536,58 @@ public sealed class ThemedFigure : View
     protected override Control Build() => new Image { Source = Look.Figure(Theme.Style), Stretch = Stretch.Uniform };
 }
 
+/// <summary>Weiße Sprechblase, deren Spitze nach links zur Figur zeigt.</summary>
+public sealed class SpeechBubble : Decorator
+{
+    public const double Tall = 42;
+    private const double Tip = 11;
+
+    public SpeechBubble(string text)
+    {
+        Height = Tall;
+        var label = Ui.Text(text, 14.5, FontWeight.ExtraBold, lines: 1);
+        label.Foreground = Rgb.Ink.Brush();
+        Child = new ShapeBox(label, new Thickness(16 + Tip, 0, 16, 1), Draw).Sized(height: Tall);
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(this, Avalonia.Automation.AutomationLiveSetting.Polite);
+        this.Popping(new RelativePoint(0, 0.5, RelativeUnit.Relative));
+    }
+
+    private static void Draw(DrawingContext context, Rect area)
+    {
+        const double Round = 16;
+        var (left, middle) = (area.X + Tip, area.Center.Y);
+        var shape = new StreamGeometry();
+        using (var path = shape.Open())
+        {
+            void Corner(double x, double y) => path.ArcTo(new Point(x, y), new Size(Round, Round), 0, false, SweepDirection.Clockwise);
+            path.BeginFigure(new Point(left + Round, area.Y), true);
+            path.LineTo(new Point(area.Right - Round, area.Y));
+            Corner(area.Right, area.Y + Round);
+            path.LineTo(new Point(area.Right, area.Bottom - Round));
+            Corner(area.Right - Round, area.Bottom);
+            path.LineTo(new Point(left + Round, area.Bottom));
+            Corner(left, area.Bottom - Round);
+            path.LineTo(new Point(left, middle + 6));
+            path.LineTo(new Point(area.X, middle + 3));
+            path.LineTo(new Point(left, middle - 5));
+            path.LineTo(new Point(left, area.Y + Round));
+            Corner(left + Round, area.Y);
+            path.EndFigure(true);
+        }
+        context.DrawGeometry(Brushes.White, new Pen(Rgb.Ink.Brush(), 2.5, lineJoin: PenLineJoin.Round), shape);
+    }
+}
+
+/// <summary>Die Figur tanzt, solange eine Seite lädt.</summary>
+public sealed class BusyMascot : Decorator
+{
+    public BusyMascot()
+    {
+        Child = Ui.Column(14, new Mascot(temper: Temper.Dancing).Sized(96, 96), new BusyRing(26));
+        this.Center();
+    }
+}
+
 /// <summary>Weiße Schrift, die auf jedem Bild lesbar bleibt.</summary>
 public sealed class Lettering : View
 {
@@ -574,7 +635,7 @@ public sealed class MascotMessage : Decorator
         var messageText = message is null ? null : Ui.Text(message, 16);
         foreach (var text in new[] { titleText, messageText }) if (text is not null) text.TextAlignment = TextAlignment.Center;
         foreach (var action in actions) action.HorizontalAlignment = HorizontalAlignment.Center;
-        Child = Ui.Column(14, [new ThemedFigure().Sized(140, 140), titleText, messageText, .. actions]);
+        Child = Ui.Column(14, [new Mascot().Sized(140, 140), titleText, messageText, .. actions]);
         MaxWidth = 520;
         Padding = new Thickness(30);
         this.Center();

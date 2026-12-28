@@ -55,6 +55,15 @@ function Find-Item([string]$name) {
     throw "Nicht gefunden: $name"
 }
 
+# Nur das eigene Fenster, nie was sonst auf dem Bildschirm ist
+function Save-Window([string]$file) {
+    $h = Get-Window 'Pluuu Player'; $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+    $picture = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+    $canvas = [Drawing.Graphics]::FromImage($picture); $target = $canvas.GetHdc()
+    [void][Win]::PrintWindow($h, $target, 2)
+    $canvas.ReleaseHdc($target); $canvas.Dispose(); $picture.Save($file); $picture.Dispose()
+}
+
 foreach ($step in $Steps) {
     $verb, $value = $step -split ':', 2
     switch ($verb) {
@@ -88,13 +97,18 @@ foreach ($step in $Steps) {
                     ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') | $($_.Current.Name)" }
             }
         }
-        'shot' {
-            # Nur das eigene Fenster, nie was sonst auf dem Bildschirm ist
-            $h = Get-Window 'Pluuu Player'; $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
-            $picture = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
-            $canvas = [Drawing.Graphics]::FromImage($picture); $target = $canvas.GetHdc()
-            [void][Win]::PrintWindow($h, $target, 2)
-            $canvas.ReleaseHdc($target); $canvas.Dispose(); $picture.Save($value); $picture.Dispose()
+        'shot' { Save-Window $value }
+        'film' {
+            # film:C:\ordner=3 nimmt drei Sekunden lang so viele Bilder auf, wie der Rechner schafft.
+            $folder, $seconds = $value -split '=', 2
+            [void](New-Item -ItemType Directory -Force $folder)
+            $clock = [Diagnostics.Stopwatch]::StartNew(); $number = 0
+            while ($clock.Elapsed.TotalSeconds -lt [double]$seconds) {
+                Save-Window (Join-Path $folder ('{0:0000}.png' -f $number++))
+                $rest = $number * 1000 / 15 - $clock.ElapsedMilliseconds
+                if ($rest -gt 0) { Start-Sleep -Milliseconds $rest }
+            }
+            "$number Bilder in $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
         }
         default { throw "Unbekannter Schritt: $step" }
     }

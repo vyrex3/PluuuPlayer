@@ -15,7 +15,17 @@ public static class Look
     public static readonly AttachedProperty<AppTheme> ThemeProperty =
         AvaloniaProperty.RegisterAttached<Control, AppTheme>("Theme", typeof(Look), new AppTheme(), inherits: true);
 
+    /// <summary>Die Figur, wie der Benutzer sie gestaltet hat.</summary>
+    public static readonly AttachedProperty<MascotLook> MascotProperty =
+        AvaloniaProperty.RegisterAttached<Control, MascotLook>("Mascot", typeof(Look), new MascotLook(), inherits: true);
+
+    /// <summary>Solange gesetzt, bewegt sich darunter nichts von selbst, etwa in einem Fenster im Hintergrund.</summary>
+    public static readonly AttachedProperty<bool> IsStillProperty =
+        AvaloniaProperty.RegisterAttached<Control, bool>("IsStill", typeof(Look), inherits: true);
+
     public static AppTheme GetTheme(AvaloniaObject target) => target.GetValue(ThemeProperty);
+    public static MascotLook GetMascot(AvaloniaObject target) => target.GetValue(MascotProperty);
+    public static bool GetIsStill(AvaloniaObject target) => target.GetValue(IsStillProperty);
 
     /// <summary>Setzt Design, Schrift und Schriftfarbe für alles darunter.</summary>
     public static T Themed<T>(this T control, AppTheme theme, Color? text = null) where T : Control

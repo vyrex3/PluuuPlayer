@@ -62,6 +62,8 @@ public sealed record AppTheme
     public Motion Motion { get; init; } = Motion.Auto;
     public Level MotionSpeed { get; init; } = Level.Medium;
     public Level MotionAmount { get; init; } = Level.Medium;
+    /// <summary>Auftritte von Seiten und Kacheln, unabhängig vom Hintergrund.</summary>
+    public Liveliness Liveliness { get; init; } = Liveliness.Full;
 
     [JsonIgnore] public StyleSpec Spec => StyleSpec.For(Style);
 
@@ -106,7 +108,7 @@ public sealed record AppTheme
     /// <summary>Wechselt den Stil und behält, wie stark sich der Hintergrund bewegen soll.</summary>
     public AppTheme SwitchedTo(AppStyle style) => Standard(style) with
     {
-        MotionSpeed = MotionSpeed, MotionAmount = MotionAmount, Motion = Motion == Motion.Off ? Motion.Off : Motion.Auto,
+        Liveliness = Liveliness, MotionSpeed = MotionSpeed, MotionAmount = MotionAmount, Motion = Motion == Motion.Off ? Motion.Off : Motion.Auto,
     };
 
     private static Preset Make(string name, uint background, uint surface, uint accent, uint highlight) =>
@@ -169,6 +171,7 @@ public static class ThemeTitles
         Motion.Stripes => "Streifen", Motion.SpeedLines => "Speedlines", _ => "Scheinwerfer",
     };
 
+    public static string Title(this Liveliness liveliness) => liveliness switch { Liveliness.Full => "Viele", Liveliness.Calm => "Wenige", _ => "Keine" };
     public static double Factor(this Level level) => level switch { Level.Low => 0.5, Level.Medium => 1, _ => 1.9 };
     public static string SpeedTitle(this Level level) => level switch { Level.Low => "Langsam", Level.Medium => "Normal", _ => "Schnell" };
     public static string AmountTitle(this Level level) => level switch { Level.Low => "Wenig", Level.Medium => "Normal", _ => "Viel" };

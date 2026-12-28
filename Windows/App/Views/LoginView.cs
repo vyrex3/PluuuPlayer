@@ -32,7 +32,7 @@ public sealed class LoginView : View
     protected override Control Build()
     {
         var logo = Ui.Column(8,
-            new ThemedFigure().Sized(height: 170), new Lettering(() => Ui.Text("Pluuu Player", 38, FontWeight.Black)).Align(HorizontalAlignment.Center));
+            new Mascot().Sized(height: 170), new Lettering(() => Ui.Text("Pluuu Player", 38, FontWeight.Black)).Align(HorizontalAlignment.Center));
         List<Control?> sections = [logo];
         if (_server is null) sections.Add(ServerSection());
         else sections.AddRange(SignInSections(_server));

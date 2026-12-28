@@ -73,7 +73,7 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         (_scroll.Parent as Panel)?.Children.Remove(_scroll);
         Fill();
         return Ui.Layers(_scroll,
-            _rows is null && _failure is not null ? new FailureView(_failure, Load) : _rows is null ? new BusyRing(52)
+            _rows is null && _failure is not null ? new FailureView(_failure, Load) : _rows is null ? new BusyMascot()
             : _isComplete && _rows.Count == 0 ? new EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") : null);
     }
 
@@ -156,7 +156,7 @@ internal sealed class CategoryTiles : View
                 Child = Ui.Column(6, Ui.Icon(category.Symbol(), 30, Colors.Accent.Brush), Ui.Text(category.Title(), 14, FontWeight.ExtraBold, lines: 1).Align(HorizontalAlignment.Center)).Center(),
             };
             TextElement.SetForeground(box, Colors.Surface.Text.Brush());
-            grid.Children.Add(new SquishButton(new ThemedFrame(box), () => Shell.Of(this)?.Open(category), 1.02).Named(category.Title(), showsTip: false));
+            grid.Children.Add(new SquishButton(new ThemedFrame(box), () => Shell.Of(this)?.Open(category), lifts: true).Named(category.Title(), showsTip: false).Entering(grid.Children.Count));
         }
         return grid.Margin(Metrics.Edge, 4, Metrics.Edge, 4);
     }

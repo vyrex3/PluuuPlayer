@@ -92,6 +92,19 @@ public sealed class AppModel
         }
     } = Preferences.Load<PlayerLook>("player");
 
+    /// <summary>Die gestaltete Figur.</summary>
+    public MascotLook Mascot
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Preferences.Save("figur", value);
+            DesignChanged?.Invoke();
+        }
+    } = Preferences.Load<MascotLook>("figur");
+
     // Kategorien
 
     public CategoryModel Model(Category category, JellyfinClient client)
