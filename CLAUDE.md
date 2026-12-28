@@ -30,6 +30,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Client-IDs sind öffentlich und liegen als Repository-Variablen. Gesetzt: `TRAKT_CLIENT_ID`, `SIMKL_CLIENT_ID` (beide geprüft),
   `ANILIST_CLIENT_ID` (ungeprüft, Redirect muss `pluuuplayer://anilist` sein).
 - Fehlen noch, macht der Nutzer später: `WETRAKR_CLIENT_ID`, `MAL_CLIENT_ID` (Typ iOS, Redirect `pluuuplayer://myanimelist`).
+- Discord (nur Windows): Application ID steht in `Windows/App/PluuuPlayer.csproj`, Name und Symbol verwaltet der Nutzer im Discord Developer Portal.
 - Client Secrets braucht die App nie.
 
 ## Branches
@@ -76,7 +77,9 @@ Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App
 
 ## Windows-App (Branch `windows`, Ordner `Windows/`)
 - C# mit .NET 10, Avalonia und libmpv (LGPL). Aufbau, Bauen und Formate stehen in `Windows/README.md`. iPhone- und Apple-TV-Code bleiben unberührt.
-- Wird direkt auf dem PC des Nutzers gebaut und getestet, nicht über GitHub. Installationsdatei: `Windows/Scripts/paket.ps1`.
+- Gebaut wird auf dem PC des Nutzers. Installationsdatei: `Windows/Scripts/paket.ps1`.
+- Tests mit Fenster laufen bei GitHub, nicht auf dem PC: Der Nutzer hat die App selbst offen, ein zweites Fenster stört. Ein Push auf `windows` ohne
+  `[skip ci]` im Titel startet `windows.yml`, danach `bash Scripts/wait-build.sh <Run-ID>`. Auf dem PC nur bauen und Tests ohne Fenster.
 - Ändert sich in Swift Logik, Farbe oder Text, dieselbe Änderung in `Windows/` nachziehen und umgekehrt. Die Tests gibt es in beiden Sprachen.
 - Auch hier nur Bibliotheken ohne GPL. libmpv nur aus dem Paket mit `lgpl` im Namen. Der Anbieter löscht seine Pakete nach etwa 30 Tagen, die
   benutzte DLL liegt in `Windows/libs/` (nicht im Repo).

@@ -70,11 +70,12 @@ try {
     Use-App 'key:Escape'
     Test-Shown 'Folge aus' 'zeigt nichts'
 
-    Use-App 'wait:800' 'click:Einstellungen' 'wait:800' 'click:Discord' 'pick:In Discord zeigen=Nur Pluuu Player' 'click:Filme' 'wait:1500' 'click:Nordlicht, 2025' 'wait:1500' 'click:Von vorn'
+    # Die Einstellungen öffnen sich dort, wo sie zuletzt standen: auf der Seite „Discord".
+    Use-App 'wait:800' 'click:Einstellungen' 'wait:800' 'pick:In Discord zeigen=Nur Pluuu Player' 'click:Filme' 'wait:1500' 'click:Nordlicht, 2025' 'wait:1500' 'click:Von vorn'
     Test-Shown 'Nur Pluuu Player verrät keinen Titel' '"status_display_type":0', '^((?!Nordlicht|details|assets|"end").)*$' 40
     Use-App 'key:Escape' 'wait:800'
     Test-Shown 'Film aus' 'zeigt nichts'
-    Use-App 'click:Einstellungen' 'wait:800' 'click:Discord' 'pick:In Discord zeigen=Aus'
+    Use-App 'click:Einstellungen' 'wait:800' 'pick:In Discord zeigen=Aus'
     Test-Shown 'Ausschalten trennt die Verbindung' 'getrennt'
 }
 catch {

@@ -8,7 +8,7 @@ in C# geschrieben, denn SwiftUI und AetherEngine laufen nicht unter Windows.
 | Ordner | Inhalt | Vorlage |
 | --- | --- | --- |
 | `JellyfinKit/` | Verbindung zum Server, Reihenfolge der Quellen, Suche | `JellyfinKit/Sources/` |
-| `TrackerKit/` | Trakt, Simkl, WeTrakr, AniList, MyAnimeList | `JellyfinKit/Trackers/` |
+| `TrackerKit/` | Trakt, Simkl, WeTrakr, AniList, MyAnimeList, Anzeige in Discord | `JellyfinKit/Trackers/`, Discord nur hier |
 | `App/Core/` | Zustand der App, Einstellungen, Downloads, Bilder | `App/Shared/`, `App/iOS/Downloads/` |
 | `App/Design/` | Stile, Farben, Formen, Muster, bewegte Hintergründe | `App/Shared/Design/` |
 | `App/Views/` | Fenster und Seiten | `App/Shared/Views/`, `App/Shared/Library/` |
@@ -37,6 +37,22 @@ powershell -ExecutionPolicy Bypass -File Windows\Scripts\paket.ps1        # Inst
 `python Windows\Scripts\demo_server.py --videos ORDNER` startet einen Beispielserver mit erfundenen Titeln, Passwort `test`. `--bremse` und `--langsam`
 stellen schlechte Leitungen nach. Umgebungsvariablen für Tests: `PLUUU_DATEN` legt einen eigenen Datenordner fest, `PLUUU_PROTOKOLL=1` zeigt die
 Meldungen von libmpv. Einen echten Jellyfin mit freien Filmen gibt es unter `https://demo.jellyfin.org/stable` (Benutzer `demo`, ohne Passwort).
+
+## Prüfen auf einem Cloud-Rechner
+
+Ein Push auf `windows` **ohne** `[skip ci]` im Titel startet `.github/workflows/windows.yml`. Der Lauf baut die App bei GitHub, bedient sie dort mit
+Beispielserver und nachgebautem Discord und legt Bilder und Mitschrift als `windows-ergebnis` ab. So geht auf dem eigenen PC kein zweites Fenster auf.
+Die Skripte dazu liegen in `Scripts/cloud/`.
+
+## Discord
+
+- Einstellungen, „Discord“: Aus (Vorgabe), nur der Name der App oder Titel mit Folge, Zeitleiste und Poster.
+- Die App spricht direkt mit dem Discord-Programm auf demselben PC (`TrackerKit/Discord.cs`, Leitung `discord-ipc-0` bis `-9`), ohne Bibliothek und ohne
+  Anmeldung. Auf dem iPhone und Apple TV gibt es diesen Weg nicht.
+- Das Poster lädt Discord selbst. Weitergegeben wird deshalb nie die Adresse des eigenen Servers, sondern die der Filmdatenbank, die der Server nennt
+  (`JellyfinClient.PublicPoster`, nur bekannte Datenbanken).
+- Nötig ist die Application ID einer App im [Discord Developer Portal](https://discord.com/developers/applications). Ihr Name und Symbol stehen in Discord.
+  Sie ist öffentlich und gehört als `DiscordClientId` in `App/PluuuPlayer.csproj`. Ohne sie steht in den Einstellungen „noch nicht freigeschaltet“.
 
 ## Formate
 
