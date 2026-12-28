@@ -59,6 +59,12 @@ Prüfsumme im Text anpassen:
 Die fertigen FFmpeg-Pakete für Media3 (Jellyfin, NextLib) stehen unter GPL und sind deshalb tabu. `ffmpeg.sh` baut nur
 Tondecoder ohne `--enable-gpl` und bricht ab, falls sich das je ändert.
 
+## Erkunden
+
+Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen in `Windows/README.md`.
+Abfragen liegen in `kit/…/Discover.kt`, der Zustand in `core/Discover.kt`, die Seiten in `views/DiscoverPages.kt`. Im Emulator spielt der Beispielserver die
+Dienste nach: Heißt der Benutzer „demo“ und läuft der Server auf 127.0.0.1, gehen alle Anfragen dorthin, nie mit einem echten Token (`TrackerCenter.stage`).
+
 ## Noch offen
 
 - Auf keinem echten Gerät gelaufen. Zu prüfen: eigener Server mit Online-Quellen, Dolby Vision und HDR, Durchreichen an einen Receiver,
