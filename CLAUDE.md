@@ -9,7 +9,7 @@ Digital, Liederkennung. Alles ist gepusht.
 
 | Fassung | Branch, Ordner auf dem PC | Fertige Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.9.0.exe` | alle Cloud-Prüfungen. Installiert ist beim Nutzer noch 0.8.0 |
+| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.9.0.exe` | alle Cloud-Prüfungen, seit 28.12.2026 auf dem PC installiert |
 | Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.9.0.apk`, auch öffentlich (Release `apk`) | Emulator mit Android 15, 14, 9 und 7.1, kein echtes Gerät |
 | iPhone, iPad | `ios-0.9.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.9.0.ipa` | bei Codemagic gebaut, Tests der Logik. Noch nie gelaufen, auch nicht im Simulator |
 | Apple TV | wie iPhone | `Builds/AppleTV/Pluuu Player 0.9.0 Apple TV.ipa` | wie iPhone |
