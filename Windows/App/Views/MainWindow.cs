@@ -51,6 +51,8 @@ public sealed class MainWindow : Window
         _library.Children.Add(grip);
         _library.Children.Add(_stage);
         _library.Children.Add(_sheets);
+        // Mit der Tabulatortaste bleibt man im Auswahlfenster.
+        KeyboardNavigation.SetTabNavigation(_sheets, KeyboardNavigationMode.Cycle);
         _root.Children.Add(_library);
         Content = _root;
 
@@ -115,7 +117,6 @@ public sealed class MainWindow : Window
         shade.PointerPressed += (_, _) => CloseSheet();
         _sheets.Children.Add(shade);
         _sheets.Children.Add(sheet);
-        sheet.Focus();
     }
 
     public void CloseSheet() => _sheets.Children.Clear();
@@ -213,9 +214,22 @@ public sealed class MainWindow : Window
             var known = Preferences.Load<Placement>("fenster");
             Preferences.Save("fenster", isMaximized ? known with { IsMaximized = true } : new Placement { Width = Width, Height = Height });
         }
-        ClosePlayer();
         base.OnClosing(e);
+        if (_player is null || _isLeaving) return;
+        // Erst dem Server und den Trackern die letzte Stelle melden, dann beenden. Länger als zwei Sekunden wartet niemand gern.
+        e.Cancel = _isLeaving = true;
+        ClosePlayer();
+        Hide();
+        Leave();
+
+        async void Leave()
+        {
+            await Task.WhenAny(Task.WhenAll(_app.Playback.Reported, _app.Trackers.Reported), Task.Delay(2000));
+            Close();
+        }
     }
+
+    private bool _isLeaving;
 }
 
 /// <summary>Fragt Windows nach Stromsparmodus und reduzierter Bewegung.</summary>

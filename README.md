@@ -15,6 +15,7 @@ Name und Kennung stehen in `project.yml`.
 | `IconTV.xcassets/` | Symbol in drei Ebenen und Banner für Apple TV, gezeichnet von `Scripts/appletv-icon.py` |
 | `App/iOS/` | Player-Bedienung per Touch und Downloads (iPhone und iPad) |
 | `App/tvOS/` | Player-Bedienung mit der Siri Remote |
+| `Windows/` | App für Windows, eigenständig in C#. Alles dazu in [Windows/README.md](Windows/README.md) |
 | `Scripts/screenshots.sh` | Fotografiert alle Ansichten im Simulator mit Beispielinhalten |
 
 `project.yml` beschreibt das Xcode-Projekt, [XcodeGen](https://github.com/yonaskolb/XcodeGen) erzeugt es daraus.

@@ -57,6 +57,21 @@ public class JellyfinKitTests
         Assert.Equal("hls", json.GetProperty("TranscodingProfiles")[0].GetProperty("Protocol").GetString());
     }
 
+    private sealed class Answer(string text) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent(text), RequestMessage = request });
+    }
+
+    [Fact]
+    public async Task UnexpectedAnswersAreReported()
+    {
+        var client = new JellyfinClient(new Uri("https://media.example"), MakeClient().Info, http: new HttpClient(new Answer("<html>Anmelden</html>")));
+        await Assert.ThrowsAsync<JellyfinException>(() => client.Item("1"));
+        await Assert.ThrowsAsync<JellyfinException>(() => JellyfinClient.Discover(
+            "https://media.example", MakeClient().Info, new HttpClient(new Answer("<html>Anmelden</html>")), TestContext.Current.CancellationToken));
+    }
+
     // Modelle
 
     [Fact]

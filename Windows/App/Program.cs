@@ -37,6 +37,13 @@ internal sealed class App : Application
     {
         Styles.Add(new FluentTheme());
         Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://PluuuPlayer")) { Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml") });
+        // Ein einzelner Fehler soll nicht die ganze App beenden. Er landet in einer Datei, damit man ihn nachsehen kann.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            try { File.AppendAllText(Path.Combine(Folders.Settings, "fehler.log"), $"{DateTime.Now:s} {AppInfo.Version} {e.Exception}\n\n"); }
+            catch (IOException) { }
+        };
         ApplyDesign();
         AppModel.Shared.DesignChanged += ApplyDesign;
     }

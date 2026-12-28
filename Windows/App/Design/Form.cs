@@ -69,14 +69,8 @@ public static class ControlColors
 /// <summary>Bausteine für Seiten mit Einstellungen, aufgebaut wie die Listen auf dem iPhone.</summary>
 public static class Form
 {
-    /// <summary>Seite, deren Inhalt mittig steht und nicht breiter wird, als sich gut lesen lässt.</summary>
-    public static StackPanel Page(params IEnumerable<Control?> sections)
-    {
-        var column = Ui.Column(26, sections);
-        column.MaxWidth = 720;
-        column.HorizontalAlignment = HorizontalAlignment.Stretch;
-        return column.Margin(28, 8, 28, 40);
-    }
+    /// <summary>Seite, deren Inhalt nicht breiter wird, als sich gut lesen lässt.</summary>
+    public static Control Page(params IEnumerable<Control?> sections) => Ui.Column(26, sections).Margin(28, 8, 28, 40).Within(816);
 
     public static Control Section(string? title, string? note, params IEnumerable<Control?> rows) => new SectionBox(title, note, rows.OfType<Control>().ToList());
 

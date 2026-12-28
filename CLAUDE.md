@@ -74,12 +74,18 @@ Noch nie auf einem echten Gerät bestätigt, hier nachfragen:
 
 Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App Store" in `README.md`.
 
-## Geplant: Windows-App
-- Soll aussehen und können wie die iPhone-App: Stile, bewegte Hintergründe, Kategorien, Live-TV, „Quelle wählen", Downloads, Tracker,
-  Player gestalten. Noch nicht begonnen.
-- SwiftUI und AetherEngine laufen nicht unter Windows. Oberfläche und Player müssen neu gebaut werden. Vorlage sind `JellyfinKit/`
-  (Anfragen, Reihenfolge der Quellen, Suche, mit Tests), `StyleSpec.swift`, `Theme.swift`, `PatternArt.swift`, `BackdropMotion.swift`
-  und die Figuren in `Art.xcassets`.
-- Auch hier nur Bibliotheken ohne GPL, zum Beispiel libmpv nur in einer LGPL-Fassung.
-- Der PC des Nutzers kann Windows-Apps selbst bauen und starten. Vorhanden: Node 26, Python 3.14, WebView2, Windows App Runtime.
-  Es fehlen .NET SDK, Rust und Visual Studio. Bildschirm 4K, Grafik Intel HD 620, 16 GB RAM.
+## Windows-App (Branch `windows`, Ordner `Windows/`)
+- C# mit .NET 10, Avalonia und libmpv (LGPL). Aufbau, Bauen und Formate stehen in `Windows/README.md`. iPhone- und Apple-TV-Code bleiben unberührt.
+- Wird direkt auf dem PC des Nutzers gebaut und getestet, nicht über GitHub. Installationsdatei: `Windows/Scripts/paket.ps1`.
+- Ändert sich in Swift Logik, Farbe oder Text, dieselbe Änderung in `Windows/` nachziehen und umgekehrt. Die Tests gibt es in beiden Sprachen.
+- Auch hier nur Bibliotheken ohne GPL. libmpv nur aus dem Paket mit `lgpl` im Namen. Der Anbieter löscht seine Pakete nach etwa 30 Tagen, die
+  benutzte DLL liegt in `Windows/libs/` (nicht im Repo).
+- Zum Testen `demo_server.py` und einen eigenen Datenordner (`PLUUU_DATEN`) nehmen, nie die Anmeldung des Nutzers. Screenshots nur vom
+  App-Fenster machen (`PrintWindow`), nie vom ganzen Bildschirm.
+- PC: Windows 11, Intel HD 620, 16 GB RAM, Bildschirm 4K, oft auf 1920 × 1080 mit 150 % gestellt.
+
+**Stand 28.12.2026, Windows 0.6.0:** Alle Bereiche der iPhone-App sind da. Geprüft auf dem PC mit Beispielserver und dem öffentlichen
+Vorführserver von Jellyfin: Anmeldung mit Passwort und Quick Connect, alle Seiten und Stile, Abspielen, Spulen, Tonspuren, Untertitel, 4K-HDR auf
+SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wiedergabe.
+Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
+Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl und AniList bis zum Ende.

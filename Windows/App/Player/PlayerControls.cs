@@ -252,8 +252,7 @@ internal sealed class PlayerControls : View
         }
         if (Math.Abs(_volume!.Value - _playback.Volume) > 0.5) _volume.Value = _playback.Volume;
 
-        if (_playback.Notice is null) _notice!.Child = null;
-        else if (_notice!.Child is null) _notice.Child = new ThemedPanel(Ui.Text(_playback.Notice, 16, FontWeight.Bold));
+        ShowNotice();
         if (_playback.Failure is null) _failure!.Child = null;
         else if (_failure!.Child is null)
         {
@@ -308,11 +307,28 @@ internal sealed class PlayerControls : View
         Say("Untertitel: " + (next?.DisplayTitle ?? "Aus"));
     }
 
+    private string? _said;
+    private string? _shownNotice;
+
+    /// <summary>Kurze Bestätigung nach einem Tastendruck.</summary>
     private void Say(string text)
     {
-        var note = new ThemedPanel(Ui.Text(text, 16, FontWeight.Bold));
-        _notice!.Child = note;
-        DispatcherTimer.RunOnce(() => { if (_notice?.Child == note) _notice.Child = null; }, TimeSpan.FromSeconds(2));
+        _said = text;
+        ShowNotice();
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_said != text) return;
+            _said = null;
+            ShowNotice();
+        }, TimeSpan.FromSeconds(2));
+    }
+
+    private void ShowNotice()
+    {
+        var text = _playback.Notice ?? _said;
+        if (_notice is null || _shownNotice == text && _notice.Child is null == (text is null)) return;
+        _shownNotice = text;
+        _notice.Child = text is null ? null : new ThemedPanel(Ui.Text(text, 16, FontWeight.Bold));
     }
 }
 

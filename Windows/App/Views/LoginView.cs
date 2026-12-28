@@ -37,7 +37,7 @@ public sealed class LoginView : View
         if (_server is null) sections.Add(ServerSection());
         else sections.AddRange(SignInSections(_server));
         if (_failure is not null) sections.Add(Form.Section(null, null, Form.Message(Symbols.Warning, _failure)));
-        var page = Form.Page(sections);
+        var page = Ui.Column(26, sections);
         page.MaxWidth = 480;
         page.VerticalAlignment = VerticalAlignment.Center;
         page.IsEnabled = !_isWorking;
@@ -67,8 +67,7 @@ public sealed class LoginView : View
         {
             _address = text;
             connect.IsEnabled = text.Trim().Length > 0;
-        }, Connect);
-        field.AttachedToVisualTree += (_, _) => field.Focus();
+        }, Connect).FocusWhenShown();
         return Form.Section("Jellyfin-Server", null, field.Margin(0, 6, 0, 6), connect.Margin(0, 8, 0, 10));
     }
 

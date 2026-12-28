@@ -90,6 +90,7 @@ public sealed class PlaybackController
     private bool _hasReportedStart;
     private bool _isOpening;
     private int _retries;
+    private DateTime _retriedAt;
     private double _engineDuration;
     private double _cacheEnd;
     private DispatcherTimer? _progress;
@@ -99,6 +100,10 @@ public sealed class PlaybackController
     private string? _outputFormat;
     private int _outputChannels;
     private (int Width, int Height) _videoSize;
+    private (int Width, int Height) _screenSize;
+    /// <summary>Der Grafikchip kam mit der Hochskalierung nicht hinterher.</summary>
+    private bool _isTooSlow;
+    private (DateTime Since, double Dropped) _drops;
     private string? _dolbyVision;
     private string? _sourceGamma;
 
@@ -122,9 +127,9 @@ public sealed class PlaybackController
             ("screenshot-directory", Folders.Cache), ("media-controls", "yes"),
         ]);
         _mpv = mpv;
-        foreach (var name in new[] { "time-pos", "duration", "demuxer-cache-time", "volume", "speed" }) mpv.ObserveNumber(name);
+        foreach (var name in new[] { "time-pos", "duration", "demuxer-cache-time", "volume", "speed", "frame-drop-count" }) mpv.ObserveNumber(name);
         foreach (var name in new[] { "pause", "mute", "seeking", "paused-for-cache", "eof-reached", "seekable" }) mpv.ObserveFlag(name);
-        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h" })
+        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h", "osd-width", "osd-height" })
             mpv.ObserveText(name);
         mpv.PropertyChanged += (name, value) => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) PropertyChanged(name, value); });
         mpv.FileLoaded += () => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) _loading?.TrySetResult(null); });
@@ -157,7 +162,7 @@ public sealed class PlaybackController
         FinishReporting();
         var current = ++_generation;
         (_client, Item, _settings, _retries) = (client, item, settings, 0);
-        (Position, _engineDuration, HasPicture, IsFinished, Failure) = (0, 0, false, false, null);
+        (Position, _engineDuration, HasPicture, IsFinished, Failure, _isTooSlow, _drops) = (0, 0, false, false, null, false, default);
         PassesAudioThrough = settings.PassesAudioThrough;
         Changed?.Invoke();
         var local = version is null ? Offline?.Plan(item) : null;
@@ -305,6 +310,7 @@ public sealed class PlaybackController
             Changed?.Invoke();
             return;
         }
+        _retriedAt = DateTime.UtcNow;
         var (current, at) = (_generation, IsLive ? 0 : Position);
         DispatcherTimer.RunOnce(() =>
         {
@@ -385,7 +391,7 @@ public sealed class PlaybackController
 
     public void SetUpscaling(Upscaling upscaling)
     {
-        Upscaling = upscaling;
+        (Upscaling, _isTooSlow, _drops) = (upscaling, false, default);
         if (_mpv is { } mpv) ApplyUpscaling(mpv);
         Changed?.Invoke();
     }
@@ -419,7 +425,10 @@ public sealed class PlaybackController
         mpv.Set("audio-exclusive", PassesAudioThrough);
     }
 
-    private bool UsesUpscaling => _outputGamma is not ("pq" or "hlg") && Upscaling switch
+    /// <summary>Lohnt sich nur, wenn das Video kleiner ist als die Fläche, auf der es läuft.</summary>
+    private bool IsSmallerThanScreen => _videoSize.Height > 0 && _videoSize.Width < _screenSize.Width * 0.95 && _videoSize.Height < _screenSize.Height * 0.95;
+
+    private bool UsesUpscaling => !_isTooSlow && IsSmallerThanScreen && _sourceGamma is not ("pq" or "hlg") && Upscaling switch
     {
         Upscaling.Off => false,
         Upscaling.LowResolution => _videoSize.Height is > 0 and <= 720 && _videoSize.Width <= 1280,
@@ -496,7 +505,8 @@ public sealed class PlaybackController
         }
     }
 
-    public string UpscalingStatus => UsesUpscaling ? $"Aktiv für {_videoSize.Width}×{_videoSize.Height}."
+    public string UpscalingStatus => UsesUpscaling ? $"{_videoSize.Width}×{_videoSize.Height} wird auf {_screenSize.Width}×{_screenSize.Height} hochgerechnet."
+        : _isTooSlow && Upscaling != Upscaling.Off ? "Abgeschaltet, weil der PC nicht hinterherkam."
         : "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, die schon groß genug sind.";
 
     public string SourceTitle => Active?.Method switch
@@ -517,9 +527,12 @@ public sealed class PlaybackController
             case "time-pos":
                 if (value is not double time || IsSeeking || _isOpening) return;
                 Position = time;
+                // Läuft es wieder eine Weile, darf die nächste Störung von vorn zählen.
+                if (_retries > 0 && DateTime.UtcNow - _retriedAt > TimeSpan.FromMinutes(1)) _retries = 0;
                 TimeChanged?.Invoke();
                 return;
             case "duration": _engineDuration = value as double? ?? 0; break;
+            case "frame-drop-count": WatchDrops(value as double? ?? 0); return;
             case "demuxer-cache-time": _cacheEnd = value as double? ?? 0; return;
             case "volume": Volume = value as double? ?? Volume; break;
             case "speed": Speed = value as double? ?? 1; break;
@@ -538,7 +551,15 @@ public sealed class PlaybackController
                 _outputGamma = value as string;
                 UpscalingMayChange();
                 break;
-            case "video-params/gamma": _sourceGamma = value as string; break;
+            case "video-params/gamma":
+                _sourceGamma = value as string;
+                UpscalingMayChange();
+                break;
+            case "osd-width" or "osd-height":
+                var edge = int.TryParse(value as string, out var length) ? length : 0;
+                _screenSize = name == "osd-width" ? (edge, _screenSize.Height) : (_screenSize.Width, edge);
+                UpscalingMayChange();
+                break;
             case "video-params/w" or "video-params/h":
                 var size = int.TryParse(value as string, out var number) ? number : 0;
                 _videoSize = name.EndsWith('w') ? (size, _videoSize.Height) : (_videoSize.Width, size);
@@ -547,6 +568,22 @@ public sealed class PlaybackController
             case "audio-out-params/format": _outputFormat = value as string; break;
             case "audio-out-params/channel-count": _outputChannels = int.TryParse(value as string, out var channels) ? channels : 0; break;
         }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Fallen beim Hochrechnen dauernd Bilder aus, ist ein flüssiges Bild wichtiger als ein scharfes.</summary>
+    private void WatchDrops(double dropped)
+    {
+        if (!UsesUpscaling || !HasPicture || IsSeeking) return;
+        var now = DateTime.UtcNow;
+        if (dropped < _drops.Dropped || now - _drops.Since > TimeSpan.FromSeconds(5))
+        {
+            _drops = (now, dropped);
+            return;
+        }
+        if (dropped - _drops.Dropped < 15) return;
+        _isTooSlow = true;
+        UpscalingMayChange();
         Changed?.Invoke();
     }
 
@@ -613,8 +650,11 @@ public sealed class PlaybackController
         }
     }
 
+    /// <summary>Fertig, sobald der Server die letzte Stelle kennt.</summary>
+    public Task Reported { get; private set; } = Task.CompletedTask;
+
     /// <summary>Meldet dem Server die letzte Position.</summary>
-    private async void FinishReporting()
+    private void FinishReporting()
     {
         _progress?.Stop();
         _progress = null;
@@ -622,13 +662,18 @@ public sealed class PlaybackController
         _hasReportedStart = false;
         var position = IsFinished ? Duration : Position;
         if (active.Method == StreamMethod.Local && Item is { } item) Offline?.Remember(position, Duration, item);
-        try
+        Reported = Send();
+
+        async Task Send()
         {
-            await client.ReportStop(plan, active.Method, position);
-            if (active.Method == StreamMethod.Local) Offline?.MarkSynced(plan.ItemId);
+            try
+            {
+                await client.ReportStop(plan, active.Method, position);
+                if (active.Method == StreamMethod.Local) Offline?.MarkSynced(plan.ItemId);
+            }
+            catch (JellyfinException) { }
+            if (!plan.Source.IsLive) ProgressSaved?.Invoke();
         }
-        catch (JellyfinException) { }
-        if (!plan.Source.IsLive) ProgressSaved?.Invoke();
     }
 }
 

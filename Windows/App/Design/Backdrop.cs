@@ -21,6 +21,7 @@ public sealed class Backdrop : Control
     public bool IsStill { get => GetValue(IsStillProperty); set => SetValue(IsStillProperty, value); }
 
     private CompositionCustomVisual? _visual;
+    private TopLevel? _window;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -29,12 +30,19 @@ public sealed class Backdrop : Control
         if (ElementComposition.GetElementVisual(this)?.Compositor is not { } compositor) return;
         _visual = compositor.CreateCustomVisual(new Painter());
         ElementComposition.SetElementChildVisual(this, _visual);
+        // Zieht man das Fenster auf einen Bildschirm mit anderer Vergrößerung, wird neu und wieder scharf gezeichnet.
+        _window = TopLevel.GetTopLevel(this);
+        if (_window is not null) _window.ScalingChanged += ScalingChanged;
         Send();
     }
+
+    private void ScalingChanged(object? sender, EventArgs e) => Send();
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        if (_window is not null) _window.ScalingChanged -= ScalingChanged;
+        _window = null;
         _visual?.SendHandlerMessage(Painter.Stop);
         ElementComposition.SetElementChildVisual(this, null);
         _visual = null;

@@ -2,7 +2,7 @@
 
 Aufruf: python demo_server.py [--port 8097] [--videos ORDNER]
 Anmelden mit beliebigem Namen und dem Passwort "test". Quick Connect bestätigt sich nach ein paar Sekunden selbst.
-Im Ordner dürfen film.mkv, ton.mka usw. liegen. Ohne Videos gehen alle Seiten, nur kein Abspielen.
+Im Ordner dürfen film.mkv (1080p), hdr.mkv (4K) und klein.mkv (720p) liegen. Ohne Videos gehen alle Seiten, nur kein Abspielen.
 Die Inhalte entsprechen App/Shared/Demo/Demo.swift.
 """
 import argparse, colorsys, datetime, functools, json, os, re, struct, time, zlib
@@ -13,6 +13,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
 parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
+parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
 options = parser.parse_args()
 TICKS = 10_000_000
 
@@ -157,8 +158,7 @@ class Server(BaseHTTPRequestHandler):
                 while left > 0 and (data := file.read(min(1 << 18, left))):
                     self.wfile.write(data)
                     left -= len(data)
-                    if getattr(self.server, "bremse", 0):
-                        time.sleep(self.server.bremse)
+                    time.sleep(options.bremse)
             except (ConnectionError, OSError):
                 self.close_connection = True
 
@@ -228,7 +228,7 @@ class Server(BaseHTTPRequestHandler):
         if path.endswith("Stream.srt"):
             return self.reply(SUBTITLE.encode(), kind="application/x-subrip")
         if parts[0] == "Videos":
-            return self.video({"a": "hdr.mkv", "b": "hdr.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
+            return self.video({"a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
         everything = MOVIES + SERIES + ANIME + EPISODES
         if path == "UserViews":
             return self.page(LIBRARIES)

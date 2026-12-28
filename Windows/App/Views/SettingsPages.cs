@@ -268,10 +268,9 @@ public sealed class PlayerDesignPage(JellyfinClient client) : Page(client)
                 Form.Toggle("Dunkler Kasten", look.HasSubtitleBox, value => Now = Now with { HasSubtitleBox = value })),
             Form.Section(null, null, Form.Link(Symbols.Retry, "Alles zurücksetzen", () => Change(new PlayerLook()), isDestructive: true))));
         Grid.SetRow(sections, 1);
-        layout.Children.Add(_preview);
+        var preview = Ui.Layers(_preview).Margin(28, 4, 28, 16).Within(816);
+        layout.Children.Add(preview);
         layout.Children.Add(sections);
-        _preview.MaxWidth = 720 - 56;
-        _preview.Margin = new Thickness(28, 4, 28, 16);
         return layout;
     }
 }

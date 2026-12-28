@@ -44,7 +44,7 @@ public sealed class DownloadsPage(JellyfinClient client) : Page(client)
             rows.Add(new SectionTitle(title).Margin(0, 10, 0, 0));
             rows.AddRange(items.Select(download => new DownloadRow(Client, download)));
         }
-        var scroll = Ui.Scroll(Ui.Column(16, rows).Limited(1000).Align(HorizontalAlignment.Stretch).Margin(Metrics.Edge, 8, Metrics.Edge, 40));
+        var scroll = Ui.Scroll(Ui.Column(16, rows).Within(1000).Margin(Metrics.Edge, 8, Metrics.Edge, 40));
         var offset = _offset;
         scroll.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {

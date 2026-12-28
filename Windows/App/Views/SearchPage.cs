@@ -35,18 +35,19 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
     public override string Title => "Suche";
     private string Query => (_field.Text ?? "").Trim();
 
-    public void FocusField()
+    public void FocusField() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
     {
         _field.Focus();
         _field.SelectAll();
-    }
+    }, Avalonia.Threading.DispatcherPriority.Loaded);
 
     protected override async void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _field.Focus();
         if (_isPrepared) return;
         _isPrepared = true;
+        FocusField();
+        _field.Named("Suche nach", showsTip: false);
         _field.TextChanged += (_, _) =>
         {
             _showsAll = false;
@@ -79,10 +80,10 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
     {
         (_field.Parent as Panel)?.Children.Remove(_field);
         (_results.Parent as ScrollViewer)?.Content = null;
-        var box = Ui.Layers(new Border { Background = Colors.Surface.Brush, CornerRadius = new CornerRadius(14) }, _field).Limited(720).Align(HorizontalAlignment.Stretch);
+        var box = Ui.Layers(new Border { Background = Colors.Surface.Brush, CornerRadius = new CornerRadius(14) }, _field);
         TextElement.SetForeground(box, Colors.Surface.Text.Brush());
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        layout.Children.Add(box.Margin(Metrics.Edge, 4, Metrics.Edge, 12));
+        layout.Children.Add(box.Within(720).Margin(Metrics.Edge, 4, Metrics.Edge, 12));
         var scroll = Ui.Scroll(_results);
         Grid.SetRow(scroll, 1);
         layout.Children.Add(scroll);
@@ -98,7 +99,7 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
             : _failure is not null && _hits.Count == 0 ? new FailureView(_failure, Search)
             : _finished == query && _hits.Count == 0 && _people.Count == 0 ? new EmptyView($"Zu „{query}“ gibt es auf dem Server nichts.",
                 _correction is { } title ? [new ThemedButton($"Meintest du „{title}“?", true, () => Use(title))] : [])
-            : _showsAll ? Posters(_hits).Margin(0, 8, 0, 40) : Suggestions(query);
+            : _showsAll ? Ui.Column(0, Posters(_hits)).Margin(0, 8, 0, 40) : Suggestions(query);
     }
 
     private void Use(string term)
@@ -149,7 +150,7 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
                 rows.Children.Add(new Border { Height = 1, Background = Theme.Outline.Brush(0.3) });
             }
             rows.Children.Add(new SquishButton(Ui.Label(Symbols.Search, $"Alle Treffer für „{query}“", 15, FontWeight.ExtraBold).Align(HorizontalAlignment.Center).Margin(0, 12, 0, 2), ShowAll, 1));
-            list = new ThemedPanel(rows).Limited(720).Align(HorizontalAlignment.Stretch).Margin(Metrics.Edge, 0, Metrics.Edge, 0);
+            list = new ThemedPanel(rows).Within(720).Margin(Metrics.Edge, 0, Metrics.Edge, 0);
         }
         else if (_finished != query && _failure is null) list = new BusyRing().Margin(0, 40, 0, 0);
         var folded = SearchRanking.Matches(App.Titles.Genres.Select(genre => new JellyfinItem { Id = genre, Name = genre }), query, 12);

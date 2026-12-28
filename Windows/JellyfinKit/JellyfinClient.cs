@@ -13,6 +13,7 @@ public class JellyfinException(string message, bool isUnauthorized = false) : Ex
     public static JellyfinException ServerNotFound => new("Unter dieser Adresse antwortet kein Jellyfin-Server.");
     public static JellyfinException NotJellyfin => new("Der Server antwortet, ist aber kein Jellyfin-Server.");
     public static JellyfinException Unauthorized => new("Anmeldung abgelehnt. Prüfe Benutzername und Passwort.", isUnauthorized: true);
+    public static JellyfinException Unexpected => new("Der Server hat unerwartet geantwortet.");
     public static JellyfinException Http(int status) => new($"Der Server meldet einen Fehler (HTTP {status}).");
     public static JellyfinException NotPlayable(string? reason = null) =>
         new($"Dieser Titel lässt sich nicht abspielen{(reason is null ? "" : $" ({reason})")}.");
@@ -331,7 +332,9 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         HttpMethod method, string path, IEnumerable<(string, string?)>? query = null, object? body = null, int timeout = 30, CancellationToken cancel = default)
     {
         using var response = await Perform(method, path, query, body, timeout, cancel);
-        return await response.Content.ReadFromJsonAsync<T>(JellyfinJson.Options, cancel) ?? throw JellyfinException.Http((int)response.StatusCode);
+        try { return await response.Content.ReadFromJsonAsync<T>(JellyfinJson.Options, cancel) ?? throw JellyfinException.Unexpected; }
+        // Zum Beispiel die Anmeldeseite eines Proxys statt einer Antwort von Jellyfin.
+        catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException) { throw JellyfinException.Unexpected; }
     }
 
     internal async Task SendWithoutResult(HttpMethod method, string path, IEnumerable<(string, string?)>? query = null, object? body = null) =>

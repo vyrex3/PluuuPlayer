@@ -12,6 +12,7 @@ public sealed class TrackerCenter
     private (string Id, Task<TrackedItem?> Item)? _current;
     /// <summary>Meldungen laufen nacheinander, damit „Stopp" nie „Start" überholt.</summary>
     private Task _queue = Task.CompletedTask;
+    public Task Reported => _queue;
 
     /// <summary>Letztes Ergebnis je Dienst, zur Anzeige in den Einstellungen.</summary>
     public Dictionary<TrackerService, string> Messages { get; } = [];

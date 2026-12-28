@@ -236,7 +236,7 @@ internal sealed class Sidebar : View
                 ? Ui.Layers(Ui.Icon(symbol, 24, color).Center(), badge?.Align(HorizontalAlignment.Right, VerticalAlignment.Top)).Sized(48, 44)
                 : Ui.Columns("Auto,*,Auto", 14, Ui.Icon(symbol, 22, color), new TextBlock
                 {
-                    Text = title, FontSize = 15, FontWeight = isSelected ? FontWeight.Black : FontWeight.Bold, Foreground = color, VerticalAlignment = VerticalAlignment.Center,
+                    Text = title, FontSize = Theme.Spec.Font == FontDesign.Monospaced ? 13 : 15, FontWeight = isSelected ? FontWeight.Black : FontWeight.Bold, Foreground = color, VerticalAlignment = VerticalAlignment.Center,
                 }, badge).Margin(16, 0, 14, 0).Sized(height: 44);
             var shape = new ShapeBox(content, default, (context, area) =>
             {

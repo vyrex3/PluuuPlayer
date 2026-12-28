@@ -147,17 +147,6 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     }
 }
 
-internal static class Limits
-{
-    /// <summary>Lange Zeilen liest niemand gern.</summary>
-    public static T Limited<T>(this T control, double width = 900) where T : Control
-    {
-        control.MaxWidth = width;
-        control.HorizontalAlignment = HorizontalAlignment.Left;
-        return control;
-    }
-}
-
 /// <summary>Staffeln einer Serie mit ihren Folgen. Ein Klick spielt die Folge ab, das Info-Zeichen öffnet ihre Seite.</summary>
 internal sealed class SeriesSection(JellyfinClient client, JellyfinItem series) : View
 {
@@ -210,7 +199,7 @@ internal sealed class SeriesSection(JellyfinClient client, JellyfinItem series) 
                 .. _seasons.Count < 2 ? [] : _seasons.Select(other => new ThemedButton(other.Title, other == season, () => Select(other))),
                 shown is null ? null : new SeasonDownloadButton(season.Title, shown),
             ]),
-            shown is null ? new BusyRing().Margin(0, 20, 0, 20) : Ui.Column(14, shown.Select(episode => new EpisodeRow(client, episode))).Limited(1000).Align(HorizontalAlignment.Stretch));
+            shown is null ? new BusyRing().Margin(0, 20, 0, 20) : Ui.Column(14, shown.Select(episode => new EpisodeRow(client, episode))).Within(1000));
     }
 
     private void Select(Season season)

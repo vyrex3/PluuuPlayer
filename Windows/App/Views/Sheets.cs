@@ -23,8 +23,7 @@ internal sealed class Dialog : View
 
     protected override Control Build()
     {
-        var accept = new ThemedButton(_dialog.Confirm, true, _dialog.Accept);
-        accept.AttachedToVisualTree += (_, _) => accept.Focus();
+        var accept = new ThemedButton(_dialog.Confirm, true, _dialog.Accept).FocusWhenShown();
         return new ThemedPanel(Ui.Column(16,
             Ui.Text(_dialog.Title, 21, FontWeight.Black), _dialog.Message is null ? null : Ui.Text(_dialog.Message, 15),
             Ui.Flow(12, accept, new ThemedButton("Abbrechen", false, _dialog.Cancel)).Margin(0, 6, 0, 4)), 24);

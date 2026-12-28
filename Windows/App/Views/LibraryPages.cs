@@ -425,7 +425,7 @@ public sealed class ChannelPage(JellyfinClient client, JellyfinItem channel) : P
         _programs is null && _failure is null ? new BusyRing() : null,
         _programs?.Count == 0 ? new ThemedPanel(Ui.Text("Für diesen Sender gibt es keine Programmdaten.")) : null,
         _failure is null ? null : new ThemedPanel(Form.Message(Symbols.Warning, _failure)),
-    ]).Limited().Align(HorizontalAlignment.Stretch).Margin(Metrics.Edge, 8, Metrics.Edge, 40));
+    ]).Within(900).Margin(Metrics.Edge, 8, Metrics.Edge, 40));
 
     private static Control Row(LiveProgram program)
     {

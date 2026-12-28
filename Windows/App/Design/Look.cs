@@ -156,10 +156,39 @@ public static class Ui
         return control;
     }
 
+    /// <summary>
+    /// Setzt den Fokus, sobald das Element fertig im Fenster steht. Früher gesetzt, geraten Vorleseprogramme durcheinander
+    /// und finden im ganzen Fenster nichts mehr.
+    /// </summary>
+    public static T FocusWhenShown<T>(this T control) where T : Control
+    {
+        control.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => control.Focus(), Avalonia.Threading.DispatcherPriority.Loaded);
+        return control;
+    }
+
     public static ScrollViewer Scroll(Control content) => new()
     {
         Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
     };
+}
+
+internal static class Limits
+{
+    /// <summary>Nutzt die ganze Breite, aber höchstens so viel, und bleibt links stehen.</summary>
+    public static Control Within(this Control control, double width)
+    {
+        var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(1, GridUnitType.Star) { MaxWidth = width } } };
+        grid.Children.Add(control);
+        return grid;
+    }
+
+    /// <summary>Lange Zeilen liest niemand gern.</summary>
+    public static T Limited<T>(this T control, double width = 900) where T : Control
+    {
+        control.MaxWidth = width;
+        control.HorizontalAlignment = HorizontalAlignment.Left;
+        return control;
+    }
 }
 
 /// <summary>Einfarbiges Symbol in der Farbe der Schrift.</summary>
