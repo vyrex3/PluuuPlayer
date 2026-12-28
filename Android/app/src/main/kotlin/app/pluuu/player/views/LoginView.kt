@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.JellyfinClient
@@ -53,10 +52,10 @@ import kotlinx.coroutines.launch
 fun LoginView() {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
-    var address by rememberSaveable { mutableStateOf("") }
-    var name by rememberSaveable { mutableStateOf("") }
+    val address = rememberTextFieldState()
+    val name = rememberTextFieldState()
     // Absichtlich nicht dauerhaft gemerkt.
-    var password by remember { mutableStateOf("") }
+    val password = remember { TextFieldState() }
     var server by remember { mutableStateOf<Pair<JellyfinClient, String>?>(null) }
     var code by remember { mutableStateOf<String?>(null) }
     var isWorking by remember { mutableStateOf(false) }
@@ -76,10 +75,10 @@ fun LoginView() {
         }
     }
     fun connect() = work {
-        val (client, info) = JellyfinClient.discover(address, app.info)
+        val (client, info) = JellyfinClient.discover(address.text.toString(), app.info)
         server = client to (info.serverName ?: "Jellyfin")
     }
-    fun signIn() = server?.let { (client, title) -> work { app.signedIn(client.signIn(name.trim(), password), title) } }
+    fun signIn() = server?.let { (client, title) -> work { app.signedIn(client.signIn(name.text.trim().toString(), password.text.toString()), title) } }
 
     // Quick Connect läuft nebenbei: Am Fernseher tippt niemand gern ein Passwort.
     LaunchedEffect(server) {
@@ -107,10 +106,10 @@ fun LoginView() {
                 if (found == null) {
                     Words("Jellyfin-Server", size = 18.sp, weight = FontWeight.Black)
                     Field(
-                        address, { address = it }, "Adresse, z. B. 192.168.1.5:8096", Modifier.fillMaxWidth(),
-                        KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Uri, ImeAction.Go), KeyboardActions(onGo = { connect() }),
+                        address, "Adresse, z. B. 192.168.1.5:8096", Modifier.fillMaxWidth(),
+                        KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), { if (address.text.isNotBlank()) connect() },
                     )
-                    ThemedButton("Verbinden", ::connect, isProminent = true, isEnabled = address.isNotBlank() && !isWorking)
+                    ThemedButton("Verbinden", ::connect, isProminent = true, isEnabled = address.text.isNotBlank() && !isWorking)
                 } else {
                     Words(found.second, size = 18.sp, weight = FontWeight.Black)
                     if (found.first.baseUrl.startsWith("http://")) Words(
@@ -122,13 +121,16 @@ fun LoginView() {
                         Words("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 13.sp, opacity = 0.8f)
                     }
                     Words("Mit Passwort", weight = FontWeight.ExtraBold)
-                    Field(name, { name = it }, "Benutzername", Modifier.fillMaxWidth(), KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Text, ImeAction.Next))
                     Field(
-                        password, { password = it }, "Passwort", Modifier.fillMaxWidth(), KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password, ImeAction.Go),
-                        KeyboardActions(onGo = { signIn() }), PasswordVisualTransformation(),
+                        name, "Benutzername", Modifier.fillMaxWidth(),
+                        KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
+                    )
+                    Field(
+                        password, "Passwort", Modifier.fillMaxWidth(), KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+                        { if (name.text.isNotBlank()) signIn() }, isSecret = true,
                     )
                     Flow(12.dp) {
-                        ThemedButton("Anmelden", { signIn() }, isProminent = true, symbol = Symbols.PersonCheck, isEnabled = name.isNotBlank() && !isWorking)
+                        ThemedButton("Anmelden", { signIn() }, isProminent = true, symbol = Symbols.PersonCheck, isEnabled = name.text.isNotBlank() && !isWorking)
                         ThemedButton("Anderer Server", { server = null })
                     }
                 }

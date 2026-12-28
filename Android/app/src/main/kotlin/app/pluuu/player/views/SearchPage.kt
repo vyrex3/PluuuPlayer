@@ -18,8 +18,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,8 +73,9 @@ import kotlinx.coroutines.delay
 fun SearchPage() {
     val (app, client, open) = Triple(LocalApp.current, LocalClient.current, LocalOpen.current)
     val focus = LocalFocusManager.current
-    var text by rememberSaveable { mutableStateOf("") }
-    var showsAll by rememberSaveable { mutableStateOf(false) }
+    val input = rememberTextFieldState()
+    // Eingabe, zu der alle Treffer als Raster zu sehen sind. Tippt man weiter, kommen wieder die Vorschläge.
+    var spreadFor by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
     var people by remember { mutableStateOf<List<JellyfinPerson>>(emptyList()) }
     var ideas by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
@@ -82,7 +84,7 @@ fun SearchPage() {
     var correction by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    val query = text.trim()
+    val query = input.text.trim().toString()
 
     LaunchedEffect(client) {
         app.titles.open(client)
@@ -114,25 +116,19 @@ fun SearchPage() {
         }
     }
     fun use(term: String) {
-        text = term
-        showsAll = false
+        input.setTextAndPlaceCursorAtEnd(term)
+        spreadFor = ""
+    }
+    fun showAll() {
+        app.searches.add(query)
+        spreadFor = query
+        focus.clearFocus()
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Field(
-            text, {
-                text = it
-                showsAll = false
-            },
-            "Filme, Serien, Schauspieler, Genres", Modifier.padding(horizontal = metrics.edge, vertical = 6.dp).fillMaxWidth().widthIn(max = 720.dp), KeyboardOptions(imeAction = ImeAction.Search),
-            KeyboardActions(
-                onSearch = {
-                    app.searches.add(query)
-                    showsAll = query.isNotEmpty()
-                    focus.clearFocus()
-                },
-            ),
-            symbol = Symbols.Search, onClear = { use("") },
+            input, "Filme, Serien, Schauspieler, Genres", Modifier.padding(horizontal = metrics.edge, vertical = 6.dp).fillMaxWidth().widthIn(max = 720.dp), KeyboardOptions(imeAction = ImeAction.Search),
+            ::showAll, symbol = Symbols.Search, hasClear = true,
         )
         when {
             query.isEmpty() -> PosterGrid(ideas, {}) {
@@ -153,7 +149,7 @@ fun SearchPage() {
             finished == query && hits.isEmpty() && people.isEmpty() -> Centered {
                 EmptyView("Zu „$query“ gibt es auf dem Server nichts.") { correction?.let { ThemedButton("Meintest du „$it“?", { use(it) }, isProminent = true) } }
             }
-            showsAll -> PosterGrid(hits, {}) { titles(hits) }
+            spreadFor == query -> PosterGrid(hits, {}) { titles(hits) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (hits.isNotEmpty()) item("vorschläge") {
                     ThemedPanel(Modifier.padding(horizontal = metrics.edge).widthIn(max = 720.dp), 8.dp) {
@@ -165,11 +161,7 @@ fun SearchPage() {
                                 }
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(LocalInk.current.copy(alpha = 0.15f)))
                             }
-                            Pressable({
-                                app.searches.add(query)
-                                showsAll = true
-                                focus.clearFocus()
-                            }, Modifier.fillMaxWidth(), focusScale = 1.01f) { Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { Label(Symbols.Search, "Alle Treffer für „$query“") } }
+                            Pressable(::showAll, Modifier.fillMaxWidth(), focusScale = 1.01f) { Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { Label(Symbols.Search, "Alle Treffer für „$query“") } }
                         }
                     }
                 } else if (finished != query && failure == null) item("lädt") { Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) { BusyRing() } }

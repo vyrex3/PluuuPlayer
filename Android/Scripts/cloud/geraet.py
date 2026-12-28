@@ -45,7 +45,7 @@ class Device:
             return []
         found = []
         for node in xml.fromstring(text).iter("node"):
-            label = node.get("text") or node.get("content-desc")
+            label = node.get("text") or node.get("content-desc") or node.get("hint")
             left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
             if (label or node.get("class", "").endswith("EditText")) and right > left and bottom > top:
                 found.append({"text": label or "", "x": (left + right) // 2, "y": (top + bottom) // 2, "field": node.get("class", "").endswith("EditText"),

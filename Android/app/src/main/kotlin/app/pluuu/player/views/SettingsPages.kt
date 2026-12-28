@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -309,7 +314,9 @@ private fun FigurePage() {
                 }
             }
         }
-        Section("Name") { Box(Modifier.padding(12.dp, 6.dp)) { Field(look.name, { value -> change { it.copy(name = value.take(16)) } }, "Name der Figur", Modifier.fillMaxWidth()) } }
+        val name = rememberTextFieldState(look.name)
+        LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { value -> if (value != app.mascot.name) change { it.copy(name = value) } } }
+        Section("Name") { Box(Modifier.padding(12.dp, 6.dp)) { Field(name, "Name der Figur", Modifier.fillMaxWidth(), limit = InputTransformation.maxLength(16)) } }
         Section("Kostüm", "„Passend zum Stil“ zieht die Figur um, sobald du der App einen anderen Stil gibst.") {
             Parts("Passend zum Stil", AppStyle.entries, look.costume, { it.spec.title }, { known, value -> known.copy(costume = value) }) { change(Reaction.Nod, it) }
         }
@@ -331,7 +338,12 @@ private fun FigurePage() {
             PickerRow("Tempo", Level.entries, look.speed, { it.speedTitle }) { value -> change { it.copy(speed = value) } }
             ToggleRow("Sprechblasen", look.talks) { value -> change { it.copy(talks = value) } }
         }
-        Section { LinkRow(Symbols.Retry, "Alles zurücksetzen", isDestructive = true) { change(Reaction.Spin) { MascotLook() } } }
+        Section {
+            LinkRow(Symbols.Retry, "Alles zurücksetzen", isDestructive = true) {
+                name.setTextAndPlaceCursorAtEnd(MascotLook().name)
+                change(Reaction.Spin) { MascotLook() }
+            }
+        }
     }
 }
 

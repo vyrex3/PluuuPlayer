@@ -69,7 +69,7 @@ android {
 
 kotlin {
     jvmToolchain(17)
-    compilerOptions.optIn.addAll("kotlinx.serialization.ExperimentalSerializationApi", "androidx.media3.common.util.UnstableApi")
+    compilerOptions.optIn.add("kotlinx.serialization.ExperimentalSerializationApi")
 }
 
 dependencies {

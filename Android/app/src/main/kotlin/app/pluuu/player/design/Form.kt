@@ -23,9 +23,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,7 +70,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -277,8 +282,8 @@ fun ColorRow(label: String, value: Rgb, onChange: (Rgb) -> Unit) {
 /** Textfeld in den Farben des Designs. */
 @Composable
 fun Field(
-    value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default,
-    transformation: VisualTransformation = VisualTransformation.None, symbol: String? = null, onClear: (() -> Unit)? = null,
+    state: TextFieldState, hint: String, modifier: Modifier = Modifier, keyboard: KeyboardOptions = KeyboardOptions.Default, onAction: (() -> Unit)? = null, isSecret: Boolean = false,
+    symbol: String? = null, hasClear: Boolean = false, limit: InputTransformation? = null,
 ) {
     val theme = LocalTheme.current
     val ink = theme.colors.surface.text
@@ -308,15 +313,23 @@ fun Field(
             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
         ) {
             if (symbol != null) Icon(symbol, 20.dp)
-            BasicTextField(
-                value, onChange, Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint }.then(if (isTv) remoteKeys else Modifier), singleLine = true,
-                textStyle = textStyle(16.sp, FontWeight.SemiBold, ink), keyboardOptions = if (isTv) keyboard.copy(showKeyboardOnFocus = false) else keyboard, keyboardActions = actions, visualTransformation = transformation, cursorBrush = SolidColor(theme.colors.accent.color), interactionSource = interaction,
-                decorationBox = { field ->
-                    if (value.isEmpty()) Words(hint, size = 16.sp, opacity = 0.6f, lines = 1)
+            val inner = Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint }.then(if (isTv) remoteKeys else Modifier)
+            val options = if (isTv) keyboard.copy(showKeyboardOnFocus = false) else keyboard
+            val action = onAction?.let { act -> KeyboardActionHandler { act() } }
+            val (style, cursor) = textStyle(16.sp, FontWeight.SemiBold, ink) to SolidColor(theme.colors.accent.color)
+            val decorator = TextFieldDecorator { field ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (state.text.isEmpty()) Words(hint, size = 16.sp, opacity = 0.6f, lines = 1)
                     field()
-                },
+                }
+            }
+            if (isSecret) BasicSecureTextField(
+                state, inner, textStyle = style, keyboardOptions = options, onKeyboardAction = action, interactionSource = interaction, cursorBrush = cursor, decorator = decorator,
+            ) else BasicTextField(
+                state, inner, inputTransformation = limit, textStyle = style, keyboardOptions = options, onKeyboardAction = action, lineLimits = TextFieldLineLimits.SingleLine,
+                interactionSource = interaction, cursorBrush = cursor, decorator = decorator,
             )
-            if (onClear != null && value.isNotEmpty()) Pressable(onClear, label = "Leeren", shape = Capsule) { Icon(Symbols.Close, 20.dp, modifier = Modifier.padding(4.dp)) }
+            if (hasClear && state.text.isNotEmpty()) Pressable({ state.clearText() }, label = "Leeren", shape = Capsule) { Icon(Symbols.Close, 20.dp, modifier = Modifier.padding(4.dp)) }
         }
     }
 }

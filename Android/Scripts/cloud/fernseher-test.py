@@ -10,7 +10,8 @@ MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Downloads", "
 
 
 def focused():
-    return next((node["text"] for node in d.nodes() if node["focused"]), "")
+    node = next((node for node in d.nodes() if node["focused"]), None)
+    return "" if node is None else node["text"] or "Eingabefeld"
 
 
 def walk(key, wanted, most=14):
@@ -44,7 +45,7 @@ def login():
     d.start()
     d.find("Verbinden", 60)
     d.shot("01 Anmeldung")
-    walk("DPAD_DOWN", "Adresse", 4)
+    walk("DPAD_DOWN", "Eingabefeld", 4)
     d.shot("02 Feld ausgewählt")
     d.write("127.0.0.1:8097")
     walk("DPAD_DOWN", "Verbinden", 4)
@@ -83,7 +84,7 @@ def film():
 def play():
     area("Suche")
     d.key("DPAD_RIGHT")
-    walk("DPAD_UP", "Filme, Serien", 6)
+    walk("DPAD_UP", "Eingabefeld", 6)
     d.write("salz")
     time.sleep(3)
     walk("DPAD_DOWN", "Salzwind", 4)
