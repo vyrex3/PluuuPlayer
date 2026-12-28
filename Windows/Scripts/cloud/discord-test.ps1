@@ -77,6 +77,10 @@ try {
     Test-Shown 'Film aus' 'zeigt nichts'
     Use-App 'click:Einstellungen' 'wait:800' 'pick:In Discord zeigen=Aus'
     Test-Shown 'Ausschalten trennt die Verbindung' 'getrennt'
+
+    # Nur bis zum Anmeldecode. Bestätigen kann ihn allein ein Mensch mit Konto bei WeTrakr.
+    Use-App 'click:Zurück' 'wait:600' 'click:Tracker' 'wait:800' "shot:$Output\4 Tracker.png" 'click:WeTrakr' 'wait:600' 'click:Bei WeTrakr anmelden' 'wait:4000' "shot:$Output\5 WeTrakr.png"
+    if ((Use-App list) -match 'Warte auf deine Anmeldung') { 'OK      WeTrakr liefert einen Anmeldecode' } else { $failures += 'WeTrakr'; 'FEHLER  WeTrakr liefert keinen Anmeldecode' }
 }
 catch {
     $failures += "$_"

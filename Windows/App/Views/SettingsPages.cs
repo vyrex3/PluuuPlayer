@@ -45,7 +45,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p. Ein neuer Ordner gilt für neue Downloads.",
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
                 Form.Link(Symbols.Folder, "Speicherort", ChooseFolder, note: settings.Downloads)),
-            Form.Section("Verbinden", "Bei Trakt, Simkl und AniList anmelden oder in Discord zeigen, was du gerade schaust.",
+            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden oder in Discord zeigen, was du gerade schaust.",
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
             Form.Section("Konto", null,

@@ -78,5 +78,5 @@ Die Skripte dazu liegen in `Scripts/cloud/`.
 - Die Installationsdatei ist nicht signiert. Windows warnt deshalb beim ersten Start („Weitere Informationen“, „Trotzdem ausführen“).
 - Keine automatischen Updates. Velopack kann das, es fehlt nur eine Adresse für neue Fassungen.
 - Downloads laufen nur, solange die App offen ist. Beim nächsten Start gehen sie an derselben Stelle weiter.
-- WeTrakr und MyAnimeList sind wie auf dem iPhone noch nicht freigeschaltet.
+- MyAnimeList ist wie auf dem iPhone noch nicht freigeschaltet.
 - Vor einer Veröffentlichung prüfen, ob libmpv wirklich keine GPL-Teile enthält, oder es selbst bauen. Der Anbieter gibt dafür keine Garantie.

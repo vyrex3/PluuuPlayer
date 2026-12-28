@@ -19,6 +19,7 @@
   <PropertyGroup>
     <TraktClientId Condition="'$(TraktClientId)' == ''">XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs</TraktClientId>
     <SimklClientId Condition="'$(SimklClientId)' == ''">c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7</SimklClientId>
+    <WeTrakrClientId Condition="'$(WeTrakrClientId)' == ''">3d1f20bd421bcd063b0809a239601283</WeTrakrClientId>
     <AniListClientId Condition="'$(AniListClientId)' == ''">61885</AniListClientId>
     <DiscordClientId Condition="'$(DiscordClientId)' == ''">1587038149253537814</DiscordClientId>
   </PropertyGroup>

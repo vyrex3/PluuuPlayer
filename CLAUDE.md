@@ -27,9 +27,9 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - AetherEngine ist auf 7.87.0 festgelegt. API-Fragen immer am Tag 7.87.0 nachsehen, nicht an `main`.
 
 ## Tracker
-- Client-IDs sind öffentlich und liegen als Repository-Variablen. Gesetzt: `TRAKT_CLIENT_ID`, `SIMKL_CLIENT_ID` (beide geprüft),
+- Client-IDs sind öffentlich und liegen als Repository-Variablen. Gesetzt: `TRAKT_CLIENT_ID`, `SIMKL_CLIENT_ID`, `WETRAKR_CLIENT_ID` (alle geprüft),
   `ANILIST_CLIENT_ID` (ungeprüft, Redirect muss `pluuuplayer://anilist` sein).
-- Fehlen noch, macht der Nutzer später: `WETRAKR_CLIENT_ID`, `MAL_CLIENT_ID` (Typ iOS, Redirect `pluuuplayer://myanimelist`).
+- Fehlt noch, macht der Nutzer später: `MAL_CLIENT_ID` (Typ iOS, Redirect `pluuuplayer://myanimelist`).
 - Discord (nur Windows): Application ID steht in `Windows/App/PluuuPlayer.csproj`, Name und Symbol verwaltet der Nutzer im Discord Developer Portal.
 - Client Secrets braucht die App nie.
 
@@ -91,5 +91,6 @@ Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App
 Vorführserver von Jellyfin: Anmeldung mit Passwort und Quick Connect, alle Seiten und Stile, Abspielen, Spulen, Tonspuren, Untertitel, 4K-HDR auf
 SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wiedergabe.
 **Windows 0.6.1 (28.12.2026):** Anzeige in Discord, anfangs aus. Im Cloud-Test mit nachgebautem Discord geprüft, noch nicht mit dem echten.
+**Windows 0.6.2 (28.12.2026):** WeTrakr freigeschaltet. Anmeldecode vom Dienst geprüft, Anmeldung bis zum Ende noch nicht. Auf dem iPhone ab dem nächsten Build.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
-Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl und AniList bis zum Ende.
+Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende.
