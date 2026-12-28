@@ -97,7 +97,10 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
     fun withProgram(channel: JellyfinItem) = channel.copy(currentProgram = current(channel.id))
 
     /** Sorgt dafür, dass für diese Sender in diesem Zeitraum Programm da ist. */
-    fun need(channelIds: List<String>, from: Instant, to: Instant) {
+    fun need(channelIds: List<String>, start: Instant, end: Instant) {
+        // Auf halbe Stunden gerundet. Sonst wäre eine Minute später schon wieder eine Minute zu wenig da.
+        val from = Guide.halfHour(start)
+        val to = Guide.halfHour(end).plusSeconds(1800)
         val now = System.currentTimeMillis()
         for (id in channelIds) {
             // Programmlisten ändern sich. Nach einer halben Stunde fragt die App noch einmal nach.

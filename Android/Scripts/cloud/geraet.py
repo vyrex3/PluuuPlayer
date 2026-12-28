@@ -135,7 +135,7 @@ class Device:
         return (match[1] == "3", int(match[2]) / 1000) if match else (False, -1.0)
 
     def watch(self, seconds=45):
-        """Wartet, bis der Film angelaufen ist, und prüft dann über sechs Sekunden, ob die Zeit stetig weitergeht."""
+        """Wartet, bis der Film angelaufen ist, und prüft dann über zehn Sekunden, ob die Zeit stetig weitergeht. Android erfährt die Stelle nur alle drei Sekunden."""
         end = time.time() + seconds
         while time.time() < end:
             isPlaying, position = self.player()
@@ -143,13 +143,16 @@ class Device:
                 break
             time.sleep(1)
         first = self.player()
-        time.sleep(6)
+        time.sleep(10)
         second = self.player()
-        assert first[0] and second[1] > first[1] + 3, f"Die Wiedergabe läuft nicht: {first}, {second}"
+        assert first[0] and second[1] > first[1] + 5, f"Die Wiedergabe läuft nicht: {first}, {second}"
 
     def has_sound(self):
         """Ob Android gerade Ton von der App bekommt. Ohne passenden Decoder liefe nur das Bild."""
         process = shell(f"pidof {PACKAGE}", check=False).strip()
+        if int(shell("getprop ro.build.version.sdk")) < 26:
+            # So alte Geräte führen keine Liste der Abspieler. Dort zeigt der Mischer, wer ihm gerade Ton schickt.
+            return bool(re.search(rf"\byes\s+{process}\b", shell("dumpsys media.audio_flinger", check=False)))
         return any(f"/{process} " in line and "state:started" in line for line in shell("dumpsys audio", check=False).splitlines())
 
     def check(self, name, action, is_needed=False):

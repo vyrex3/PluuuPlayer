@@ -63,9 +63,10 @@ def live():
     time.sleep(6)
     d.shot("09 Live-TV")
     assert d.is_running(), "Die App ist beim Öffnen von Live-TV abgestürzt."
-    d.key("DPAD_RIGHT", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_LEFT", "DPAD_LEFT")
+    # Ganz nach rechts bis „Lieblingssender“, von dort eins zurück.
+    d.key("DPAD_RIGHT", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_LEFT")
     d.shot("10 Ansichten")
-    d.key("DPAD_RIGHT", "DPAD_CENTER")
+    d.key("DPAD_CENTER")
     time.sleep(5)
     d.shot("11 Programm")
 
