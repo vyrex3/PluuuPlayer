@@ -46,6 +46,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -213,7 +214,8 @@ private fun Shell(askForNotifications: () -> Unit) {
                 repeat(50) { attempt ->
                     // Wer inzwischen selbst in die Leiste gegangen ist, bleibt dort.
                     if (hasFocus || attempt > 3 && isInMenu) return@LaunchedEffect
-                    runCatching { focus.requestFocus() }
+                    // Von oben nach unten gesucht, sonst gewinnt, was am weitesten links steht.
+                    runCatching { focus.requestFocus(FocusDirection.Down) }
                     delay(120)
                 }
             }

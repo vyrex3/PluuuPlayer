@@ -61,12 +61,13 @@ def home():
     d.shot("04 Start")
     d.key("DPAD_RIGHT", "DPAD_DOWN", "DPAD_RIGHT")
     d.shot("05 Start mit Auswahl")
-    area("Filme")
-    d.find("Alle Filme", 20)
+    d.key("DPAD_LEFT", "DPAD_LEFT")
     d.shot("06 Leiste offen")
 
 
 def film():
+    area("Filme")
+    d.find("Sortieren nach", 20)
     d.key("DPAD_RIGHT")
     walk("DPAD_DOWN", "Nordlicht", 8)
     d.shot("07 Filme")
@@ -102,7 +103,8 @@ def play():
 
 def remote():
     before = d.player()[1]
-    d.key("DPAD_RIGHT", "DPAD_CENTER")
+    # Ohne sichtbare Bedienung springt „rechts“ sofort vor.
+    d.key("DPAD_RIGHT")
     time.sleep(2)
     after = d.player()[1]
     d.shot("12 Gesprungen")

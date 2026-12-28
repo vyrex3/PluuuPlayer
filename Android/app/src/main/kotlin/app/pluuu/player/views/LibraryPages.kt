@@ -357,10 +357,11 @@ private fun ChannelRow(channel: JellyfinItem, now: Instant, order: Int) {
     val (app, open) = LocalApp.current to LocalOpen.current
     val program = channel.currentProgram
     val progress = program?.progress(now)
-    ThemedPanel(Modifier.fillMaxWidth().entering(order % 8), 8.dp) {
+    // Der Rand lässt Platz für den Rahmen, der am Fernseher die Auswahl zeigt.
+    ThemedPanel(Modifier.fillMaxWidth().entering(order % 8), 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pressable({ app.play(channel) }, Modifier.weight(1f), { open(Route.Channel(channel)) }, "${channel.title} einschalten", rounded(10f), focusScale = 1.02f) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Pressable({ app.play(channel) }, Modifier.weight(1f), { open(Route.Channel(channel)) }, "${channel.title} einschalten", rounded(10f), focusScale = 1.01f) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     ChannelLogo(channel, Modifier.size(76.dp, 56.dp))
                     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                         Words(listOfNotNull(channel.channelNumber, channel.title).joinToString(" · "), size = 12.sp, weight = FontWeight.Bold, opacity = 0.75f, lines = 1)
