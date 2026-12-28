@@ -32,10 +32,13 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Fehlt noch, macht der Nutzer später: `MAL_CLIENT_ID` (Typ iOS, Redirect `pluuuplayer://myanimelist`).
 - Discord (nur Windows): Application ID steht in `Windows/App/PluuuPlayer.csproj`, Name und Symbol verwaltet der Nutzer im Discord Developer Portal.
 - Client Secrets braucht die App nie.
+- „Erkunden“ (Merkliste, Vorschläge, Angesagtes, Suche, Bewerten) gibt es in allen drei Fassungen mit denselben Tests. Aufbau und Vorgaben der Dienste stehen in
+  `Windows/README.md`. Zum Prüfen spielt `Windows/Scripts/demo_tracker.py` alle vier Dienste nach.
 
 ## Branches
 - `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
-- `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. **Noch nie gebaut:** Am 28.12.2026
+- `ios-0.8.0`: baut auf `ios-0.7.0` auf, dazu „Erkunden“ und Fehlerbehebungen. Ebenfalls **noch nie gebaut**, nur der Kern (`JellyfinKit`, `TrackerKit`) ist
+  auf Linux kompiliert und getestet. `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. **Noch nie gebaut:** Am 28.12.2026
   bekam GitHub den ganzen Tag keinen Mac („not acquired by Runner", Überlastung). Die Schreibweise ist auf Linux geprüft. `windows`: Windows-App. `android`: Android-App.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
@@ -97,6 +100,9 @@ SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wied
 **Windows 0.6.3:** Knopf „Code kopieren“ bei der Anmeldung an Trakt, Simkl und WeTrakr. Auf dem iPhone fehlt er noch, dort kopiert die App den Code nur von selbst.
 **Windows 0.7.0:** Lebendige Figur links oben (reagiert, schläft ein, spricht), Seite „Deine Figur" (Kostüm, Kopf, Brille, Augen, Farben, Verhalten),
 mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test geprüft, am 28.12.2026 auf dem PC des Nutzers installiert.
+**Windows 0.7.1:** Viel weniger Speicher: Bilder und Kacheln außerhalb des Fensters werden freigegeben (auf dem PC des Nutzers 2664 MB → 183 MB).
+**Windows 0.8.0:** Bereich „Erkunden“ mit Trakt, Simkl, WeTrakr und AniList. Im Cloud-Test mit nachgespielten Diensten und den echten öffentlichen Listen geprüft.
+Behoben: verlorene Stelle beim sofortigen Schließen, „gesehen“ nach Offline-Wiedergabe, Häkchen im Raster.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
 Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende.
 

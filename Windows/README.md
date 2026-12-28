@@ -44,6 +44,19 @@ Ein Push auf `windows` **ohne** `[skip ci]` im Titel startet `.github/workflows/
 Beispielserver und nachgebautem Discord und legt Bilder und Mitschrift als `windows-ergebnis` ab. So geht auf dem eigenen PC kein zweites Fenster auf.
 Die Skripte dazu liegen in `Scripts/cloud/`.
 
+## Erkunden
+
+- Eigener Bereich mit den Katalogen von Trakt, Simkl, WeTrakr und AniList. Oben wechselt man den Dienst. Ohne Anmeldung gibt es die öffentlichen Listen,
+  mit Anmeldung dazu Merkliste, Vorschläge und Kalender.
+- Abfragen und Lesen der Antworten stehen in `TrackerKit/Discover.cs`, der Zustand in `App/Core/Discover.cs`, die Seiten in `App/Views/DiscoverPages.cs`.
+  Dieselben Dateien gibt es in Kotlin (`Discover.kt`) und Swift (`Discover.swift`), dazu dieselben Tests.
+- `TitleMatcher` erkennt Titel auf dem eigenen Server wieder: erst an den Kennungen (IMDb, TMDB, TVDB, AniList), sonst an Name und Jahr.
+- Vorgaben der Dienste: Trakt und TMDB müssen genannt werden, mit dem Hinweis, dass sie die App nicht prüfen. Reihen von Simkl tragen „Simkl“ und „Trending“
+  oder „Popular“ im Titel. AniList erlaubt 30 Anfragen in der Minute, deshalb holt eine Anfrage alle Reihen. Trakt gibt Bilder nur mit `User-Agent` heraus.
+- Trakt nimmt ein Erneuerungstoken nur einmal an. Tokens deshalb immer über `TrackerCenter.Token` holen, nie selbst erneuern.
+- Zum Prüfen spielt `Scripts/demo_tracker.py` alle vier Dienste nach, samt Anmeldung. Mit eigenem Datenordner leitet `PLUUU_TRACKER=http://127.0.0.1:8097/tracker`
+  die App dorthin um. `Scripts/cloud/erkunden-test.ps1` klickt alles durch.
+
 ## Discord
 
 - Einstellungen, „Discord“: Aus (Vorgabe), nur der Name der App oder Titel mit Folge, Zeitleiste und Poster.

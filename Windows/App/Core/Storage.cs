@@ -38,12 +38,14 @@ public static class Json
     }
 
     /// <summary>Schreibt erst eine zweite Datei. Bricht der Strom ab, bleibt so die alte erhalten.</summary>
-    public static void Write<T>(string file, T value)
+    public static void Write<T>(string file, T value) => Write(file, JsonSerializer.SerializeToUtf8Bytes(value, Options));
+
+    public static void Write(string file, byte[] data)
     {
         try
         {
             var next = file + ".neu";
-            File.WriteAllBytes(next, JsonSerializer.SerializeToUtf8Bytes(value, Options));
+            File.WriteAllBytes(next, data);
             File.Move(next, file, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Console.Error.WriteLine(error.Message); }
@@ -74,7 +76,7 @@ public static class Vault
         catch (Exception error) when (error is IOException or CryptographicException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
-    public static void Save<T>(string account, T value) => System.IO.File.WriteAllBytes(
+    public static void Save<T>(string account, T value) => Json.Write(
         File(account), ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(value, Json.Options), null, DataProtectionScope.CurrentUser));
 
     public static void Delete(string account) => System.IO.File.Delete(File(account));
@@ -95,7 +97,12 @@ public static class DiskCache
 
     public static void Clear()
     {
-        foreach (var file in Directory.EnumerateFiles(Folder)) System.IO.File.Delete(file);
+        foreach (var file in Directory.EnumerateFiles(Folder))
+        {
+            try { System.IO.File.Delete(file); }
+            // Wird die Liste gerade geschrieben, überschreibt sie der nächste Benutzer.
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>Trennt die gemerkten Listen verschiedener Server und Benutzer.</summary>
