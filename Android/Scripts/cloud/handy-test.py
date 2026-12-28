@@ -243,6 +243,11 @@ def discover():
     d.find("Angesagte Filme", 30)
     time.sleep(2)
     d.shot("30 Erkunden")
+    # Aus den Einstellungen geht es dorthin zurück, wo man war.
+    d.tap("Einstellungen")
+    d.find("Aussehen", 10)
+    d.key("BACK")
+    d.find("Angesagte Filme", 10)
     for service, wanted in (("Simkl", "Simkl Trending: Filme"), ("WeTrakr", "Angesagte Filme"), ("AniList", "Gerade angesagt")):
         d.tap(service)
         d.find(wanted, 20)

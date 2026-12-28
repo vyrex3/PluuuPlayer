@@ -140,6 +140,9 @@ class Navigator {
     var direction = 0
         private set
 
+    /** Bereich, aus dem man in die Einstellungen kam. Dorthin führt „Zurück“. */
+    private var before = Area.Home
+
     private val memories = mutableMapOf<String, FocusMemory>()
     fun memory(route: Route) = memories.getOrPut("$area-$route") { FocusMemory() }
 
@@ -154,6 +157,7 @@ class Navigator {
             return
         }
         direction = if (area > this.area) 2 else -2
+        if (this.area != Area.Settings) before = this.area
         this.area = area
     }
 
@@ -167,7 +171,7 @@ class Navigator {
             direction = -1
             stack.removeAt(stack.lastIndex)
             memory(stack.last()).recall()
-        } else if (area != Area.Home) open(Area.Home)
+        } else if (area != Area.Home) open(if (area == Area.Settings) before else Area.Home)
     }
 }
 
