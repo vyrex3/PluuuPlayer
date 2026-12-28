@@ -1,6 +1,28 @@
 # Pluuu Player: Übergabe
 
-Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Formate stehen in `README.md`.
+Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#) und Android/Fire TV (Kotlin). Aufbau und Formate stehen in `README.md`,
+`Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
+
+## Hier geht es weiter (Stand 28.12.2026, abends)
+**Alle Fassungen stehen auf 0.8.0**, nichts ist angefangen liegen geblieben, alles ist gepusht.
+
+| Fassung | Branch, Ordner auf dem PC | Fertige Datei (nicht im Repo) | Geprüft |
+| --- | --- | --- | --- |
+| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.8.0.exe`, installiert | alle Cloud-Prüfungen, läuft beim Nutzer |
+| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.8.0.apk`, auch öffentlich (Release `apk`) | alle Emulator-Prüfungen, kein echtes Gerät |
+| iPhone, iPad | `ios-0.8.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.8.0.ipa` | gebaut, Tests der Logik. Noch nie gelaufen, auch nicht im Simulator |
+| Apple TV | wie iPhone | `Builds/AppleTV/Pluuu Player 0.8.0 Apple TV.ipa` | wie iPhone |
+
+Aktuell ist nur diese `CLAUDE.md` auf dem Branch `windows`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` und
+`ergebnis.sh <Run-ID> "<Handy Seiten|Handy Player|Fernseher|Fernseher alt>"` (Android), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA>` (wartet auf Codemagic).
+
+**Als Nächstes:**
+1. Rückmeldungen des Nutzers zu 0.8.0 abwarten und Fehler beheben, vor allem iPhone und Apple TV: Oberfläche, Figur und „Erkunden“ hat dort noch niemand gesehen.
+2. „Erkunden“ mit echten Konten: Merkliste, Vorschläge, Kalender und Bewerten liefen bisher nur mit nachgespielten Diensten.
+3. Dem Nutzer angeboten, noch nicht beauftragt: Speicher von „Erkunden“ in Windows senken. Mit allen vier Diensten geöffnet braucht die App etwa 570 MB
+   (Startseite 0.7.1: 183 MB). `speicher-test.ps1` misst bisher nur die Startseite.
+4. Sobald GitHub wieder Macs hat: Simulator-Bilder mit `screenshots=true`, das Bild `discover` ist schon eingetragen.
+5. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Umgang mit dem Nutzer
 - Deutsch, einfach und kurz erklären. Hat nur Windows, keinen Mac, und ein eigenes iPhone zum Testen (Sideloadly).
@@ -13,7 +35,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3x/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
   (`C:\Program Files\GitHub CLI\gh.exe`).
 - Ablauf: Commit mit `[skip ci]` in der Nachricht, `git push`, dann
-  `gh workflow run build.yml --ref main -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
+  `gh workflow run build.yml --ref ios-0.8.0 -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
 - `screenshots=true` macht zusätzlich Bilder aller Stile (dauert etwa 15 statt 6 Minuten). Ein neuer Lauf bricht den alten ab.
 - Apple TV: `-f appletv=true`, dazu `-f ios=false`, um nur Apple TV zu bauen. Mit `screenshots=true` entstehen Bilder aus dem
   Apple-TV-Simulator. Steht im Protokoll „ABGESTÜRZT", ist die App wirklich abgestürzt, der Absturzbericht liegt bei den Bildern.
@@ -37,9 +59,10 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 
 ## Branches
 - `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
-- `ios-0.8.0`: baut auf `ios-0.7.0` auf, dazu „Erkunden“ und Fehlerbehebungen. Am 28.12.2026 bei Codemagic gebaut, iPhone-IPA übergeben,
-  aber noch nirgends gelaufen, auch nicht im Simulator. `Scripts/logik.sh` kompiliert die App-Logik auf Linux, falls kein Mac frei ist. `ios-0.7.0`: baut auf `ios-0.6.0` auf, dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. **Noch nie gebaut:** Am 28.12.2026
-  bekam GitHub den ganzen Tag keinen Mac („not acquired by Runner", Überlastung). Die Schreibweise ist auf Linux geprüft. `windows`: Windows-App. `android`: Android-App.
+- `ios-0.7.0`: dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. `ios-0.8.0`: dazu „Erkunden“ und Fehlerbehebungen, **der neueste Stand für Apple**.
+  `windows`: Windows-App. `android`: Android-App.
+- `Scripts/logik.sh` (auf `ios-0.8.0`) kompiliert die App-Logik auf Linux, falls kein Mac frei ist. Am 28.12.2026 bekam GitHub den ganzen Tag keinen
+  („not acquired by Runner“, Überlastung), Codemagic schon.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Zweiter Weg zum Bauen: Codemagic
@@ -50,7 +73,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Am Abend des 27.12.2026 bekam das Repo bei GitHub keinen Mac („not acquired by Runner"), Linux-Tests liefen. GitHub bricht dann nach
   15 Minuten ab.
 
-## Stand 27.12.2026
+## Apple-Fassungen bis 0.6.0
 **0.5.0 (iPhone läuft beim Nutzer, Apple TV als IPA übergeben):** 12 Stile (`StyleSpec.swift`), Player gestalten, „Quelle wählen" vor dem
 Abspielen, Staffeln und Folgen, Schauspieler, ähnliche Titel, Formatanzeige, Lossless, Hochskalierung, 5 Tracker, Apple-TV-Symbol.
 
@@ -63,11 +86,9 @@ Abspielen, Staffeln und Folgen, Schauspieler, ähnliche Titel, Formatanzeige, Lo
 - Suche mit sofortigen Vorschlägen aus der Titelliste, Genres, Personen, Tippfehler-Hilfe (`TitleIndex.swift`, `SearchRanking.swift`).
 - Schneller: gemerkte Listen (`DiskCache.swift`), Bilder nur einmal laden, Schatten ohne Weichzeichner, Quellenprobe bricht früh ab.
 
-**Als Nächstes prüfen:**
-1. Rückmeldung des Nutzers zu 0.6.0 auf dem iPhone, Fehler beheben.
-2. Die Apple-TV-Fassung mit dem Code von 0.6.0 wurde noch nie gebaut.
-3. Simulator-Bilder und das Video der bewegten Hintergründe fehlen (`screenshots=true`, legt `bewegung.mp4` an).
-4. Kleinigkeit Apple TV: Schalter in den Einstellungen haben eine andere Schriftfarbe als die übrigen Zeilen.
+**Noch offen aus 0.6.0:**
+1. Simulator-Bilder und das Video der bewegten Hintergründe fehlen (`screenshots=true`, legt `bewegung.mp4` an).
+2. Kleinigkeit Apple TV: Schalter in den Einstellungen haben eine andere Schriftfarbe als die übrigen Zeilen.
 
 Noch nie auf einem echten Gerät bestätigt, hier nachfragen:
 1. Spulen, Sprachen und Untertitel bei den Online-Quellen seines Servers. Vermutete Ursache: Jellyfin bis 10.10 meldet dort
@@ -96,8 +117,8 @@ Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App
 Vorführserver von Jellyfin: Anmeldung mit Passwort und Quick Connect, alle Seiten und Stile, Abspielen, Spulen, Tonspuren, Untertitel, 4K-HDR auf
 SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wiedergabe.
 **Windows 0.6.1 (28.12.2026):** Anzeige in Discord, anfangs aus. Im Cloud-Test mit nachgebautem Discord geprüft, noch nicht mit dem echten.
-**Windows 0.6.2 (28.12.2026):** WeTrakr freigeschaltet. Anmeldecode vom Dienst geprüft, Anmeldung bis zum Ende noch nicht. Auf dem iPhone ab dem nächsten Build.
-**Windows 0.6.3:** Knopf „Code kopieren“ bei der Anmeldung an Trakt, Simkl und WeTrakr. Auf dem iPhone fehlt er noch, dort kopiert die App den Code nur von selbst.
+**Windows 0.6.2 (28.12.2026):** WeTrakr freigeschaltet. Anmeldecode vom Dienst geprüft, Anmeldung bis zum Ende noch nicht. Auf dem iPhone seit 0.8.0.
+**Windows 0.6.3:** Knopf „Code kopieren“ bei der Anmeldung an Trakt, Simkl und WeTrakr. Auf dem iPhone seit 0.8.0.
 **Windows 0.7.0:** Lebendige Figur links oben (reagiert, schläft ein, spricht), Seite „Deine Figur" (Kostüm, Kopf, Brille, Augen, Farben, Verhalten),
 mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test geprüft, am 28.12.2026 auf dem PC des Nutzers installiert.
 **Windows 0.7.1:** Viel weniger Speicher: Bilder und Kacheln außerhalb des Fensters werden freigegeben (auf dem PC des Nutzers 2664 MB → 183 MB).
