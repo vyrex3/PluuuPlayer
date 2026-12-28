@@ -29,7 +29,7 @@ final class DiscoverCenter {
 
     private static let key = "discover"
 
-    var choice: Choice {
+    var choice = DiscoverCenter.savedChoice() {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(choice), forKey: Self.key) }
     }
 
@@ -43,9 +43,12 @@ final class DiscoverCenter {
     init(trackers: TrackerCenter, titles: TitleIndex) {
         self.trackers = trackers
         self.titles = titles
-        let saved = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Choice.self, from: $0) }
-        choice = saved ?? Choice()
         trackers.onSession = { [weak self] service in self?.model(for: service).sessionChanged() }
+    }
+
+    private static func savedChoice() -> Choice {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return Choice() }
+        return (try? JSONDecoder().decode(Choice.self, from: data)) ?? Choice()
     }
 
     /// Ohne Kennung ist ein Dienst in dieser Fassung nicht verfügbar.

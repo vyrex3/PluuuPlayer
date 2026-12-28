@@ -186,7 +186,7 @@ private struct DiscoverCredit: View {
 
 private extension DiscoverRow {
     var symbol: String {
-        switch id.split(separator: "-").first.map(String.init) ?? id {
+        switch String(id.prefix { $0 != "-" }) {
         case Self.watchlist: "bookmark.fill"
         case Self.upcoming, "naechste", "erwartet", "vorgemerkt": "calendar"
         case "empfohlen", "passend": "hand.thumbsup.fill"
