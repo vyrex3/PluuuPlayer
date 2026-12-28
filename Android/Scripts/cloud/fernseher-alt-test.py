@@ -31,7 +31,8 @@ def login():
 
 
 def play():
-    d.key("DPAD_DOWN", "DPAD_RIGHT", "DPAD_CENTER")
+    # Der erste Film ist nach dem Start schon ausgewählt.
+    d.key("DPAD_CENTER")
     time.sleep(4)
     d.shot("04 Filmseite")
     # „Von vorn“, denn der Testfilm ist kürzer als die gemerkte Stelle.
