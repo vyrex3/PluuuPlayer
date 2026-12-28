@@ -223,10 +223,10 @@ private fun Controls(
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
-                Round(Symbols.Audio, "Tonspur") { onMenu(Menu.Audio) }
+                Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
                 Round(Symbols.Subtitles, "Untertitel") { onMenu(Menu.Subtitles) }
                 if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge") { app.scope.launch { playback.nextEpisode()?.let { playback.start(it) } } }
-                Round(if (fills) Symbols.Shrink else Symbols.Expand, if (fills) "Ganzes Bild" else "Bildschirm füllen", onFill)
+                Round(if (fills) Symbols.Fit else Symbols.Fill, if (fills) "Ganzes Bild" else "Bildschirm füllen", onFill)
                 Round(Symbols.Sliders, "Mehr") { onMenu(Menu.More) }
             }
             if (playback.isLive) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

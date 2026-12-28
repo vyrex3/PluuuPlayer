@@ -1,0 +1,81 @@
+package app.pluuu.player
+
+import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Rational
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.pluuu.player.core.AppModel
+import app.pluuu.player.views.RootView
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel get() = (application as PluuuApp).model
+    private var isInPicture by mutableStateOf(false)
+    private var isStill by mutableStateOf(false)
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        open(intent)
+        setContent { RootView(model, isStill, isInPicture, ::askForNotifications) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    /** Antwort von AniList aus dem Browser. */
+    private fun open(intent: Intent?) {
+        intent?.dataString?.takeIf { it.startsWith("pluuuplayer://") }?.let(model.trackers.links::tryEmit)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Im Stromsparmodus und bei ausgeschalteten Animationen bewegt sich nichts von selbst.
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        isStill = power.isPowerSaveMode || Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        model.downloads.pump()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        isStill = true
+        if (!isInPicture) model.playback.setPaused(true)
+    }
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    // Bild-in-Bild auf Handy und Tablet
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val playback = model.playback
+        if (model.codecs.isTv || Build.VERSION.SDK_INT < 26 || !playback.hasPicture || playback.isPaused || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val size = playback.videoSize
+        // Android erlaubt nur Seitenverhältnisse bis 2,39 zu 1.
+        val ratio = if (size.height <= 0) Rational(16, 9) else (size.width.toFloat() / size.height).coerceIn(0.42f, 2.38f).let { Rational((it * 1000).toInt(), 1000) }
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPicture = isInPictureInPictureMode
+    }
+}
