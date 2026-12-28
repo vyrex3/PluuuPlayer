@@ -241,7 +241,7 @@ final class PlaybackController: ObservableObject {
 
     func skip(_ seconds: Double) {
         // Schnelle Sprünge hintereinander sollen sich addieren, auch wenn der letzte noch läuft.
-        let now = engine.clock.currentTime
+        let now = reportedPosition
         seek(to: (engine.isSeeking ? pendingSeek ?? now : now) + seconds)
     }
 

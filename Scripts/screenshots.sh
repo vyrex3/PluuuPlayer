@@ -12,14 +12,14 @@ esac
 
 # Ansicht:Stil. Auf dem iPhone jeder Stil, auf den anderen Geräten eine Auswahl.
 styles=(cartoon anime manga modern glass retro cyber space cinema spooky candy sketch)
-few=(home:space home:cartoon figure:cartoon movies:cartoon live:modern downloads:glass series:candy sources:cartoon)
+few=(home:space home:cartoon discover:cartoon figure:cartoon movies:cartoon live:modern downloads:glass series:candy sources:cartoon)
 # Auf dem Apple TV zusätzlich helle und dunkle Listen: Dort hebt das System die gewählte Zeile selbst hervor.
-tv=(home:cartoon home:space libraries:glass detail:cinema detail:cartoon series:candy search:cartoon sources:cartoon
+tv=(home:cartoon home:space discover:cartoon libraries:glass detail:cinema detail:cartoon series:candy search:cartoon sources:cartoon
   sources:cyber settings:cartoon settings:candy design:cartoon player:space trackers:space login:cartoon
   movies:cartoon anime:anime live:modern controls:cartoon controls:cyber menu:space figure:cartoon)
 all=()
 for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
-all+=(movies:cartoon series2:modern anime:anime live:modern live:cartoon folders:glass downloads:space downloads:cartoon search:cartoon
+all+=(discover:cartoon movies:cartoon series2:modern anime:anime live:modern live:cartoon folders:glass downloads:space downloads:cartoon search:cartoon
   series:candy settings:modern sources:cartoon sources:cyber player:space design:cartoon trackers:cartoon login:cartoon figure:cartoon figure:space)
 
 say() { echo "$(date +%T) $*"; }
