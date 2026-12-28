@@ -123,6 +123,7 @@ def versions():
     """Zwei Fassungen desselben Films mit DTS und TrueHD, ausgewählt über „Quelle wählen“."""
     d.tap("Start")
     d.tap("Nordlicht")
+    problems = []
     for wanted, name in (("Für unterwegs", "DTS"), ("4K Fassung", "TrueHD")):
         d.tap("Von vorn", 20)
         d.find("Quelle wählen", 20)
@@ -135,10 +136,16 @@ def versions():
         first = d.player()
         time.sleep(4)
         second, sound = d.player(), d.has_sound()
+        # Ein Druck in die Mitte zeigt die Bedienung und damit, welches Format läuft.
+        shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+        time.sleep(1)
+        d.shot(f"17 {name}")
         d.key("BACK")
-        time.sleep(2)
-        assert second[1] > first[1] + 2 and sound, f"{name}: {first}, {second}, Ton: {sound}"
+        time.sleep(3)
+        if second[1] < first[1] + 2 or not sound:
+            problems.append(f"{name}: {first}, {second}, Ton: {sound}")
     d.key("BACK")
+    assert not problems, "; ".join(problems)
 
 
 def controls():

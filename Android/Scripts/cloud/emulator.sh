@@ -12,11 +12,16 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
 films() {
   { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; } > /dev/null
-  local picture=(-loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=220" -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
+  # Zwei echte Tonproben aus der Testsammlung von FFmpeg, denn selbst erzeugtes TrueHD entspricht nicht dem von Discs.
+  local samples=https://fate-suite.ffmpeg.org films="$RUNNER_TEMP/videos"
+  curl -sfL --retry 3 -o "$RUNNER_TEMP/ton.dts" $samples/dts/master_audio_7.1_24bit.dts
+  curl -sfL --retry 3 -o "$RUNNER_TEMP/ton.thd" $samples/truehd/atmos.thd
   # Drei Tonarten, die Android selbst nicht kann. So zeigt sich, ob der eigene Decoder arbeitet.
-  ffmpeg -y "${picture[@]}" -c:a ac3 -ac 6 "$RUNNER_TEMP/videos/film.mkv" &
-  ffmpeg -y "${picture[@]}" -c:a dca -strict -2 -ar 48000 -ac 6 "$RUNNER_TEMP/videos/klein.mkv" &
-  ffmpeg -y "${picture[@]}" -c:a truehd -strict -2 -ar 48000 -ac 2 "$RUNNER_TEMP/videos/hdr.mkv" &
+  local picture=(-y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24")
+  local rest=(-map 0:v -map 1:a -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
+  ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=220" "${rest[@]}" -c:a ac3 -ac 6 "$films/film.mkv" &
+  ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.dts" "${rest[@]}" -c:a copy "$films/klein.mkv" &
+  ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.thd" "${rest[@]}" -c:a copy "$films/hdr.mkv" &
   wait
 }
 films & filming=$!
