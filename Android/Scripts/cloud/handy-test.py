@@ -110,7 +110,31 @@ def play(title, name):
         second = d.player()
         d.shot(name)
         assert first[0] and second[1] > first[1] + 2, f"Die Wiedergabe läuft nicht: {first}, {second}"
+        assert d.has_sound(), "Kein Ton."
     return run
+
+
+def versions():
+    """Zwei Fassungen desselben Films mit DTS und TrueHD, ausgewählt über „Quelle wählen“."""
+    d.tap("Mediathek")
+    d.tap("Filme")
+    d.tap("Nordlicht")
+    for wanted, name in (("Für unterwegs", "DTS"), ("4K Fassung", "TrueHD")):
+        d.tap("Von vorn", 20)
+        d.find("Quelle wählen", 20)
+        if name == "DTS":
+            d.shot("15 Quelle wählen")
+        d.tap(wanted)
+        end = time.time() + 30
+        while time.time() < end and not d.player()[0]:
+            time.sleep(1)
+        first = d.player()
+        time.sleep(4)
+        second, sound = d.player(), d.has_sound()
+        d.key("BACK")
+        time.sleep(2)
+        assert second[1] > first[1] + 2 and sound, f"{name}: {first}, {second}, Ton: {sound}"
+    d.key("BACK")
 
 
 def controls():
@@ -196,6 +220,7 @@ d.check("Filmseite", details)
 d.check("Suche und Serie", series)
 d.check("Abspielen", play("Salzwind", "13 Player"))
 d.check("Spulen und Beenden", controls)
+d.check("Quelle wählen, DTS und TrueHD", versions)
 d.check("Einstellungen und Figur", settings)
 d.check("Stile", styles)
 d.check("Tracker", trackers)

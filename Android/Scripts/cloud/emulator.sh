@@ -1,0 +1,35 @@
+#!/bin/bash
+# Startet auf dem Cloud-Rechner einen Emulator, dazu Testfilme und den Beispielserver, und führt eine Prüfung aus.
+# Aufruf: bash Android/Scripts/cloud/emulator.sh <Systemabbild> <Gerät> <Prüfung.py> <APK> <Ausgabe>
+set -euo pipefail
+image=$1 profile=$2 test=$3 apk=$4 output=$5
+here="$(cd "$(dirname "$0")" && pwd)"
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+mkdir -p "$output" "$ANDROID_AVD_HOME" "$RUNNER_TEMP/videos"
+
+echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+films() {
+  sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
+  local picture=(-loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=220" -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
+  # Drei Tonarten, die Android selbst nicht kann. So zeigt sich, ob der eigene Decoder arbeitet.
+  ffmpeg -y "${picture[@]}" -c:a ac3 -ac 6 "$RUNNER_TEMP/videos/film.mkv" &
+  ffmpeg -y "${picture[@]}" -c:a dca -strict -2 -ar 48000 -ac 6 "$RUNNER_TEMP/videos/klein.mkv" &
+  ffmpeg -y "${picture[@]}" -c:a truehd -strict -2 -ar 48000 -ac 2 "$RUNNER_TEMP/videos/hdr.mkv" &
+  wait
+}
+films & filming=$!
+yes 2> /dev/null | sdkmanager --install emulator "$image" > /dev/null || true
+echo no | avdmanager create avd -n pluuu -k "$image" -d "$profile" --force > /dev/null
+{ echo hw.ramSize=3072; echo hw.keyboard=yes; echo disk.dataPartition.size=6G; } >> "$ANDROID_AVD_HOME/pluuu.avd/config.ini"
+emulator -avd pluuu -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$output/emulator.txt" 2>&1 &
+timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
+adb shell 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82' || true
+wait $filming
+ls -la "$RUNNER_TEMP/videos"
+python3 -u "$here/../../../Windows/Scripts/demo_server.py" --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+adb install -r "$apk"
+status=0; python3 -u "$here/$test" "$output" || status=$?
+adb emu kill > /dev/null 2>&1 || true
+exit $status

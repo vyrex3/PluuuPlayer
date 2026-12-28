@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -52,8 +53,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -281,6 +285,22 @@ fun Field(
     val interaction = remember { MutableInteractionSource() }
     val isFocused by interaction.collectIsFocusedAsState()
     val shape = rounded(14f)
+    val isTv = LocalIsTv.current
+    val (focus, screenKeyboard) = LocalFocusManager.current to LocalSoftwareKeyboardController.current
+    // Mit der Fernbedienung wandert man über Felder hinweg. Die Tastatur öffnet sich erst mit der Auswahltaste.
+    val remoteKeys = Modifier.onPreviewKeyEvent { event ->
+        when (event.key) {
+            Key.DirectionUp, Key.DirectionDown -> {
+                if (event.type == KeyEventType.KeyDown) focus.moveFocus(if (event.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Down)
+                true
+            }
+            Key.DirectionCenter -> {
+                if (event.type == KeyEventType.KeyUp) screenKeyboard?.show()
+                true
+            }
+            else -> false
+        }
+    }
     CompositionLocalProvider(LocalInk provides ink) {
         Row(
             modifier.background(theme.colors.surface.color, shape).border(2.dp, if (isFocused) theme.colors.accent.color else ink.copy(alpha = 0.25f), shape)
@@ -289,8 +309,8 @@ fun Field(
         ) {
             if (symbol != null) Icon(symbol, 20.dp)
             BasicTextField(
-                value, onChange, Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint }, singleLine = true, textStyle = textStyle(16.sp, FontWeight.SemiBold, ink),
-                keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = transformation, cursorBrush = SolidColor(theme.colors.accent.color), interactionSource = interaction,
+                value, onChange, Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint }.then(if (isTv) remoteKeys else Modifier), singleLine = true,
+                textStyle = textStyle(16.sp, FontWeight.SemiBold, ink), keyboardOptions = if (isTv) keyboard.copy(showKeyboardOnFocus = false) else keyboard, keyboardActions = actions, visualTransformation = transformation, cursorBrush = SolidColor(theme.colors.accent.color), interactionSource = interaction,
                 decorationBox = { field ->
                     if (value.isEmpty()) Words(hint, size = 16.sp, opacity = 0.6f, lines = 1)
                     field()

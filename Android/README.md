@@ -1,0 +1,49 @@
+# Pluuu Player für Android
+
+Eine APK für Handy, Tablet, Fire TV und Android TV. Kotlin mit Jetpack Compose, abgespielt wird mit Media3 (ExoPlayer).
+Aussehen, Texte und Logik entsprechen der Windows- und der iPhone-App.
+
+## Aufbau
+
+| Ordner | Inhalt |
+| --- | --- |
+| `kit/` | Reines Kotlin ohne Android: Jellyfin, Wiedergabeplan, Suche, Tracker. Mit Tests |
+| `app/…/core/` | Zustand der App, Einstellungen, Mediathek, Downloads, Tracker |
+| `app/…/design/` | Stile, bewegte Hintergründe, Figur, Knöpfe und Listen |
+| `app/…/player/` | Player mit eigener Bedienung für Finger und Fernbedienung |
+| `app/…/views/` | Alle Seiten |
+| `Scripts/ffmpeg.sh` | Baut den Tondecoder aus FFmpeg (LGPL). Läuft nur unter Linux, also bei GitHub |
+| `Scripts/symbol.py` | Zeichnet App-Symbol und Fernseher-Banner, braucht Edge |
+| `Scripts/cloud/` | Prüfungen im Emulator |
+
+## Bauen
+
+Jeder Push auf `android` ohne `[skip ci]` im Titel startet `.github/workflows/android.yml`: Tests, Tondecoder (aus dem
+Zwischenspeicher), APK, danach je ein Emulator für Handy (Android 15) und Fernseher (Android 9). Die APK liegt danach als
+`apk` beim Lauf, Bilder und Protokolle als `bilder-…`.
+
+Android nimmt eine neue Fassung nur an, wenn sie mit demselben Schlüssel unterschrieben ist und `versionCode` steigt. Der
+Schlüssel kommt aus den Secrets `ANDROID_KEY` und `ANDROID_KEY_PASSWORD` und liegt nie im Repo. Fehlen sie, entsteht eine
+Testfassung mit einem Wegwerf-Schlüssel.
+
+## Installieren
+
+- **Handy und Tablet** (ab Android 6): APK öffnen und „Unbekannte Apps installieren“ für den Browser oder Dateimanager erlauben.
+- **Fire TV** (Fire OS 6 oder neuer): unter *Mein Fire TV* die Entwickleroptionen und dort Apps aus unbekannten Quellen
+  erlauben, dann die APK zum Beispiel mit der App „Downloader“ laden.
+- **Geht nicht:** Sticks mit Vega OS, denn das ist kein Android. Das sind Fire TV Stick 4K Select (2025), Fire TV Stick HD
+  (2026) und Fire TV Stick 4K der 3. Generation (2026). Ebenso Sticks mit Fire OS 5 (2. Generation, 2016).
+
+## Formate
+
+| Format | Verhalten |
+| --- | --- |
+| H.264, HEVC, AV1, VP9 | Rechnet der Chip des Geräts. Was er nicht kann, wandelt der Server um |
+| Dolby Vision, HDR10, HDR10+, HLG | Wenn Gerät und Bildschirm es können |
+| Dolby Digital (Plus), Atmos, DTS, TrueHD | Unverändert an Fernseher oder Receiver, wenn die Verbindung es erlaubt. Sonst rechnet FFmpeg den Ton um |
+| Untertitel | SRT, ASS/SSA (vereinfacht), PGS, WebVTT |
+
+## Nur Bibliotheken ohne GPL
+
+Die fertigen FFmpeg-Pakete für Media3 (Jellyfin, NextLib) stehen unter GPL und sind deshalb tabu. `ffmpeg.sh` baut nur
+Tondecoder ohne `--enable-gpl` und bricht ab, falls sich das je ändert.

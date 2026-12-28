@@ -104,6 +104,11 @@ class Device:
         match = re.search(rf"package={PACKAGE}.*?state=PlaybackState {{state=(?:\w+\()?(\d+)\)?, position=(-?\d+)", text, re.S)
         return (match[1] == "3", int(match[2]) / 1000) if match else (False, -1.0)
 
+    def has_sound(self):
+        """Ob Android gerade Ton von der App bekommt. Ohne passenden Decoder liefe nur das Bild."""
+        process = shell(f"pidof {PACKAGE}", check=False).strip()
+        return any(f"/{process} " in line and "state:started" in line for line in shell("dumpsys audio", check=False).splitlines())
+
     def check(self, name, action):
         """Führt eine Prüfung aus. Schlägt sie fehl, geht es trotzdem weiter, das Bild zeigt den Stand."""
         begin = time.time()
