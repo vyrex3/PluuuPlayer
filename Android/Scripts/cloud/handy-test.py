@@ -39,7 +39,7 @@ def login():
 
 
 def home():
-    d.find("Weiterschauen", 40)
+    d.find("Weiter geht's!", 40)
     time.sleep(3)
     d.shot("03 Start")
     up()
@@ -48,19 +48,23 @@ def home():
 
 def library():
     d.tap("Mediathek")
-    d.find("Alle Filme", 30)
+    d.find("Am besten bewertet", 30)
     time.sleep(2)
     d.shot("05 Filme")
-    d.tap("Serien")
-    d.find("Alle Serien")
-    d.tap("Ordner", last=True)
+    up(2)
+    d.find("Alle Filme")
+    d.tap("Anime")
+    d.find("Klingen im Nebel")
+    # Die Kategorien liegen in einer Reihe, „Ordner“ ganz rechts.
+    row = d.find("Anime")["y"]
+    d.swipe(int(width * 0.8), row, int(width * 0.1), row)
+    d.tap("Ordner")
     d.find("Familienabend")
     time.sleep(2)
     d.shot("06 Ordner")
 
 
 def live():
-    d.swipe(int(width * 0.8), int(height * 0.17), int(width * 0.2), int(height * 0.17))
     d.tap("Live-TV")
     d.find("1 · Nordfunk 1")
     d.shot("07 Live-TV")

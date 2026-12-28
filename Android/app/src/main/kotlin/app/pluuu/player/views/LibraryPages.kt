@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -146,7 +147,10 @@ object LibraryHub {
 
 @Composable
 fun LibraryHub() = Column(Modifier.fillMaxSize()) {
-    LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val state = rememberLazyListState()
+    // Die gewählte Kategorie rückt ganz ins Bild.
+    LaunchedEffect(LibraryHub.selected) { state.animateScrollToItem((Category.entries.indexOf(LibraryHub.selected).takeIf { it >= 0 } ?: Category.entries.size).let { if (it < 2) 0 else it - 1 }) }
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(Category.entries + null) { category ->
             ThemedButton(category?.title ?: "Ordner", { LibraryHub.selected = category }, isProminent = category == LibraryHub.selected, symbol = category?.symbol ?: Symbols.Folder)
         }

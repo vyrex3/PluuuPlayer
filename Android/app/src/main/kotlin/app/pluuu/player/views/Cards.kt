@@ -2,6 +2,7 @@ package app.pluuu.player.views
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -102,7 +104,12 @@ fun ItemCard(item: JellyfinItem, modifier: Modifier = Modifier, shape: ImageShap
                 ) { Icon(Symbols.Check, 14.dp, theme.colors.accent.text) }
             }
         }
-        Column {
+        // Auch der Titel reagiert auf Tippen, die Fernbedienung wählt aber nur das Bild aus.
+        Column(
+            Modifier.pointerInput(item) {
+                detectTapGestures(onLongPress = { showsMenu = true }) { open(Route.of(item)) }
+            },
+        ) {
             Words(title, size = 13.sp, weight = FontWeight.ExtraBold, lines = 1)
             if (subtitle != null) Words(subtitle, size = 11.5.sp, weight = FontWeight.SemiBold, opacity = 0.75f, lines = 1)
         }

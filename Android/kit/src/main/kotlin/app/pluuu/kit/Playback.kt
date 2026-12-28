@@ -240,12 +240,12 @@ object StreamProbe {
     private suspend fun probe(candidate: StreamCandidate): RangeSupport = try {
         val request = Request.Builder().url(candidate.url).apply { candidate.headers.forEach { (name, value) -> header(name, value) } }.header("Range", "bytes=65536-65599").build()
         // Nur die Kopfzeilen zählen. Sonst käme womöglich der ganze Film.
-        http.newCall(request).await().use {
-            when (it.code) {
-                206 -> RangeSupport.Supported
-                200 -> RangeSupport.Unsupported
-                else -> RangeSupport.Unreachable
-            }
+        val answer = http.newCall(request).await()
+        answer.discard()
+        when (answer.code) {
+            206 -> RangeSupport.Supported
+            200 -> RangeSupport.Unsupported
+            else -> RangeSupport.Unreachable
         }
     } catch (error: CancellationException) {
         throw error

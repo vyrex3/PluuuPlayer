@@ -29,6 +29,9 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { waiting ->
     })
 }
 
+/** Schließt eine Antwort, die niemand zu Ende gelesen hat. Das räumt die Leitung auf, und Android verbietet es auf der Oberfläche. */
+suspend fun Response.discard() = withContext(Dispatchers.IO) { close() }
+
 /** Liest den Text einer Antwort abseits der Oberfläche. */
 internal suspend fun Response.text(): String = withContext(Dispatchers.IO) { use { it.body.string() } }
 

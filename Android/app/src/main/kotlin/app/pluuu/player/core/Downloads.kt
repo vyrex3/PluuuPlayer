@@ -31,6 +31,7 @@ import app.pluuu.kit.StreamCandidate
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.VersionInfo
 import app.pluuu.kit.await
+import app.pluuu.kit.discard
 import app.pluuu.kit.playbackPlan
 import app.pluuu.kit.reportOffline
 import app.pluuu.player.MainActivity
@@ -227,11 +228,11 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
         val request = Request.Builder().url(way.url).apply { way.headers.forEach { (name, value) -> header(name, value) } }.apply { if (known > 0) header("Range", "bytes=$known-") }.build()
         val response = http.newCall(request).await()
         val isWhole = response.code == 416 && response.header("Content-Range")?.substringAfter('/')?.toLongOrNull() == known
-        if (isWhole) response.close() else {
+        if (isWhole) response.discard() else {
             val tag = response.header("ETag") ?: response.header("Last-Modified")
             if (known > 0 && (response.code == 416 || response.code == 206 && download.tag != null && tag != null && tag != download.tag)) {
                 // Die Datei auf dem Server ist eine andere als beim letzten Mal.
-                response.close()
+                response.discard()
                 part.delete()
                 update(id) { it.copy(tag = null) }
                 return transfer(id, way)
@@ -239,7 +240,7 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
             // Manche Quellen antworten mit einer Fehlerseite statt mit dem Film.
             val type = response.header("Content-Type").orEmpty()
             if (!response.isSuccessful || type.startsWith("text/") || "json" in type || "mpegurl" in type) {
-                response.close()
+                response.discard()
                 throw DownloadException("Die Quelle hat keine Datei geliefert. Versuch es mit einer anderen.")
             }
             val continues = response.code == 206
@@ -286,10 +287,12 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
         suspend fun fetch(url: String?, name: String): Boolean = url != null && attempt {
             // Das Token bekommt nur der eigene Server.
             val request = Request.Builder().url(url).apply { if (client.owns(url)) header("Authorization", client.authorizationHeader) }.build()
-            http.newCall(request).await().use { response ->
-                if (!response.isSuccessful) return@attempt false
-                withContext(Dispatchers.IO) { File(place, name).writeBytes(response.body.bytes()) }
-                true
+            val response = http.newCall(request).await()
+            withContext(Dispatchers.IO) {
+                response.use {
+                    if (it.isSuccessful) File(place, name).writeBytes(it.body.bytes())
+                    it.isSuccessful
+                }
             }
         } == true
         fetch(client.imageUrl(item, ImageShape.Poster, 500), "plakat.jpg")

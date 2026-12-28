@@ -252,7 +252,7 @@ private fun PageView(route: Route, navigator: Navigator, home: HomeModel, isWide
     val back = @Composable { modifier: Modifier ->
         val theme = LocalTheme.current
         Pressable({ navigator.back() }, modifier, label = "Zurück", shape = Capsule) {
-            Box(Modifier.size(42.dp).background(if (route.bleeds) Color.Black.copy(alpha = 0.5f) else theme.colors.surface.color, Capsule), Alignment.Center) {
+            Box(Modifier.size(42.dp).background(if (route.bleeds) Color.Black.copy(alpha = 0.72f) else theme.colors.surface.color, Capsule), Alignment.Center) {
                 Icon(Symbols.Back, 24.dp, if (route.bleeds) Color.White else theme.colors.surface.text)
             }
         }
