@@ -90,5 +90,6 @@ Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App
 **Stand 28.12.2026, Windows 0.6.0:** Alle Bereiche der iPhone-App sind da. Geprüft auf dem PC mit Beispielserver und dem öffentlichen
 Vorführserver von Jellyfin: Anmeldung mit Passwort und Quick Connect, alle Seiten und Stile, Abspielen, Spulen, Tonspuren, Untertitel, 4K-HDR auf
 SDR-Bildschirm, nächste Folge, Live-TV, Downloads samt Abbruch und Offline-Wiedergabe.
+**Windows 0.6.1 (28.12.2026):** Anzeige in Discord, anfangs aus. Im Cloud-Test mit nachgebautem Discord geprüft, noch nicht mit dem echten.
 Noch nicht bestätigt, hier nachfragen: der Server des Nutzers mit seinen Online-Quellen, HDR auf einem HDR-Bildschirm, echte Dolby-Vision-Dateien,
 Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl und AniList bis zum Ende.
