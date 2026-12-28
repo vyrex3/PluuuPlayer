@@ -41,7 +41,8 @@ internal fun Int.alpha(opacity: Float): Int = (this and 0xFFFFFF) or ((opacity.c
 /** Läuft mit, solange [isRunning]. Gelesen wird die Zeit nur beim Zeichnen, die Oberfläche baut sich dafür nicht neu auf. */
 @Composable
 internal fun rememberClock(isRunning: Boolean, framesPerSecond: Int): () -> Double {
-    var now by remember { mutableLongStateOf(0L) }
+    // Dieselbe Uhr wie bei withFrameNanos. Mit 0 begonnen, hielte sich die Figur für seit Stunden unbeachtet und schliefe sofort ein.
+    var now by remember { mutableLongStateOf(System.nanoTime()) }
     LaunchedEffect(isRunning, framesPerSecond) {
         if (!isRunning) return@LaunchedEffect
         val pause = 1_000_000_000L / framesPerSecond - 4_000_000

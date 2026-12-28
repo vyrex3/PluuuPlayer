@@ -151,11 +151,12 @@ class Device:
                 self.shot(f"fehler {len(self.failed)}")
             except Exception:
                 pass
-            if not self.is_running():
-                self.start()
-                time.sleep(4)
             if is_needed:
                 self.finish()
+            # Die nächste Prüfung beginnt wieder auf der Startseite, egal wo diese hängen blieb.
+            self.stop()
+            self.start()
+            time.sleep(5)
 
     def finish(self):
         log = adb("logcat", "-d", "-v", "time", check=False)

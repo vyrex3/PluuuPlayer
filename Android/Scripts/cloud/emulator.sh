@@ -23,6 +23,8 @@ films & filming=$!
 yes 2> /dev/null | sdkmanager --install emulator "$image" > /dev/null || true
 echo no | avdmanager create avd -n pluuu -k "$image" -d "$profile" --force > /dev/null
 { echo hw.ramSize=3072; echo hw.keyboard=yes; echo disk.dataPartition.size=6G; } >> "$ANDROID_AVD_HOME/pluuu.avd/config.ini"
+# Der Emulator übernimmt beim Start den Schlüssel von adb. Ohne ihn fragt er am Bildschirm nach einer Freigabe.
+adb start-server
 emulator -avd pluuu -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$output/emulator.txt" 2>&1 &
 timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
 adb shell 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82' || true

@@ -1,6 +1,7 @@
 package app.pluuu.player.player
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -53,6 +54,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -347,7 +349,14 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
 @OptIn(UnstableApi::class)
 @Composable
 private fun FullScreen(playback: PlaybackController, matchesFrameRate: Boolean) {
-    val window = (LocalContext.current as Activity).window
+    val activity = LocalContext.current as Activity
+    val window = activity.window
+    // Auf dem Handy dreht sich der Player ins Querformat, auch wenn das automatische Drehen aus ist. Tablets bleiben, wie man sie hält.
+    val isPhone = LocalConfiguration.current.smallestScreenWidthDp < 600 && !LocalIsTv.current
+    DisposableEffect(isPhone) {
+        if (isPhone) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
     DisposableEffect(Unit) {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

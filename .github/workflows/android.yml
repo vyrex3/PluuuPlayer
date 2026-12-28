@@ -83,7 +83,8 @@ jobs:
           path: Android/ausgabe
           retention-days: 14
 
-  # Zwei Emulatoren: ein aktuelles Handy und ein Fernseher mit Android 9, dem Stand vieler Fire TV Sticks.
+  # Ein aktuelles Handy, dazu Fernseher mit Android 14 und mit Android 9, dem Stand vieler Fire TV Sticks. Der alte lässt sich
+  # nicht auslesen, solange sich etwas bewegt. Dort drückt die Prüfung nur Tasten und achtet auf die Wiedergabe.
   devices:
     name: Testen (${{ matrix.name }})
     needs: build
@@ -96,7 +97,8 @@ jobs:
         include:
           - { name: Handy Seiten, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Seiten }
           - { name: Handy Player, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Player }
-          - { name: Fernseher, image: "system-images;android-28;android-tv;x86", device: tv_1080p, test: fernseher-test.py }
+          - { name: Fernseher, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: fernseher-test.py }
+          - { name: Fernseher alt, image: "system-images;android-28;android-tv;x86", device: tv_1080p, test: fernseher-alt-test.py }
     steps:
       - uses: actions/checkout@v7
       - name: APK holen

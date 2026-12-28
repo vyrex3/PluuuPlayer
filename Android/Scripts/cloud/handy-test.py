@@ -71,8 +71,7 @@ def live():
 
 
 def details():
-    d.tap("Mediathek")
-    d.tap("Filme")
+    d.tap("Start")
     d.tap("Nordlicht")
     d.find("Weiter ab")
     time.sleep(2)
@@ -122,14 +121,13 @@ def play(title, name):
 
 def versions():
     """Zwei Fassungen desselben Films mit DTS und TrueHD, ausgewählt über „Quelle wählen“."""
-    d.tap("Mediathek")
-    d.tap("Filme")
+    d.tap("Start")
     d.tap("Nordlicht")
     for wanted, name in (("Für unterwegs", "DTS"), ("4K Fassung", "TrueHD")):
         d.tap("Von vorn", 20)
         d.find("Quelle wählen", 20)
         if name == "DTS":
-            d.shot("15 Quelle wählen")
+            d.shot("17 Quelle wählen")
         d.tap(wanted)
         end = time.time() + 30
         while time.time() < end and not d.player()[0]:
@@ -144,51 +142,58 @@ def versions():
 
 
 def controls():
-    d.swipe(width // 2, height // 2, width // 2, height // 2, 60)
-    time.sleep(0.5)
+    """Spulen über die Zeitleiste, Untertitel einschalten, Ende melden."""
+    # Angehalten bleibt die Bedienung stehen und lässt sich auslesen.
+    d.key("MEDIA_PAUSE")
+    left, top, right, bottom = d.find("Zeitleiste")["bounds"]
     d.shot("14 Bedienung")
-    before = d.player()[1]
-    w, h = width, height
-    # Doppeltipp rechts springt vor.
-    shell(f"input tap {int(max(w, h) * 0.85)} {min(w, h) // 2}; input tap {int(max(w, h) * 0.85)} {min(w, h) // 2}")
+    shell(f"input tap {left + (right - left) * 6 // 10} {(top + bottom) // 2}")
     time.sleep(3)
-    after = d.player()[1]
-    assert after > before + 7, f"Kein Sprung: {before} → {after}"
-    d.key("BACK")
+    now = d.player()[1]
+    assert 48 < now < 60, f"Nach dem Tippen auf die Zeitleiste steht der Film bei {now}."
+    d.tap("Untertitel")
+    d.shot("15 Untertitel wählen")
+    d.tap("Deutsch")
+    d.key("MEDIA_PLAY")
+    time.sleep(6)
+    d.shot("16 Untertitel")
+    before = d.player()[1]
+    d.key("MEDIA_FAST_FORWARD")
     time.sleep(2)
-    if d.player()[0]:
-        d.key("BACK")
-        time.sleep(2)
+    after = d.player()[1]
+    assert after > before + 9, f"Kein Sprung nach vorn: {before} → {after}"
+    d.key("BACK")
+    d.find("Salzwind", 20)
     assert any(entry["Pfad"].endswith("Stopped") for entry in reports()), "Der Server hat kein Ende gemeldet bekommen."
 
 
 def settings():
     d.tap("Einstellungen")
     d.find("Aussehen")
-    d.shot("16 Einstellungen")
+    d.shot("18 Einstellungen")
     d.tap("Deine Figur")
     d.find("Überrasch mich!")
     time.sleep(1)
-    d.shot("17 Figur")
+    d.shot("19 Figur")
     d.tap("Überrasch mich!")
     time.sleep(0.6)
-    d.shot("18 Figur überrascht")
+    d.shot("20 Figur überrascht")
     up()
-    d.shot("19 Figur Auswahl")
+    d.shot("21 Figur Auswahl")
     d.key("BACK")
 
 
 def styles():
     d.tap("Aussehen")
     d.find("Abspielen")
-    d.shot("20 Aussehen")
+    d.shot("22 Aussehen")
     d.tap("Anime")
     time.sleep(1.5)
-    d.shot("21 Stil Anime")
+    d.shot("23 Stil Anime")
     d.key("BACK")
     d.tap("Start")
     time.sleep(2)
-    d.shot("22 Start im Stil Anime")
+    d.shot("24 Start im Stil Anime")
 
 
 def trackers():
@@ -196,13 +201,12 @@ def trackers():
     up()
     d.tap("Tracker")
     d.find("Trakt")
-    d.shot("23 Tracker")
+    d.shot("25 Tracker")
     d.key("BACK")
 
 
 def downloads():
     d.tap("Mediathek")
-    d.tap("Filme")
     d.tap("Salzwind")
     d.tap("Herunterladen", 20)
     d.tap("Downloads")
@@ -210,11 +214,11 @@ def downloads():
     end = time.time() + 40
     while time.time() < end and not any("MB" in text and "von" not in text and "belegt" not in text for text in d.texts()):
         time.sleep(1)
-    d.shot("24 Downloads")
+    d.shot("26 Downloads")
     d.tap("Salzwind")
     time.sleep(8)
     playing = d.player()
-    d.shot("25 Offline")
+    d.shot("27 Offline")
     assert playing[0], "Die geladene Datei läuft nicht."
 
 
