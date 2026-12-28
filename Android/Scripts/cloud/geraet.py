@@ -1,4 +1,5 @@
 """Bedient die App im Emulator über adb: tippt auf Beschriftungen, drückt Tasten der Fernbedienung und macht Bilder."""
+import collections
 import re
 import subprocess
 import sys
@@ -36,6 +37,11 @@ class Device:
             time.sleep(1)
         else:
             print("    Seite nicht lesbar:", answer.strip()[:200], flush=True)
+            # Wer hält Android auf Trab? Ohne eine Sekunde Ruhe liest uiautomator nichts aus.
+            events = shell("timeout 5 uiautomator events", check=False)
+            kinds = collections.Counter(re.findall(r"EventType: (\w+).*?PackageName: ([\w.]+)", events))
+            print("    Ereignisse in fünf Sekunden:", kinds.most_common(5), flush=True)
+            print("    " + "\n    ".join(line[:400] for line in events.splitlines()[-3:]), flush=True)
             return []
         found = []
         for node in xml.fromstring(text).iter("node"):
@@ -154,9 +160,12 @@ class Device:
     def finish(self):
         log = adb("logcat", "-d", "-v", "time", check=False)
         (self.output / "logcat.txt").write_text(log, encoding="utf-8")
-        crashes = [line for line in log.splitlines() if "FATAL EXCEPTION" in line or "ANR in " + PACKAGE in line or ("Fatal signal" in line and "pluuu" in line)]
-        for number, line in enumerate(log.splitlines()):
-            if "FATAL EXCEPTION" in line:
-                print("\n".join(log.splitlines()[number:number + 25]))
-        print(f"{len(self.passed)} gut, {len(self.failed)} Fehler, {len(crashes)} Abstürze")
+        # Nur die eigenen Abstürze. Im Fernseher-Abbild stürzt eine App von Google selbst ab.
+        lines, crashes = log.splitlines(), 0
+        for number, line in enumerate(lines):
+            own = "FATAL EXCEPTION" in line and any(f"Process: {PACKAGE}" in near for near in lines[number:number + 3])
+            if own or f"ANR in {PACKAGE}" in line or "Fatal signal" in line and "pluuu" in line:
+                crashes += 1
+                print("\n".join(lines[number:number + 25]))
+        print(f"{len(self.passed)} gut, {len(self.failed)} Fehler, {crashes} Abstürze")
         sys.exit(1 if self.failed or crashes else 0)

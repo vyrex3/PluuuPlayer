@@ -4,7 +4,8 @@ name: Android
 # Steht [Test <Run-ID>] im Titel, wird nichts gebaut, sondern nur die APK aus jenem Lauf noch einmal geprüft.
 on:
   push:
-    branches: [android]
+    # „android-test“ für Prüfungen, die einen laufenden Bau nicht abbrechen sollen
+    branches: [android, android-test]
 
 permissions:
   contents: read
