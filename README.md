@@ -84,6 +84,12 @@ Dienst **einmal** registriert sein. Die Kennungen (Client-IDs) sind öffentlich 
 
 Fehlt eine Variable, zeigt die App den Dienst als „Noch nicht freigeschaltet“.
 
+## Erkunden
+
+Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen auf dem Branch `windows` in
+`Windows/README.md`. Abfragen liegen in `JellyfinKit/Trackers/Discover.swift`, der Zustand in `App/Shared/Discover.swift`, die Seiten in
+`App/Shared/Views/DiscoverViews.swift`. Auf dem iPhone öffnet das Zahnrad oben rechts die Einstellungen, denn unten ist nur Platz für fünf Bereiche.
+
 ## Vor TestFlight und App Store
 
 - Eigene Bundle-ID in `project.yml`, Signierung im Workflow
