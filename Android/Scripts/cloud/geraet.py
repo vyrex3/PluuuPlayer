@@ -149,6 +149,7 @@ class Device:
             print(f"  FEHLER  {name}: {error}", flush=True)
             try:
                 self.shot(f"fehler {len(self.failed)}")
+                (self.output / f"fehler {len(self.failed)}.xml").write_text(shell("cat /sdcard/seite.xml", check=False), encoding="utf-8")
             except Exception:
                 pass
             if is_needed:
