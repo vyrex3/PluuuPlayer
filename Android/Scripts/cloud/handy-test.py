@@ -156,7 +156,9 @@ def channel():
     d.shot("44 Sender")
     d.key("BACK")
     wait("Der Anschluss ist wieder frei", lambda: not server("sender-offen"), 10)
-    # Der fünfte Sender steht auf dem Handy erst nach etwas Scrollen da.
+    # Der fünfte Sender steht auf dem Handy erst nach etwas Scrollen da. Vorher muss sich das Bild fertig gedreht haben.
+    d.find("Kanal Blau einschalten", 20)
+    time.sleep(2)
     d.swipe(width // 2, height * 3 // 4, width // 2, height // 2)
     d.tap("Kinderwelle einschalten", 20)
     wait("Der stumme Sender ist offen", lambda: "c4" in server("sender-offen"), 10)
