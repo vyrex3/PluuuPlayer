@@ -40,6 +40,7 @@ public sealed class Shell : Grid
     private readonly JellyfinClient _client;
     private readonly Dictionary<Area, List<Page>> _stacks = [];
     private readonly Panel _content = new();
+    private readonly TogetherBar _together;
     private readonly DispatcherTimer _tidy = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly Sidebar _sidebar;
     private readonly PageHeader _header;
@@ -59,7 +60,7 @@ public sealed class Shell : Grid
         SetColumn(stage, 1);
         SetColumnSpan(_overlay, 2);
         // Die Leiste für verbundene Geräte liegt über den Seiten, damit sie überall zu erreichen ist.
-        stage.Children.Add(new TogetherBar(client, this));
+        stage.Children.Add(_together = new TogetherBar(client, this));
         Children.AddRange([_sidebar, stage, _figure, _overlay]);
         SizeChanged += (_, e) => Arrange(e.NewSize);
         _tidy.Tick += (_, _) => Tidy();
@@ -163,6 +164,9 @@ public sealed class Shell : Grid
         _ = Task.Run(() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
     }
 
+    /// <summary>In der Fernbedienung selbst wäre die Leiste darunter doppelt und verdeckte die Auswahl.</summary>
+    internal bool ShowsRemote => Stack[^1] is RemotePage;
+
     private void Show(Vector from)
     {
         var page = Stack[^1];
@@ -173,6 +177,7 @@ public sealed class Shell : Grid
         if (!_content.Children.Contains(page)) _content.Children.Add(page);
         foreach (var child in _content.Children) child.IsVisible = child == page;
         foreach (var picture in page.GetVisualDescendants().OfType<RemoteImage>()) picture.Rest(false);
+        _together.Update();
         _tidy.Stop();
         _tidy.Start();
         _header.Set(page.BleedsToTop ? "" : page.Title, Stack.Count > 1, page.BleedsToTop);

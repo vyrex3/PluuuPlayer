@@ -443,9 +443,9 @@ internal sealed class TogetherBar : View
         AppModel.Shared.Party.Changed -= Update;
     }
 
-    private static string State => $"{AppModel.Shared.Connect.Target?.Id}{AppModel.Shared.Connect.Target?.Name}{AppModel.Shared.Connect.Target?.NowPlayingItem?.Id}{AppModel.Shared.Connect.Target?.IsPaused}{AppModel.Shared.Party.Phase}{AppModel.Shared.Party.Code}{AppModel.Shared.Party.Members.Count}{AppModel.Shared.Party.CanReturn}";
+    private string State => $"{_shell.ShowsRemote}{AppModel.Shared.Connect.Target?.Id}{AppModel.Shared.Connect.Target?.Name}{AppModel.Shared.Connect.Target?.NowPlayingItem?.Id}{AppModel.Shared.Connect.Target?.IsPaused}{AppModel.Shared.Party.Phase}{AppModel.Shared.Party.Code}{AppModel.Shared.Party.Members.Count}{AppModel.Shared.Party.CanReturn}";
 
-    private void Update()
+    internal void Update()
     {
         if (_shown != State) Refresh();
     }
@@ -454,7 +454,7 @@ internal sealed class TogetherBar : View
     {
         _shown = State;
         var (connect, party) = (AppModel.Shared.Connect, AppModel.Shared.Party);
-        IsVisible = connect.Target is not null || party.IsActive;
+        IsVisible = (connect.Target is not null || party.IsActive) && !_shell.ShowsRemote;
         if (!IsVisible) return new Panel();
         Control content;
         if (connect.Target is { } target)
