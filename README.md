@@ -105,6 +105,11 @@ Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier 
 
 `Scripts/zusammen/Zusammen.swift` prüft die Logik auf Linux gegen einen echten Jellyfin, ohne Bild und ohne Engine (Job „Watch Party und Fernsteuerung am echten Server“).
 
+## Fenster im Player und Wünsche
+
+Folgen, Kapitel, Info, Charaktere und Quelle liegen in `App/Shared/Player/PlayerPanel.swift`, Kapitel in `JellyfinKit/Sources/Chapters.swift`. Die Wünsche an Seerr und Radarr liegen in
+`JellyfinKit/Trackers/Wishes.swift`, `App/Shared/Wishes.swift` und `App/Shared/Views/WishViews.swift`. Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`.
+
 ## Erkunden
 
 Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen auf dem Branch `windows` in
