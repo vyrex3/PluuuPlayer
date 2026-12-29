@@ -103,11 +103,12 @@ public class TogetherTests
     {
         var device = JellyfinJson.Decode<RemoteDevice>("""
             {"Id":"s1","DeviceId":"d","DeviceName":"Wohnzimmer","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume"],
-             "NowPlayingItem":{"Id":"m1","Name":"Salzwind","Type":"Movie"},"PlayState":{"PositionTicks":900000000,"IsPaused":true,"VolumeLevel":40,"CanSeek":true}}
+             "NowPlayingItem":{"Id":"m1","Name":"Salzwind","Type":"Movie"},"PlayState":{"PositionTicks":900000000,"IsPaused":true,"VolumeLevel":40,"CanSeek":true,"MediaSourceId":"q2"}}
             """);
         Assert.Equal(("Wohnzimmer", 90d, true, "Salzwind"), (device.Name, device.Seconds, device.IsPaused, device.NowPlayingItem!.Title));
         Assert.True(device.Can("SetVolume"));
         Assert.False(device.Can("MoveUp"));
+        Assert.Equal("q2", device.PlayState!.MediaSourceId);
     }
 
     [Fact]
