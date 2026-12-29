@@ -427,7 +427,7 @@ final class AppModel {
     ) {
         guard let client, !isPreparing else { return }
         isPreparing = true
-        turns += 1
+        if purpose == .play { turns += 1 }
         let turn = turns
         let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
         let answer = Answer()
@@ -437,7 +437,7 @@ final class AppModel {
             for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
             isPreparing = false
             // Inzwischen kam ein neuerer Wunsch oder die Abmeldung.
-            guard turn == turns else { return }
+            guard purpose == .download || turn == turns else { return }
             let request = SourceRequest(
                 purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions, device: device, isRunning: isRunning, started: started
             )
