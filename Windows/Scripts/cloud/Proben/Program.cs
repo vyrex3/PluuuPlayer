@@ -30,7 +30,7 @@ await Probe("Offline nach Kontowechsel", async () =>
         return Task.FromResult(Reply("{}"));
     }));
     JellyfinClient? active = Client(first).SignedIn(new("A", "A", string.Empty));
-    var center = new DownloadCenter(() => active, () => new PlayerSettings());
+    var center = new DownloadCenter(() => active, () => new PlayerSettings(), Path.Combine(Folders.Settings, "probe-" + Guid.NewGuid().ToString("N") + ".json"));
     var film = JellyfinJson.Decode<JellyfinItem>("""{"Type":"Movie","Id":"film"}""");
     var end = JellyfinJson.Decode<JellyfinItem>("""{"Type":"Movie","Id":"ende"}""");
     foreach (var item in new[] { film, end })
@@ -42,7 +42,9 @@ await Probe("Offline nach Kontowechsel", async () =>
     active = Client(second).SignedIn(new("B", "B", string.Empty));
     center.SessionChanged();
     await center.SyncPositions();
-    return $"A Aufrufe={a}, B Fortschritt={stopped}, B Gesehen={watched}, lokal entfernt={center.Position(film) is null && center.Position(end) is null}";
+    var bHasNoProgress = center.Position(film) is null && center.Position(end) is null;
+    active = Client(first).SignedIn(new("A", "A", string.Empty));
+    return $"A Aufrufe={a}, B Fortschritt={stopped}, B Gesehen={watched}, B ohne alte Stelle={bHasNoProgress}, A Stelle erhalten={center.Position(film) == 45 && center.Position(end) == 0}";
 });
 await Probe("Verspaetete Bestaetigung des Fortschritts", async () =>
 {
@@ -55,7 +57,7 @@ await Probe("Verspaetete Bestaetigung des Fortschritts", async () =>
         return pending.Task;
     }));
     var client = Client(http).SignedIn(new("A", "A", string.Empty));
-    var center = new DownloadCenter(() => client, () => new PlayerSettings());
+    var center = new DownloadCenter(() => client, () => new PlayerSettings(), Path.Combine(Folders.Settings, "probe-" + Guid.NewGuid().ToString("N") + ".json"));
     var film = JellyfinJson.Decode<JellyfinItem>("""{"Type":"Movie","Id":"zweiter"}""");
     center.All.Add(new PluuuPlayer.Core.Download { Item = film, Folder = Folders.Settings, State = DownloadState.Finished });
     center.Remember(45, 600, film);
@@ -72,7 +74,7 @@ await Probe("Programm am Abend der Zeitumstellung", () =>
     string Local(int month, int day, int offset)
     {
         var time = new DateTimeOffset(2026, month, day, 23, 0, 0, TimeSpan.FromHours(offset));
-        return TimeZoneInfo.ConvertTime(Guide.Evening(time), zone).ToString("HH:mm");
+        return TimeZoneInfo.ConvertTime(Guide.Evening(time, zone), zone).ToString("HH:mm");
     }
     return Task.FromResult($"Berlin, Soll 20:15, Maerz={Local(3, 28, 1)}, Oktober={Local(10, 24, 2)}, normal={Local(2, 1, 1)}");
 });
@@ -180,8 +182,11 @@ await Probe("Aufnahme waehrend alter Listenabfrage", async () =>
     }));
     var center = new RecordingCenter(Client(http));
     var loading = center.Open();
-    var error = await center.Cancel(new RecordingTimer { Id = "alt" });
+    var cancelling = center.Cancel(new RecordingTimer { Id = "alt" });
+    // Der neue Abruf wartet auf den alten. Die alte Antwort muss zuerst eintreffen.
+    await Task.Delay(500);
     pending.SetResult(Reply("""{"Items":[{"Id":"alt","Status":"New"}]}"""));
+    var error = await cancelling;
     await loading;
     await center.Open();
     return $"Streichen gemeldet={error is null}, noch in Liste={center.Timers?.Any(t => t.Id == "alt")}, Listenabfragen={count}";
