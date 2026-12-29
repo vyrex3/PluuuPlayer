@@ -3,34 +3,39 @@
 Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#) und Android/Fire TV (Kotlin). Aufbau und Formate stehen in `README.md`,
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
-## Hier geht es weiter (Stand 29.12.2026, abends)
-**In Arbeit ist 0.11.0** (Auftrag vom 29.12.2026): im Player Folgen, Kapitel, Info, Charaktere und Quelle in einem Fenster, dazu Wünsche über Seerr und Radarr, danach zehn Minuten
-Dauertest und schneller machen. Fertig übergeben ist 0.10.0. Danach kommt der Fehlerbericht von ChatGPT dran (`Builds/ChatGPT/Fehlerbericht von ChatGPT.txt`, seine Regeln stehen darin).
+## Hier geht es weiter (Stand 29.12.2026, nachts)
+**0.11.2** ist die neueste Fassung: alles aus 0.11.0 (im Player Folgen, Kapitel, Info, Charaktere und Quelle in einem Fenster, Wünsche über Seerr und Radarr, schneller), 0.11.1 (Quelle
+wählen beim Steuern eines anderen Geräts, auch während der Film dort läuft) und der abgearbeitete Fehlerbericht von ChatGPT.
 
-| Fassung | Branch 0.11.0, Ordner auf dem PC | Letzte übergebene Datei (nicht im Repo) | Geprüft |
+| Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.10.0.exe`, beim Nutzer installiert | Alle Cloud-Prüfungen, auch gegen echtes Jellyfin, Seerr und Radarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.10.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.10.0.ipa`, `Builds/AppleTV/Pluuu Player 0.10.0 Apple TV.ipa` | 0.11.0 nur auf Linux (Logik). **Noch von keinem Xcode übersetzt**, Codemagic erst nach Freigabe |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.11.2.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.11.2.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | Letzte Datei ist 0.10.0 (`Builds/iPhone`, `Builds/AppleTV`) | 0.11 nur auf Linux (Logik). **Noch von keinem Xcode übersetzt**, Codemagic erst nach Freigabe |
 
-`neu/windows-0.11.0` zweigt von `chatgpt/windows` ab (Pull Request 1 von ChatGPT, geprüft und gut), die beiden anderen von `android` und `ios-0.10.0`. Zusammengeführt ist nichts.
+**Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
+die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
+Tests dazu: `LateAnswerTests.cs` (Windows), `Android/app/src/test` (Lauf „App-Logik testen“), `Scripts/proben/Proben.swift` (Apple-Logik auf Linux). Alle spielen einen Server mit verspäteten
+Antworten nach. `ReportLine` schickt Meldungen über die Wiedergabe der Reihe nach, denn ein altes „läuft“ konnte ein neues „pausiert“ überholen.
+
 Aktuell ist nur diese `CLAUDE.md`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
 Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
 `cm.sh <Commit> <Workflow> <Startzeit>` (Codemagic. GitHub zeigt jeden Bau doppelt, ein Eintrag bleibt für immer auf „läuft“), `uebersicht.ps1` (mehrere Bilder in eins).
 
 **Dauertest und Tempo:** Ein Push auf `dauer/…` benutzt die App zehn Minuten ohne Pause, `tempo/…` misst Start und Seitenwechsel (Windows und Android haben je eigene Abläufe, bei Android
-kommt die APK aus dem Lauf, der als `[Test 123]` im Titel steht). Solche Branches brechen keine laufende Prüfung ab und dürfen danach weg.
+kommt die APK aus dem Lauf, der als `[Test 123]` im Titel steht). Solche Branches brechen keine laufende Prüfung ab und dürfen danach weg. Unter Windows bleiben Seiten im Speicher, solange ein
+Prüf- oder Vorleseprogramm sie ausliest. Ohne das gibt die App sie frei (`PLUUU_LECKS=selbst`).
 
 **Prüfen gegen einen echten Jellyfin:** `Windows/Scripts/cloud/echter_server.py` richtet ihn in der Cloud ein und spielt Theos Handy und einen Fernseher. Damit laufen
 `zusammen-test.ps1` (Windows), `zusammen-test.py` (Android) und `Scripts/zusammen/` (Logik der Apple-App auf Linux, Job in `build.yml`). Ändert sich etwas an Watch Party, Fernsteuerung
 oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. 0.11.0 fertig prüfen, Dateien und Bilder schicken. Für Apple vorher nach Codemagic fragen (etwa 90 von 250 Minuten frei, neue ab 1.1.2027).
-2. Fehlerbericht von ChatGPT abarbeiten: eigener Branch je Fassung, Pull Requests, nichts mergen. Unter Windows sind viele Punkte mit Pull Request 1 schon behoben.
-3. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
-4. Rückmeldungen abwarten: Watch Party mit seinem Server und Freunden, Cover in Discord, Atmos am Receiver, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server.
-5. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
+1. Für iPhone und Apple TV nach Codemagic fragen (etwa 90 von 250 Minuten frei, neue ab 1.1.2027), dann bauen, Bilder und IPAs schicken.
+2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
+3. Rückmeldungen abwarten: Quelle wählen über Remote, Watch Party mit seinem Server und Freunden, Cover in Discord, Atmos am Receiver (auch der Wechsel der Tonspur), Recht zum Aufnehmen,
+   Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste, wenn ein anderes Gerät nach einer Pause weiterschaut?
+4. Branches und Pull Requests erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Umgang mit dem Nutzer
 - Deutsch, einfach und kurz erklären. Hat nur Windows, keinen Mac, und ein eigenes iPhone zum Testen (Sideloadly).

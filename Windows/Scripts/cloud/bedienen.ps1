@@ -47,7 +47,8 @@ function Find-Item([string]$name) {
             $h = Get-Window $title
             if ($h -eq [IntPtr]::Zero) { continue }
             # Der letzte Treffer, der kein reiner Text ist: So gewinnt ein Knopf gegen die Überschrift mit demselben Namen.
-            $all = @($Element::FromHandle($h).FindAll($Below, (New-Rule $Element::NameProperty $name)) | Where-Object { $_.Current.ControlType.ProgrammaticName -ne 'ControlType.Text' })
+            # Baut sich die Seite gerade um, meldet Windows manchmal einen Fehler statt der Liste. Dann gleich noch einmal.
+            $all = try { @($Element::FromHandle($h).FindAll($Below, (New-Rule $Element::NameProperty $name)) | Where-Object { $_.Current.ControlType.ProgrammaticName -ne 'ControlType.Text' }) } catch { @() }
             if ($all.Count) { return $all[-1] }
         }
         Start-Sleep -Milliseconds 250
