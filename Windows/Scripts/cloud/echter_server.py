@@ -203,7 +203,7 @@ def set_up():
             break
         except RuntimeError:
             print("Noch nicht alles da:", [(entry["Type"], entry["Name"]) for entry in titles(admin)], [(entry["Name"], entry["Locations"], entry.get("RefreshStatus")) for entry in admin.ask("GET", "/Library/VirtualFolders")],
-                  [os.path.join(folder, file) for folder, _, files in os.walk(options.medien) for file in files], flush=True)
+                  sum(len(files) for _, _, files in os.walk(options.medien)), "Dateien", flush=True)
             admin.ask("POST", "/Library/Refresh")
     else:
         raise RuntimeError("Die Mediathek bleibt unvollständig")

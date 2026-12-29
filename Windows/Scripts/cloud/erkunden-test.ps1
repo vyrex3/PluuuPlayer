@@ -88,7 +88,7 @@ try {
     }
     $colors = (Get-Content (Get-ChildItem $data -Recurse -Filter 'aussehen.json').FullName -Raw | ConvertFrom-Json)
     Test-That 'Ultra Dark ist ganz schwarz' ($colors.Colors.Background.Hex -eq 0)
-    Use-App 'click:Einstellungen' 'wait:1000' 'click:Cartoon' 'wait:800'
+    Use-App 'click:Cartoon' 'wait:800'
 }
 catch {
     $failures += "$_"; "FEHLER  $_"

@@ -275,8 +275,8 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
                     Tool(target.IsPaused ? Symbols.Play : Symbols.Pause, target.IsPaused ? "Weiter" : "Pause", () => Steer("PlayPause"), isBig: true),
                     isLive ? null : Tool(Symbols.Forward30, "30 Sekunden vor", () => connect.Seek(connect.Position + 30)),
                     item.Kind == ItemKind.Episode ? Tool(Symbols.Next, "Nächste Folge", () => Steer("NextTrack")) : null,
-                    isLive && target.Can("ChannelDown") ? Tool(Symbols.ChevronUp, "Voriger Sender", () => General("ChannelUp")) : null,
-                    isLive && target.Can("ChannelDown") ? Tool(Symbols.ChevronDown, "Nächster Sender", () => General("ChannelDown")) : null,
+                    isLive && target.Can("ChannelDown") ? Tool(Symbols.ChevronUp, "Voriger Sender", () => General("ChannelDown")) : null,
+                    isLive && target.Can("ChannelUp") ? Tool(Symbols.ChevronDown, "Nächster Sender", () => General("ChannelUp")) : null,
                     Tool(Symbols.Close, "Beenden", () => Steer("Stop"))),
                 target.Can("SetVolume") ? Ui.Row(12, Tool(target.PlayState?.IsMuted == true ? Symbols.Muted : Symbols.Volume, "Stumm", () => General("ToggleMute")), _volume.Named("Lautstärke", showsTip: false)) : null,
                 isLive ? null : new ThemedButton("Hier weiterschauen", false, () => Fetch(item), Symbols.Monitor));

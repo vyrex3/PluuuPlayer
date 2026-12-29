@@ -2,7 +2,8 @@
 param([Parameter(Mandatory)][string]$Output, [Parameter(Mandatory)][string]$Videos)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $windows = Resolve-Path "$PSScriptRoot\..\.."
-$work = Join-Path $env:TEMP "pluuu-echt-$PID"
+# Nicht unter TEMP: Der Pfad ist dort abgekürzt (RUNNER~1), und damit findet Jellyfin keine einzige Datei.
+$work = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) "pluuu-echt-$PID"
 $data = Join-Path $work 'daten'
 New-Item -ItemType Directory -Force $Output, $data | Out-Null
 $failures = @()
@@ -26,7 +27,7 @@ function Test-Part([string]$name, [scriptblock]$steps) {
 Invoke-WebRequest 'https://repo.jellyfin.org/files/server/windows/latest-stable/amd64/jellyfin_12.4-amd64.zip' -OutFile "$work\jellyfin.zip" -UseBasicParsing
 Expand-Archive "$work\jellyfin.zip" "$work\programm"
 $program = (Get-ChildItem "$work\programm" -Recurse -Filter jellyfin.exe | Select-Object -First 1).FullName
-$ffmpeg = (Get-ChildItem "$work\programm", "$env:TEMP" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+$ffmpeg = (Get-ChildItem "$work\programm" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
 $server = Start-Process $program -ArgumentList '--datadir', "`"$work\jellyfin`"", '--nowebclient', '--ffmpeg', "`"$ffmpeg`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$Output\jellyfin.txt" -RedirectStandardError "$Output\jellyfin-fehler.txt"
 $helper = Start-Process python -ArgumentList '-I', "`"$PSScriptRoot\echter_server.py`"", '--medien', "`"$work\medien`"", '--videos', "`"$Videos`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$Output\helfer.txt" -RedirectStandardError "$Output\helfer-fehler.txt"
 $env:PLUUU_DATEN = $data

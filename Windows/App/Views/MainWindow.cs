@@ -210,8 +210,9 @@ public sealed class MainWindow : Window
                     case "SetAudioStreamIndex" when Index() is { } index: playback.SelectAudioStream(index); break;
                     case "SetSubtitleStreamIndex" when Index() is { } index: playback.SelectSubtitleStream(index); break;
                     case "ToggleFullscreen": _player?.ToggleFullScreen(); break;
-                    case "ChannelUp": _player?.Zap(-1); break;
-                    case "ChannelDown": _player?.Zap(1); break;
+                    // Wie CH+ auf einer Fernbedienung: ein Programmplatz höher, also in der Liste eins weiter runter.
+                    case "ChannelUp": _player?.Zap(1); break;
+                    case "ChannelDown": _player?.Zap(-1); break;
                     case "DisplayMessage" when general.Arguments.TryGetValue("Text", out var message): playback.Say(message); break;
                     case "Back" when _player is not null: ClosePlayer(); break;
                     case "Back": GoBack(); break;
