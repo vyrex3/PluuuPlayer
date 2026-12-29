@@ -112,6 +112,13 @@ public sealed class CharacterService(string appVersion, HttpClient? http = null,
     /// <returns>Leer, wenn der Anime nicht sicher zu finden ist.</returns>
     public async Task<List<AnimeCharacter>> Load(string title, string? otherTitle, int? year, bool isMovie, IReadOnlyDictionary<string, string> ids, CancellationToken cancel = default)
     {
+        try { return await LoadCore(title, otherTitle, year, isMovie, ids, cancel); }
+        catch (Exception error) when (error is InvalidOperationException or FormatException or OverflowException or ArgumentException)
+        { throw new TrackerException(TrackerFailure.InvalidResponse); }
+    }
+
+    private async Task<List<AnimeCharacter>> LoadCore(string title, string? otherTitle, int? year, bool isMovie, IReadOnlyDictionary<string, string> ids, CancellationToken cancel)
+    {
         var id = Number(ids, "anilist");
         var mal = Number(ids, "mal") ?? Number(ids, "myanimelist");
         if (id is null && mal is null)
@@ -216,7 +223,16 @@ public sealed class Translator(HttpClient? http = null, string address = "https:
                 part.Clear();
             }
             if (part.Length > 0) part.Append(' ');
-            part.Append(word);
+            // Auch ungewöhnlich lange Wörter müssen in das Byte-Limit passen.
+            foreach (var rune in word.EnumerateRunes())
+            {
+                if (Encoding.UTF8.GetByteCount(part.ToString()) + rune.Utf8SequenceLength > most && part.Length > 0)
+                {
+                    yield return part.ToString();
+                    part.Clear();
+                }
+                part.Append(rune.ToString());
+            }
         }
         if (part.Length > 0) yield return part.ToString();
     }

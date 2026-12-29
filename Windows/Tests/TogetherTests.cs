@@ -95,6 +95,7 @@ public class TogetherTests
         Assert.Empty(Assert.IsType<RemoteOrder.General>(RemoteOrder.Read("GeneralCommand", JsonNode.Parse("""{"Name":"MoveUp"}"""))).Arguments);
         Assert.Null(RemoteOrder.Read("Play", JsonNode.Parse("""{"ItemIds":[]}""")));
         Assert.Null(RemoteOrder.Read("LibraryChanged", JsonNode.Parse("{}")));
+        Assert.Null(RemoteOrder.Read("GeneralCommand", JsonNode.Parse("""{"Name":"SetVolume","Arguments":{"Volume":"30","volume":"35"}}""")));
     }
 
     [Fact]
@@ -107,6 +108,15 @@ public class TogetherTests
         Assert.Equal(("Wohnzimmer", 90d, true, "Salzwind"), (device.Name, device.Seconds, device.IsPaused, device.NowPlayingItem!.Title));
         Assert.True(device.Can("SetVolume"));
         Assert.False(device.Can("MoveUp"));
+    }
+
+    [Fact]
+    public void DeviceWithoutIdentifierNeverSwitchesToAnother()
+    {
+        var target = new RemoteDevice { Id = "alt" };
+        Assert.Null(target.FindIn([new RemoteDevice { Id = "fremd" }]));
+        Assert.Equal("alt", target.FindIn([new RemoteDevice { Id = "fremd" }, target])?.Id);
+        Assert.Equal("neu", (target with { DeviceId = "tv" }).FindIn([new RemoteDevice { Id = "neu", DeviceId = "tv" }])?.Id);
     }
 
     [Fact]

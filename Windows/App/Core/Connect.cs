@@ -15,6 +15,7 @@ public sealed class ConnectCenter
     private JellyfinClient? _client;
     private int _missing;
     private bool _isAsking;
+    private int _session, _selection;
     private (double Seconds, long At) _known;
 
     /// <summary>Was ein anderes Gerät hier möchte.</summary>
@@ -37,9 +38,16 @@ public sealed class ConnectCenter
     /// <param name="allowsControl">Andere Geräte dürfen diese App steuern.</param>
     public void Open(JellyfinClient? client, bool allowsControl)
     {
-        if (!ReferenceEquals(client, _client)) Release();
+        var changed = !ReferenceEquals(client, _client);
+        if (changed)
+        {
+            _session++;
+            (_isAsking, Devices, Failure) = (false, null, null);
+            Release();
+        }
         _socket?.Dispose();
         (_client, _socket) = (client, null);
+        if (changed) Changed?.Invoke();
         if (client is null) return;
         var socket = _socket = new ServerSocket(client);
         var isFirst = true;
@@ -67,22 +75,30 @@ public sealed class ConnectCenter
     {
         if (_client is not { } client || _isAsking) return;
         _isAsking = true;
+        var (session, selection) = (_session, _selection);
         try
         {
             var found = await client.Devices();
+            if (session != _session) return;
             (Devices, Failure) = (found, null);
-            if (Target is { } target)
+            if (selection == _selection && Target is { } target)
             {
                 // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
-                var fresh = found.FirstOrDefault(device => device.Id == target.Id) ?? found.FirstOrDefault(device => device.DeviceId == target.DeviceId);
+                var fresh = target.FindIn(found);
                 _missing = fresh is null ? _missing + 1 : 0;
                 if (fresh is not null) Take(fresh);
                 else if (_missing >= 4) Release();
             }
         }
-        catch (Exception error) { Failure = Formats.ErrorText(error); }
-        _isAsking = false;
-        Changed?.Invoke();
+        catch (Exception error) { if (session == _session) Failure = Formats.ErrorText(error); }
+        finally
+        {
+            if (session == _session)
+            {
+                _isAsking = false;
+                Changed?.Invoke();
+            }
+        }
     }
 
     private void Take(RemoteDevice device)
@@ -98,6 +114,7 @@ public sealed class ConnectCenter
 
     public void Choose(RemoteDevice device)
     {
+        _selection++;
         (Target, _missing) = (null, 0);
         Take(device);
         _watch.Start();
@@ -107,6 +124,7 @@ public sealed class ConnectCenter
     public void Release()
     {
         _watch.Stop();
+        _selection++;
         if (Target is null) return;
         Target = null;
         Changed?.Invoke();
@@ -115,11 +133,12 @@ public sealed class ConnectCenter
     public async void Do(Func<JellyfinClient, RemoteDevice, Task> action)
     {
         if (_client is not { } client || Target is not { } target) return;
+        var (session, selection) = (_session, _selection);
         try { await action(client, target); }
-        catch (Exception error) { Failure = Formats.ErrorText(error); }
+        catch (Exception error) { if (session == _session && selection == _selection) Failure = Formats.ErrorText(error); }
         // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
         await Task.Delay(500);
-        await Look();
+        if (session == _session && selection == _selection) await Look();
     }
 
     public void Play(JellyfinItem item, double startSeconds, string? version = null) => Do((client, device) => client.PlayOn(device, item.Id, startSeconds, version));

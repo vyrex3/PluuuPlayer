@@ -6,7 +6,7 @@ namespace PluuuPlayer.Core;
 public sealed class RecordingCenter(JellyfinClient client)
 {
     private DateTime _loadedAt;
-    private bool _isLoading;
+    private readonly SemaphoreSlim _loading = new(1);
 
     public List<RecordingTimer>? Timers { get; private set; }
     public List<JellyfinItem>? Finished { get; private set; }
@@ -16,17 +16,18 @@ public sealed class RecordingCenter(JellyfinClient client)
 
     public async Task Open(bool isForced = false)
     {
-        if (_isLoading || !isForced && DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(1)) return;
-        _isLoading = true;
+        if (!isForced && (_loading.CurrentCount == 0 || DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(1))) return;
+        // Nach einer Änderung muss auch hinter einem laufenden Abruf neu geladen werden.
+        await _loading.WaitAsync();
         try
         {
             var (timers, finished) = (client.Timers(), client.Recordings());
-            Timers = await timers;
-            Finished = await finished;
+            await Task.WhenAll(timers, finished);
+            (Timers, Finished) = (await timers, await finished);
             (Failure, _loadedAt) = (null, DateTime.UtcNow);
         }
         catch (Exception error) { Failure = Formats.ErrorText(error); }
-        _isLoading = false;
+        finally { _loading.Release(); }
         Changed?.Invoke();
     }
 

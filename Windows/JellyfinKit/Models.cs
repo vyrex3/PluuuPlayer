@@ -135,7 +135,10 @@ public sealed partial record LiveProgram(
         Fraction().Replace(text, ""), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;
 }
 
-public sealed record ItemsPage(List<JellyfinItem> Items, int? TotalRecordCount);
+public sealed record ItemsPage(List<JellyfinItem>? Items, int? TotalRecordCount)
+{
+    public List<JellyfinItem> Items { get; init; } = Items ?? [];
+}
 
 // Medien
 

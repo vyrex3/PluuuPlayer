@@ -90,6 +90,12 @@ public class JellyfinKitTests
 
     // Modelle
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"Items\":null}")]
+    public void MissingPageItemsAreEmpty(string json) => Assert.Empty(Decode<ItemsPage>(json).Items);
+
+
     [Fact]
     public void ItemDecoding()
     {
