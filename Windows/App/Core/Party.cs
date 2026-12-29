@@ -91,7 +91,8 @@ public sealed class PartyCenter
             _groupId = group.GroupId;
             if (!isNew) await client.JoinParty(group.GroupId);
             if (run != _run) return;
-            Begin(group);
+            // Meist war die Meldung vom Server schon da. Sie kennt auch dieses Gerät, die Liste von vorhin noch nicht.
+            if (Phase != PartyPhase.Active) Begin(group);
         }
         catch (Exception error)
         {
