@@ -214,7 +214,7 @@ private fun Shell(askForNotifications: () -> Unit) {
     val navigator = remember { Navigator() }
     val holder = rememberSaveableStateHolder()
     val home = remember { HomeModel(requireNotNull(app.client)) }
-    LaunchedEffect(Unit) { app.downloads.syncPositions() }
+    LaunchedEffect(Unit) { app.downloads.offline.sync() }
     LaunchedEffect(Unit) {
         app.connect.places.collect { place -> navigator.open(if (place == "GoToSearch") Area.Search else if (place == "GoToSettings") Area.Settings else Area.Home) }
     }
