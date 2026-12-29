@@ -20,13 +20,23 @@ internal static class Program
     [STAThread]
     public static void Main(string[] arguments)
     {
+        Mark("Main");
         VelopackApp.Build().OnBeforeUninstallFastCallback(_ => Links.Unregister()).Run();
         // Läuft die App schon, übernimmt sie das Fenster und die Antwort von AniList.
         if (Links.HandOver(arguments)) return;
         Links.Register();
         // Alle Texte sind deutsch, also auch Zahlen und Tage, egal wie Windows eingestellt ist.
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        Mark("Vorbereitet");
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(arguments);
+    }
+
+    /// <summary>Hält bei Prüfungen fest, wie lange der Start bis hierher gedauert hat. Steht in „haenger.log“.</summary>
+    internal static void Mark(string step)
+    {
+        if (!Folders.IsTest) return;
+        try { File.AppendAllText(Path.Combine(Folders.Settings, "haenger.log"), $"schritt {step} {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0}\n"); }
+        catch (IOException) { }
     }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect()
@@ -38,6 +48,7 @@ internal sealed class App : Application
 {
     public override void Initialize()
     {
+        Program.Mark("Avalonia");
         Styles.Add(new FluentTheme());
         Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://PluuuPlayer")) { Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml") });
         // Ein einzelner Fehler soll nicht die ganze App beenden. Er landet in einer Datei, damit man ihn nachsehen kann.
@@ -53,8 +64,10 @@ internal sealed class App : Application
             LogStalls();
             LogKeys();
         }
+        Program.Mark("Stile");
         ApplyDesign();
         AppModel.Shared.DesignChanged += ApplyDesign;
+        Program.Mark("Daten");
     }
 
     /// <summary>
@@ -112,6 +125,8 @@ internal sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var window = new MainWindow();
+            Program.Mark("Fenster");
+            window.Opened += (_, _) => Program.Mark("Offen");
             desktop.MainWindow = window;
             Links.Listen(() => window.BringToFront());
             ImageStore.Trim();

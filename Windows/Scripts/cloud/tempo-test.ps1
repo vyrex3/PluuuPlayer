@@ -35,6 +35,7 @@ try {
         Stop-Process -Id $player.Id -Force; Start-Sleep -Milliseconds 700
     }
     "Start bis zur ersten Antwort: $($starts -join ', ') ms"
+    "Schritte beim letzten Start: $(@(Get-Content "$data\haenger.log" -Encoding UTF8 | Where-Object { $_ -like 'schritt *' } | ForEach-Object { $_.Substring(8) }) -join ', ')"
     # Andere Bauweisen derselben App, abwechselnd gestartet, damit sich Schwankungen des Rechners ausgleichen.
     $times = @{}
     foreach ($round in 1..7) {
@@ -44,7 +45,7 @@ try {
             for ($i = 0; $i -lt 60 -and -not (Test-Path "$data\haenger.log"); $i++) { Start-Sleep -Milliseconds 250 }
             Start-Sleep -Milliseconds 800
             $times[$other] = @($times[$other]) + [int](@(Get-Content "$data\haenger.log" -ErrorAction SilentlyContinue | Where-Object { $_ -like 'start *' })[0] -split ' ')[1]
-            Stop-Process -Id $player.Id -Force; Start-Sleep -Milliseconds 500
+            Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
         }
     }
     foreach ($other in $times.Keys) { $sorted = @($times[$other] | Where-Object { $_ } | Sort-Object); '{0}: Mitte {1} ms, einzeln {2}' -f (Split-Path (Split-Path $other) -Leaf), $sorted[[int](($sorted.Count - 1) / 2)], ($sorted -join ', ') }
