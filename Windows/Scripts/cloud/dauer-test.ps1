@@ -17,6 +17,7 @@ function Test-Part([string]$name, [scriptblock]$part) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try { & $part } catch {
         $script:failures += "Runde $round, $name`: $_"; "FEHLER  Runde $round, $name`: $_"
+        'Die letzten Tasten:'; Get-Content "$data\tasten.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { "    $_" }
         try { Use-App "shot:$Output\Fehler $round $name.png" list | Select-Object -First 60 } catch { "$_" }
         try { Use-App 'key:Escape' 'wait:600' 'key:Escape' 'wait:1200' } catch { "$_" }
     }
