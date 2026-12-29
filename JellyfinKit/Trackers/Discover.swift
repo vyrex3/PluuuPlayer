@@ -812,6 +812,7 @@ struct JSONNode {
     subscript(name: String) -> JSONNode { JSONNode((value as? [String: Any])?[name]) }
 
     var isObject: Bool { value is [String: Any] }
+    var object: [String: Any] { value as? [String: Any] ?? [:] }
     var isTrue: Bool { value as? Bool == true }
     var list: [JSONNode] { (value as? [Any] ?? []).map { JSONNode($0) } }
     var values: [JSONNode] { (value as? [String: Any] ?? [:]).values.map { JSONNode($0) } }

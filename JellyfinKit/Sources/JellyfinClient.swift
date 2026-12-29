@@ -487,7 +487,7 @@ public struct JellyfinClient: Sendable {
         return nil
     }
 
-    private func imageURL(itemId: String, type: String, tag: String, width: Int) -> URL {
+    func imageURL(itemId: String, type: String, tag: String, width: Int) -> URL {
         url("/Items/\(itemId)/Images/\(type)", query: [
             URLQueryItem(name: "tag", value: tag),
             URLQueryItem(name: "maxWidth", value: String(width)),

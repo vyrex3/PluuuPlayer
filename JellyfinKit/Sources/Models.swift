@@ -87,6 +87,7 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public var userData: UserData?
     public let mediaSources: [JellyfinMediaSource]?
     public let people: [JellyfinPerson]?
+    public let chapters: [JellyfinChapter]?
     /// Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.
     public let providerIds: [String: String?]?
     /// Nur bei Sendern: Programmplatz und laufende Sendung.
