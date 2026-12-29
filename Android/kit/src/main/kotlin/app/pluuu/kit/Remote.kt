@@ -41,6 +41,8 @@ data class RemoteDevice(
     val isPaused: Boolean get() = playState?.isPaused == true
     val seconds: Double get() = Ticks.seconds(playState?.positionTicks ?: 0)
     fun can(command: String) = supportedCommands?.contains(command) == true
+    fun zap(step: Int): String? = if (step > 0) "ChannelUp".takeIf { can("ChannelDown") } else "ChannelDown".takeIf { can("ChannelUp") }
+    fun findIn(devices: List<RemoteDevice>): RemoteDevice? = devices.firstOrNull { it.id == id } ?: devices.firstOrNull { it.deviceId == deviceId }
 }
 
 /** Was ein anderes Gerät von dieser App möchte. */

@@ -90,6 +90,8 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
         }
     }
 
+    suspend fun whenOpen(): List<JellyfinItem> = channels.orEmpty()
+
     /** Der Sender eins weiter unten oder oben in der Liste. Nach dem letzten kommt der erste. Schaut man gerade Lieblingssender, bleibt es dabei. */
     fun neighbor(channelId: String, step: Int): JellyfinItem? {
         val all = channels.orEmpty()

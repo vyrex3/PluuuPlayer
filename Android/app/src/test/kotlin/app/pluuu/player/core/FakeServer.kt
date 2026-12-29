@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -68,6 +69,8 @@ internal fun onSurface(test: suspend CoroutineScope.(CoroutineScope) -> Unit) {
         surface.close()
     }
 }
+
+internal fun CoroutineScope.launchTest(action: suspend () -> Unit) = launch { action() }
 
 internal suspend fun until(what: String, check: () -> Boolean) {
     repeat(500) {

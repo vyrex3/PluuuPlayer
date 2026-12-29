@@ -86,6 +86,16 @@ open class RemoteControl(private val scope: CoroutineScope, private val client: 
         watching?.cancel()
     }
 
+    fun forget() = release()
+
+    fun pick(find: suspend () -> JellyfinItem?, done: (Result<JellyfinItem?>) -> Unit) {
+        scope.launch {
+            val title = attempt { find() }
+            if (title != null) play(title, title.resumeSeconds)
+            done(Result.success(title))
+        }
+    }
+
     fun act(action: suspend (JellyfinClient, RemoteDevice) -> Unit) {
         val (client, target) = (client() ?: return) to (target ?: return)
         scope.launch {

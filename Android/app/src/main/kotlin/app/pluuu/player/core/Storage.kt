@@ -55,6 +55,13 @@ object Folders {
         // Eigener Ordner der App, dafür braucht sie keine Berechtigung. Beim Entfernen der App verschwindet er mit.
         downloads = File(context.getExternalFilesDir(null) ?: context.filesDir, "Downloads").apply { mkdirs() }
     }
+
+    /** Eigener Ordner für Prüfungen ohne Gerät. */
+    internal fun use(folder: File) {
+        settings = File(folder, "einstellungen").apply { mkdirs() }
+        cache = File(folder, "listen").apply { mkdirs() }
+        downloads = File(folder, "Downloads").apply { mkdirs() }
+    }
 }
 
 /** Schreibt erst eine zweite Datei. Geht das Gerät aus, bleibt so die alte erhalten. */

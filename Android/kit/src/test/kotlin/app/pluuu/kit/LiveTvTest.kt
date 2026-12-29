@@ -211,4 +211,33 @@ class LiveTvTest {
         assertEquals("1080p · 10 Mbit/s · höchstens 4,5 GB pro Stunde", StreamQuality.FullHd.description)
         assertEquals("1080p · 20 Mbit/s · höchstens 9 GB pro Stunde", StreamQuality.FullHdHigh.description)
     }
+
+    /** Punkt 31 aus dem Fehlerbericht: zwei Wochen mit lauter halben Stunden sind 672 Sendungen. */
+    @Test
+    fun loadsEveryProgramOfAChannel() = runBlocking {
+        val start = Instant.parse("2026-02-02T00:00:00Z")
+        for (count in listOf(599, 600, 601, 672)) for (knowsPages in listOf(true, false)) {
+            var asked = 0
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                asked++
+                val from = if (knowsPages) chain.request().url.queryParameter("startIndex")?.toInt() ?: 0 else 0
+                val items = (from until minOf(from + 600, count)).joinToString(",") { """{"Id":"p$it","StartDate":"${start.plusSeconds(it * 1800L)}","EndDate":"${start.plusSeconds((it + 1) * 1800L)}"}""" }
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("").body("""{"Items":[$items]}""".toResponseBody("application/json".toMediaType())).build()
+            }.build()
+            val found = JellyfinClient("http://server", ClientInfo("a", "b", "c", "1"), Credentials("u", "u", "t"), http).programs("c0", start)
+            assertEquals("$count Sendungen", if (knowsPages) count else minOf(count, 600), found.size)
+            assertEquals(found.size, found.distinctBy { it.id }.size)
+            assertTrue("$asked Anfragen für $count", asked <= 2)
+        }
+    }
+
+    /** Punkt 23: 20:15 bleibt 20:15, auch wenn in der Nacht die Uhr umgestellt wird. */
+    @Test
+    fun eveningSurvivesTheClockChange() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        for (day in listOf("2026-03-28", "2026-10-24", "2026-02-01")) {
+            val late = java.time.LocalDate.parse(day).atTime(23, 0).atZone(berlin)
+            assertEquals(late.toLocalDate().plusDays(1).atTime(20, 15), Guide.evening(late.toInstant(), berlin).atZone(berlin).toLocalDateTime())
+        }
+    }
 }

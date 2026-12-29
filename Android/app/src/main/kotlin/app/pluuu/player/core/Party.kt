@@ -236,6 +236,8 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
     }
 
     /** Wer den Player schließt oder die App verlässt, bleibt in der Party, hält die anderen aber nicht auf. */
+    fun goAway() = stepAside()
+
     fun stepAside() {
         if (isActive) send { it.partyIgnoresMe(true) }
     }

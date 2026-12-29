@@ -62,6 +62,12 @@ class RecordingCenter(private val client: JellyfinClient) {
     suspend fun cancelSeries(id: String) = work { client.cancelSeries(id) }
     suspend fun delete(recording: JellyfinItem) = work { client.deleteRecording(recording.id) }
 
+    suspend fun toggle(channel: JellyfinItem): String? {
+        val running = running(channel.id)
+        val failure = if (running != null) cancel(running) else record(channel)
+        return failure ?: "ok"
+    }
+
     private suspend fun work(action: suspend () -> Unit): String? {
         try {
             action()
