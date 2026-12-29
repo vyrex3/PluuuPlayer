@@ -96,7 +96,36 @@ try {
         Test-That "Bestellt sind 5 Mbit/s ($($wanted.Bitrate))" ($wanted.Bitrate -eq 5000000 -and -not $wanted.Direkt)
         Use-App 'wait:2500' 'key:M' 'wait:400' 'click:Sprache, Untertitel und Bild' 'wait:1200' "shot:$Output\q3 Menü.png" 'click:Original (Direct Play)'
         Test-That 'Im Player geht es zurück zum Original' (Wait-Until { (Get-Reports | Where-Object { $_.ItemId -eq 'm7' -and $_.Pfad -eq 'Sessions/Playing' })[-1].PlayMethod -eq 'DirectPlay' } 20)
-        Use-App 'wait:1500' 'click:Fertig' 'click:Schließen' 'wait:1500'
+        Use-App 'wait:1500' 'click:Fertig'
+        if ($env:GITHUB_JOB -eq 'live') {
+            # Mehr als zehn Minuten ohne Spulen. Nur die Meldungen des laufenden Originals zählen.
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $start = (Get-Reports | Where-Object { $_.ItemId -eq 'm7' -and $_.Pfad -eq 'Sessions/Playing' } | Select-Object -Last 1)
+            $first = [double]$start.PositionTicks / 1e7
+            $last = $first
+            "Dauertest gestartet bei $first s"
+            for ($n = 1; $n -le 21; $n++) {
+                Start-Sleep -Seconds 30
+                $player.Refresh()
+                if ($player.HasExited) { throw 'Player während des Dauertests beendet' }
+                $reports = @(Get-Reports | Where-Object { $_.ItemId -eq 'm7' -and $_.PlayMethod -eq 'DirectPlay' -and $_.Pfad -like '*/Progress' -and $_.Zeit -ge $start.Zeit })
+                $at = [math]::Round([double]$reports[-1].PositionTicks / 1e7, 2)
+                $elapsed = [int]$clock.Elapsed.TotalSeconds
+                $memory = [int]($player.WorkingSet64 / 1MB)
+                Test-That "Dauertest $n/21 nach $elapsed s, Stelle $at s, $memory MiB, $($reports.Count) Meldungen" ($player.Responding -and $at -gt $last)
+                $last = $at
+                if ($n -in 1, 10, 21) { Use-App "shot:$Output\Dauer-$n.png" }
+                if ($n -in 5, 15) {
+                    Use-App 'key:M'
+                    $muted = -not $reports[-1].IsMuted
+                    Test-That "Stumm umschalten bei Messung $n" (Wait-Until { $state = Get-Reports | Where-Object { $_.ItemId -eq 'm7' -and $_.Pfad -like '*/Progress' } | Select-Object -Last 1; $null -ne $state -and $state.IsMuted -eq $muted } 8)
+                }
+            }
+            Test-That 'Der Film lief mindestens zehn Minuten weiter' ($last - $first -ge 600)
+            Test-That 'Kein Neustart der Wiedergabe im Dauertest' (@(Get-Reports | Where-Object { $_.ItemId -eq 'm7' -and $_.Pfad -eq 'Sessions/Playing' -and $_.Zeit -gt $start.Zeit }).Count -eq 0)
+            Use-App 'key:M' 'wait:500'
+        }
+        Use-App 'click:Schließen' 'wait:1500'
     }
 
     Test-Part 'DTS' {

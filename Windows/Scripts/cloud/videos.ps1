@@ -9,7 +9,9 @@ $ffmpeg = (Get-ChildItem "$work\ffmpeg" -Recurse -Filter ffmpeg.exe).FullName
 $picture = '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25'
 $sound = '-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000'
 function New-Film([string]$name, [string[]]$options) {
-    & $ffmpeg -loglevel error @picture @sound -t 120 @options "$Folder\$name"
+    # Der Dauertest läuft mit dem Originalfilm. Alle anderen Proben bleiben kurz.
+    $seconds = if ($name -eq 'film.mkv' -and $env:GITHUB_JOB -eq 'live') { 750 } else { 120 }
+    & $ffmpeg -loglevel error @picture @sound -t $seconds @options "$Folder\$name"
     if ($LASTEXITCODE) { throw "Testfilm $name fehlt" }
 }
 New-Film 'film.mkv' ('-c:v mpeg4 -q:v 6 -c:a aac' -split ' ')
