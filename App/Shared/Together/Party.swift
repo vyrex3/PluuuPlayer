@@ -100,7 +100,8 @@ final class PartyCenter {
             groupId = group.groupId
             if !isNew { try await client.joinParty(group.groupId) }
             guard current == run else { return }
-            begin(group)
+            // Meist war die Meldung vom Server schon da. Sie kennt auch dieses Gerät, die Liste von vorhin noch nicht.
+            if phase != .active { begin(group) }
         } catch {
             if current == run { end(error.localizedDescription) }
         }
