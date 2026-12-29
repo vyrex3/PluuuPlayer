@@ -16,12 +16,17 @@ try {
     for ($i = 0; $i -lt 60 -and -not (Get-Process -Id $player.Id).MainWindowTitle; $i++) { Start-Sleep -Milliseconds 500 }
     Use-App 'wait:1500' 'set:Adresse, z. B. 192.168.1.5:8096=127.0.0.1:8097' 'click:Verbinden' 'wait:1500' 'set:Benutzername=demo' 'set:Passwort=test' 'click:Anmelden' 'wait:4000'
     $found = foreach ($round in 1..3) {
-        Use-App 'tempo:Filme' 'tempo:Serien' 'tempo:Anime' 'tempo:Live-TV' 'tempo:Programm' 'tempo:Jetzt' 'tempo:Erkunden' 'tempo:Wünsche' 'tempo:Einstellungen' 'tempo:Aussehen' 'tempo:Start'
-        Use-App 'click:Filme' 'wait:900' 'tempo:Nordlicht, 2025' 'click:Serien' 'wait:900' 'tempo:Hafenviertel, 2024' 'click:Serien' 'wait:600'
+        # Ein Bereich merkt sich seine Unterseite, deshalb jedes Mal zurück an den Anfang.
+        Use-App 'tempo:Filme' 'tempo:Nordlicht, 2025' 'click:Zurück' 'wait:500' 'tempo:Serien' 'tempo:Hafenviertel, 2024' 'click:Zurück' 'wait:500' 'tempo:Anime' 'tempo:Live-TV' 'tempo:Programm' 'tempo:Jetzt'
+        Use-App 'tempo:Erkunden' 'tempo:Wünsche' 'click:Zurück' 'wait:500' 'tempo:Einstellungen' 'tempo:Aussehen' 'click:Zurück' 'wait:500' 'tempo:Start'
     }
     $found | Group-Object Seite | ForEach-Object {
         [pscustomobject]@{ Seite = $_.Name; 'Erstes Mal (ms)' = $_.Group[0].Laengster; 'Danach (ms)' = [int](($_.Group | Select-Object -Skip 1 | Measure-Object Laengster -Average).Average); 'Summe zuerst' = $_.Group[0].Summe }
     } | Format-Table -AutoSize | Out-String -Width 160
+    # Acht Sekunden nach einem Seitenwechsel räumt die App auf. Auch das soll niemand merken.
+    $from = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Start-Sleep -Seconds 11
+    $later = @(Get-Content "$data\haenger.log" | Where-Object { $_ -match '^(\d{13}) (\d+)$' -and [long]$Matches[1] -ge $from } | ForEach-Object { [int]($_ -split ' ')[1] })
+    "Aufräumen: $(if ($later) { $later -join ', ' } else { 'kein Hänger über 60' }) ms"
     Stop-Process -Id $player.Id -Force; Start-Sleep 1
     $starts = foreach ($round in 1..5) {
         Remove-Item "$data\haenger.log" -ErrorAction SilentlyContinue

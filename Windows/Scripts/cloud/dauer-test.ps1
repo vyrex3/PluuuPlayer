@@ -39,13 +39,13 @@ try {
             Use-App 'set:Suche nach=nor' 'wait:700' 'set:Suche nach=nordl' 'wait:700' 'click:Filme' 'wait:300'
         }
         Test-Part 'Film' {
-            Use-App 'click:Filme' 'wait:500' 'click:Nordlicht, 2025' 'wait:900' 'click:Von vorn' 'wait:900' 'click:4K Fassung'
+            Use-App 'click:Start' 'wait:200' 'click:Filme' 'wait:300' 'click:Filme' 'wait:500' 'click:Nordlicht, 2025' 'wait:900' 'click:Von vorn' 'wait:900' 'click:4K Fassung'
             Wait-Playing 'm1'
             Use-App 'wait:1500' 'key:C' 'wait:500' 'click:Das Signal' 'wait:400' 'key:PageDown' 'wait:300' 'key:PageDown' 'wait:300' 'key:PageUp' 'wait:300' 'click:Info' 'wait:400' 'click:Charaktere' 'wait:500' 'click:Quelle' 'wait:400' 'click:Full HD' 'wait:2500' 'click:4K kompakt' 'wait:2000' 'key:Escape' 'wait:300'
             Use-App 'key:Right' 'key:Right' 'key:Right' 'key:Left' 'key:Space' 'wait:200' 'key:Space' 'wait:800' 'key:Escape' 'wait:900'
         }
         Test-Part 'Serie' {
-            Use-App 'click:Serien' 'wait:500' 'click:Hafenviertel, 2024' 'wait:1200' 'click:1. Flut abspielen'
+            Use-App 'click:Serien' 'wait:300' 'click:Serien' 'wait:500' 'click:Hafenviertel, 2024' 'wait:1200' 'click:1. Flut abspielen'
             Wait-Playing 'x1'
             Use-App 'wait:1000' 'key:E' 'wait:900' 'click:2. Strandgut'
             Wait-Playing 'x2'
@@ -61,9 +61,9 @@ try {
             if (-not (Wait-Until { (Get-Open).Count -eq 0 } 8)) { throw "Nach dem Schließen ist noch belegt: $(Get-Open)" }
         }
         Test-Part 'Schnell auf und zu' {
-            foreach ($wait in 100, 500, 1500) { Use-App 'click:Filme' 'wait:300' 'click:Neonregen, 2026' 'wait:600' 'click:Abspielen' "wait:$wait" 'key:Escape' 'wait:700' }
+            foreach ($wait in 100, 500, 1500) { Use-App 'click:Filme' 'wait:200' 'click:Filme' 'wait:300' 'click:Neonregen, 2026' 'wait:600' 'click:Abspielen' "wait:$wait" 'key:Escape' 'wait:700' }
         }
-        Test-Part 'Stil' { Use-App 'click:Einstellungen' 'wait:700' 'click:Aussehen' 'wait:700' "click:$($styles[$round % $styles.Count])" 'wait:700' 'click:Start' 'wait:900' }
+        Test-Part 'Stil' { Use-App 'click:Einstellungen' 'wait:300' 'click:Einstellungen' 'wait:700' 'click:Aussehen' 'wait:700' "click:$($styles[$round % $styles.Count])" 'wait:700' 'click:Start' 'wait:900' }
         $process = Get-Process -Id $player.Id
         if (-not $process.Responding) { $failures += "Runde $round`: Das Fenster antwortet nicht." }
         # Fünf Sekunden Ruhe auf der Startseite: So viel braucht die App, wenn nichts passiert.
