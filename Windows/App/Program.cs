@@ -51,6 +51,7 @@ internal sealed class App : Application
         {
             LogReaderErrors();
             LogStalls();
+            LogKeys();
         }
         ApplyDesign();
         AppModel.Shared.DesignChanged += ApplyDesign;
@@ -88,6 +89,16 @@ internal sealed class App : Application
             }
         }) { IsBackground = true, Name = "Haenger" }.Start();
     }
+
+    /// <summary>Schreibt bei Prüfungen in „tasten.log“, wo jede Taste ankommt. Steht dort etwas, das nicht mehr zum Fenster gehört, geht die Taste verloren.</summary>
+    private static void LogKeys() => Avalonia.Input.InputElement.KeyDownEvent.AddClassHandler<Avalonia.Input.InputElement>((sender, e) =>
+    {
+        if (!ReferenceEquals(sender, e.Source)) return;
+        List<string> way = [];
+        for (var item = sender as Visual; item is not null; item = Avalonia.VisualTree.VisualExtensions.GetVisualParent(item)) way.Add(item.GetType().Name + (item.IsVisible ? "" : "(versteckt)"));
+        try { File.AppendAllText(Path.Combine(Folders.Settings, "tasten.log"), $"{e.Key} an {string.Join(" < ", way.Count > 9 ? [.. way.Take(5), "…", .. way.TakeLast(3)] : way)}\n"); }
+        catch (IOException) { }
+    }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 
     private void ApplyDesign()
     {

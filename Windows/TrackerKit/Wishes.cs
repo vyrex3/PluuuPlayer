@@ -121,12 +121,14 @@ public sealed partial class WishServer(Uri address, string? key, string? cookie,
 
     private static JsonNode? Parse(string text)
     {
-        try { return JsonNode.Parse(text); }
+        // Steht ein Feld doppelt da, ist die Antwort kaputt. Sonst käme die Ausnahme erst beim Lesen.
+        try { return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }); }
         catch (JsonException) { return null; }
     }
 
     internal async Task<(JsonNode? Json, int Status)> Send(HttpMethod method, string path, JsonNode? body = null, CancellationToken cancel = default)
     {
+        if (Key?.Any(letter => letter is < '!' or > '~') == true) throw new WishException("Im Schlüssel steht ein Zeichen, das dort nicht hingehört. Kopiere ihn noch einmal.");
         using var request = new HttpRequestMessage(method, Address.AbsoluteUri.TrimEnd('/') + path);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         if (Key is not null) request.Headers.TryAddWithoutValidation("X-Api-Key", Key);
@@ -151,7 +153,7 @@ public sealed partial class WishServer(Uri address, string? key, string? cookie,
     internal static double? Number(JsonNode? node, string name) => node is JsonObject && node[name] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
     internal static int? Whole(JsonNode? node, string name) => Number(node, name) is { } number && Math.Abs(number) < int.MaxValue ? (int)number : null;
     internal static bool Flag(JsonNode? node, string name) => node is JsonObject && node[name] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
-    internal static IEnumerable<JsonNode> List(JsonNode? node, string name) => node is JsonObject && node[name] is JsonArray list ? list.OfType<JsonNode>() : [];
+    internal static IEnumerable<JsonNode> List(JsonNode? node, string name) => node is JsonObject && node[name] is JsonArray list ? list.OfType<JsonObject>() : [];
     internal static int? Year(string? date) => date?.Length >= 4 && int.TryParse(date[..4], NumberStyles.None, CultureInfo.InvariantCulture, out var year) && year > 1800 ? year : null;
 
     /// <summary>„1.02:03:04“ oder „02:03:04“ in Minuten.</summary>
@@ -252,8 +254,8 @@ public sealed class SeerrClient(Uri address, string? key = null, string? cookie 
         if (status == 403 && reason.Contains("quota", StringComparison.OrdinalIgnoreCase)) throw new WishException("Du hast dein Kontingent bei Seerr für diese Zeit aufgebraucht.");
         if (status == 403 && reason.Contains("csrf", StringComparison.OrdinalIgnoreCase)) throw new WishException("In deinem Seerr ist der CSRF-Schutz eingeschaltet. Damit können andere Apps nichts wünschen.");
         if (status == 403 && reason.Length > 0 && !reason.Contains("endpoint", StringComparison.Ordinal)) throw new WishException("Dein Konto darf sich bei Seerr nichts wünschen. Der Verwalter kann das dort freischalten.");
-        Check((json, status));
-        return StateOf(WishServer.Whole(json?["media"], "status"), WishServer.Whole(json, "status"), json?["media"]);
+        var media = (Check((json, status)) as JsonObject)?["media"];
+        return StateOf(WishServer.Whole(media, "status"), WishServer.Whole(json, "status"), media);
     }
 
     public async Task Withdraw(int requestId, CancellationToken cancel = default)

@@ -29,6 +29,8 @@ public sealed class WishCenter
     private RadarrClient? _radarr;
     private DateTime _loadedAt;
     private int _run;
+    /// <summary>Zählt die Abfragen von Wünschen und Downloads, damit eine späte alte Antwort keine neuere überschreibt.</summary>
+    private int _asked, _answered;
 
     public WishCenter(Func<JellyfinClient?> client)
     {
@@ -140,7 +142,12 @@ public sealed class WishCenter
         if (run != _run) return;
         (Rows, IsLoading) = (rows, false);
         Failure = rows.Count == 0 ? failure ?? Failure : Failure;
-        if (Failure is null) _loadedAt = DateTime.UtcNow;
+        if (Failure is null)
+        {
+            _loadedAt = DateTime.UtcNow;
+            // Die Listen sind frisch vom Server, eigene Notizen wären jetzt älter.
+            _changed.Clear();
+        }
         KeepSession();
         Changed?.Invoke();
     }
@@ -157,21 +164,21 @@ public sealed class WishCenter
     private async Task LoadStates(int run)
     {
         var known = Requests.ToDictionary(item => item.Key);
+        var order = ++_asked;
         var (queue, requests) = (_radarr?.Queue(), _seerr?.Requests(known: known));
         string? failure = null;
-        try { if (queue is not null && await queue is var loading && run == _run) Queue = loading; }
+        List<WishItem>? loading = null, found = null;
+        try { if (queue is not null) loading = await queue; }
         catch (WishException error) { failure = error.Message; }
-        try
-        {
-            if (requests is not null && await requests is var found && run == _run)
-            {
-                Requests = found;
-                // Was die Liste jetzt selbst weiß, braucht keine eigene Notiz mehr.
-                foreach (var item in found) _changed.Remove(item.Key);
-            }
-        }
+        try { if (requests is not null) found = await requests; }
         catch (WishException error) { failure = error.Message; }
-        if (run == _run) Failure = failure;
+        if (run != _run || order < _answered) return;
+        _answered = order;
+        Queue = loading ?? Queue;
+        Requests = found ?? Requests;
+        // Was die Liste jetzt selbst weiß, braucht keine eigene Notiz mehr.
+        foreach (var item in found ?? []) _changed.Remove(item.Key);
+        Failure = failure;
     }
 
     /// <summary>Seerr gibt manchmal eine neue Sitzung aus.</summary>

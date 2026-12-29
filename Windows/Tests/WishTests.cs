@@ -57,6 +57,25 @@ public class WishTests
         Assert.Contains("läuft Sonarr", (await Assert.ThrowsAsync<WishException>(() => sonarr.Version(Cancel))).Message);
     }
 
+    /// <summary>Beim Kopieren rutscht leicht ein fremdes Zeichen mit. In einer Anfrage ist es verboten.</summary>
+    [Fact]
+    public async Task RefusesOddKeys()
+    {
+        var fake = new Fake((_, _) => (200, "{}", null));
+        foreach (var key in new[] { "schlüssel", "abc\ndef", "„abc“" })
+            Assert.Contains("Zeichen", (await Assert.ThrowsAsync<WishException>(() => new SeerrClient(new Uri("http://nas"), key, null, new HttpClient(fake)).Account(Cancel))).Message);
+        Assert.Empty(fake.Asked);
+    }
+
+    [Fact]
+    public async Task SurvivesOddAnswers()
+    {
+        SeerrClient Client(string text) => new(new Uri("http://nas"), "k", null, new HttpClient(new Fake((_, _) => (200, text, null))));
+        Assert.Empty(await Client("""{"results":[1,null,"x",{"media":3},{"media":{"tmdbId":"a"}}]}""").Requests(cancel: Cancel));
+        Assert.Empty((await Client("""{"results":[1,[],{"id":1,"id":2,"mediaType":"movie","title":"Doppelt"}]}""").Trending(cancel: Cancel)).Items);
+        Assert.Equal(WishState.None, await Client("[1]").Request(new WishItem { TmdbId = 1, IsMovie = true, Title = "A" }, cancel: Cancel));
+    }
+
     [Fact]
     public async Task SignsInOverJellyfin()
     {

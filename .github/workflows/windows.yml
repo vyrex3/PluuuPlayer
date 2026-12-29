@@ -132,6 +132,8 @@ jobs:
       - run: Windows\Scripts\cloud\videos.ps1 -Folder $env:RUNNER_TEMP\videos
       - run: dotnet build Windows\App -c Release; exit $LASTEXITCODE
       - run: Windows\Scripts\cloud\player-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos; exit $LASTEXITCODE
+      - if: always()
+        run: Windows\Scripts\cloud\tasten-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos; exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
         with:

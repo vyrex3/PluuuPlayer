@@ -951,10 +951,15 @@ public sealed class PlaybackController
     {
         _fileChapters = [];
         if (string.IsNullOrEmpty(json)) return;
-        using var document = JsonDocument.Parse(json);
-        foreach (var entry in document.RootElement.EnumerateArray())
-            if (entry.TryGetProperty("time", out var time) && time.TryGetDouble(out var start))
-                _fileChapters.Add((start, entry.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null, null));
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            foreach (var entry in document.RootElement.EnumerateArray())
+                if (entry.TryGetProperty("time", out var time) && time.TryGetDouble(out var start))
+                    _fileChapters.Add((start, entry.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null, null));
+        }
+        // Kaputte Namen in der Datei sollen den Film nicht aufhalten.
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { _fileChapters = []; }
     }
 
     private void ReadTracks(string? json)
