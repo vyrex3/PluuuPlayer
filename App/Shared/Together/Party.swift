@@ -62,6 +62,10 @@ final class PartyCenter {
     /// Zählt Befehle und Beitritte mit. So erkennt Verspätetes, dass es überholt ist.
     @ObservationIgnored private var order = 0
     @ObservationIgnored private var run = 0
+    /// Zählt die Titelwünsche. Der letzte gewinnt, egal in welcher Reihenfolge die Antworten kommen.
+    @ObservationIgnored private var plays = 0
+    /// Beitreten, Wiedereinsteigen und Verlassen dürfen sich auf dem Server nicht überholen.
+    @ObservationIgnored private var membership: Task<Void, Never>?
     @ObservationIgnored private var beat: Task<Void, Never>?
 
     init(player: (any PartyPlayer)?) { self.player = player }
@@ -88,23 +92,38 @@ final class PartyCenter {
         do {
             guard code.count == PartyCode.length else { throw PartyError("Der Code hat \(PartyCode.length) Zeichen.") }
             let allowed = try await client.permissions()
+            guard current == run else { return }
             guard allowed.parties, !isNew || allowed.startsParties else {
                 throw PartyError("Dein Benutzer darf auf diesem Server keine Watch Party machen. Der Verwalter kann es in Jellyfin bei deinem Benutzer unter „SyncPlay“ erlauben.")
             }
-            clock = try await client.measured(clock)
-            if isNew { try await client.startParty(code) }
-            guard let group = PartyCode.find(code, in: try await client.parties()) else {
-                throw PartyError("Zu diesem Code gibt es keine Watch Party. Prüfe den Code, und ob die App bei dem, der eingeladen hat, offen und am selben Server angemeldet ist.")
+            let measured = try await client.measured(PartyClock())
+            guard current == run else { return }
+            clock = measured
+            try await inOrder { [self] in
+                guard current == run else { return }
+                if isNew { try await client.startParty(code) }
+                guard let group = PartyCode.find(code, in: try await client.parties()) else {
+                    throw PartyError("Zu diesem Code gibt es keine Watch Party. Prüfe den Code, und ob die App bei dem, der eingeladen hat, offen und am selben Server angemeldet ist.")
+                }
+                guard current == run else { return }
+                groupId = group.groupId
+                if !isNew { try await client.joinParty(group.groupId) }
+                // Meist war die Meldung vom Server schon da. Sie kennt auch dieses Gerät, die Liste von vorhin noch nicht.
+                if current == run, phase != .active { begin(group) }
             }
-            guard current == run else { return }
-            groupId = group.groupId
-            if !isNew { try await client.joinParty(group.groupId) }
-            guard current == run else { return }
-            // Meist war die Meldung vom Server schon da. Sie kennt auch dieses Gerät, die Liste von vorhin noch nicht.
-            if phase != .active { begin(group) }
         } catch {
             if current == run { end(error.localizedDescription) }
         }
+    }
+
+    private func inOrder(_ work: @escaping @MainActor () async throws -> Void) async throws {
+        let before = membership
+        let task = Task {
+            await before?.value
+            try await work()
+        }
+        membership = Task { _ = try? await task.value }
+        try await task.value
     }
 
     private func begin(_ group: PartyGroup) {
@@ -124,7 +143,8 @@ final class PartyCenter {
     func leave() async {
         let client = client, wasIn = phase != .none
         end(nil)
-        if wasIn { try? await client?.leaveParty() }
+        guard wasIn, let client else { return }
+        try? await inOrder { try await client.leaveParty() }
     }
 
     private func end(_ failure: String?) {
@@ -137,24 +157,38 @@ final class PartyCenter {
         player?.startsPaused = false
         (phase, code, self.failure, members, isWaiting) = (.none, nil, failure, [], false)
         (groupId, queue, entry, last, running, wanted, stuckSince) = (nil, nil, nil, nil, nil, nil, nil)
-        (owesReady, isPaced) = (false, false)
+        (owesReady, isPaced, isReturning, client) = (false, false, false, nil)
+        (jumpedAt, measuredAt) = (.distantPast, nil)
     }
 
     /// Steigt nach dem Schließen des Players oder einem Abriss der Leitung wieder ein. War man allein, hat der Server die Gruppe inzwischen gelöscht. Dann
     /// entsteht sie mit demselben Code neu, denn vielleicht hat ihn gerade jemand bekommen.
     func comeBack() {
-        guard let code, isActive, !isReturning else { return }
+        guard let code, let client, isActive, !isReturning else { return }
+        let before = entry, current = run
         entry = nil
         isReturning = true
-        send { [weak self] client in
-            defer { self?.isReturning = false }
-            var group = PartyCode.find(code, in: try await client.parties())
-            if let group { try await client.joinParty(group.groupId) } else {
-                try await client.startParty(code)
-                group = PartyCode.find(code, in: try await client.parties())
+        Task {
+            do {
+                try await inOrder { [self] in
+                    guard current == run else { return }
+                    var group = PartyCode.find(code, in: try await client.parties())
+                    guard current == run else { return }
+                    if let group { try await client.joinParty(group.groupId) } else {
+                        try await client.startParty(code)
+                        group = PartyCode.find(code, in: try await client.parties())
+                    }
+                    guard current == run else { return }
+                    if let group { groupId = group.groupId }
+                    try await client.partyIgnoresMe(false)
+                }
+            } catch {
+                guard current == run else { return }
+                // Der Weg zurück bleibt offen. Kam inzwischen etwas Neues, gilt das.
+                if entry == nil { entry = before }
+                said?(error.localizedDescription)
             }
-            if let group, self?.code == code { self?.groupId = group.groupId }
-            try await client.partyIgnoresMe(false)
+            if current == run { isReturning = false }
         }
     }
 
@@ -187,18 +221,21 @@ final class PartyCenter {
     /// Schlägt der ganzen Gruppe einen Titel vor. Bei Serien folgen die nächsten Folgen von selbst.
     func play(_ item: JellyfinItem, from seconds: Double) {
         guard let client, isActive else { return }
-        let before = queue?.lastUpdate
+        plays += 1
+        let before = queue?.lastUpdate, current = run, wish = plays
+        func isWanted() -> Bool { current == run && wish == plays && isActive }
         Task {
             do {
                 let following = item.kind == .episode ? try await client.episodes(after: item, limit: 25).map(\.id) : []
+                guard isWanted() else { return }
                 try await client.setPartyQueue([item.id] + following, startSeconds: seconds)
             } catch {
-                said?(error.localizedDescription)
+                if isWanted() { said?(error.localizedDescription) }
                 return
             }
             // Der Server lehnt still ab, wenn jemand in der Gruppe den Titel nicht sehen darf.
             try? await Task.sleep(for: .seconds(6))
-            if isActive, queue?.lastUpdate == before { said?("Das ging nicht. Vielleicht darf jemand in der Party diesen Titel auf dem Server nicht sehen.") }
+            if isWanted(), queue?.lastUpdate == before { said?("Das ging nicht. Vielleicht darf jemand in der Party diesen Titel auf dem Server nicht sehen.") }
         }
     }
 
@@ -275,7 +312,7 @@ final class PartyCenter {
                 guard entry == next else { return }
                 player.startsPaused = true
                 opened?(item, new.startSeconds)
-            } catch { said?(error.localizedDescription) }
+            } catch { if entry == next { said?(error.localizedDescription) } }
         }
     }
 

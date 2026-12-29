@@ -71,6 +71,12 @@ public enum Guide {
         return calendar.date(byAdding: .day, value: 1, to: today) ?? today
     }
 
+    /// Die Nacht gehört noch zum Abend davor: 5 Uhr am nächsten Morgen, auch wenn in dieser Nacht die Uhr umgestellt wird.
+    public static func dayEnd(_ day: Date, calendar: Calendar = .current) -> Date {
+        let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)) ?? day.addingTimeInterval(86400)
+        return calendar.date(bySettingHour: 5, minute: 0, second: 0, of: next) ?? next
+    }
+
     /// Sender, deren Name, Nummer oder laufende Sendung zur Suche passt.
     public static func matches(_ channel: JellyfinItem, current: LiveProgram?, term: String) -> Bool {
         let wanted = plain(term.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -101,17 +107,28 @@ extension JellyfinClient {
 
     private struct ProgramPage: Decodable { let items: [LiveProgram]? }
 
+    /// So viele Sendungen holt eine Anfrage. Zwei Wochen mit lauter halben Stunden sind 672.
+    static let programPage = 600
+
     /// Was auf einem Sender läuft und danach kommt, mit Beschreibung.
-    public func programs(on channelId: String, from now: Date = .now, limit: Int = 600) async throws -> [LiveProgram] {
-        let page: ProgramPage = try await send("GET", "/LiveTv/Programs", query: userQuery + [
-            URLQueryItem(name: "channelIds", value: channelId),
-            URLQueryItem(name: "minEndDate", value: Self.moment(now)),
-            URLQueryItem(name: "sortBy", value: "StartDate"),
-            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
-            URLQueryItem(name: "fields", value: "Overview"),
-            URLQueryItem(name: "limit", value: String(limit)),
-        ])
-        return page.items ?? []
+    /// - Parameter limit: nil holt alles, was der Server kennt, notfalls in mehreren Teilen.
+    public func programs(on channelId: String, from now: Date = .now, limit: Int? = nil) async throws -> [LiveProgram] {
+        var all: [LiveProgram] = [], ids: Set<String> = []
+        while all.count < 10 * Self.programPage {
+            let page: ProgramPage = try await send("GET", "/LiveTv/Programs", query: userQuery + [
+                URLQueryItem(name: "channelIds", value: channelId),
+                URLQueryItem(name: "minEndDate", value: Self.moment(now)),
+                URLQueryItem(name: "sortBy", value: "StartDate"),
+                URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+                URLQueryItem(name: "fields", value: "Overview"),
+                URLQueryItem(name: "limit", value: String(limit ?? Self.programPage)),
+            ] + (all.isEmpty ? [] : [URLQueryItem(name: "startIndex", value: String(all.count))]))
+            let items = page.items ?? [], fresh = items.filter { ids.insert($0.id).inserted }
+            all += fresh
+            // Mancher Server kennt keine Seiten und schickt immer dasselbe.
+            if limit != nil || fresh.isEmpty || items.count < Self.programPage { break }
+        }
+        return all
     }
 
     /// Programm mehrerer Sender in einem Zeitraum. Höchstens vierzig Sender je Anfrage, denn die Kennungen stehen in der Adresse.

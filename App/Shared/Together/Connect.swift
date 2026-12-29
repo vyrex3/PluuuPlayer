@@ -20,6 +20,11 @@ final class ConnectCenter {
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var missing = 0
     @ObservationIgnored private var isAsking = false
+    /// Steigt mit jeder Anmeldung und jedem gewählten Gerät. Antworten von davor gelten nicht mehr.
+    @ObservationIgnored private var session = 0
+    @ObservationIgnored private var selection = 0
+    @ObservationIgnored private var picks = 0
+    @ObservationIgnored private var failedAt = Date.distantPast
     @ObservationIgnored private var known = (seconds: 0.0, at: Date.now)
 
     init(party: PartyCenter) { self.party = party }
@@ -29,7 +34,8 @@ final class ConnectCenter {
     func open(_ client: JellyfinClient?, allowsControl: Bool) {
         release()
         socket?.close()
-        (self.client, socket, devices) = (client, nil, nil)
+        session += 1
+        (self.client, socket, devices, isAsking) = (client, nil, nil, false)
         guard let client else { return }
         var isFirst = true
         socket = ServerSocket(client: client) { [weak self] in
@@ -64,14 +70,16 @@ final class ConnectCenter {
     func look() async {
         guard let client, !isAsking else { return }
         isAsking = true
-        defer { isAsking = false }
+        let (session, selection) = (session, selection)
+        defer { if session == self.session { isAsking = false } }
         do {
             let found = try await client.devices()
+            guard session == self.session else { return }
             if devices != found { devices = found }
-            failure = nil
-            guard let target else { return }
-            // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
-            if let fresh = found.first(where: { $0.id == target.id }) ?? found.first(where: { $0.deviceId == target.deviceId }) {
+            // Dass die Liste kommt, heißt nicht, dass der Befehl von eben ankam. Seine Meldung bleibt kurz stehen.
+            if -failedAt.timeIntervalSinceNow > 6 { failure = nil }
+            guard let target, selection == self.selection else { return }
+            if let fresh = target.find(in: found) {
                 missing = 0
                 take(fresh)
             } else {
@@ -79,7 +87,7 @@ final class ConnectCenter {
                 if missing >= 4 { release() }
             }
         } catch {
-            if !error.isCancellation { failure = error.localizedDescription }
+            if session == self.session, !error.isCancellation { failure = error.localizedDescription }
         }
     }
 
@@ -98,7 +106,8 @@ final class ConnectCenter {
     }
 
     func choose(_ device: RemoteDevice) {
-        (target, missing) = (nil, 0)
+        selection += 1
+        (target, missing, failure) = (nil, 0, nil)
         take(device)
         watch?.cancel()
         watch = Task { [weak self] in
@@ -112,13 +121,32 @@ final class ConnectCenter {
     func release() {
         watch?.cancel()
         watch = nil
-        target = nil
+        selection += 1
+        (target, failure) = (nil, nil)
+    }
+
+    /// Sucht mit `find` einen Titel und spielt ihn auf dem Gerät ab. Das Suchen dauert einen Moment. Wer inzwischen ein anderes Gerät oder einen anderen Titel
+    /// wählt, meint diesen nicht mehr, dann bleibt auch `done` aus.
+    func pick(_ find: @escaping @MainActor () async throws -> JellyfinItem?, done: @escaping @MainActor (Result<JellyfinItem?, Error>) -> Void) {
+        guard target != nil else { return }
+        picks += 1
+        let (selection, pick) = (selection, picks)
+        Task {
+            let found: Result<JellyfinItem?, Error>
+            do { found = .success(try await find()) } catch { found = .failure(error) }
+            guard selection == self.selection, pick == picks else { return }
+            if let title = try? found.get() { play(title, from: title.resumeSeconds) }
+            done(found)
+        }
     }
 
     private func act(_ action: @escaping (JellyfinClient, RemoteDevice) async throws -> Void) {
         guard let client, let target else { return }
+        let selection = selection
         Task {
-            do { try await action(client, target) } catch { failure = error.localizedDescription }
+            do { try await action(client, target) } catch {
+                if selection == self.selection { (failure, failedAt) = (error.localizedDescription, .now) }
+            }
             // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
             try? await Task.sleep(for: .milliseconds(500))
             await look()

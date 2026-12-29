@@ -324,9 +324,9 @@ struct RecordNowButton<Label: View>: View {
             Task {
                 var current = channel
                 current.currentProgram = app.program(on: channel)
-                let failure = if let timer { await center.cancel(timer) } else { await center.record(current) }
+                let result = await center.toggle(current)
                 isWorking = false
-                app.say(failure ?? (timer == nil ? "Aufnahme läuft. Du findest sie danach unter „Aufnahmen“." : "Aufnahme beendet."))
+                if let result { app.say(result) }
             }
         } label: { label(timer != nil) }
         .accessibilityLabel(timer == nil ? "Aufnehmen" : "Aufnahme beenden")
