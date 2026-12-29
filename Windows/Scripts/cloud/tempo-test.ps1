@@ -40,8 +40,10 @@ try {
     foreach ($round in 1..7) {
         foreach ($other in @($App) + $Compare | Where-Object { $_ }) {
             Remove-Item "$data\haenger.log" -ErrorAction SilentlyContinue
-            $player = Start-Process $other -PassThru; Start-Sleep -Milliseconds 3500
-            $times[$other] = @($times[$other]) + [int]((Get-Content "$data\haenger.log" | Where-Object { $_ -like 'start *' } | Select-Object -First 1) -split ' ')[1]
+            $player = Start-Process $other -PassThru
+            for ($i = 0; $i -lt 60 -and -not (Test-Path "$data\haenger.log"); $i++) { Start-Sleep -Milliseconds 250 }
+            Start-Sleep -Milliseconds 800
+            $times[$other] = @($times[$other]) + [int](@(Get-Content "$data\haenger.log" -ErrorAction SilentlyContinue | Where-Object { $_ -like 'start *' })[0] -split ' ')[1]
             Stop-Process -Id $player.Id -Force; Start-Sleep -Milliseconds 500
         }
     }
