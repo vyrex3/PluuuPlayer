@@ -248,6 +248,8 @@ public sealed class BusyRing : Control
 {
     private TimeSpan _start;
     private double _angle;
+    private bool _isAttached;
+    private bool _isTurning;
 
     public BusyRing(double size = 36)
     {
@@ -261,16 +263,36 @@ public sealed class BusyRing : Control
     {
         base.OnAttachedToVisualTree(e);
         _start = default;
+        _isAttached = true;
         Next();
     }
 
-    private void Next() => TopLevel.GetTopLevel(this)?.RequestAnimationFrame(now =>
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_start == default) _start = now;
-        _angle = (now - _start).TotalSeconds * 300 % 360;
-        InvalidateVisual();
-        Next();
-    });
+        base.OnDetachedFromVisualTree(e);
+        _isAttached = false;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty) Next();
+    }
+
+    /// <summary>Dreht sich nur, solange er zu sehen ist. Sonst liefe er im Player den ganzen Film über unsichtbar mit.</summary>
+    private void Next()
+    {
+        if (_isTurning || !_isAttached || !IsVisible || TopLevel.GetTopLevel(this) is not { } window) return;
+        _isTurning = true;
+        window.RequestAnimationFrame(now =>
+        {
+            _isTurning = false;
+            if (_start == default) _start = now;
+            _angle = (now - _start).TotalSeconds * 300 % 360;
+            InvalidateVisual();
+            Next();
+        });
+    }
 
     public override void Render(DrawingContext context)
     {

@@ -240,6 +240,8 @@ public sealed class PlayerView : Panel
         AppModel.Shared.DesignChanged -= ApplyLook;
         AppModel.Shared.Settings = AppModel.Shared.Settings with { Volume = _playback.Volume };
         _playback.Stop();
+        // Avalonia löst den Inhalt beim Schließen nicht heraus. Ohne das hier liefe er unsichtbar weiter und bliebe für immer im Speicher.
+        _overlay.Content = null;
         _overlay.Close();
         await _playback.Detach();
     }
