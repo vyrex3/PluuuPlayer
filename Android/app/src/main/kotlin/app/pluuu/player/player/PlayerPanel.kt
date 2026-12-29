@@ -2,20 +2,25 @@ package app.pluuu.player.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -103,12 +109,18 @@ fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, enabled = !isTv, onClick = onClose), Alignment.CenterEnd) {
                 Column(
                     Modifier.fillMaxHeight().width(if (isTv) 430.dp else 400.dp).background(theme.colors.background.color.copy(alpha = 0.96f)).clickable(remember { MutableInteractionSource() }, null, enabled = !isTv) {}
-                        .safeDrawingPadding().padding(top = if (isTv) 22.dp else 8.dp),
+                        // Links liegt der Film. Der Rand für die Kamera im Bildschirm zählt nur rechts.
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical)).padding(top = if (isTv) 22.dp else 8.dp),
                     Arrangement.spacedBy(6.dp),
                 ) {
+                    val selected = remember { FocusRequester() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(tabs) { entry -> ThemedButton(entry.title, { chosen = entry }, isProminent = entry == tab) }
+                        // Kommt man mit der Fernbedienung nach oben, steht die Auswahl auf dem offenen Reiter.
+                        LazyRow(
+                            Modifier.weight(1f).focusProperties { onEnter = { selected.requestFocus() } }.focusGroup(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isTv) 8.dp else 6.dp),
+                        ) {
+                            items(tabs) { entry -> ThemedButton(entry.title, { chosen = entry }, if (entry == tab) Modifier.focusRequester(selected) else Modifier, isProminent = entry == tab) }
                         }
                         if (!isTv) Box(Modifier.padding(end = 14.dp)) { ThemedButton(null, onClose, symbol = Symbols.Close, label = "Fertig") }
                     }

@@ -579,8 +579,11 @@ def panel_film():
     d.find("Signe", 15)
     d.shot("62 Rollen")
     tab("Quelle")
-    d.find("Full HD", 10)
+    d.find("4K kompakt", 10)
     d.shot("63 Quelle")
+    # Zwei Quellen passen aufs Handy, die anderen liegen darunter.
+    node = d.find("4K kompakt")
+    d.swipe(node["x"], node["y"], node["x"], node["y"] - 500)
     d.tap("Full HD")
     wait("Die andere Quelle läuft an derselben Stelle weiter", lambda: any(entry.get("MediaSourceId") == "c" and entry["PositionTicks"] >= 190_000_000 for entry in playing("m1")), 25)
     time.sleep(2)
@@ -653,11 +656,14 @@ def connect_wishes():
     d.tap("Mit Jellyfin verbinden")
     d.find("Verbunden als Demo", 25)
     up()
+    # Das zweite Feld liegt unter der Tastatur, die Eingabetaste springt hinein.
     d.type(0, "127.0.0.1")
-    d.type(1, "falsch")
+    d.key("ENTER")
+    d.write("falsch")
     d.key("BACK")
     d.tap("Radarr verbinden", last=True)
     d.find("Der Schlüssel stimmt nicht", 15)
+    # „write“ löscht den alten Schlüssel, sobald der Inhalt nicht passt.
     d.type(1, "demo-key")
     d.key("BACK")
     d.tap("Radarr verbinden", last=True)
