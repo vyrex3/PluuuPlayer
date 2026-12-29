@@ -29,7 +29,10 @@ jobs:
       - run: Windows\Scripts\get-libmpv.ps1
       # Wie die fertige App vorübersetzt, sonst misst man vor allem den Übersetzer.
       - run: dotnet publish Windows\App -c Release -r win-x64 --self-contained -p:PublishReadyToRun=true -p:DebugType=none -o Windows\App\bin\tempo --nologo -v quiet; exit $LASTEXITCODE
-      - run: Windows\Scripts\cloud\tempo-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -App (Resolve-Path Windows\App\bin\tempo\PluuuPlayer.exe); exit $LASTEXITCODE
+      - run: |
+          dotnet publish Windows\App -c Release -r win-x64 --self-contained -p:PublishReadyToRun=true -p:PublishReadyToRunComposite=true -p:DebugType=none -o Windows\App\bin\tempo-verbund --nologo -v quiet; if ($LASTEXITCODE) { exit 1 }
+          dotnet publish Windows\App -c Release -r win-x64 --self-contained -p:PublishReadyToRun=true -p:TieredPGO=false -p:DebugType=none -o Windows\App\bin\tempo-ohnepgo --nologo -v quiet; exit $LASTEXITCODE
+      - run: Windows\Scripts\cloud\tempo-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -App (Resolve-Path Windows\App\bin\tempo\PluuuPlayer.exe) -Compare (Resolve-Path Windows\App\bin\tempo-verbund\PluuuPlayer.exe), (Resolve-Path Windows\App\bin\tempo-ohnepgo\PluuuPlayer.exe); exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
         with:

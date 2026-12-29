@@ -1,6 +1,6 @@
 ﻿# Misst, wie lange der Start dauert und wie lange die Oberfläche bei jedem Seitenwechsel hängt. Jede Seite dreimal: zuerst neu, dann schon bekannt.
 #   tempo-test.ps1 -Output C:\ergebnis [-App C:\alt\Windows\App\bin\...\PluuuPlayer.exe]
-param([Parameter(Mandatory)][string]$Output, [string]$App)
+param([Parameter(Mandatory)][string]$Output, [string]$App, [string[]]$Compare)
 $ErrorActionPreference = 'Stop'
 $windows = Resolve-Path "$PSScriptRoot\..\.."
 if (-not $App) { $App = "$windows\App\bin\Release\net10.0-windows\win-x64\PluuuPlayer.exe" }
@@ -35,6 +35,17 @@ try {
         Stop-Process -Id $player.Id -Force; Start-Sleep -Milliseconds 700
     }
     "Start bis zur ersten Antwort: $($starts -join ', ') ms"
+    # Andere Bauweisen derselben App, abwechselnd gestartet, damit sich Schwankungen des Rechners ausgleichen.
+    $times = @{}
+    foreach ($round in 1..7) {
+        foreach ($other in @($App) + $Compare | Where-Object { $_ }) {
+            Remove-Item "$data\haenger.log" -ErrorAction SilentlyContinue
+            $player = Start-Process $other -PassThru; Start-Sleep -Milliseconds 3500
+            $times[$other] = @($times[$other]) + [int]((Get-Content "$data\haenger.log" | Where-Object { $_ -like 'start *' } | Select-Object -First 1) -split ' ')[1]
+            Stop-Process -Id $player.Id -Force; Start-Sleep -Milliseconds 500
+        }
+    }
+    foreach ($other in $times.Keys) { $sorted = @($times[$other] | Where-Object { $_ } | Sort-Object); '{0}: Mitte {1} ms, einzeln {2}' -f (Split-Path (Split-Path $other) -Leaf), $sorted[[int](($sorted.Count - 1) / 2)], ($sorted -join ', ') }
 }
 catch { "FEHLER  $_"; $status = 1; try { Use-App "shot:$Output\Fehler Tempo.png" list } catch { "$_" } }
 finally { $player, $server | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } }

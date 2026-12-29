@@ -42,6 +42,7 @@ public sealed class Shell : Grid
     private readonly Panel _content = new();
     private readonly TogetherBar _together;
     private readonly DispatcherTimer _tidy = new() { Interval = TimeSpan.FromSeconds(8) };
+    private long _tidied;
     private readonly Sidebar _sidebar;
     private readonly PageHeader _header;
     private readonly MascotCorner _figure;
@@ -160,7 +161,10 @@ public sealed class Shell : Grid
         foreach (var hidden in _content.Children.Where(child => !child.IsVisible))
             foreach (var picture in hidden.GetVisualDescendants().OfType<RemoteImage>()) picture.Rest(true);
         ImageStore.Shrink();
-        // Gelesene Listen hinterlassen viel Abfall, den .NET sonst lange liegen lässt.
+        // Gelesene Listen hinterlassen viel Abfall, den .NET sonst lange liegen lässt. Das Aufräumen hält die App kurz an, deshalb nur, wenn es sich lohnt.
+        var allocated = GC.GetTotalAllocatedBytes();
+        if (allocated - _tidied < 64L * 1024 * 1024) return;
+        _tidied = allocated;
         _ = Task.Run(() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
     }
 
