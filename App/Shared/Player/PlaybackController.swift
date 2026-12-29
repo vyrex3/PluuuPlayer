@@ -80,6 +80,7 @@ final class PlaybackController: ObservableObject {
     private var generation = 0
     private var hasReportedStart = false
     private var progressTask: Task<Void, Never>?
+    private let reports = ReportLine()
     private var subscriptions: Set<AnyCancellable> = []
     private var noticeTask: Task<Void, Never>?
     /// Beim Durchprobieren der Quellen sind einzelne Fehler normal und werden nicht gezeigt.
@@ -697,29 +698,35 @@ final class PlaybackController: ObservableObject {
         hasReportedStart = true
         openChannel = nil
         progressTask = Task { [weak self] in
-            guard let start = self?.reportedPosition else { return }
-            try? await client.reportStart(plan, method: method, seconds: start)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled, let self else { return }
-                try? await client.reportProgress(
-                    plan, method: method, seconds: self.reportedPosition,
-                    isPaused: self.engine.state == .paused, volume: self.volume, isMuted: self.isMuted
-                )
+                self.reportProgress()
             }
+        }
+        reports.send { [weak self] in
+            guard let start = self?.reportedPosition else { return }
+            try await client.reportStart(plan, method: method, seconds: start)
+            // Der Start sagt immer „läuft“. Wer vorher schon angehalten hat, meldet es gleich hinterher.
+            if let self, engine.state == .paused { reportProgress() }
+        }
+    }
+
+    private func reportProgress() {
+        guard hasReportedStart, let plan, let client, let method = active?.method else { return }
+        reports.update { [weak self] in
+            guard let self, hasReportedStart, self.plan?.playSessionId == plan.playSessionId else { return }
+            try await client.reportProgress(plan, method: method, seconds: reportedPosition, isPaused: engine.state == .paused, volume: volume, isMuted: isMuted)
         }
     }
 
     /// Meldet Pause, Sprung und Lautstärke gleich. Sonst sähe man auf der Fernbedienung am anderen Gerät bis zu zehn Sekunden den alten Stand.
     private func reportSoon() {
-        guard hasReportedStart, let plan, let client, let method = active?.method else { return }
+        guard hasReportedStart else { return }
         soon?.cancel()
         soon = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled, let self, self.hasReportedStart, self.plan?.playSessionId == plan.playSessionId else { return }
-            try? await client.reportProgress(
-                plan, method: method, seconds: self.reportedPosition, isPaused: self.engine.state == .paused, volume: self.volume, isMuted: self.isMuted
-            )
+            if !Task.isCancelled { self?.reportProgress() }
         }
     }
 
@@ -747,11 +754,10 @@ final class PlaybackController: ObservableObject {
         hasReportedStart = false
         let position = reportedPosition
         let revision = method == .local ? item.flatMap { offline?.remember(position, of: duration, for: $0, client: client) } : nil
+        let sent = reports.send { try await client.reportStop(plan, method: method, seconds: position) }
         released = Task { [weak self] in
-            do {
-                try await client.reportStop(plan, method: method, seconds: position)
-                if method == .local { self?.offline?.markSynced(plan.itemId, client: client, revision: revision) }
-            } catch {}
+            let isKnown = await sent.value
+            if isKnown, method == .local { self?.offline?.markSynced(plan.itemId, client: client, revision: revision) }
             if plan.source.isLive { return }
             self?.onProgressSaved?()
         }
