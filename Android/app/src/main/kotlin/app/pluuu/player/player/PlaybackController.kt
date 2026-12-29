@@ -69,9 +69,11 @@ import app.pluuu.player.BuildConfig
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.DtsOutput
 import app.pluuu.player.core.Formats
+import app.pluuu.player.core.ReportLine
 import app.pluuu.player.core.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -765,12 +767,26 @@ class PlaybackController(private val context: Context, private val app: AppModel
         // Ab jetzt gibt der Server den Sender mit der letzten Meldung selbst frei.
         openChannel = null
         reporting = app.scope.launch {
-            // Ohne Verbindung läuft der Film trotzdem weiter.
-            attempt { client.reportStart(plan, method, position) }
             while (true) {
                 delay(10_000)
-                attempt { client.reportProgress(plan, method, position, isPaused, app.volume, app.isMuted) }
+                sendProgress()
             }
+        }
+        // Ohne Verbindung läuft der Film trotzdem weiter.
+        reports.send {
+            client.reportStart(plan, method, position)
+            // Der Start sagt immer „läuft“. Wer vorher schon angehalten hat, meldet es gleich hinterher.
+            if (isPaused) sendProgress()
+        }
+    }
+
+    private val reports = ReportLine(app.scope)
+
+    private fun sendProgress() {
+        val plan = plan
+        reports.update {
+            val (client, active) = (client ?: return@update) to (active ?: return@update)
+            if (hasReportedStart && plan != null && plan === this.plan) client.reportProgress(plan, active.method, position, isPaused, app.volume, app.isMuted)
         }
     }
 
@@ -782,8 +798,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         soon?.cancel()
         soon = app.scope.launch {
             delay(350)
-            val (plan, client, active) = Triple(plan ?: return@launch, client ?: return@launch, active ?: return@launch)
-            if (hasReportedStart) attempt { client.reportProgress(plan, active.method, position, isPaused, app.volume, app.isMuted) }
+            if (hasReportedStart) sendProgress()
         }
     }
 
@@ -796,8 +811,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val at = if (isFinished) duration else position
         val isLocal = active.method == StreamMethod.Local
         val revision = item?.takeIf { isLocal }?.let { app.downloads.offline.remember(at, duration, it, client) }
-        released = app.scope.launch {
-            val isKnown = attempt { client.reportStop(plan, active.method, at) } != null
+        released = app.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val isKnown = reports.send { client.reportStop(plan, active.method, at) }.await()
             if (isKnown && isLocal) app.downloads.offline.markSynced(plan.itemId, client, revision)
             if (!plan.source.isLive) app.libraryChanged()
         }
