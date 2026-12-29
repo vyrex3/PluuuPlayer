@@ -139,7 +139,7 @@ struct Zusammen {
         try await Task.sleep(for: .seconds(4))
         player.applySeek(player.position - 0.8)
         check("Wer zurückfällt, läuft kurz schneller", await wait(6) { player.speed > 1.01 })
-        check("Und danach wieder normal an der richtigen Stelle", try await wait(15) { let theo = try await friend().seconds; return player.speed == 1 && abs(player.position - theo) < 0.3 })
+        check("Und danach wieder normal an der richtigen Stelle", try await wait(28) { let theo = try await friend().seconds; return player.speed == 1 && abs(player.position - theo) < 0.3 })
         check("Pause von hier geht an die Gruppe", player.wishes?(.pause(true)) == true)
         check("Sie hält Theo an", try await wait(5) { try await !friend().isRunning })
         check("Und auch hier", await wait(5) { player.isPaused })

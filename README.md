@@ -57,7 +57,8 @@ Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver z
 - ASS-Untertitel: Farben, Schnitt und Lage oben/Mitte/unten, aber keine freie Positionierung und keine Animationen
 - Untertitel fehlen im Bild-in-Bild-Fenster
 - Online-Quellen ohne Unterstützung für Teilabrufe lassen sich nur in der umgewandelten Fassung des Servers spulen
-- Kein Musikmodus, keine Aufnahmen beim Live-TV
+- Kein Musikmodus
+- Von einem anderen Gerät lassen sich Abspielen, Pause, Spulen, Sender und Lautstärke steuern, aber keine Pfeiltasten: Apple erlaubt das keiner App
 - Downloads gibt es nur auf iPhone und iPad, nicht auf Apple TV
 
 ## Kategorien, Live-TV und Downloads
@@ -91,6 +92,18 @@ Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier 
 
 Die Liederkennung fragt zuerst Shazam (ShazamKit). Das geht nur, wenn die App mit einem bezahlten Entwicklerkonto unterschrieben und ShazamKit für ihre Kennung
 eingeschaltet ist. Sonst übernimmt AudD.
+
+## Verbinden, Watch Party, Aufnahmen und Charaktere
+
+Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier liegen sie in `JellyfinKit/Sources/Remote.swift`, `Party.swift` und `Recordings.swift`,
+`JellyfinKit/Trackers/Characters.swift` und `App/Shared/Together/`. Drei Dinge sind hier anders:
+
+- Der Player erfährt von der Watch Party über `PartyPlayer`. Kontrollzentrum, Kopfhörer und Bild-in-Bild steuern die Engine an der App vorbei, deshalb merkt
+  `PlaybackController.passOn` die Abweichung und gibt sie an die Gruppe weiter.
+- Im Hintergrund legt iOS die Leitung zum Server still. Beim Zurückkommen prüft die App sie (`AppModel.woke`) und steigt wieder ein.
+- Zwei Fenster zugleich kann iOS nicht wechseln. Startet ein anderes Gerät einen Film, während eins offen ist, wartet er, bis es zu ist (`AppModel.present`).
+
+`Scripts/zusammen/Zusammen.swift` prüft die Logik auf Linux gegen einen echten Jellyfin, ohne Bild und ohne Engine (Job „Watch Party und Fernsteuerung am echten Server“).
 
 ## Erkunden
 
