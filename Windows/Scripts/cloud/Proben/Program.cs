@@ -15,6 +15,68 @@ static async Task Probe(string name, Func<Task<string>> run)
 static JellyfinClient Client(HttpClient http) => new(new UriBuilder().Uri, new("Probe", "PC", "Probe", "0"), http: http);
 static HttpResponseMessage Reply(string text, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(text) };
 
+// Neue Proben immer mit einem eigenen, leeren Datenordner starten.
+Environment.SetEnvironmentVariable("PLUUU_DATEN", Directory.CreateTempSubdirectory("pluuu-probe-").FullName);
+await Probe("Offline nach Kontowechsel", async () =>
+{
+    var a = 0;
+    var stopped = 0;
+    var watched = 0;
+    using var first = new HttpClient(new Answers(_ => { a++; return Task.FromResult(Reply("{}")); }));
+    using var second = new HttpClient(new Answers(path =>
+    {
+        if (path == "/Sessions/Playing/Stopped") stopped++;
+        if (path == "/UserPlayedItems/ende") watched++;
+        return Task.FromResult(Reply("{}"));
+    }));
+    JellyfinClient? active = Client(first).SignedIn(new("A", "A", string.Empty));
+    var center = new DownloadCenter(() => active, () => new PlayerSettings());
+    var film = JellyfinJson.Decode<JellyfinItem>("""{"Type":"Movie","Id":"film"}""");
+    var end = JellyfinJson.Decode<JellyfinItem>("""{"Type":"Movie","Id":"ende"}""");
+    foreach (var item in new[] { film, end })
+        center.All.Add(new PluuuPlayer.Core.Download { Item = item, Folder = Folders.Settings, State = DownloadState.Finished });
+    center.Remember(45, 600, film);
+    center.Remember(590, 600, end);
+    active = null;
+    await center.SyncPositions();
+    active = Client(second).SignedIn(new("B", "B", string.Empty));
+    center.SessionChanged();
+    await center.SyncPositions();
+    return $"A Aufrufe={a}, B Fortschritt={stopped}, B Gesehen={watched}, lokal entfernt={center.Position(film) is null && center.Position(end) is null}";
+});
+await Probe("Verspaetete Bestaetigung des Fortschritts", async () =>
+{
+    var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var requested = false;
+    using var http = new HttpClient(new Answers(path =>
+    {
+        if (path != "/Sessions/Playing/Stopped") return Task.FromResult(Reply("{}"));
+        requested = true;
+        return pending.Task;
+    }));
+    var client = Client(http).SignedIn(new("A", "A", string.Empty));
+    var center = new DownloadCenter(() => client, () => new PlayerSettings());
+    var film = JellyfinJson.Decode<JellyfinItem>("""{"Type":"Movie","Id":"zweiter"}""");
+    center.All.Add(new PluuuPlayer.Core.Download { Item = film, Folder = Folders.Settings, State = DownloadState.Finished });
+    center.Remember(45, 600, film);
+    var saving = center.SyncPositions();
+    center.Remember(90, 600, film);
+    var before = center.Position(film);
+    pending.SetResult(Reply("{}"));
+    await saving;
+    return $"Anfrage={requested}, neu vor Antwort={before}, neu nach Antwort={center.Position(film)?.ToString() ?? "leer"}";
+});
+await Probe("Programm am Abend der Zeitumstellung", () =>
+{
+    var zone = TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time");
+    string Local(int month, int day, int offset)
+    {
+        var time = new DateTimeOffset(2026, month, day, 23, 0, 0, TimeSpan.FromHours(offset));
+        return TimeZoneInfo.ConvertTime(Guide.Evening(time), zone).ToString("HH:mm");
+    }
+    return Task.FromResult($"Berlin, Soll 20:15, Maerz={Local(3, 28, 1)}, Oktober={Local(10, 24, 2)}, normal={Local(2, 1, 1)}");
+});
+
 await Probe("Watch Party nach Fehler beim Wiedereinstieg", async () =>
 {
     var lists = 0;
