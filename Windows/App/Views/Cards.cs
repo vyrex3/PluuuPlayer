@@ -160,7 +160,8 @@ public sealed class ProgressLine : Control
         var area = new RoundedRect(new Rect(Bounds.Size), Bounds.Height / 2);
         using (context.PushClip(area))
         {
-            context.DrawRectangle(Brushes.White, null, area.Rect);
+            // Die dunklen Stile füllen den Balken fast weiß. Auf weißem Grund sähe man ihn nicht.
+            context.DrawRectangle(theme.Spec.IsQuiet ? Avalonia.Media.Colors.Black.Brush(0.65) : Brushes.White, null, area.Rect);
             context.DrawRectangle(theme.Colors.Accent.Brush, null, new Rect(0, 0, Bounds.Width * _value, Bounds.Height));
         }
         if (Bounds.Height >= 8) context.DrawRectangle(null, new Pen(theme.Outline.Brush(), 2), area);
