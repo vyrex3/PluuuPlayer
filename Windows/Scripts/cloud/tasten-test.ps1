@@ -55,6 +55,9 @@ try {
     Test-Keys 'Nach dem Fenster mit den Folgen' 'y3'
     Use-App 'key:Escape' 'wait:700' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:900' 'click:Nordfunk 1 einschalten'
     Test-Keys 'Nach der Serie mit Escape zurück' 'c0' -IsLive
+    # Auf und gleich wieder zu, bevor der Film da ist.
+    foreach ($wait in 100, 500, 1500) { Use-App 'click:Filme' 'wait:200' 'click:Filme' 'wait:300' 'click:Stille Wasser, 2022' 'wait:600' 'click:Abspielen' "wait:$wait" 'key:Escape' 'wait:700' }
+    Use-App 'click:Live-TV' 'wait:700'
     # Schnell durchschalten, ohne auf ein Bild zu warten. Im Dauertest nahm der Player danach keine Tasten mehr an.
     foreach ($round in 1..8) {
         if ($round % 2) { Use-App 'click:Suche' 'wait:300' 'click:Suche' 'wait:300' 'set:Suche nach=nor' 'wait:500' 'click:Serien' 'wait:300' 'click:Serien' 'wait:300' 'click:Hafenviertel, 2024' 'wait:900' 'key:Escape' 'wait:600' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:700' }
