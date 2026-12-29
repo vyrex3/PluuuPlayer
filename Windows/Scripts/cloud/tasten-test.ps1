@@ -57,7 +57,7 @@ try {
     Test-Keys 'Nach der Serie mit Escape zurück' 'c0' -IsLive
     # Schnell durchschalten, ohne auf ein Bild zu warten. Im Dauertest nahm der Player danach keine Tasten mehr an.
     foreach ($round in 1..8) {
-        if ($round % 2) { Use-App 'click:Suche' 'wait:300' 'set:Suche nach=nor' 'wait:500' 'click:Serien' 'wait:300' 'click:Hafenviertel, 2024' 'wait:900' 'key:Escape' 'wait:600' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:700' }
+        if ($round % 2) { Use-App 'click:Suche' 'wait:300' 'click:Suche' 'wait:300' 'set:Suche nach=nor' 'wait:500' 'click:Serien' 'wait:300' 'click:Serien' 'wait:300' 'click:Hafenviertel, 2024' 'wait:900' 'key:Escape' 'wait:600' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:700' }
         Use-App 'click:Nordfunk 1 einschalten'
         [void](Wait-Until { (Get-Last).ItemId -eq 'c0' -and (Get-Last).Pfad -notlike '*Stopped' } 20)
         Use-App 'key:Down' 'wait:250' 'key:Down' 'wait:250' 'key:Up' 'wait:250' 'key:Up' 'wait:3000' 'key:Escape'
