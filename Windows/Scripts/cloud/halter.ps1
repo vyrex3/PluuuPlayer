@@ -15,6 +15,7 @@ foreach ($type in $Types) {
         $last = ''; $same = 0; $lines = @()
         foreach ($line in & $tool analyze $dump -c "gcroot $address" -c 'exit' | Select-Object -Skip 3) {
             $name = if ($line -match '->\s+[0-9a-f]+\s+(.+?)\s*$') { $Matches[1] } else { $line.Trim() }
+            if (-not $name) { continue }
             if ($name -eq $last) { $same++; continue }
             if ($same) { $lines[-1] += "  (x$($same + 1))" }
             $lines += $name; $last = $name; $same = 0
