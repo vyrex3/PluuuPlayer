@@ -79,6 +79,7 @@ class AppModel(context: Context) {
     val characters = CharacterCenter(trackers)
     val party = PartyCenter(this, scope)
     val connect = ConnectCenter(this, scope)
+    val wishes = WishCenter(scope) { client }
 
     /** Kurze Meldung, zum Beispiel „Theo ist dabei". Verschwindet von selbst. */
     var message by mutableStateOf<String?>(null)
@@ -146,6 +147,7 @@ class AppModel(context: Context) {
         Vault.delete("anmeldung")
         DiskCache.clear()
         forgetLibrary()
+        wishes.forget()
         client = null
         serverName = ""
         scope.launch {
@@ -179,6 +181,13 @@ class AppModel(context: Context) {
     fun playNext() {
         if (party.next()) return
         scope.launch { playback.nextEpisode()?.let { playback.start(resume.apply(it)) } }
+    }
+
+    /** Wechselt im Player zu einer Folge, in der Watch Party für alle. */
+    fun playEpisode(episode: JellyfinItem) {
+        if (episode.id == playback.item?.id) return
+        val item = resume.apply(episode)
+        if (party.isActive) party.play(item, item.resumeSeconds) else playback.start(item)
     }
 
     /** Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch. */

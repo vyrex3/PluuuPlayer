@@ -62,6 +62,7 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerException
 import app.pluuu.kit.TrackerService
+import app.pluuu.kit.WishItem
 import app.pluuu.player.core.DiscoverFilter
 import app.pluuu.player.core.DiscoverModel
 import app.pluuu.player.core.Formats
@@ -116,7 +117,9 @@ fun DiscoverScreen() {
     }
     val list = @Composable {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item("dienste") { Choices { for (service in center.services) item(service) { ThemedButton(service.name, { center.chosen = choice.copy(service = service) }, isProminent = service == model.service) } } }
+            item("dienste") { Choices { for (service in center.services) item(service) { ThemedButton(service.name, { center.chosen = choice.copy(service = service) }, isProminent = service == model.service) }
+                item("wünsche") { ThemedButton("Wünsche", { open(Route.Wishes) }, symbol = Symbols.Plus) }
+            } }
             if (!TrackerCatalog.searchNeedsLogin(model.service) || model.isConnected) item("suche") { SearchField(model.service) }
             item("filter") {
                 Choices {
@@ -354,6 +357,11 @@ fun DiscoverDetailPage(item: DiscoverItem) {
     if (LocalIsTv.current) CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenHidden) { content() } else content()
 }
 
+/** Kennt der Dienst die Nummer bei TMDB, geht es direkt zum Titel. Sonst muss die Suche helfen, etwa bei Anime. */
+private fun wishRoute(item: DiscoverItem): Route = item.ids["tmdb"]?.toIntOrNull()?.let {
+    Route.WishDetail(WishItem(it, item.isMovie, item.title, item.otherTitle, item.year, item.poster, item.backdrop, item.overview, item.rating))
+} ?: Route.WishList("„${item.title}“ wünschen", null, item.title)
+
 @Composable
 private fun DetailButtons(model: DiscoverModel, item: DiscoverItem, found: JellyfinItem?, isSearching: Boolean, modifier: Modifier) {
     val (open, context, isTv) = Triple(LocalOpen.current, LocalContext.current, LocalIsTv.current)
@@ -378,6 +386,7 @@ private fun DetailButtons(model: DiscoverModel, item: DiscoverItem, found: Jelly
     Column(modifier, Arrangement.spacedBy(14.dp)) {
         Flow(12.dp) {
             if (found != null) ThemedButton("Auf deinem Server öffnen", { open(Route.of(found)) }, isProminent = true, symbol = Symbols.Play)
+            else if (!isSearching && LocalApp.current.wishes.isConnected) ThemedButton("Wünschen", { open(wishRoute(item)) }, isProminent = true, symbol = Symbols.Plus)
             else Box(Modifier.padding(vertical = 13.dp)) { if (isSearching) Label(Symbols.Search, "Suche auf deinem Server …") else Label(Symbols.Info, "Nicht auf deinem Server") }
             if (model.isConnected) {
                 val isSaved = model.isOnWatchlist(item)

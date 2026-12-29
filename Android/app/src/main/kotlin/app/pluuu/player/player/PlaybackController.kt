@@ -3,6 +3,7 @@ package app.pluuu.player.player
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -35,7 +36,10 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.metadata.Chapter as FileChapter
 import androidx.media3.session.MediaSession
+import app.pluuu.kit.Chapter
+import app.pluuu.kit.Chapters
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
@@ -45,8 +49,8 @@ import app.pluuu.kit.LosslessAudio
 import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.PlaybackPlan
 import app.pluuu.kit.SharedHttp
-import app.pluuu.kit.StreamCandidate
 import app.pluuu.kit.SoundClip
+import app.pluuu.kit.StreamCandidate
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.StreamOptions
 import app.pluuu.kit.StreamProbe
@@ -55,6 +59,7 @@ import app.pluuu.kit.Ticks
 import app.pluuu.kit.TrackingEvent
 import app.pluuu.kit.TranscodeSelection
 import app.pluuu.kit.VersionInfo
+import app.pluuu.kit.chapters
 import app.pluuu.kit.closeLiveStream
 import app.pluuu.kit.playbackPlan
 import app.pluuu.kit.reportProgress
@@ -72,6 +77,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** Kapitel, die in der Datei selbst stehen. */
+@OptIn(UnstableApi::class)
+private fun chaptersOf(tracks: Tracks): List<Triple<Double, String?, String?>> = tracks.groups.flatMap { group -> (0 until group.length).mapNotNull { group.getTrackFormat(it).metadata } }
+    .flatMap { metadata -> (0 until metadata.length()).map(metadata::get) }.filterIsInstance<FileChapter>().filter { !it.isHidden && it.startTimeMs != C.TIME_UNSET }
+    .map { Triple(it.startTimeMs / 1000.0, it.title?.value, null) }
 
 /** Eine Ton- oder Untertitelspur, wie der Player sie in der Datei findet. */
 @OptIn(UnstableApi::class)
@@ -175,6 +186,18 @@ class PlaybackController(private val context: Context, private val app: AppModel
     var videoFormat by mutableStateOf<Format?>(null)
         private set
     private var engineDuration by mutableDoubleStateOf(0.0)
+
+    /** Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start. */
+    var details by mutableStateOf<JellyfinItem?>(null)
+        private set
+    private var fileChapters by mutableStateOf<List<Triple<Double, String?, String?>>>(emptyList())
+    private val knownChapters by derivedStateOf {
+        if (isLive) emptyList() else details?.let { client?.chapters(it, duration) }.orEmpty().ifEmpty { Chapters.tidy(fileChapters, duration) }
+    }
+    val hasChapters: Boolean get() = knownChapters.isNotEmpty()
+
+    /** Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte. */
+    val chapters: List<Chapter> by derivedStateOf { knownChapters.ifEmpty { if (isLive) emptyList() else Chapters.sections(duration) } }
     private var audioEncoding by mutableStateOf(C.ENCODING_INVALID)
 
     /** true: Die Watch Party kümmert sich darum, der Player macht selbst nichts. */
@@ -273,6 +296,13 @@ class PlaybackController(private val context: Context, private val app: AppModel
         retries = 0
         position = 0.0
         engineDuration = 0.0
+        details = null
+        fileChapters = emptyList()
+        if (item.kind != ItemKind.Channel) app.scope.launch {
+            // Beschreibung, Rollen und Kapitel liefern Listen nicht mit, und der Film soll nicht darauf warten.
+            val found = attempt { client.item(item.id) }
+            if (this@PlaybackController.item?.id == item.id) details = found
+        }
         val local = if (version == null) app.downloads.plan(item) else null
         val resume = (if (local != null) app.downloads[item.id]?.position else null) ?: item.resumeSeconds
         open(version, previous, TranscodeSelection(), if (fromBeginning) 0.0 else resume, local)
@@ -516,6 +546,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             fun of(type: Int) = tracks.groups.filter { it.type == type }.flatMap { group -> (0 until group.length).map { PlayerTrack(group, it) } }
             audioTracks = of(C.TRACK_TYPE_AUDIO)
             subtitleTracks = of(C.TRACK_TYPE_TEXT)
+            fileChapters = chaptersOf(tracks)
             // Kennt der Chip das Bildformat nicht, liefe nur der Ton. Dann wandelt besser der Server um.
             val hasVideo = tracks.containsType(C.TRACK_TYPE_VIDEO)
             if (hasVideo && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true) && loading?.isActive == true) loading?.complete("Bildformat")
@@ -644,6 +675,13 @@ class PlaybackController(private val context: Context, private val app: AppModel
         isFinished = false
         position = target
         player.seekTo((target * 1000).toLong())
+    }
+
+    /** Ein Kapitel weiter oder zurück. */
+    fun skipChapter(direction: Int) {
+        val start = Chapters.step(chapters, position, direction) ?: return
+        seekTo(start)
+        if (hasChapters) chapters.getOrNull(Chapters.current(chapters, start))?.let { say(it.title) }
     }
 
     fun seekToLive() = player?.seekToDefaultPosition()

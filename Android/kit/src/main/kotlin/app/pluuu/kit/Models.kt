@@ -84,6 +84,7 @@ data class JellyfinItem(
     val userData: UserData? = null,
     val mediaSources: List<JellyfinMediaSource>? = null,
     val people: List<JellyfinPerson>? = null,
+    val chapters: List<JellyfinChapter>? = null,
     /** Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel. */
     val providerIds: Map<String, String?>? = null,
     /** Nur bei Sendern: Programmplatz und laufende Sendung. */

@@ -136,9 +136,9 @@ private fun skipSymbol(direction: Int, seconds: Int) = when (seconds) {
     else -> if (direction < 0) Symbols.Back10 else Symbols.Forward10
 }
 
-/** Zeichnet die Zeitleiste im eingestellten Aussehen. [fraction] und [buffered] gehen von 0 bis 1. */
+/** Zeichnet die Zeitleiste im eingestellten Aussehen. [fraction], [buffered] und die Anfänge der Kapitel in [marks] gehen von 0 bis 1. */
 @Composable
-fun SeekTrack(bar: BarStyle, fraction: Float, modifier: Modifier = Modifier, buffered: Float = 0f, isActive: Boolean = false) {
+fun SeekTrack(bar: BarStyle, fraction: Float, modifier: Modifier = Modifier, buffered: Float = 0f, isActive: Boolean = false, marks: List<Float> = emptyList()) {
     val theme = LocalTheme.current
     val (accent, highlight, outline) = Triple(theme.colors.accent.color, theme.colors.highlight.color, theme.outline)
     Canvas(modifier) {
@@ -182,6 +182,9 @@ fun SeekTrack(bar: BarStyle, fraction: Float, modifier: Modifier = Modifier, buf
             }
             if (bar == BarStyle.Tube) drawPath(shape, outline, style = Stroke(2.5.dp.toPx()))
         }
+        // Kleine Lücken zeigen, wo ein Kapitel beginnt.
+        val gap = 2.dp.toPx()
+        for (mark in marks) if (mark > 0.002f && mark < 0.998f) drawRect(Color.Black.copy(alpha = 0.6f), Offset(size.width * mark - gap / 2, top), Size(gap, height))
         val knob = Offset(done, middle)
         val grow = if (isActive) 1.35f else 1f
         fun ball(radius: Float, fill: Color, line: Color?, width: Float) {

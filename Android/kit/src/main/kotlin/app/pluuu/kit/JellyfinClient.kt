@@ -218,7 +218,7 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
     }
 
     // Qualität 80: kaum sichtbarer Unterschied zu 90, aber deutlich weniger Daten.
-    private fun imageUrl(itemId: String, type: String, tag: String, width: Int) =
+    internal fun imageUrl(itemId: String, type: String, tag: String, width: Int) =
         url("/Items/$itemId/Images/$type", listOf("tag" to tag, "maxWidth" to "$width", "quality" to "80"))
 
     // Anfragen

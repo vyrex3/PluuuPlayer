@@ -70,9 +70,11 @@ import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinPerson
 import app.pluuu.kit.TrackerService
+import app.pluuu.kit.WishItem
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Category
 import app.pluuu.player.core.HomeModel
+import app.pluuu.player.core.WishRow
 import app.pluuu.player.design.Backdrop
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.FocusMemory
@@ -113,6 +115,12 @@ sealed interface Route {
     data class Settings(val page: SettingsPage) : Route { override val title get() = page.title }
     data object Remote : Route { override val title = "Fernbedienung" }
     data object Recordings : Route { override val title = "Aufnahmen" }
+    data object Wishes : Route { override val title = "Wünsche" }
+    data class WishList(override val title: String, val row: WishRow?, val term: String = "") : Route
+    data class WishDetail(val item: WishItem) : Route {
+        override val title get() = item.title
+        override val bleeds get() = true
+    }
     data class DiscoverList(val service: TrackerService, val row: DiscoverRow?, val term: String = "") : Route { override val title get() = row?.title ?: "„$term“ bei $service" }
     data class DiscoverDetail(val item: DiscoverItem) : Route {
         override val title get() = item.title
@@ -388,6 +396,9 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
         is Route.Settings -> SettingsContent(route.page)
         Route.Remote -> RemotePage()
         Route.Recordings -> RecordingsPage()
+        Route.Wishes -> WishesPage()
+        is Route.WishList -> WishListPage(route)
+        is Route.WishDetail -> WishDetailPage(route.item)
         is Route.DiscoverList -> DiscoverListPage(route)
         is Route.DiscoverDetail -> DiscoverDetailPage(route.item)
     }

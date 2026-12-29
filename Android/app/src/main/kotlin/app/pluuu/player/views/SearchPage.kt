@@ -147,7 +147,12 @@ fun SearchPage() {
             }
             failure != null && hits.isEmpty() -> Centered { FailureView(failure!!) { retry++ } }
             finished == query && hits.isEmpty() && people.isEmpty() -> Centered {
-                EmptyView("Zu „$query“ gibt es auf dem Server nichts.") { correction?.let { ThemedButton("Meintest du „$it“?", { use(it) }, isProminent = true) } }
+                EmptyView("Zu „$query“ gibt es auf dem Server nichts.") {
+                    Flow {
+                        correction?.let { ThemedButton("Meintest du „$it“?", { use(it) }, isProminent = true) }
+                        if (app.wishes.isConnected) ThemedButton("„$query“ wünschen", { open(Route.WishList("„$query“ wünschen", null, query)) }, isProminent = correction == null, symbol = Symbols.Plus)
+                    }
+                }
             }
             spreadFor == query -> PosterGrid(hits, {}) { titles(hits) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -165,6 +170,9 @@ fun SearchPage() {
                         }
                     }
                 } else if (finished != query && failure == null) item("lädt") { Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) { BusyRing() } }
+                if (finished == query && app.wishes.isConnected) item("wünschen") {
+                    Box(Modifier.padding(horizontal = metrics.edge)) { ThemedButton("Nicht dabei? „$query“ wünschen", { open(Route.WishList("„$query“ wünschen", null, query)) }, symbol = Symbols.Plus) }
+                }
                 val genres = SearchRanking.matches(app.titles.genres.map { JellyfinItem(it, it) }, query, 12).map { it.title }
                 if (genres.isNotEmpty()) item("genres") { Box(Modifier.padding(horizontal = metrics.edge)) { Genres(genres, "Genres") { open(Route.Genre(it)) } } }
                 if (people.isNotEmpty()) item("personen") { CastRow(people, "Personen") }

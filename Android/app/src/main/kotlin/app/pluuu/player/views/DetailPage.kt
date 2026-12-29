@@ -252,7 +252,8 @@ private fun DownloadButton(item: JellyfinItem) {
 // Staffeln und Folgen
 
 /** Staffeln einer Serie mit ihren Folgen. */
-class SeriesModel(private val client: JellyfinClient, private val series: JellyfinItem) {
+/** @param near Folge, mit deren Staffel die Auswahl beginnt. */
+class SeriesModel(private val client: JellyfinClient, private val series: JellyfinItem, private val near: JellyfinItem? = null) {
     class Season(val id: String, val number: Int?, val name: String) {
         val title: String get() = if (number == 0) "Extras" else if (number != null) "Staffel $number" else name
     }
@@ -283,13 +284,20 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
             }
             val wanted = selected?.id
             // Weiter geht es in der ersten Staffel, die noch nicht ganz gesehen ist.
-            val next = seasons.firstOrNull { it.id == wanted } ?: seasons.firstOrNull { (it.number ?: 1) > 0 } ?: seasons.firstOrNull()
+            val next = seasons.firstOrNull { it.id == wanted } ?: near?.let(::seasonOf) ?: seasons.firstOrNull { (it.number ?: 1) > 0 } ?: seasons.firstOrNull()
             if (next != null) select(next, isForced = true)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             failure = Formats.errorText(error)
         }
         isSearching = false
+    }
+
+    private fun seasonOf(episode: JellyfinItem) = seasons.firstOrNull { it.id == episode.seasonId } ?: seasons.firstOrNull { it.number == (episode.parentIndexNumber ?: 1) }
+
+    /** Zeigt die Staffel dieser Folge, sobald sie läuft. */
+    suspend fun follow(episode: JellyfinItem) {
+        seasonOf(episode)?.takeIf { it.id != selected?.id }?.let { select(it) }
     }
 
     suspend fun select(season: Season, isForced: Boolean = false) {

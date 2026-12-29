@@ -133,6 +133,7 @@ sealed interface SettingsPage {
     data object Trackers : SettingsPage { override val title = "Tracker" }
     data class Tracker(val service: TrackerService) : SettingsPage { override val title get() = service.name }
     data object Omniphile : SettingsPage { override val title = "Omniphile" }
+    data object Wishes : SettingsPage { override val title = "Radarr und Seerr" }
     data object Songs : SettingsPage { override val title = "Liederkennung" }
     data object Licenses : SettingsPage { override val title = "Lizenzen" }
 }
@@ -140,7 +141,7 @@ sealed interface SettingsPage {
 private val languages = listOf("", "de", "en", "fr", "es", "it", "ja", "ko", "tr", "pl", "ru")
 
 @Composable
-private fun FormPage(content: @Composable () -> Unit) = Column(
+internal fun FormPage(content: @Composable () -> Unit) = Column(
     Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(metrics.edge, 4.dp, metrics.edge, 40.dp).widthIn(max = 760.dp), Arrangement.spacedBy(24.dp),
 ) { content() }
 
@@ -152,6 +153,7 @@ fun SettingsContent(page: SettingsPage) = when (page) {
     SettingsPage.Trackers -> TrackersPage()
     is SettingsPage.Tracker -> TrackerPage(page.service)
     SettingsPage.Omniphile -> OmniphilePage()
+    SettingsPage.Wishes -> WishConnectPage()
     SettingsPage.Songs -> SongPage()
     SettingsPage.Licenses -> LicensesPage()
 }
@@ -207,7 +209,10 @@ fun SettingsRoot() {
                 app.connect.reopen()
             }
         }
-        Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden. Omniphile läuft über Trakt.") { LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) } }
+        Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden. Omniphile läuft über Trakt.") {
+            LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) }
+            LinkRow(Symbols.Plus, "Radarr und Seerr", note = "Filme und Serien wünschen", isChecked = app.wishes.isConnected) { open(Route.Settings(SettingsPage.Wishes)) }
+        }
         Section("Konto") {
             ValueRow("Server", app.serverName)
             ValueRow("Benutzer", app.client?.credentials?.userName.orEmpty())

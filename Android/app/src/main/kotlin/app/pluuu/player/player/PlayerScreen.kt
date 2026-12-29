@@ -72,12 +72,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import app.pluuu.kit.Chapters
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinStream
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.StreamQuality
-import app.pluuu.kit.VersionInfo
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.BufferSize
 import app.pluuu.player.core.DtsOutput
@@ -104,6 +104,7 @@ import app.pluuu.player.design.rounded
 import app.pluuu.player.views.ChannelLogo
 import app.pluuu.player.views.LocalClient
 import app.pluuu.player.views.RemoteImage
+import app.pluuu.player.views.SeriesModel
 import app.pluuu.player.views.recordingRed
 import java.time.Instant
 import kotlin.math.abs
@@ -121,6 +122,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     var isShown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<Menu?>(null) }
+    var showsPanel by remember { mutableStateOf(false) }
     var fills by remember { mutableStateOf(false) }
     fun touch() {
         isShown = true
@@ -129,8 +131,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     FullScreen(playback, app.settings.matchesFrameRate && LocalIsTv.current)
     LaunchedEffect(request) { playback.start(request.item, request.versionId, request.fromBeginning) }
     // Nach vier Sekunden Ruhe verschwindet die Bedienung.
-    LaunchedEffect(touches, playback.isPaused, playback.isBusy, menu) {
-        if (playback.isPaused || playback.isBusy || menu != null) return@LaunchedEffect
+    LaunchedEffect(touches, playback.isPaused, playback.isBusy, menu, showsPanel) {
+        if (playback.isPaused || playback.isBusy || menu != null || showsPanel) return@LaunchedEffect
         delay(4000)
         isShown = false
     }
@@ -156,6 +158,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     Key.MediaPause -> playback.switchPause(true)
                     Key.MediaFastForward -> playback.skip(look.skipSeconds.toDouble())
                     Key.MediaRewind -> playback.skip(-look.skipSeconds.toDouble())
+                    Key.MediaNext -> if (playback.isLive) app.zap(1) else playback.skipChapter(1)
+                    Key.MediaPrevious -> if (playback.isLive) app.zap(-1) else playback.skipChapter(-1)
                     // Beim Fernsehen schaltet eins runter zum nächsten Sender, solange keine Knöpfe zu sehen sind.
                     Key.ChannelUp, Key.PageUp -> if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(1) } else return@onPreviewKeyEvent false
                     Key.ChannelDown, Key.PageDown -> if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(-1) } else return@onPreviewKeyEvent false
@@ -184,7 +188,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                         ) { if (isShown) isShown = false else touch() }
                     },
                 )
-                AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, ::touch, onClose) }
+                AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, { showsPanel = true }, ::touch, onClose) }
                 app.zapped?.let { ChannelBanner(app, it, Modifier.align(Alignment.BottomStart)) }
                 (playback.notice ?: app.message)?.let {
                     Words(it, Modifier.align(Alignment.Center).padding(top = 180.dp).background(Color.Black.copy(alpha = 0.7f), rounded(12f)).padding(16.dp, 10.dp), color = Color.White, weight = FontWeight.Bold)
@@ -200,6 +204,13 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
             }
         }
         menu?.let { TrackMenu(app, playback, it) { menu = null } }
+        // Einmal geladene Folgen bleiben da, solange dieselbe Serie läuft.
+        val seriesId = playback.item?.takeIf { it.kind == ItemKind.Episode }?.seriesId
+        val series = remember(seriesId) { app.client?.let { client -> seriesId?.let { SeriesModel(client, JellyfinItem(it), playback.item) } } }
+        if (showsPanel && !playback.isLive) PlayerPanel(app, playback, series) {
+            showsPanel = false
+            touch()
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -233,7 +244,7 @@ private fun Picture(playback: PlaybackController, look: PlayerLook, fills: Boole
 
 @Composable
 private fun Controls(
-    app: AppModel, playback: PlaybackController, look: PlayerLook, fills: Boolean, onFill: () -> Unit, onMenu: (Menu) -> Unit, onTouch: () -> Unit, onClose: () -> Unit,
+    app: AppModel, playback: PlaybackController, look: PlayerLook, fills: Boolean, onFill: () -> Unit, onMenu: (Menu) -> Unit, onPanel: () -> Unit, onTouch: () -> Unit, onClose: () -> Unit,
 ) {
     val isTv = LocalIsTv.current
     val focus = remember { FocusRequester() }
@@ -265,6 +276,7 @@ private fun Controls(
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
+                if (!playback.isLive) Round(Symbols.List, if (playback.item?.kind == ItemKind.Episode) "Folgen, Kapitel und Info" else "Kapitel, Info und Quelle", onPanel)
                 Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
                 Round(Symbols.Subtitles, "Untertitel") { onMenu(Menu.Subtitles) }
                 if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge", app::playNext)
@@ -445,6 +457,8 @@ private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: ()
         target = null
         streak = 0
     }
+    val chapters = if (playback.hasChapters) playback.chapters else emptyList()
+    if (isFocused || target != null) chapters.getOrNull(Chapters.current(chapters, time))?.let { Words(it.title, size = 13.5.sp, weight = FontWeight.Bold, opacity = 0.9f, lines = 1) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Words(Formats.playbackTime(time), size = 14.sp, weight = FontWeight.Bold)
         SeekTrack(
@@ -472,7 +486,7 @@ private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: ()
                     onTouch()
                 }
             },
-            (playback.buffered / duration).toFloat(), isFocused || target != null,
+            (playback.buffered / duration).toFloat(), isFocused || target != null, chapters.map { (it.start / duration).toFloat() },
         )
         Words("-" + Formats.playbackTime(duration - time), size = 14.sp, weight = FontWeight.Bold)
     }
@@ -538,14 +552,6 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                 Title("Puffer")
                 for (size in BufferSize.entries) Choice(size.title, size == app.settings.buffer) { app.settings = app.settings.copy(buffer = size) }
                 Words("Ein neuer Puffer gilt ab dem nächsten Start.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f)
-                val versions = playback.plan?.versions.orEmpty()
-                if (versions.size > 1) {
-                    Title("Version")
-                    for (version in versions) {
-                        val info = VersionInfo(version)
-                        Choice((listOf(info.title) + info.badges.take(3)).joinToString(" · "), version.id == playback.plan?.source?.id) { playback.selectVersion(version.id) }
-                    }
-                }
                 Title("Quelle")
                 Words(listOfNotNull(playback.sourceTitle, playback.versionTitle).joinToString("\n"), Modifier.padding(12.dp, 4.dp))
             }
