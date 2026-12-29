@@ -187,6 +187,7 @@ public sealed class PlaybackController
         {
             if (_mpv != mpv || _isOpening && _loading is { Task.IsCompleted: false }) return;
             HasPicture = true;
+            FitAudio(mpv);
             Changed?.Invoke();
         });
         if (AppInfo.IsVerbose) mpv.Logged += Console.WriteLine;
@@ -718,6 +719,12 @@ public sealed class PlaybackController
     }
 
     /// <summary>Welche Tonspur läuft, steht erst nach dem Öffnen fest, und sie kann jederzeit wechseln.</summary>
+    private void FitAudio(Mpv mpv)
+    {
+        ApplyAtmos(mpv);
+        ApplyDolby(mpv);
+    }
+
     private void ApplyAtmos(Mpv mpv)
     {
         // Auch von Dolby Digital Plus zu TrueHD muss libmpv neu Bescheid wissen, sonst reicht es weiter nur das alte Format durch.
@@ -899,11 +906,8 @@ public sealed class PlaybackController
             case "eof-reached": if (value is true && !_isOpening && Item is not null) Interrupted(); return;
             case "track-list":
                 ReadTracks(value as string);
-                if (_mpv is { } player)
-                {
-                    ApplyAtmos(player);
-                    ApplyDolby(player);
-                }
+                // Erst wenn der Film läuft. Wechselt die Ausgabe, während libmpv sie gerade öffnet, wartet es für immer auf den Ton.
+                if (HasPicture && _mpv is { } player) FitAudio(player);
                 break;
             case "video-target-params/gamma":
                 _outputGamma = value as string;
