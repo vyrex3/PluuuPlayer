@@ -283,18 +283,34 @@ def characters():
     d.find("Folgen", 20)
     d.tap("Charaktere")
     d.find("Charaktere ·", 20)
-    wait("Deutsche Texte", lambda: any("Auf Deutsch" in text for text in d.texts()) or any("Hauptfigur" in text for text in d.texts()), 15)
+    wait("Deutsche Texte", lambda: any("Hauptfigur · Kräfte" in text for text in d.texts()), 15)
     time.sleep(2)
     d.shot("35 Charaktere")
     up()
     d.shot("36 Charaktere unten")
     d.swipe(width // 2, height // 4, width // 2, height * 3 // 4)
-    first = next(node for node in d.nodes() if node["text"] == "Kräfte")
+    first = next(node for node in d.nodes() if node["text"] == "Hauptfigur · Kräfte")
     shell(f"input tap {first['x']} {first['y']}")
     d.find("Über die Figur", 15)
     time.sleep(1)
     d.shot("37 Figur groß")
     d.key("BACK", "BACK")
+    # Ein echter Anime mit den Bildern und Texten von AniList. Nur fürs Auge, die fremden Dienste dürfen gerade ausfallen.
+    try:
+        d.type(0, "frieren")
+        time.sleep(3)
+        d.key("BACK")
+        d.tap("Frieren: Nach dem Ende der Reise")
+        d.tap("Charaktere", 20)
+        time.sleep(10)
+        up()
+        d.shot("37 Echter Anime")
+        d.tap("Frieren", 5)
+        time.sleep(3)
+        d.shot("37 Echte Figur")
+        d.key("BACK", "BACK")
+    except AssertionError as error:
+        print("    Hinweis:", str(error)[:200], flush=True)
 
 
 def dark():
@@ -425,7 +441,10 @@ def trackers():
     d.tap("Tracker")
     d.find("Trakt")
     d.shot("25 Tracker")
-    d.key("BACK")
+    d.tap("Omniphile")
+    d.find("1. Bei Trakt anmelden")
+    d.shot("25 Omniphile")
+    d.key("BACK", "BACK")
 
 
 def discover():

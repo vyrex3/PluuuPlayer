@@ -6,6 +6,8 @@ Jeder Anmeldecode ist nach der zweiten Nachfrage bestätigt. Das Token heißt im
 import datetime
 import json
 import re
+import urllib.parse
+import urllib.request
 from urllib.parse import parse_qs, unquote
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
@@ -134,7 +136,7 @@ def answer(method, host, path, query, body, signed):
     if host == "graphql.anilist.co":
         return answer_anilist(body, signed)
     if host == "api.mymemory.translated.net":
-        return 200, {"responseData": {"translatedText": f"Auf Deutsch: {query['q']}"}, "quotaFinished": False}, {}
+        return 200, translate(query["q"]), {}
     return 404, {}, {}
 
 
@@ -252,6 +254,25 @@ CHARACTERS = [
 ]
 
 
+# Ein echter Anime für Bilder mit wirklichen Figuren (demo_server.py --echter-anime). Nur für ihn fragt der nachgespielte Dienst den richtigen.
+REAL_ANIME = 154587
+
+
+def really(address, body=None):
+    request = urllib.request.Request(address, json.dumps(body).encode() if body else None, {"Content-Type": "application/json", "User-Agent": "pluuu-player-test"})
+    with urllib.request.urlopen(request, timeout=20) as reply:
+        return json.load(reply)
+
+
+def translate(text):
+    if not any(word in text for word in ("Mist Blade", "old lanterns", "tea house", "captain of the guard", "harbor district")):
+        try:
+            return really("https://api.mymemory.translated.net/get?langpair=en%7Cde&q=" + urllib.parse.quote(text))
+        except (OSError, ValueError):
+            pass
+    return {"responseData": {"translatedText": f"Auf Deutsch: {text}"}, "quotaFinished": False}
+
+
 def characters():
     return {"characters": {"pageInfo": {"hasNextPage": False}, "edges": [
         {"role": role, "node": {"id": 900 + number, "name": {"full": name, "native": native}, "image": {"large": picture("anime", number + 1)}, "description": text}, "voiceActors": [{"name": {"full": voice}}] if voice else []}
@@ -260,6 +281,8 @@ def characters():
 
 def answer_anilist(body, signed):
     query, variables = body.get("query", ""), body.get("variables") or {}
+    if "characters(" in query and variables.get("m") == REAL_ANIME:
+        return 200, really("https://graphql.anilist.co", {"query": query, "variables": variables}), {}
     if "characters(" in query:
         return 200, {"data": {"Media": characters()}}, {}
     if "SaveMediaListEntry" in query:

@@ -86,7 +86,7 @@ fun LazyListScope.characters(model: CharacterModel, columns: Int, onOpen: (Anime
     }
     item("charaktere") { SectionTitle("Charaktere · ${found.size}", Modifier.padding(horizontal = metrics.edge)) }
     items(found.chunked(columns), { "figur-${it.first().id}" }) { row ->
-        Row(Modifier.fillMaxWidth().padding(horizontal = metrics.edge), Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = metrics.edge), Arrangement.spacedBy(10.dp)) {
             for (character in row) CharacterCard(character, Modifier.weight(1f)) { onOpen(character) }
             repeat(columns - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
         }
@@ -99,14 +99,14 @@ private fun CharacterCard(character: AnimeCharacter, modifier: Modifier, onClick
     val center = LocalApp.current.characters
     val text = character.powers ?: character.about
     Pressable(onClick, modifier, label = character.name, shape = rounded(18f), focusScale = 1.02f) {
-        ThemedPanel(Modifier.fillMaxWidth(), 12.dp) {
-            Row(Modifier.height(148.dp), Arrangement.spacedBy(14.dp)) {
-                RemoteImage(character.image, Modifier.size(104.dp, 148.dp).clip(rounded(10f)))
-                Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                    Words(character.name, size = 16.5.sp, weight = FontWeight.Black, lines = 1)
-                    Words(if (character.isMain) "Hauptfigur" else "Nebenfigur", size = 12.sp, weight = FontWeight.Bold, opacity = 0.7f, lines = 1)
-                    Words(if (text == null) "Noch keine Beschreibung" else if (character.powers == null) "Kurz vorgestellt" else "Kräfte", Modifier.padding(top = 3.dp), 12.5.sp, FontWeight.ExtraBold, opacity = 0.9f, lines = 1)
-                    if (text != null) Words(center.text(text), size = 13.sp, opacity = 0.9f, lines = 4)
+        ThemedPanel(Modifier.fillMaxWidth(), 8.dp) {
+            Row(Modifier.height(78.dp), Arrangement.spacedBy(10.dp)) {
+                RemoteImage(character.image, Modifier.size(55.dp, 78.dp).clip(rounded(8f)))
+                Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                    Words(character.name, size = 14.5.sp, weight = FontWeight.Black, lines = 1)
+                    val kind = if (text == null) "noch keine Beschreibung" else if (character.powers == null) "kurz vorgestellt" else "Kräfte"
+                    Words("${if (character.isMain) "Hauptfigur" else "Nebenfigur"} · $kind", size = 11.5.sp, weight = FontWeight.Bold, opacity = 0.7f, lines = 1)
+                    if (text != null) Words(center.text(text), size = 12.sp, opacity = 0.9f, lines = 2)
                 }
             }
         }
@@ -115,7 +115,7 @@ private fun CharacterCard(character: AnimeCharacter, modifier: Modifier, onClick
 
 /** Eine Figur groß, mit allem, was über sie bekannt ist. */
 @Composable
-fun CharacterSheet(character: AnimeCharacter, onClose: () -> Unit) = Sheet(onClose, 640.dp) {
+fun CharacterSheet(character: AnimeCharacter, onClose: () -> Unit) = Sheet(onClose, 520.dp) {
     val center = LocalApp.current.characters
     val isTv = LocalIsTv.current
     val focus = remember { FocusRequester() }
@@ -132,9 +132,9 @@ fun CharacterSheet(character: AnimeCharacter, onClose: () -> Unit) = Sheet(onClo
     }
     Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            RemoteImage(character.image, Modifier.size(130.dp, 188.dp).clip(rounded(12f)))
+            RemoteImage(character.image, Modifier.size(92.dp, 132.dp).clip(rounded(10f)))
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                Words(character.name, size = 24.sp, weight = FontWeight.Black, lines = 3)
+                Words(character.name, size = 20.sp, weight = FontWeight.Black, lines = 3)
                 character.nativeName?.takeIf { it.isNotEmpty() }?.let { Words(it, weight = FontWeight.Bold, opacity = 0.75f) }
                 Flow(8.dp) { Sticker(if (character.isMain) "Hauptfigur" else "Nebenfigur") }
                 for (fact in character.facts) Words("${fact.label}: ${fact.value}", size = 13.sp, weight = FontWeight.SemiBold, opacity = 0.85f)

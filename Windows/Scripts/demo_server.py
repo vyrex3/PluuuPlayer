@@ -18,6 +18,7 @@ parser.add_argument("--videos", default="")
 parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
 parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
 parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
+parser.add_argument("--echter-anime", action="store_true", help="dazu ein echter Anime, für Bilder mit den wirklichen Figuren von AniList")
 parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
 TICKS = 10_000_000
@@ -67,6 +68,8 @@ SERIES = [
 ]
 ANIME = [title(f"a{n + 1}", name, year, "Series", Genres=["Anime"]) for n, (name, year) in enumerate([
     ("Klingen im Nebel", 2025), ("Sternenpostamt", 2024), ("Mecha Garten", 2026), ("Die letzte Teezeremonie", 2023), ("Fuchsfeuer", 2025), ("Turbo Ramen", 2022)])]
+if options.echter_anime:
+    ANIME.append(title("a9", "Frieren: Nach dem Ende der Reise", 2023, "Series", Genres=["Anime"], ProviderIds={"AniList": "154587"}))
 MANY = [title(f"v{n}", f"{word} {n // 24 + 1}", 1980 + n % 45) for n, word in enumerate(
     ["Aurora", "Bernstein", "Chronik", "Dämmerung", "Echo", "Flutlicht", "Gezeiten", "Horizont", "Inselnacht", "Jahrhundert", "Kaleidoskop", "Leuchtfeuer",
      "Mondfahrt", "Nebelhorn", "Ozean", "Polarstern", "Quelle", "Rückkehr", "Sturmflut", "Taucher", "Uferlos", "Vulkan", "Wanderer", "Zenit"] * 40)]

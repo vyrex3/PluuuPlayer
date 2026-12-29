@@ -132,6 +132,7 @@ sealed interface SettingsPage {
     data object Player : SettingsPage { override val title = "Player gestalten" }
     data object Trackers : SettingsPage { override val title = "Tracker" }
     data class Tracker(val service: TrackerService) : SettingsPage { override val title get() = service.name }
+    data object Omniphile : SettingsPage { override val title = "Omniphile" }
     data object Songs : SettingsPage { override val title = "Liederkennung" }
     data object Licenses : SettingsPage { override val title = "Lizenzen" }
 }
@@ -150,6 +151,7 @@ fun SettingsContent(page: SettingsPage) = when (page) {
     SettingsPage.Player -> PlayerDesignPage()
     SettingsPage.Trackers -> TrackersPage()
     is SettingsPage.Tracker -> TrackerPage(page.service)
+    SettingsPage.Omniphile -> OmniphilePage()
     SettingsPage.Songs -> SongPage()
     SettingsPage.Licenses -> LicensesPage()
 }
@@ -205,7 +207,7 @@ fun SettingsRoot() {
                 app.connect.reopen()
             }
         }
-        Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden.") { LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) } }
+        Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden. Omniphile läuft über Trakt.") { LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) } }
         Section("Konto") {
             ValueRow("Server", app.serverName)
             ValueRow("Benutzer", app.client?.credentials?.userName.orEmpty())
@@ -473,6 +475,25 @@ private fun TrackersPage() {
                 null, service.name, isChecked = app.trackers.isConnected(service),
                 note = app.trackers.messages[service] ?: if (!app.trackers.isAvailable(service)) "Noch nicht freigeschaltet" else if (service.tracksOnlyAnime) "Nur Anime" else "Filme, Serien und Anime",
             ) { open(Route.Settings(SettingsPage.Tracker(service))) }
+            LinkRow(null, "Omniphile", isChecked = app.trackers.isConnected(TrackerService.Trakt), note = "Über Trakt") { open(Route.Settings(SettingsPage.Omniphile)) }
+        }
+    }
+}
+
+/** Omniphile nimmt nichts direkt von anderen Apps an. Der Weg dorthin führt über Trakt, das sich mit Omniphile in beide Richtungen abgleicht. */
+@Composable
+private fun OmniphilePage() {
+    val (app, open) = LocalApp.current to LocalOpen.current
+    val context = LocalContext.current
+    val isTv = LocalIsTv.current
+    FormPage {
+        Section(null, "Ein kostenloses Trakt-Konto lässt seit Juli 2026 wohl nur eine verbundene App zu. Für Pluuu Player und Omniphile zugleich brauchst du dann Trakt VIP.") {
+            TextRow("Omniphile hat keine eigene Schnittstelle für andere Apps, gleicht sich aber kostenlos mit Trakt ab. So kommt alles, was du hier schaust, auch dort an.")
+            if (app.trackers.isConnected(TrackerService.Trakt)) MessageRow(Symbols.CheckCircle, "1. Trakt ist hier angemeldet")
+            else LinkRow(Symbols.PersonCheck, "1. Bei Trakt anmelden") { open(Route.Settings(SettingsPage.Tracker(TrackerService.Trakt))) }
+            TextRow("2. Verbinde dann in der App Omniphile in den Einstellungen dasselbe Trakt-Konto.")
+            TextRow("Deine Liste „For Later“ aus Omniphile ist die Merkliste von Trakt. Du findest sie hier unter „Erkunden“.")
+            if (!isTv) LinkRow(Symbols.OpenOutside, "Omniphile ansehen") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.omniphile.app/"))) } }
         }
     }
 }

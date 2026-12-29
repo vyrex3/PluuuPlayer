@@ -32,6 +32,7 @@ class CharactersTest {
     fun neverInventsPowers() {
         val read = CharacterText.read("A cheerful student. She works in a bakery with Mr. Tanaka.")
         assertNull(read.powers)
+        assertEquals("Fern is the young mage apprentice of Frieren.", CharacterText.read("Fern is the young mage apprentice of Frieren. She is an orphan.").powers)
         assertEquals("A cheerful student. She works in a bakery with Mr. Tanaka.", read.about)
         assertEquals(CharacterText.Reading(), CharacterText.read(null))
         assertEquals(CharacterText.Reading(), CharacterText.read("  "))

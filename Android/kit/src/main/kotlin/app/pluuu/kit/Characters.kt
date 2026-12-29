@@ -58,7 +58,7 @@ object CharacterText {
     private val powerWord = Regex(
         "\\b(abilit(y|ies)|powers?|powerful|quirk|devil fruit|techniques?|magic(al)?|spells?|nen|haki|jutsu|sharingan|chakra|cursed energy|cursed techniques?|domain expansion|breathing|zanpakut\\w*|bankai|alchem\\w+|titan|" +
             "superhuman|strength|strongest|swords?(man|manship|woman)?|speed|reflexes|telepath\\w*|telekine\\w*|teleport\\w*|regenerat\\w*|immortal\\w*|transform\\w*|summon\\w*|manipulat\\w+|control(s|led)? (over|the)|" +
-            "skilled|skills?|martial arts?|fighter|fighting|combat|sniper|marksman\\w*|genius|intellect|prodigy|weapons?|blades?|aura|energy|elemental|flames?|lightning|psychic|geass|wield(s|ing)?)\\b",
+            "skilled|skills?|martial arts?|fighter|fighting|combat|sniper|marksman\\w*|genius|intellect|prodigy|weapons?|blades?|aura|energy|elemental|flames?|lightning|psychic|geass|mages?|mana|wizards?|witch(es)?|sorcer\\w*|warriors?|knights?|archers?|assassins?|ninjas?|fights?|wield(s|ing)?)\\b",
         RegexOption.IGNORE_CASE,
     )
 
