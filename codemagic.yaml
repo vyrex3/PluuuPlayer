@@ -61,6 +61,43 @@ workflows:
         ANILIST_CLIENT_ID: "61885"
         SYSTEM: tvOS
         GERAET: appletvos
+  # Beide Apps auf einem Rechner. Das spart Minuten, weil Xcode die Pakete nur einmal holt. Scheitert eine, baut er die andere trotzdem.
+  beide:
+    <<: *apple
+    name: iPhone und Apple TV
+    max_build_duration: 50
+    triggering:
+      events: []
+    scripts:
+      - name: Xcode-Projekt erzeugen
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Bauen (unsigniert)
+        script: |
+          fehler=0
+          for ziel in iOS:iphoneos tvOS:appletvos; do
+            system=${ziel%%:*}
+            if xcodebuild build -project PluuuPlayer.xcodeproj -scheme "PluuuPlayer-$system" -configuration Release \
+              -destination "generic/platform=$system" -derivedDataPath build \
+              -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
+              TRAKT_CLIENT_ID="$TRAKT_CLIENT_ID" SIMKL_CLIENT_ID="$SIMKL_CLIENT_ID" WETRAKR_CLIENT_ID="$WETRAKR_CLIENT_ID" ANILIST_CLIENT_ID="$ANILIST_CLIENT_ID" \
+              > "build-$system.log" 2>&1; then
+              rm -rf Payload; mkdir Payload
+              cp -R "build/Build/Products/Release-${ziel##*:}/PluuuPlayer.app" Payload/
+              zip -qry "PluuuPlayer-$system.ipa" Payload
+              echo "$system fertig"
+            else
+              fehler=1
+              echo "== $system"; grep -E "error:" "build-$system.log" | sed "s#$PWD/##g" | sort -u | tee -a fehler.txt | head -80
+              tail -5 "build-$system.log"
+            fi
+          done
+          exit $fehler
+    artifacts:
+      - PluuuPlayer-*.ipa
+      - fehler.txt
+      - build-*.log
   # Nur Bilder aus dem Simulator, keine App zum Installieren. Der gewöhnliche Weg dafür ist GitHub (Scripts/screenshots.sh).
   bilder-iphone: &bilder
     name: iPhone-Bilder
@@ -90,6 +127,28 @@ workflows:
           exit $fehler
     artifacts:
       - Bilder-*.zip
+  # Nur die Ansichten, die in dieser Fassung neu sind, auf allen Geräten.
+  bilder-neu:
+    <<: *bilder
+    name: Neue Bilder
+    environment:
+      xcode: 27.2
+      vars:
+        WARTEN: "7"
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        NUR: "home:dark home:ultraDark detail:ultraDark characters:anime character:anime together:cartoon remote:dark recordings:cartoon program:cartoon guide:cartoon live:ultraDark"
+    scripts:
+      - name: Xcode-Projekt erzeugen
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Ansichten fotografieren
+        script: |
+          fehler=0
+          for system in iOS tvOS; do bash Scripts/screenshots.sh $system || fehler=1; cp screenshots.log "screenshots-$system.log" || true; done
+          mkdir -p screenshots
+          zip -qr Bilder-neu.zip screenshots screenshots-*.log
+          exit $fehler
   bilder-appletv:
     <<: *bilder
     name: Apple-TV-Bilder

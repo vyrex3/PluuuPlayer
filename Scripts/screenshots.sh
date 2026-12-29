@@ -1,6 +1,7 @@
 #!/bin/bash
 # Baut die App für den Simulator und fotografiert die Ansichten mit Beispielinhalten.
 # Aufruf: Scripts/screenshots.sh iOS|tvOS   (Ergebnis in screenshots/)
+# NUR="home:dark guide:cartoon" macht nur diese Bilder und kein Video.
 set -euo pipefail
 
 platform=$1
@@ -61,6 +62,7 @@ for device in "${devices[@]}"; do
   shots=("${few[@]}")
   [ "$name" = iPhone ] && shots=("${all[@]}")
   [ "$name" = AppleTV ] && shots=("${tv[@]}")
+  if [ -n "${NUR:-}" ]; then read -ra shots <<< "$NUR"; fi
   for shot in "${shots[@]}"; do
     screen=${shot%%:*} style=${shot#*:}
     # Erst beenden, dann in Ruhe starten: Sonst landet der Apple-TV-Simulator oft auf seinem Startbildschirm.
@@ -73,7 +75,7 @@ for device in "${devices[@]}"; do
     limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-$screen-$style.png" >/dev/null 2>&1 \
       && say "$name $shot" || say "$name $shot: kein Bild"
   done
-  if [ "$name" = iPhone ]; then
+  if [ "$name" = iPhone ] && [ -z "${NUR:-}" ]; then
     # Je Stil ein paar Sekunden, danach alle zwölf in einem Bild
     mkdir -p motion
     for style in "${styles[@]}"; do
