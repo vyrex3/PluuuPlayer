@@ -94,6 +94,16 @@ public abstract class View : Decorator
 /// <summary>Kurze Schreibweisen für den Aufbau von Ansichten.</summary>
 public static class Ui
 {
+    /// <summary>
+    /// Tasten gehen ab jetzt an diese Ansicht. Avalonia merkt sich sonst, was zuletzt ausgewählt war, auch wenn es längst verdeckt ist, und Escape oder die Pfeile
+    /// laufen ins Leere.
+    /// </summary>
+    public static void TakeKeys(Control control)
+    {
+        (control.Focusable, control.IsTabStop, control.FocusAdorner) = (true, false, null);
+        control.Focus();
+    }
+
     public static TextBlock Text(string? text, double size = 15, FontWeight weight = FontWeight.Normal, double opacity = 1, int lines = 0) => new()
     {
         Text = text, FontSize = size, FontWeight = weight, Opacity = opacity, TextWrapping = lines == 1 ? TextWrapping.NoWrap : TextWrapping.Wrap,

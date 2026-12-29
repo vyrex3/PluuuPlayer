@@ -180,6 +180,8 @@ public sealed class Shell : Grid
         foreach (var old in _content.Children.OfType<Page>().Where(old => !open.Contains(old)).ToList()) _content.Children.Remove(old);
         if (!_content.Children.Contains(page)) _content.Children.Add(page);
         foreach (var child in _content.Children) child.IsVisible = child == page;
+        // Was auf der verdeckten Seite ausgewählt war, soll keine Tasten mehr bekommen.
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual { IsEffectivelyVisible: false }) Ui.TakeKeys(_content);
         foreach (var picture in page.GetVisualDescendants().OfType<RemoteImage>()) picture.Rest(false);
         _together.Update();
         _tidy.Stop();

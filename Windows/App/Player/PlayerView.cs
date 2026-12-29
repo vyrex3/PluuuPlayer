@@ -91,6 +91,8 @@ public sealed class PlayerView : Panel
             _overlay.Show(_window);
             Follow();
             _overlay.Activate();
+            // Sonst gehen die Tasten weiter an das, was vorher ausgewählt war, etwa an das versteckte Suchfeld.
+            Ui.TakeKeys(_controls);
         }, DispatcherPriority.Loaded);
         _video.LayoutUpdated += (_, _) => Follow();
         _window.PositionChanged += WindowMoved;

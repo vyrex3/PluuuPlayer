@@ -184,6 +184,7 @@ public sealed class MainWindow : Window
         _library.IsVisible = true;
         UpdateBackdrop();
         Activate();
+        Ui.TakeKeys(_stage);
         // Erst wenn libmpv fertig ist, darf seine Videofläche verschwinden.
         await closing;
         _root.Children.Remove(player);
