@@ -25,6 +25,11 @@ open class RemoteControl(private val scope: CoroutineScope, private val client: 
     private var knownAt = 0L
     private var failedAt = 0L
 
+    /** Steigt mit jeder Anmeldung und jedem gewählten Gerät. Antworten von davor gelten nicht mehr. */
+    private var session = 0
+    private var selection = 0
+    private var picks = 0
+
     var devices by mutableStateOf<List<RemoteDevice>?>(null)
         private set
 
@@ -36,19 +41,20 @@ open class RemoteControl(private val scope: CoroutineScope, private val client: 
 
     suspend fun look() {
         val client = client() ?: return
+        val (session, selection) = session to selection
         try {
             val found = client.devices()
+            if (session != this.session) return
             devices = found
             // Warum ein Befehl nicht ankam, soll man auch lesen können.
             if (System.currentTimeMillis() - failedAt > 6000) failure = null
-            val target = target ?: return
-            // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
-            val fresh = found.firstOrNull { it.id == target.id } ?: found.firstOrNull { it.deviceId == target.deviceId }
+            val target = target?.takeIf { selection == this.selection } ?: return
+            val fresh = target.findIn(found)
             missing = if (fresh == null) missing + 1 else 0
             if (fresh != null) take(fresh) else if (missing >= 4) release()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            failure = Formats.errorText(error)
+            if (session == this.session) failure = Formats.errorText(error)
         }
     }
 
@@ -69,6 +75,8 @@ open class RemoteControl(private val scope: CoroutineScope, private val client: 
     }
 
     fun choose(device: RemoteDevice) {
+        selection++
+        failure = null
         target = null
         missing = 0
         take(device)
@@ -82,19 +90,51 @@ open class RemoteControl(private val scope: CoroutineScope, private val client: 
     }
 
     fun release() {
+        selection++
+        failure = null
         target = null
         watching?.cancel()
     }
 
+    /** Beim Abmelden: Die Geräte gehören zum alten Konto. */
+    fun forget() {
+        session++
+        release()
+        devices = null
+    }
+
+    /**
+     * Sucht mit [find] einen Titel und spielt ihn auf dem Gerät ab. Das Suchen dauert einen Moment. Wer inzwischen ein anderes Gerät oder einen anderen Titel wählt,
+     * meint diesen nicht mehr, dann bleibt auch [done] aus.
+     */
+    fun pick(find: suspend () -> JellyfinItem?, done: (Result<JellyfinItem?>) -> Unit) {
+        val (selection, pick) = selection to ++picks
+        if (target == null) return
+        scope.launch {
+            val found = try {
+                Result.success(find())
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Result.failure(error)
+            }
+            if (selection != this@RemoteControl.selection || pick != picks) return@launch
+            found.getOrNull()?.let { play(it, it.resumeSeconds) }
+            done(found)
+        }
+    }
+
     fun act(action: suspend (JellyfinClient, RemoteDevice) -> Unit) {
         val (client, target) = (client() ?: return) to (target ?: return)
+        val selection = selection
         scope.launch {
             try {
                 action(client, target)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                failure = Formats.errorText(error)
-                failedAt = System.currentTimeMillis()
+                if (selection == this@RemoteControl.selection) {
+                    failure = Formats.errorText(error)
+                    failedAt = System.currentTimeMillis()
+                }
             }
             // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
             delay(500)

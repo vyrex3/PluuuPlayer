@@ -5,7 +5,7 @@ name: Android
 on:
   push:
     # „android-test“ für Prüfungen, die einen laufenden Bau nicht abbrechen sollen
-    branches: [android, android-test]
+    branches: [android, android-test, "fehler/**"]
 
 permissions:
   contents: read
@@ -51,6 +51,34 @@ jobs:
           key: ffmpeg-${{ hashFiles('Android/Scripts/ffmpeg.sh') }}
       - if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: bash Android/Scripts/ffmpeg.sh
+
+  logic:
+    name: App-Logik testen
+    needs: decoder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-logik-${{ hashFiles('Android/gradle/libs.versions.toml', 'Android/**/*.gradle.kts') }}
+          restore-keys: gradle-
+      - uses: actions/cache/restore@v5
+        with:
+          path: Android/app/libs
+          key: ffmpeg-${{ hashFiles('Android/Scripts/ffmpeg.sh') }}
+          fail-on-cache-miss: true
+      - run: gradle :app:testDebugUnitTest --console=plain
+        working-directory: Android
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: app-logik
+          path: Android/app/build/reports/tests
+          retention-days: 7
 
   build:
     name: APK bauen

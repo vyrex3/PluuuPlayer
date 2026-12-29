@@ -122,6 +122,7 @@ private fun PartyContent() {
                 }, symbol = Symbols.OpenOutside)
                 ThemedButton("Party verlassen", party::leave, symbol = Symbols.Logout)
             }
+            party.failure?.let { Words(it, weight = FontWeight.Bold) }
         }
         PartyPhase.None -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Words("Schaut zusammen, jeder auf seinem Gerät. Pause und Spulen gelten für alle. Alle müssen am selben Jellyfin-Server angemeldet sein.")
@@ -224,9 +225,9 @@ fun RemotePage() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!isLive) Tool(Symbols.Back10, "10 Sekunden zurück") { connect.seek((connect.position() - 10).coerceAtLeast(0.0)) }
-                    if (isLive && target.can("ChannelUp")) Tool(Symbols.ChevronUp, "Voriger Sender") { connect.press("ChannelDown") }
+                    if (isLive) target.zap(-1)?.let { command -> Tool(Symbols.ChevronUp, "Voriger Sender") { connect.press(command) } }
                     Tool(if (target.isPaused) Symbols.Play else Symbols.Pause, if (target.isPaused) "Weiter" else "Pause", isBig = true) { connect.steer("PlayPause") }
-                    if (isLive && target.can("ChannelDown")) Tool(Symbols.ChevronDown, "Nächster Sender") { connect.press("ChannelUp") }
+                    if (isLive) target.zap(1)?.let { command -> Tool(Symbols.ChevronDown, "Nächster Sender") { connect.press(command) } }
                     if (!isLive) Tool(Symbols.Forward30, "30 Sekunden vor") { connect.seek(connect.position() + 30) }
                     if (item.kind == ItemKind.Episode) Tool(Symbols.Next, "Nächste Folge") { connect.steer("NextTrack") }
                     Tool(Symbols.Close, "Beenden") { connect.steer("Stop") }
@@ -301,14 +302,12 @@ private fun RemotePicker(name: String) {
         state = null
     }
     val choose: (JellyfinItem) -> Unit = { item ->
-        app.scope.launch {
-            // Bei einer Serie die nächste offene Folge
-            val title = (if (item.kind == ItemKind.Series) attempt { client.episodeToPlay(item.id) } else item)?.let(app.resume::apply)
-            if (title == null) state = "Zu „${item.title}“ gibt es noch keine Folgen."
-            else {
-                state = "„${title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title}“ startet auf „$name“ …"
-                app.connect.play(title, title.resumeSeconds)
-            }
+        // Bei einer Serie die nächste offene Folge
+        app.connect.pick({ (if (item.kind == ItemKind.Series) client.episodeToPlay(item.id) else item)?.let(app.resume::apply) }) { found ->
+            state = found.fold(
+                { title -> if (title == null) "Zu „${item.title}“ gibt es noch keine Folgen." else "„${title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title}“ startet auf „$name“ …" },
+                { Formats.errorText(it as Exception) },
+            )
         }
     }
     val inner = Modifier.padding(horizontal = metrics.edge)

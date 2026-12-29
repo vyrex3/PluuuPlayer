@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
         model.playback.applyPause(true)
         if (model.party.isActive) {
             hasLeftParty = true
-            model.party.stepAside()
+            model.party.goAway()
         } else model.connect.close()
     }
 

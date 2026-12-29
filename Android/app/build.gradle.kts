@@ -66,6 +66,9 @@ android {
     // Dieselbe Schrift wie in der Windows-App.
     sourceSets.getByName("main").assets.directories.add("../../Windows/App/Assets/Schrift")
 
+    // Prüfungen der Logik laufen ohne Gerät. Was sie von Android berühren, tut dort nichts.
+    testOptions.unitTests.isReturnDefaultValues = true
+
     packaging.resources.excludes += setOf("META-INF/*.version", "META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin")
     dependenciesInfo.includeInApk = false
 }
@@ -94,4 +97,5 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.okhttp)
+    testImplementation(libs.junit)
 }

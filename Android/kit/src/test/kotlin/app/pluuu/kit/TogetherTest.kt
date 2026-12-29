@@ -106,6 +106,36 @@ class TogetherTest {
         assertFalse(device.can("MoveUp"))
     }
 
+    /** Punkt 02 aus dem Fehlerbericht: Zwei Geräte ohne Kennung sind nicht dasselbe. */
+    @Test
+    fun aDeviceWithoutIdNeverSwitches() {
+        val target = RemoteDevice(id = "alt")
+        assertNull(target.findIn(listOf(RemoteDevice(id = "fremd"))))
+        assertNull(target.copy(deviceId = "").findIn(listOf(RemoteDevice(id = "fremd", deviceId = ""))))
+        assertEquals("alt", target.findIn(listOf(RemoteDevice(id = "fremd"), target))?.id)
+        val screen = target.copy(deviceId = "tv")
+        assertEquals("neu", screen.findIn(listOf(RemoteDevice(id = "neu", deviceId = "tv")))?.id)
+        // Zwei Sitzungen desselben Geräts: Welche gemeint ist, weiß niemand.
+        assertNull(screen.findIn(listOf(RemoteDevice(id = "n1", deviceId = "tv"), RemoteDevice(id = "n2", deviceId = "tv"))))
+    }
+
+    /** Punkt 21: Jede Taste zeigt sich nur, wenn das Gerät genau ihren Befehl kennt. */
+    @Test
+    fun zapsOnlyWithTheMatchingCommand() {
+        fun commands(vararg known: String) = RemoteDevice(supportedCommands = known.toList()).let { it.zap(-1) to it.zap(1) }
+        assertEquals(null to null, commands())
+        assertEquals(null to "ChannelUp", commands("ChannelUp"))
+        assertEquals("ChannelDown" to null, commands("ChannelDown"))
+        assertEquals("ChannelDown" to "ChannelUp", commands("ChannelUp", "ChannelDown"))
+    }
+
+    /** Punkt 04 */
+    @Test
+    fun refusesAnAmbiguousOrder() {
+        assertNull(RemoteOrder.read("GeneralCommand", json("""{"Name":"SetVolume","Arguments":{"Volume":"30","volume":"35"}}""")))
+        assertEquals(RemoteOrder.General("SetVolume", mapOf("volume" to "30")), RemoteOrder.read("GeneralCommand", json("""{"Name":"SetVolume","Arguments":{"Volume":"30"}}""")))
+    }
+
     @Test
     fun readsSocketMessages() {
         assertEquals("ForceKeepAlive", ServerSocket.read("""{"MessageType":"ForceKeepAlive","Data":60}""")?.first)
