@@ -99,11 +99,16 @@ class TogetherTest {
     fun readsDevices() {
         val device = JellyfinJson.decodeFromString<RemoteDevice>(
             """{"Id":"s1","DeviceId":"d","DeviceName":"Wohnzimmer","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume"],
-            "NowPlayingItem":{"Id":"m1","Name":"Salzwind","Type":"Movie"},"PlayState":{"PositionTicks":900000000,"IsPaused":true,"VolumeLevel":40,"CanSeek":true}}""",
+            "NowPlayingItem":{"Id":"m1","Name":"Salzwind","Type":"Movie"},"PlayState":{"PositionTicks":900000000,"IsPaused":true,"VolumeLevel":40,"CanSeek":true,"MediaSourceId":"q2"}}""",
         )
         assertEquals(listOf("Wohnzimmer", 90.0, true, "Salzwind"), listOf(device.name, device.seconds, device.isPaused, device.nowPlayingItem!!.title))
         assertTrue(device.can("SetVolume"))
         assertFalse(device.can("MoveUp"))
+        assertEquals("q2", device.playState?.mediaSourceId)
+        // Nach einem Neustart hat dasselbe Gerät eine andere Sitzung. Ohne Kennung zählt nur die Sitzung.
+        assertTrue(device.isSame(RemoteDevice(id = "s2", deviceId = "d")))
+        assertFalse(device.isSame(RemoteDevice(id = "s2")))
+        assertFalse(RemoteDevice(id = "s2").isSame(RemoteDevice(id = "s3")))
     }
 
     @Test
