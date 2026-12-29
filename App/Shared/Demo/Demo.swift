@@ -10,7 +10,7 @@ enum Demo {
     enum Screen: String {
         case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
         case movies, series2, anime, live, guide, folders, downloads, motion, figure, discover
-        case characters, character, together, remote, recordings, program
+        case characters, character, together, remote, remoteSource, recordings, program
         case wishes, wish, wishConnect, panelEpisodes, panelChapters, panelInfo, panelCharacters, panelSource
 
         var area: AppArea {
@@ -54,8 +54,8 @@ enum Demo {
         )
     }
 
-    static func sourceRequest(_ client: JellyfinClient) -> SourceRequest {
-        SourceRequest(item: movie, fromBeginning: false, versions: Task { try await client.playbackPlan(itemId: "m1").versions })
+    static func sourceRequest(_ client: JellyfinClient, device: RemoteDevice? = nil) -> SourceRequest {
+        SourceRequest(item: movie, fromBeginning: false, versions: Task { try await client.playbackPlan(itemId: "m1").versions }, device: device)
     }
 
     static var anime: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.anime[0].json) }
@@ -100,8 +100,8 @@ enum Demo {
         app.characters.showDemo(characters)
         if screen != .wishConnect { app.wishes.showDemo(wishes) }
         if panelTab != nil { app.playback?.showDemo(screen == .panelEpisodes ? episode : movie, chapters: chapters, client: app.client) }
-        guard screen == .remote || screen == .together, let devices = try? JellyfinClient.demoDevices(DemoServer.devices) else { return }
-        app.connect.showDemo(devices, target: screen == .remote ? devices[0] : nil)
+        guard screen == .remote || screen == .remoteSource || screen == .together, let devices = try? JellyfinClient.demoDevices(DemoServer.devices) else { return }
+        app.connect.showDemo(devices, target: screen == .together ? nil : devices[0])
         if screen == .together { app.party.showDemo(code: "K7M2P", members: ["Nela", "Theo", "Jonas"]) }
     }
 

@@ -68,6 +68,8 @@ extension RootView {
         case .player: NavigationStack { PlayerDesignView() }
         case .figure: NavigationStack { MascotDesignView() }
         case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
+        case .remoteSource:
+            SourcePicker(client: client, request: Demo.sourceRequest(client, device: app.connect.target))
         case .trackers: NavigationStack { TrackersView() }
         // Auf dem iPhone haben die Einstellungen keinen eigenen Bereich.
         case .settings where !Self.isTelevision: NavigationStack { SettingsView().navigationTitle("Einstellungen") }
