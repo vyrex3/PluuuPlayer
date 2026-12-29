@@ -140,6 +140,18 @@ internal sealed class SeekTrack : Control
     public double Buffered { get => GetValue(BufferedProperty); set => SetValue(BufferedProperty, value); }
     public bool IsActive { get => GetValue(IsActiveProperty); set => SetValue(IsActiveProperty, value); }
 
+    /// <summary>Anfänge der Kapitel, von 0 bis 1.</summary>
+    public IReadOnlyList<double> Marks
+    {
+        get;
+        set
+        {
+            if (field.SequenceEqual(value)) return;
+            field = value;
+            InvalidateVisual();
+        }
+    } = [];
+
     private readonly BarStyle _bar;
 
     static SeekTrack() => AffectsRender<SeekTrack>(FractionProperty, BufferedProperty, IsActiveProperty, Look.ThemeProperty);
@@ -193,6 +205,10 @@ internal sealed class SeekTrack : Control
             }
             if (_bar == BarStyle.Tube) context.DrawRectangle(null, new Pen(outline, 2.5), shape);
         }
+
+        // Kleine Lücken zeigen, wo ein Kapitel beginnt.
+        foreach (var mark in Marks.Where(mark => mark is > 0.002 and < 0.998))
+            context.DrawRectangle(Colors.Black.Brush(0.6), null, new Rect(Bounds.Width * mark - 1.25, track.Y, 2.5, height));
 
         var knob = new Point(position, middle);
         var size = IsActive ? 1.3 : 1;
@@ -283,10 +299,20 @@ internal sealed class Scrubber : Panel
     private void ShowBubble(PointerEventArgs e)
     {
         _bubble.IsVisible = _track.IsActive = true;
-        ((TextBlock)_bubble.Child!).Text = Formats.PlaybackTime(At(e));
-        var x = _track.Bounds.X + e.GetPosition(_track).X - 34;
-        _bubble.Margin = new Thickness(Math.Clamp(x, 0, Math.Max(Bounds.Width - 70, 0)), -30, 0, 0);
+        var (time, chapters) = (At(e), _playback.Chapters);
+        var number = _playback.HasChapters ? JellyfinKit.Chapters.Current(chapters, time) : -1;
+        ((TextBlock)_bubble.Child!).Text = number < 0 ? Formats.PlaybackTime(time) : $"{Formats.PlaybackTime(time)} · {chapters[number].Title}";
+        _bubble.Measure(Size.Infinity);
+        var width = _bubble.DesiredSize.Width - _bubble.Margin.Left - _bubble.Margin.Right;
+        var x = _track.Bounds.X + e.GetPosition(_track).X - width / 2;
+        _bubble.Margin = new Thickness(Math.Clamp(x, 0, Math.Max(Bounds.Width - width, 0)), -30, 0, 0);
         _touched();
+    }
+
+    public void ShowChapters()
+    {
+        var duration = _playback.Duration;
+        _track.Marks = _playback.HasChapters && duration > 0 ? _playback.Chapters.Select(chapter => chapter.Start / duration).ToList() : [];
     }
 
     public void Update()

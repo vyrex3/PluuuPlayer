@@ -281,7 +281,8 @@ internal sealed class PlayerControls : View
                 }),
                 Tool(Symbols.MiniPlayer, _player.IsMini ? "Großes Fenster" : "Kleines Fenster im Vordergrund", _player.ToggleMini),
                 _isCompact ? null : Tool(Symbols.Music, "Welches Lied läuft?", FindSong),
-                _isCompact ? null : Tool(Symbols.Subtitles, "Sprache, Untertitel und Bild", ToggleMenu),
+                _isCompact || _playback.IsLive ? null : Tool(Symbols.List, isEpisode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", () => ToggleMenu(isEpisode ? PlayerTab.Episodes : PlayerTab.Chapters)),
+                _isCompact ? null : Tool(Symbols.Subtitles, "Sprache, Untertitel und Bild", () => ToggleMenu(PlayerTab.Tracks)),
                 Tool(_player.IsFullScreen ? Symbols.FullscreenExit : Symbols.Fullscreen, _player.IsFullScreen ? "Vollbild verlassen" : "Vollbild", _player.ToggleFullScreen));
         }
 
@@ -304,7 +305,8 @@ internal sealed class PlayerControls : View
             };
             Touch();
         }
-        if (_menu?.Child is TrackPanel panel) panel.Update();
+        if (_menu?.Child is PlayerPanel panel) panel.Update();
+        _scrubber?.ShowChapters();
         UpdateTime();
     }
 
@@ -338,9 +340,13 @@ internal sealed class PlayerControls : View
 
     // Menü
 
-    private void ToggleMenu()
+    /// <summary>Öffnet das Seitenfenster. Ist es schon offen, wechselt es den Reiter oder schließt sich.</summary>
+    public void ToggleMenu(PlayerTab tab)
     {
-        if (!CloseMenu()) _menu!.Child = new TrackPanel(_playback, () => CloseMenu());
+        if (_menu is null || _isCompact || AppModel.Shared.Client is not { } client) return;
+        if (_menu.Child is PlayerPanel open && open.Tab != tab) open.Choose(tab);
+        else if (!CloseMenu()) _menu.Child = new PlayerPanel(_player, _playback, client, tab, () => CloseMenu());
+        Touch();
     }
 
     public bool CloseMenu()
@@ -502,21 +508,16 @@ internal sealed class SongCard(SongCenter songs, Action again) : View
     }
 }
 
-/// <summary>Auswahl von Ton, Untertiteln, Version, Hochskalierung und Tempo während der Wiedergabe.</summary>
+/// <summary>Auswahl von Ton, Untertiteln, Hochskalierung und Tempo während der Wiedergabe.</summary>
 internal sealed class TrackPanel : View
 {
     private static readonly double[] Speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
     private readonly PlaybackController _playback;
-    private readonly Action _close;
     private string _shown = "";
     private Vector _offset;
 
-    public TrackPanel(PlaybackController playback, Action close)
-    {
-        (_playback, _close) = (playback, close);
-        Width = 440;
-    }
+    public TrackPanel(PlaybackController playback) => _playback = playback;
 
     private string State => string.Join("|", _playback.AudioTracks.Concat(_playback.SubtitleTracks).Select(track => $"{track.Type}{track.Id}{track.IsSelected}"))
         + _playback.Selection + _playback.Plan?.Source.Id + _playback.Speed + _playback.Upscaling + _playback.PassesAudioThrough + _playback.VideoFormat + _playback.AudioFormat
@@ -561,9 +562,6 @@ internal sealed class TrackPanel : View
         var sections = Ui.Column(22,
             Form.Section("Sprache und Ton", null, audio),
             Form.Section("Untertitel", null, subtitles),
-            plan?.Versions.Count > 1 ? Form.Section("Version", null, plan.Versions.Select(version => new SquishButton(
-                Ui.Columns("*,Auto", 12, new VersionRow(version), version.Id == plan.Source.Id ? Ui.Icon(Symbols.Check, 20) : null).Margin(0, 8, 0, 8),
-                () => _ = _playback.SelectVersion(version.Id), 1) { Focusable = false })) : null,
             _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Qualität",
                 "Das Original kommt unverändert an. Alles andere rechnet der Server kleiner, das spart Daten und hilft bei langsamem Internet.",
                 StreamQualities.All.Select(value => Row(value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.##} GB pro Stunde" : value.Title(), value == _playback.Quality, () =>
@@ -606,13 +604,7 @@ internal sealed class TrackPanel : View
             scroll.Offset = offset;
             scroll.ScrollChanged += (_, _) => _offset = scroll.Offset;
         }, DispatcherPriority.Loaded);
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Colors.Background.Color.Brush(0.96) };
-        layout.Children.Add(Ui.Columns("*,Auto", 12, Ui.Text("Wiedergabe", 24, FontWeight.Black),
-            new SquishButton(Ui.Text("Fertig", 16, FontWeight.Bold).Margin(10, 6, 10, 6), _close) { Focusable = false }).Margin(34, 18, 22, 8));
-        Grid.SetRow(scroll, 1);
-        layout.Children.Add(scroll);
-        TextElement.SetForeground(layout, Colors.Background.Text.Brush());
-        return layout;
+        return scroll;
     }
 
     private static string TrackName(JellyfinStream stream, string fallback) => !string.IsNullOrEmpty(stream.DisplayTitle) ? stream.DisplayTitle

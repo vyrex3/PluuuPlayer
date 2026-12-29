@@ -58,6 +58,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
             Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden (Omniphile läuft über Trakt) oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
                 Form.Toggle("Andere Geräte dürfen diese App steuern", settings.AllowsControl, value => Change(known => known with { AllowsControl = value })),
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
+                Form.Link(Symbols.Plus, "Radarr und Seerr", () => Open(new WishConnectPage(Client)), note: "Filme und Serien wünschen", isChecked: App.Wishes.IsConnected),
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
             Form.Section("Konto", null,
                 Form.Value("Server", App.ServerName), Form.Value("Benutzer", Client.Credentials?.UserName),
@@ -86,7 +87,7 @@ public sealed class KeysPage(JellyfinClient client) : Page(client)
         {
             ("Leertaste oder K", "Pause und weiter"), ("← und →", "Zurück und vor"), ("Umschalt + ← und →", "Eine Minute springen"), ("↑ und ↓", "Lautstärke, beim Fernsehen voriger und nächster Sender"), ("R", "Sender aufnehmen"), ("M", "Stumm"),
             ("F oder Doppelklick", "Vollbild"), ("Esc", "Vollbild verlassen, dann schließen"), ("A", "Nächste Tonspur"), ("U", "Nächste Untertitel"), ("L", "Welches Lied läuft?"),
-            ("N", "Nächste Folge"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
+            ("N", "Nächste Folge"), ("Bild ↑ und Bild ↓", "Voriges und nächstes Kapitel"), ("E, C, I und Q", "Folgen, Kapitel, Info und Quelle"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
         }.Select(entry => Form.Value(entry.Item1, entry.Item2))),
         Form.Section("In der Mediathek", null, new[]
         {

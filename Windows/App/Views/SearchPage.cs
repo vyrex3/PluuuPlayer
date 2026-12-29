@@ -98,7 +98,10 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         _results.Child = query.Length == 0 ? Ui.Column(24, Recent(), Genres(App.Titles.Genres, "Stöbern"), Ideas()).Margin(0, 8, 0, 40)
             : _failure is not null && _hits.Count == 0 ? new FailureView(_failure, Search)
             : _finished == query && _hits.Count == 0 && _people.Count == 0 ? new EmptyView($"Zu „{query}“ gibt es auf dem Server nichts.",
-                _correction is { } title ? [new ThemedButton($"Meintest du „{title}“?", true, () => Use(title))] : [])
+                [
+                    .. _correction is { } title ? new[] { new ThemedButton($"Meintest du „{title}“?", true, () => Use(title)) } : [],
+                    .. App.Wishes.IsConnected ? new[] { new ThemedButton($"„{query}“ wünschen", _correction is null, () => Open(new WishListPage(Client, query)), Symbols.Plus) } : [],
+                ])
             : _showsAll ? Ui.Column(0, Posters(_hits)).Margin(0, 8, 0, 40) : Suggestions(query);
     }
 
@@ -154,7 +157,9 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         }
         else if (_finished != query && _failure is null) list = new BusyRing().Margin(0, 40, 0, 0);
         var folded = SearchRanking.Matches(App.Titles.Genres.Select(genre => new JellyfinItem { Id = genre, Name = genre }), query, 12);
-        return Ui.Column(24, list, Genres(folded.Select(genre => genre.Title).ToList(), "Genres"), _people.Count == 0 ? null : new CastRow(Client, _people, "Personen"))
+        var wish = _finished == query && App.Wishes.IsConnected
+            ? new ThemedButton($"Nicht dabei? „{query}“ wünschen", false, () => Open(new WishListPage(Client, query)), Symbols.Plus).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : null;
+        return Ui.Column(24, list, wish, Genres(folded.Select(genre => genre.Title).ToList(), "Genres"), _people.Count == 0 ? null : new CastRow(Client, _people, "Personen"))
             .Margin(0, 8, 0, 40);
     }
 

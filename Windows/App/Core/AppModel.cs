@@ -41,6 +41,7 @@ public sealed class AppModel
     public PartyCenter Party { get; }
     public ConnectCenter Connect { get; }
     public DownloadCenter Downloads { get; }
+    public WishCenter Wishes { get; }
 
     private readonly Dictionary<Category, CategoryModel> _categories = [];
     private LiveModel? _live;
@@ -58,6 +59,7 @@ public sealed class AppModel
         Resume = new ResumeCenter(Trackers, Discover, Titles);
         Downloads = new DownloadCenter(() => Client, () => Settings);
         Playback.Offline = Downloads;
+        Wishes = new WishCenter(() => Client);
         Playback.ProgressSaved += NotifyLibraryChanged;
         Playback.Tracking += Trackers.Report;
         Presence = new PresenceCenter(Playback, () => Settings.Discord, () => Client);
@@ -165,6 +167,7 @@ public sealed class AppModel
         Vault.Delete("anmeldung");
         DiskCache.Clear();
         ForgetLibrary();
+        Wishes.Forget();
         (Client, ServerName) = (null, "");
         _ = Party.Leave();
         Connect.Open(null, false);

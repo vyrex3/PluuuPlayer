@@ -139,7 +139,8 @@ public sealed class DiscoverPage : Page
         _head.Children.Clear();
         _head.Children.AddRange(new Control?[]
         {
-            Ui.Flow(10, DiscoverCenter.Services.Select(service => new ThemedButton($"{service}", service == _model.Service, () => Choose(service)))).Margin(Metrics.Edge, 0, Metrics.Edge, 0),
+            Ui.Flow(10, DiscoverCenter.Services.Select(service => new ThemedButton($"{service}", service == _model.Service, () => Choose(service)))
+                .Append(new ThemedButton("Wünsche", false, () => Open(new WishesPage(Client)), Symbols.Plus))).Margin(Metrics.Edge, 0, Metrics.Edge, 0),
             isSearchable ? box.Within(720).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : null,
             Ui.Flow(10,
                 Kind("Alles", DiscoverFilter.All), Kind("Filme", DiscoverFilter.Movies), Kind("Serien", DiscoverFilter.Shows),
@@ -411,7 +412,7 @@ public sealed class DiscoverDetailPage(JellyfinClient client, DiscoverModel mode
         return Ui.Flow(12,
             _found is { } found ? new ThemedButton("Auf deinem Server öffnen", true, () => Open(found), Symbols.Play)
                 : _isSearching ? Ui.Row(10, new BusyRing(22), Ui.Text("Suche auf deinem Server …", 15, FontWeight.Bold)).Align(vertical: VerticalAlignment.Center)
-                : Ui.Label(Symbols.Info, "Nicht auf deinem Server"),
+                : App.Wishes.IsConnected ? new ThemedButton("Wünschen", true, () => Wish(shown), Symbols.Plus) : Ui.Label(Symbols.Info, "Nicht auf deinem Server"),
             model.IsConnected ? new ThemedButton(isSaved ? "Von der Merkliste nehmen" : "Auf die Merkliste", false,
                 () => Work(() => model.SetWatchlist(shown, !isSaved), isSaved ? "Von der Merkliste genommen." : "Steht jetzt auf deiner Merkliste."), isSaved ? Symbols.Bookmark : Symbols.BookmarkLine) : null,
             model.IsConnected ? new ThemedButton(_stars is { } stars ? $"Bewertet: {stars}" : "Bewerten", _isRating, () =>
@@ -423,6 +424,14 @@ public sealed class DiscoverDetailPage(JellyfinClient client, DiscoverModel mode
             shown.Link is { } link ? new ThemedButton($"Bei {model.Service} ansehen", false, () => Launch(link), Symbols.OpenOutside) : null,
             model.IsConnected ? null : new ThemedButton($"Bei {model.Service} anmelden", false, () => Open(new TrackerPage(Client, model.Service)), Symbols.PersonCheck));
     }
+
+    /// <summary>Kennt der Dienst die Nummer bei TMDB, geht es direkt zum Titel. Sonst muss die Suche helfen, etwa bei Anime.</summary>
+    private void Wish(DiscoverItem shown) => Open(shown.Ids.TryGetValue("tmdb", out var id) && int.TryParse(id, out var number)
+        ? new WishDetailPage(Client, new WishItem
+        {
+            TmdbId = number, IsMovie = shown.IsMovie, Title = shown.Title, OtherTitle = shown.OtherTitle, Year = shown.Year, Poster = shown.Poster, Backdrop = shown.Backdrop, Overview = shown.Overview, Rating = shown.Rating,
+        })
+        : new WishListPage(Client, shown.Title));
 
     private Control Stars() => Ui.Flow(8, Enumerable.Range(1, 10).Select(value => new ThemedButton($"{value}", _stars == value, () => Work(async () =>
     {

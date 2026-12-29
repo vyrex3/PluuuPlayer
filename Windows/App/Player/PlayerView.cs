@@ -147,6 +147,26 @@ public sealed class PlayerView : Panel
     /// <summary>Wechselt im offenen Player auf einen anderen Titel.</summary>
     public void Play(PlayRequest request) => _ = _playback.Start(request.Item, request.VersionId, _client, AppModel.Shared.Settings, request.FromBeginning);
 
+    private EpisodeBook? _book;
+
+    /// <summary>Staffeln und Folgen der laufenden Serie. Bleiben da, solange der Player offen ist.</summary>
+    public async Task<EpisodeBook> Book(string seriesId)
+    {
+        if (_book?.SeriesId != seriesId) _book = new EpisodeBook(_client, seriesId);
+        var book = _book;
+        await book.Open();
+        return book;
+    }
+
+    /// <summary>Wechselt im Player zu einer Folge, in der Watch Party für alle.</summary>
+    public void PlayEpisode(JellyfinItem episode)
+    {
+        if (episode.Id == _playback.Item?.Id) return;
+        episode = AppModel.Shared.Resume.Apply(episode);
+        if (AppModel.Shared.Party.IsActive) AppModel.Shared.Party.Play(episode, episode.ResumeSeconds);
+        else Play(new PlayRequest(episode, FromBeginning: false));
+    }
+
     /// <summary>Nächster oder voriger Sender, in der Reihenfolge der Senderliste.</summary>
     /// <param name="step">1: eins weiter runter, -1: eins hoch.</param>
     public void Zap(int step)
@@ -274,6 +294,8 @@ public sealed class PlayerView : Panel
             // Beim Fernsehen schalten die Pfeile um, wie auf einer Fernbedienung. Lauter und leiser geht mit dem Mausrad.
             case Key.Up or Key.PageUp when _playback.IsLive: Zap(-1); break;
             case Key.Down or Key.PageDown when _playback.IsLive: Zap(1); break;
+            case Key.PageUp: _playback.SkipChapter(-1); break;
+            case Key.PageDown: _playback.SkipChapter(1); break;
             case Key.Up: ChangeVolume(5); break;
             case Key.Down: ChangeVolume(-5); break;
             case Key.M: _playback.ToggleMute(); break;
@@ -283,6 +305,10 @@ public sealed class PlayerView : Panel
             case Key.A: _controls.CycleAudio(); break;
             case Key.U: _controls.CycleSubtitles(); break;
             case Key.L: _controls.FindSong(); break;
+            case Key.E when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Episodes); break;
+            case Key.C when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Chapters); break;
+            case Key.I when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Info); break;
+            case Key.Q when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Source); break;
             case Key.R when _playback.IsLive: ToggleRecording(); break;
             case Key.OemPlus or Key.Add: _playback.SetSpeed(Math.Min(_playback.Speed + 0.25, 3)); break;
             case Key.OemMinus or Key.Subtract: _playback.SetSpeed(Math.Max(_playback.Speed - 0.25, 0.25)); break;

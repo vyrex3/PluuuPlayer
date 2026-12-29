@@ -67,6 +67,7 @@ public sealed record JellyfinItem
     public UserData? UserData { get; init; }
     public List<JellyfinMediaSource>? MediaSources { get; init; }
     public List<JellyfinPerson>? People { get; init; }
+    public List<JellyfinChapter>? Chapters { get; init; }
     /// <summary>Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.</summary>
     public Dictionary<string, string?>? ProviderIds { get; init; }
     /// <summary>Nur bei Sendern: Programmplatz und laufende Sendung.</summary>

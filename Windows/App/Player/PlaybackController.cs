@@ -68,6 +68,12 @@ public sealed class PlaybackController
 
     public JellyfinItem? Item { get; private set; }
     public PlaybackPlan? Plan { get; private set; }
+    /// <summary>Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start.</summary>
+    public JellyfinItem? Details { get; private set; }
+    public event Action? DetailsLoaded;
+    /// <summary>Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte.</summary>
+    public IReadOnlyList<Chapter> Chapters { get; private set; } = [];
+    public bool HasChapters { get; private set; }
     /// <summary>Der Weg, über den der Film gerade läuft.</summary>
     public StreamCandidate? Active { get; private set; }
     public TranscodeSelection Selection { get; private set; } = new();
@@ -114,6 +120,7 @@ public sealed class PlaybackController
     private int _retries;
     private DateTime _retriedAt;
     private double _engineDuration;
+    private List<(double, string?, string?)> _fileChapters = [];
     private double _cacheEnd;
     /// <summary>Ein geöffneter Sender, den der Server noch nicht als laufend kennt. Den muss die App selbst wieder freigeben.</summary>
     private string? _openChannel;
@@ -174,7 +181,7 @@ public sealed class PlaybackController
         // Erst zuhören, dann fragen. Andersherum ginge der erste Stand manchmal verloren.
         foreach (var name in new[] { "time-pos", "duration", "demuxer-cache-time", "volume", "speed", "frame-drop-count" }) mpv.ObserveNumber(name);
         foreach (var name in new[] { "pause", "mute", "seeking", "paused-for-cache", "eof-reached", "seekable" }) mpv.ObserveFlag(name);
-        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h", "osd-width", "osd-height" })
+        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "chapter-list", "video-params/w", "video-params/h", "osd-width", "osd-height" })
             mpv.ObserveText(name);
     }
 
@@ -200,7 +207,9 @@ public sealed class PlaybackController
         (_client, Item, _settings, _retries) = (client, item, settings, 0);
         (Position, _engineDuration, HasPicture, IsFinished, Failure, _isTooSlow, _drops) = (0, 0, false, false, null, false, default);
         PassesAudioThrough = settings.PassesAudioThrough;
+        (Details, Chapters, HasChapters, _fileChapters) = (null, [], false, []);
         Changed?.Invoke();
+        LoadDetails(item, client);
         if (settings.DetectsAtmos && !settings.PassesAudioThrough) _output = await AudioOutput.Ask();
         if (current != _generation) return;
         var local = version is null ? Offline?.Plan(item) : null;
@@ -209,6 +218,45 @@ public sealed class PlaybackController
         if (current != _generation) return;
         var resume = (local is null ? null : Offline?.Position(item, client)) ?? item.ResumeSeconds;
         await Open(version, previous, new TranscodeSelection(), fromBeginning ? 0 : resume, local);
+    }
+
+    /// <summary>Beschreibung, Rollen und Kapitel. Listen liefern das nicht mit, und der Film soll nicht darauf warten.</summary>
+    private async void LoadDetails(JellyfinItem item, JellyfinClient client)
+    {
+        if (item.Kind == ItemKind.Channel) return;
+        try
+        {
+            var details = await client.Item(item.Id);
+            if (Item?.Id != item.Id) return;
+            Details = details;
+        }
+        // Ohne Verbindung reicht, was schon bekannt ist.
+        catch (Exception error) when (error is JellyfinException or OperationCanceledException) { return; }
+        ReadChapters();
+        DetailsLoaded?.Invoke();
+        Changed?.Invoke();
+    }
+
+    private void ReadChapters()
+    {
+        if (IsLive || Item is null || _client is not { } client)
+        {
+            (Chapters, HasChapters) = ([], false);
+            return;
+        }
+        var found = Details is null ? [] : client.Chapters(Details, Duration);
+        if (found.Count == 0) found = JellyfinKit.Chapters.Tidy(_fileChapters, Duration);
+        HasChapters = found.Count > 0;
+        if (!HasChapters) found = JellyfinKit.Chapters.Sections(Duration);
+        if (!found.SequenceEqual(Chapters)) Chapters = found;
+    }
+
+    /// <summary>Ein Kapitel weiter oder zurück.</summary>
+    public void SkipChapter(int direction)
+    {
+        if (JellyfinKit.Chapters.Step(Chapters, Position, direction) is not { } start) return;
+        SeekTo(start);
+        if (HasChapters && JellyfinKit.Chapters.Current(Chapters, start) is >= 0 and var number) Say(Chapters[number].Title);
     }
 
     /// <summary>Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.</summary>
@@ -414,6 +462,7 @@ public sealed class PlaybackController
         _loading?.TrySetCanceled();
         _mpv?.Command("stop");
         (Item, Plan, Active, Failure, Notice, IsFinished, _isOpening) = (null, null, null, null, null, false, false);
+        (Details, Chapters, HasChapters, _fileChapters) = (null, [], false, []);
         Stopped?.Invoke();
     }
 
@@ -809,7 +858,10 @@ public sealed class PlaybackController
                 if (_retries > 0 && DateTime.UtcNow - _retriedAt > TimeSpan.FromMinutes(1)) _retries = 0;
                 TimeChanged?.Invoke();
                 return;
-            case "duration": _engineDuration = value as double? ?? 0; break;
+            case "duration":
+                _engineDuration = value as double? ?? 0;
+                ReadChapters();
+                break;
             case "frame-drop-count": WatchDrops(value as double? ?? 0); return;
             case "demuxer-cache-time": _cacheEnd = value as double? ?? 0; return;
             case "volume": Volume = value as double? ?? Volume; ReportSoon(); break;
@@ -828,6 +880,10 @@ public sealed class PlaybackController
                 if (wasPaused != IsPaused) ReportSoon();
                 break;
             case "eof-reached": if (value is true && !_isOpening && Item is not null) Interrupted(); return;
+            case "chapter-list":
+                ReadFileChapters(value as string);
+                ReadChapters();
+                break;
             case "track-list":
                 ReadTracks(value as string);
                 if (_mpv is { } player)
@@ -879,6 +935,16 @@ public sealed class PlaybackController
     private void UpscalingMayChange()
     {
         if (_mpv is { } mpv) ApplyUpscaling(mpv, isForced: false);
+    }
+
+    private void ReadFileChapters(string? json)
+    {
+        _fileChapters = [];
+        if (string.IsNullOrEmpty(json)) return;
+        using var document = JsonDocument.Parse(json);
+        foreach (var entry in document.RootElement.EnumerateArray())
+            if (entry.TryGetProperty("time", out var time) && time.TryGetDouble(out var start))
+                _fileChapters.Add((start, entry.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null, null));
     }
 
     private void ReadTracks(string? json)
