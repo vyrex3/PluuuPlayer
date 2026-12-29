@@ -51,10 +51,15 @@ internal fun rememberClock(isRunning: Boolean, framesPerSecond: Int): () -> Doub
     return remember { { now / 1e9 } }
 }
 
+/** Schwache Geräte zeichnen den bewegten Hintergrund seltener. */
+internal object BackdropPace {
+    var isSaving = false
+}
+
 /** Hintergrund ganzer Seiten: Farbe, Muster und Bewegung. */
 @Composable
 fun Backdrop(theme: AppTheme, isStill: Boolean, modifier: Modifier = Modifier) {
-    val clock = rememberClock(!isStill && theme.activeMotion != Motion.Off, if (LocalIsTv.current) 24 else 30)
+    val clock = rememberClock(!isStill && theme.activeMotion != Motion.Off, if (BackdropPace.isSaving) 15 else if (LocalIsTv.current) 24 else 30)
     Spacer(
         modifier.fillMaxSize().drawWithCache {
             // Farbe und Muster einmal als Bild. Tausende Punkte bei jedem Bild neu zu zeichnen wäre zu teuer.
