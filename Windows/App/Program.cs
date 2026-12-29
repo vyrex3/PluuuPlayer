@@ -47,7 +47,11 @@ internal sealed class App : Application
             try { File.AppendAllText(Path.Combine(Folders.Settings, "fehler.log"), $"{DateTime.Now:s} {AppInfo.Version} {e.Exception}\n\n"); }
             catch (IOException) { }
         };
-        if (Folders.IsTest) LogReaderErrors();
+        if (Folders.IsTest)
+        {
+            LogReaderErrors();
+            LogStalls();
+        }
         ApplyDesign();
         AppModel.Shared.DesignChanged += ApplyDesign;
     }
@@ -62,6 +66,28 @@ internal sealed class App : Application
         try { File.AppendAllText(Path.Combine(Folders.Settings, "vorlesen.log"), $"{e.Exception.GetType().Name}: {e.Exception.Message}\n{trace}\n\n"); }
         catch (IOException) { }
     };
+
+    /// <summary>
+    /// Misst bei Prüfungen, wie lange die Oberfläche auf Eingaben warten lässt, und wie lange der Start dauert. Steht in „haenger.log“ als „Uhrzeit Millisekunden“.
+    /// </summary>
+    private static void LogStalls()
+    {
+        var file = Path.Combine(Folders.Settings, "haenger.log");
+        void Write(string text) { try { File.AppendAllText(file, text + "\n"); } catch (IOException) { } }
+        new Thread(() =>
+        {
+            using var answer = new AutoResetEvent(false);
+            for (var isFirst = true; ; isFirst = false)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Dispatcher.UIThread.Post(() => answer.Set(), DispatcherPriority.Input);
+                answer.WaitOne();
+                if (isFirst) Write($"start {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0}");
+                else if (clock.ElapsedMilliseconds >= 60) Write($"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {clock.ElapsedMilliseconds}");
+                Thread.Sleep(15);
+            }
+        }) { IsBackground = true, Name = "Haenger" }.Start();
+    }
 
     private void ApplyDesign()
     {

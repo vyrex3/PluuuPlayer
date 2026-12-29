@@ -103,6 +103,17 @@ foreach ($step in $Steps) {
             elseif ($p = Get-Pattern $item ([System.Windows.Automation.TogglePattern])) { $p.Toggle() }
             else { throw "Lässt sich nicht drücken: $value" }
         }
+        'tempo' {
+            # tempo:Filme drückt den Knopf und zeigt, wie lange die Oberfläche danach hing. Gesucht wird vorher, denn auch das Suchen hält die App auf.
+            $button = Get-Pattern (Find-Item $value) ([System.Windows.Automation.InvokePattern])
+            Start-Sleep -Milliseconds 700
+            $from = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            $button.Invoke()
+            Start-Sleep -Milliseconds 2300
+            $stalls = @(Get-Content "$env:PLUUU_DATEN\haenger.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(\d{13}) (\d+)$' -and [long]$Matches[1] - [int]$Matches[2] -ge $from - 40 } | ForEach-Object { [int]($_ -split ' ')[1] })
+            $sum = $stalls | Measure-Object -Sum -Maximum
+            [pscustomobject]@{ Seite = $value; Laengster = [int]$sum.Maximum; Summe = [int]$sum.Sum }
+        }
         'set' { $name, $text = $value -split '=', 2; (Get-Pattern (Find-Item $name) ([System.Windows.Automation.ValuePattern])).SetValue($text) }
         'pick' {
             $name, $choice = $value -split '=', 2
