@@ -15,7 +15,7 @@ concurrency:
 jobs:
   windows:
     name: Windows zehn Minuten
-    if: ${{ !contains(github.event.head_commit.message, '[nur Tasten]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[nur ') }}
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -41,6 +41,7 @@ jobs:
 
   keys:
     name: Tasten im Player
+    if: ${{ !contains(github.event.head_commit.message, '[nur Lecks]') }}
     runs-on: windows-2025
     timeout-minutes: 15
     env:
@@ -60,5 +61,30 @@ jobs:
         if: always()
         with:
           name: windows-tasten
+          path: ${{ runner.temp }}/ergebnis
+          retention-days: 7
+
+  leaks:
+    name: Lecks
+    if: ${{ !contains(github.event.head_commit.message, '[nur Tasten]') }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+      - run: Windows\Scripts\get-libmpv.ps1
+      - run: Windows\Scripts\cloud\videos.ps1 -Folder $env:RUNNER_TEMP\videos
+      - run: dotnet build Windows\App -c Release; exit $LASTEXITCODE
+      - run: Windows\Scripts\cloud\leck-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-leck
           path: ${{ runner.temp }}/ergebnis
           retention-days: 7

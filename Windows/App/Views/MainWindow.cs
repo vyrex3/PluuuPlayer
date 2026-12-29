@@ -85,6 +85,7 @@ public sealed class MainWindow : Window
         _power.Start();
         foreach (Avalonia.Interactivity.RoutedEvent input in new Avalonia.Interactivity.RoutedEvent[] { PointerMovedEvent, PointerPressedEvent, PointerWheelChangedEvent, KeyDownEvent })
             AddHandler(input, (EventHandler<Avalonia.Interactivity.RoutedEventArgs>)((_, _) => Touch()), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        if (Leaks.IsAlone) Exercise();
         AddHandler(KeyDownEvent, HandleKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
         // Bei offenem Player zuerst hier: Ein verdecktes Textfeld darunter würde sonst die Pfeiltasten verschlucken.
         AddHandler(KeyDownEvent, (_, e) => { if (_player is not null) e.Handled = _player.HandleKey(e); }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -250,6 +251,32 @@ public sealed class MainWindow : Window
                 int? Index() => general.Arguments.TryGetValue("Index", out var number) && int.TryParse(number, out var value) ? value : null;
                 break;
         }
+    }
+
+    /// <summary>Für die Suche nach Lecks: öffnet und schließt alles mehrmals von selbst.</summary>
+    private async void Exercise()
+    {
+        await Task.Delay(4000);
+        if (_shell is not { } shell || _app.Client is not { } client) return;
+        var movie = (await client.Titles(new TitleQuery(["Movie"], Sort: TitleSort.Rating), limit: 4))[0];
+        async Task Repeat(string name, Action open, Action close, int wait)
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                open();
+                await Task.Delay(wait);
+                close();
+                await Task.Delay(700);
+            }
+            shell.Open(Area.Home);
+            await Task.Delay(1500);
+            await Task.Run(() => Leaks.Write(name));
+        }
+        await Task.Run(() => Leaks.Write("Anfang"));
+        await Repeat("Filmseite", () => shell.Push(new DetailPage(client, movie)), () => shell.GoBack(), 900);
+        await Repeat("Aussehen", () => shell.Push(new DesignPage(client)), () => shell.GoBack(), 900);
+        await Repeat("Player", () => _app.PlayHere(movie, 0, null), ClosePlayer, 2500);
+        await Task.Run(() => Leaks.Write("Fertig"));
     }
 
     // Tastatur
