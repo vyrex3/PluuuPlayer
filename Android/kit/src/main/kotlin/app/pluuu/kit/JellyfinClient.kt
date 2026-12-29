@@ -166,6 +166,13 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         return page("/Shows/$seriesId/Episodes", listOf("startItemId" to item.id, "limit" to "2", "isMissing" to "false")).items.firstOrNull { it.id != item.id }
     }
 
+    /** Was „Abspielen“ bei einer ganzen Serie meint: die nächste offene Folge, sonst die erste. */
+    suspend fun episodeToPlay(seriesId: String): JellyfinItem? {
+        page("/Shows/NextUp", listOf("seriesId" to seriesId, "limit" to "1", "enableTotalRecordCount" to "false")).items.firstOrNull()?.let { return it }
+        val all = allEpisodes(seriesId)
+        return all.firstOrNull { (it.parentIndexNumber ?: 0) > 0 } ?: all.firstOrNull()
+    }
+
     /** Die Folgen nach dieser, der Reihe nach. */
     suspend fun episodesAfter(item: JellyfinItem, limit: Int): List<JellyfinItem> {
         val seriesId = item.seriesId ?: return emptyList()

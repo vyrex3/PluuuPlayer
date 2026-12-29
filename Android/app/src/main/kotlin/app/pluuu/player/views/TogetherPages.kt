@@ -37,9 +37,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.RemoteDevice
+import app.pluuu.kit.TitleQuery
+import app.pluuu.kit.TitleSort
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.PartyPhase
+import app.pluuu.player.core.attempt
 import app.pluuu.player.design.BusyRing
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.Field
@@ -58,7 +62,10 @@ import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Track
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.rounded
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Andere Geräte steuern und gemeinsam schauen. */
 @Composable
@@ -192,13 +199,14 @@ fun RemotePage() {
     }
     @Composable
     fun Tool(symbol: String, name: String, isBig: Boolean = false, action: () -> Unit) = ThemedButton(null, action, isProminent = isBig, symbol = symbol, label = name)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(metrics.edge, 6.dp, metrics.edge, 40.dp).widthIn(max = 760.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
-        if (item == null) ThemedPanel(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 40.dp), Arrangement.spacedBy(18.dp)) {
+        val inner = Modifier.padding(horizontal = metrics.edge).widthIn(max = 760.dp)
+        if (item == null) ThemedPanel(inner.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Words("Auf diesem Gerät läuft gerade nichts.", size = 17.sp, weight = FontWeight.Bold)
-                Words("Such dir einen Film oder eine Folge aus und drück auf Abspielen. Sie startet dann auf „${target.name}“.")
+                Words("Wähl unten einen Film oder eine Serie aus. Ein Druck, und es läuft auf „${target.name}“.")
             }
-        } else ThemedPanel(Modifier.fillMaxWidth()) {
+        } else ThemedPanel(inner.fillMaxWidth()) {
             val isLive = item.kind == ItemKind.Channel
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                 RemoteImage(client.imageUrl(item, ImageShape.Poster, 500), Modifier.size(150.dp, if (isLive) 100.dp else 225.dp).clip(rounded(12f)), fits = isLive)
@@ -236,8 +244,10 @@ fun RemotePage() {
                 }, symbol = Symbols.Phone)
             }
         }
+        connect.failure?.let { Words(it, inner, weight = FontWeight.Bold) }
+        RemotePicker(target.name)
         // Nur Fernseher kennen Tasten wie auf einer Fernbedienung.
-        if (target.can("MoveUp")) ThemedPanel(Modifier.fillMaxWidth()) {
+        if (target.can("MoveUp")) ThemedPanel(inner.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
                 Tool(Symbols.ChevronUp, "Hoch") { connect.press("MoveUp") }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -252,8 +262,66 @@ fun RemotePage() {
                 }
             }
         }
-        connect.failure?.let { Words(it, weight = FontWeight.Bold) }
-        ThemedButton("Trennen", connect::release, symbol = Symbols.Logout)
+        ThemedButton("Trennen", connect::release, inner, symbol = Symbols.Logout)
+    }
+}
+
+/** Filme und Serien zum sofortigen Abspielen auf dem anderen Gerät: Suche, Angefangenes und Neues. */
+@Composable
+private fun RemotePicker(name: String) {
+    val (app, client) = LocalApp.current to LocalClient.current
+    val input = rememberTextFieldState()
+    var rows by remember { mutableStateOf<List<Triple<String, List<JellyfinItem>, Boolean>>?>(null) }
+    var hits by remember { mutableStateOf<List<JellyfinItem>?>(null) }
+    var state by remember { mutableStateOf<String?>(null) }
+    val term = input.text.toString().trim()
+    LaunchedEffect(client) {
+        coroutineScope {
+            // Fällt eine Reihe aus, stehen die anderen trotzdem da.
+            val resume = async { attempt { client.resumeItems(limit = 12) } }
+            val next = async { attempt { client.nextUp(12) } }
+            val movies = async { attempt { client.titles(TitleQuery(listOf("Movie"), sort = TitleSort.Newest), limit = 20) } }
+            val series = async { attempt { client.titles(TitleQuery(listOf("Series"), sort = TitleSort.Newest), limit = 20) } }
+            rows = listOf(
+                Triple("Weiterschauen", resume.await().orEmpty(), true), Triple("Nächste Folgen", next.await().orEmpty(), true),
+                Triple("Neue Filme", movies.await().orEmpty(), false), Triple("Neue Serien", series.await().orEmpty(), false),
+            )
+        }
+    }
+    LaunchedEffect(term) {
+        hits = null
+        if (term.isEmpty()) return@LaunchedEffect
+        // Erst wenn man kurz innehält, fragt die App. Sonst wäre es bei jedem Buchstaben eine Anfrage.
+        delay(320)
+        hits = attempt { client.items(types = listOf("Movie", "Series"), searchTerm = term, limit = 24).items }.orEmpty()
+    }
+    LaunchedEffect(state) {
+        if (state == null) return@LaunchedEffect
+        delay(6000)
+        state = null
+    }
+    val choose: (JellyfinItem) -> Unit = { item ->
+        app.scope.launch {
+            // Bei einer Serie die nächste offene Folge
+            val title = (if (item.kind == ItemKind.Series) attempt { client.episodeToPlay(item.id) } else item)?.let(app.resume::apply)
+            if (title == null) state = "Zu „${item.title}“ gibt es noch keine Folgen."
+            else {
+                state = "„${title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title}“ startet auf „$name“ …"
+                app.connect.play(title, title.resumeSeconds)
+            }
+        }
+    }
+    val inner = Modifier.padding(horizontal = metrics.edge)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("Etwas abspielen", inner)
+        Field(input, "Film oder Serie suchen", inner.widthIn(max = 520.dp).fillMaxWidth(), symbol = Symbols.Search, hasClear = true)
+        state?.let { Words(it, inner, weight = FontWeight.Bold) }
+        val found = hits
+        if (term.isNotEmpty()) {
+            if (found == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
+            else if (found.isEmpty()) Words("Zu „$term“ gibt es auf dem Server nichts.", inner)
+            else ItemRow("Treffer", found, onChoose = choose)
+        } else rows?.forEach { (title, items, isWide) -> if (items.isNotEmpty()) ItemRow(title, items, isWide, choose) } ?: Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
     }
 }
 

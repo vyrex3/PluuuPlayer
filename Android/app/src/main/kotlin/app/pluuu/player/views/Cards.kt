@@ -87,17 +87,21 @@ fun RemoteImage(url: Any?, modifier: Modifier = Modifier, fits: Boolean = false,
     }
 }
 
-/** Kachel mit Bild, Titel und Fortschritt. Führt zur Detailseite, langes Drücken zeigt weitere Möglichkeiten. */
+/**
+ * Kachel mit Bild, Titel und Fortschritt. Führt zur Detailseite, langes Drücken zeigt weitere Möglichkeiten.
+ * @param onChoose Was ein Druck stattdessen tut, zum Beispiel sofort abspielen.
+ */
 @Composable
-fun ItemCard(item: JellyfinItem, modifier: Modifier = Modifier, shape: ImageShape = ImageShape.Poster, order: Int = 0) {
+fun ItemCard(item: JellyfinItem, modifier: Modifier = Modifier, shape: ImageShape = ImageShape.Poster, order: Int = 0, onChoose: ((JellyfinItem) -> Unit)? = null) {
     val (app, client, open) = Triple(LocalApp.current, LocalClient.current, LocalOpen.current)
     val theme = LocalTheme.current
     var showsMenu by remember { mutableStateOf(false) }
     val title = if (item.kind == ItemKind.Episode) item.seriesName ?: item.title else item.title
     val subtitle = if (item.kind == ItemKind.Episode) listOfNotNull(item.episodeLabel, item.title).joinToString(" · ") else item.productionYear?.toString()
+    val choose = { if (onChoose != null) onChoose(item) else open(Route.of(item)) }
     Column(modifier.entering(order), Arrangement.spacedBy(8.dp)) {
         Pressable(
-            { open(Route.of(item)) }, onLongClick = { showsMenu = true }, label = listOfNotNull(title, subtitle).joinToString(", "), shape = theme.spec.frame.shape(14f), focusScale = 1.08f,
+            choose, onLongClick = { showsMenu = true }, label = listOfNotNull(title, subtitle, if (onChoose == null) null else "sofort abspielen").joinToString(", "), shape = theme.spec.frame.shape(14f), focusScale = 1.08f,
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(if (shape == ImageShape.Poster) 2f / 3 else 16f / 9).themedFrame()) {
                 RemoteImage(app.downloads.image(item.id, shape == ImageShape.Landscape) ?: client.imageUrl(item, shape, if (shape == ImageShape.Poster) 400 else 640), Modifier.fillMaxSize())
@@ -107,12 +111,15 @@ fun ItemCard(item: JellyfinItem, modifier: Modifier = Modifier, shape: ImageShap
                 if (item.isPlayed) Box(
                     Modifier.align(Alignment.TopEnd).padding(7.dp).size(25.dp).background(theme.colors.accent.color, Capsule).border(2.dp, theme.outline, Capsule), Alignment.Center,
                 ) { Icon(Symbols.Check, 14.dp, theme.colors.accent.text) }
+                if (onChoose != null) Box(
+                    Modifier.align(Alignment.TopStart).padding(7.dp).size(31.dp).background(theme.colors.accent.color, Capsule).border(2.dp, theme.outline, Capsule), Alignment.Center,
+                ) { Icon(Symbols.Play, 17.dp, theme.colors.accent.text) }
             }
         }
         // Auch der Titel reagiert auf Tippen, die Fernbedienung wählt aber nur das Bild aus.
         Column(
             Modifier.pointerInput(item) {
-                detectTapGestures(onLongPress = { showsMenu = true }) { open(Route.of(item)) }
+                detectTapGestures(onLongPress = { showsMenu = true }) { choose() }
             },
         ) {
             Words(title, size = 13.sp, weight = FontWeight.ExtraBold, lines = 1)
@@ -154,7 +161,7 @@ private fun ItemMenu(item: JellyfinItem, onClose: () -> Unit) = Sheet(onClose, 3
 
 /** Überschrift und darunter eine Reihe mit Kacheln. */
 @Composable
-fun ItemRow(title: String, items: List<JellyfinItem>, isWide: Boolean = false) {
+fun ItemRow(title: String, items: List<JellyfinItem>, isWide: Boolean = false, onChoose: ((JellyfinItem) -> Unit)? = null) {
     val metrics = metrics
     // Nennt ein Server denselben Titel zweimal, stürzte die Liste sonst ab.
     val shown = remember(items) { items.distinctBy { it.id } }
@@ -165,7 +172,7 @@ fun ItemRow(title: String, items: List<JellyfinItem>, isWide: Boolean = false) {
         ) {
             itemsIndexed(shown, { _, item -> item.id }) { index, item ->
                 CompositionLocalProvider(LocalRow provides title) {
-                    ItemCard(item, Modifier.width(if (isWide) metrics.landscapeWidth else metrics.posterWidth), if (isWide) ImageShape.Landscape else ImageShape.Poster, index)
+                    ItemCard(item, Modifier.width(if (isWide) metrics.landscapeWidth else metrics.posterWidth), if (isWide) ImageShape.Landscape else ImageShape.Poster, index, onChoose)
                 }
             }
         }
