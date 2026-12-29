@@ -216,7 +216,10 @@ struct WishListView: View {
         do {
             let found: WishPage
             if let id = list.rowId {
-                guard let row = app.wishes.rows.first(where: { $0.id == id }) else { return isFinished = true }
+                guard let row = app.wishes.rows.first(where: { $0.id == id }) else {
+                    isFinished = true
+                    return
+                }
                 found = try await row.more(page + 1)
             } else {
                 found = try await app.wishes.search(list.term, page: page + 1)
@@ -353,7 +356,7 @@ struct WishDetailView: View {
         }
     }
 
-    private func work(_ done: String, _ action: @escaping () async throws -> Void) {
+    private func work(_ done: String, _ action: @escaping @MainActor () async throws -> Void) {
         guard !isWorking else { return }
         isWorking = true
         message = nil
@@ -464,7 +467,7 @@ struct WishConnectView: View {
         TextField(title, text: text).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
     }
 
-    private func work(_ fail: @escaping (String?) -> Void, action: @escaping () async throws -> Void) {
+    private func work(_ fail: @escaping @MainActor (String?) -> Void, action: @escaping @MainActor () async throws -> Void) {
         guard !isWorking else { return }
         isWorking = true
         fail(nil)
