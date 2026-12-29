@@ -78,6 +78,7 @@ internal class WishServer(address: String, val key: String?, var cookie: String?
     private val http = http ?: shared
 
     suspend fun send(method: String, path: String, body: JsonElement? = null): Pair<JsonElement?, Int> {
+        if (key?.any { it !in '!'..'~' } == true) throw WishException("Im Schlüssel steht ein Zeichen, das dort nicht hingehört. Kopiere ihn noch einmal.")
         val request = Request.Builder().url(address + path).header("Accept", "application/json")
         val login = cookie
         if (key != null) request.header("X-Api-Key", key) else if (login != null) request.header("Cookie", login)

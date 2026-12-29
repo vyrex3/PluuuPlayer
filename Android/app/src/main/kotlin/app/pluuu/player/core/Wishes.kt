@@ -58,6 +58,10 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
     private var loadedAt = 0L
     private var run = 0
 
+    /** Zählt die Abfragen, damit eine späte alte Antwort keine neuere überschreibt. */
+    private var looked = 0
+    private var answered = 0
+
     init {
         open()
     }
@@ -152,7 +156,11 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
             if (current != run) return@launch
             rows = found
             if (found.isEmpty()) failure = problem ?: failure
-            if (failure == null) loadedAt = System.currentTimeMillis()
+            if (failure == null) {
+                loadedAt = System.currentTimeMillis()
+                // Die Listen sind frisch vom Server, eigene Notizen wären jetzt älter.
+                changed.clear()
+            }
             isLoading = false
             keepSession()
         }
@@ -172,11 +180,14 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
 
     private suspend fun loadStates(current: Int) {
         val known = requests.associateBy { it.key }
+        val order = ++looked
         val (radarr, seerr) = radarr to seerr
         val loading: Deferred<Pair<List<WishItem>?, String?>> = scope.async { caught { radarr?.queue() } }
         val (found, problem) = caught { seerr?.requests(known = known) }
         val (now, other) = loading.await()
-        if (current != run) return
+        // Eine späte alte Antwort soll keine neuere überschreiben.
+        if (current != run || order < answered) return
+        answered = order
         if (now != null) queue = now
         if (found != null) {
             requests = found

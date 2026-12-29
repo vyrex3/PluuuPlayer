@@ -53,6 +53,21 @@ class WishesTest {
         assertTrue(asked.all { it.endsWith("- -") })
     }
 
+    /** Beim Kopieren rutscht leicht ein fremdes Zeichen mit. OkHttp wirft dafür eine Ausnahme, an der die App abstürzte. */
+    @Test
+    fun refusesOddKeys() = runBlocking {
+        for (key in listOf("schlüssel", "abc\ndef", "„abc“")) assertTrue(key, "Zeichen" in problem { SeerrClient("http://nas", key, null, fake { _, _ -> Answer(200) }).account() })
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun survivesOddAnswers() = runBlocking {
+        fun client(text: String) = SeerrClient("http://nas", "k", null, fake { _, _ -> Answer(200, text) })
+        assertTrue(client("""{"results":[1,null,"x",{"media":3},{"media":{"tmdbId":"a"}}]}""").requests().isEmpty())
+        assertTrue(client("""{"results":[1,[],{"id":"x"}]}""").trending().items.isEmpty())
+        assertEquals(WishState.None, client("[1]").request(WishItem(tmdbId = 1, isMovie = true, title = "A")))
+    }
+
     @Test
     fun saysWhatIsWrong() = runBlocking {
         assertTrue("antwortet kein Seerr" in problem { SeerrClient.find("nas:1", null, fake { _, _ -> Answer(0) }) })
