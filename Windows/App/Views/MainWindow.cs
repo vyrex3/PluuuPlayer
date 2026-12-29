@@ -275,7 +275,8 @@ public sealed class MainWindow : Window
         await Task.Run(() => Leaks.Write("Anfang"));
         await Repeat("Filmseite", () => shell.Push(new DetailPage(client, movie)), () => shell.GoBack(), 900);
         await Repeat("Aussehen", () => shell.Push(new DesignPage(client)), () => shell.GoBack(), 900);
-        await Repeat("Player", () => _app.PlayHere(movie, 0, null), ClosePlayer, 2500);
+        // Dreimal, denn beim ersten Mal lädt Windows noch Grafik und Ton dazu.
+        foreach (var name in new[] { "Player", "Player zweite Runde", "Player dritte Runde" }) await Repeat(name, () => _app.PlayHere(movie, 0, null), ClosePlayer, 1500);
         await Task.Run(() => Leaks.Write("Fertig"));
     }
 
