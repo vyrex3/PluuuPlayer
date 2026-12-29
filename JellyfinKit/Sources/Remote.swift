@@ -10,6 +10,8 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
         public let isPaused: Bool?
         public let isMuted: Bool?
         public let volumeLevel: Int?
+        /// Welche Fassung des Titels dort läuft.
+        public let mediaSourceId: String?
     }
 
     public let id: String
@@ -26,6 +28,11 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
     public var isPaused: Bool { playState?.isPaused == true }
     public var seconds: Double { Ticks.seconds(playState?.positionTicks ?? 0) }
     public func can(_ command: String) -> Bool { supportedCommands?.contains(command) == true }
+
+    /// Startet die App dort neu, ändert sich ihre Sitzung. An der Gerätekennung ist sie trotzdem zu erkennen.
+    public func isSame(as other: RemoteDevice) -> Bool {
+        !id.isEmpty && id == other.id || deviceId?.isEmpty == false && deviceId == other.deviceId
+    }
 }
 
 /// Was ein anderes Gerät von dieser App möchte.
@@ -76,9 +83,10 @@ extension JellyfinClient {
         }
     }
 
-    public func play(_ itemId: String, on device: RemoteDevice, from startSeconds: Double = 0) async throws {
+    public func play(_ itemId: String, on device: RemoteDevice, from startSeconds: Double = 0, version: String? = nil) async throws {
         var query = [URLQueryItem(name: "playCommand", value: "PlayNow"), URLQueryItem(name: "itemIds", value: itemId)]
         if startSeconds > 0 { query.append(URLQueryItem(name: "startPositionTicks", value: String(Ticks.from(seconds: startSeconds)))) }
+        if let version { query.append(URLQueryItem(name: "mediaSourceId", value: version)) }
         try await sendWithoutResult("POST", "/Sessions/\(device.id)/Playing", query: query)
     }
 

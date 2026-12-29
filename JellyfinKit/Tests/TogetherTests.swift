@@ -97,7 +97,7 @@ final class TogetherTests: XCTestCase {
     func testReadsDevices() throws {
         let device = try JellyfinJSON.decoder().decode(RemoteDevice.self, from: Data("""
         {"Id":"s1","DeviceId":"d","DeviceName":"Wohnzimmer","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume"],
-         "NowPlayingItem":{"Id":"m1","Name":"Salzwind","Type":"Movie"},"PlayState":{"PositionTicks":900000000,"IsPaused":true,"VolumeLevel":40,"CanSeek":true}}
+         "NowPlayingItem":{"Id":"m1","Name":"Salzwind","Type":"Movie"},"PlayState":{"PositionTicks":900000000,"IsPaused":true,"VolumeLevel":40,"CanSeek":true,"MediaSourceId":"q2"}}
         """.utf8))
         XCTAssertEqual(device.name, "Wohnzimmer")
         XCTAssertEqual(device.seconds, 90)
@@ -105,6 +105,12 @@ final class TogetherTests: XCTestCase {
         XCTAssertEqual(device.nowPlayingItem?.title, "Salzwind")
         XCTAssertTrue(device.can("SetVolume"))
         XCTAssertFalse(device.can("MoveUp"))
+        XCTAssertEqual(device.playState?.mediaSourceId, "q2")
+        // Nach einem Neustart hat dasselbe Gerät eine andere Sitzung. Ohne Kennung zählt nur die Sitzung.
+        func other(_ json: String) throws -> RemoteDevice { try JellyfinJSON.decoder().decode(RemoteDevice.self, from: Data(json.utf8)) }
+        XCTAssertTrue(device.isSame(as: try other(#"{"Id":"s2","DeviceId":"d"}"#)))
+        XCTAssertFalse(device.isSame(as: try other(#"{"Id":"s2"}"#)))
+        XCTAssertFalse(try other(#"{"Id":"s2"}"#).isSame(as: try other(#"{"Id":"s3"}"#)))
     }
 
     @MainActor

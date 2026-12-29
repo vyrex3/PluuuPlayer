@@ -146,6 +146,9 @@ def make_library():
         folder = os.path.join(options.medien, "Filme", name)
         os.makedirs(folder, exist_ok=True)
         shutil.copy(film, os.path.join(folder, name + ".mkv"))
+        # Eine zweite Fassung desselben Films, damit es in der Fernbedienung etwas zu wählen gibt.
+        if name.startswith("Das Uhrwerk"):
+            shutil.copy(film, os.path.join(folder, name + " - Zweite Fassung.mkv"))
         with open(os.path.join(folder, "poster.png"), "wb") as file:
             file.write(png([(zlib.crc32(name.encode()) >> shift) & 255 for shift in (0, 8, 16)]))
     folder = os.path.join(options.medien, "Serien", SERIES, "Season 01")
@@ -263,7 +266,7 @@ class Friend(Device):
 class Screen(Device):
     """Ein Fernseher, der sich steuern lässt und seinen Stand meldet."""
 
-    item, seconds, since, volume = None, 0.0, None, 50
+    item, source, seconds, since, volume = None, None, 0.0, None, 50
 
     def start(self):
         self.listen(self.hear)
@@ -276,7 +279,7 @@ class Screen(Device):
 
     def report(self, way="/Progress"):
         if self.item:
-            self.ask("POST", "/Sessions/Playing" + way, {"ItemId": self.item, "PositionTicks": int(self.now() * TICKS), "IsPaused": self.since is None, "CanSeek": True, "VolumeLevel": self.volume, "PlayMethod": "DirectPlay"})
+            self.ask("POST", "/Sessions/Playing" + way, {"ItemId": self.item, "MediaSourceId": self.source or self.item, "PositionTicks": int(self.now() * TICKS), "IsPaused": self.since is None, "CanSeek": True, "VolumeLevel": self.volume, "PlayMethod": "DirectPlay"})
 
     def keep(self):
         while True:
@@ -288,8 +291,8 @@ class Screen(Device):
 
     def hear(self, kind, data):
         if kind == "Play":
-            self.note("Play", Titel=data["ItemIds"], Sekunden=(data.get("StartPositionTicks") or 0) / TICKS)
-            self.item, self.seconds, self.since = data["ItemIds"][0], (data.get("StartPositionTicks") or 0) / TICKS, time.time()
+            self.note("Play", Titel=data["ItemIds"], Sekunden=(data.get("StartPositionTicks") or 0) / TICKS, Quelle=data.get("MediaSourceId"))
+            self.item, self.source, self.seconds, self.since = data["ItemIds"][0], data.get("MediaSourceId"), (data.get("StartPositionTicks") or 0) / TICKS, time.time()
             self.report("")
         elif kind == "Playstate":
             command = data["Command"]

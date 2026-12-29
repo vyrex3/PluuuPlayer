@@ -125,7 +125,7 @@ final class ConnectCenter {
         }
     }
 
-    func play(_ item: JellyfinItem, from seconds: Double) { act { try await $0.play(item.id, on: $1, from: seconds) } }
+    func play(_ item: JellyfinItem, from seconds: Double, version: String? = nil) { act { try await $0.play(item.id, on: $1, from: seconds, version: version) } }
     func steer(_ command: String) { act { try await $0.steer($1, command) } }
     func press(_ command: String, _ arguments: [String: String] = [:]) { act { try await $0.command($1, command, arguments) } }
 

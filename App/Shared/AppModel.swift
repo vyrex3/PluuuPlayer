@@ -21,6 +21,15 @@ struct SourceRequest: Identifiable {
     let item: JellyfinItem
     let fromBeginning: Bool
     let versions: Task<[JellyfinMediaSource], Error>
+    /// Der Titel soll auf diesem Gerät laufen statt hier.
+    var device: RemoteDevice?
+    /// Er läuft dort schon, und nur die Quelle wechselt.
+    var isRunning = false
+    /// Sobald der Auftrag an das Gerät hinausgeht.
+    var started: (() -> Void)?
+
+    /// Fassung, die dort gerade läuft.
+    var playing: String? { isRunning ? device?.playState?.mediaSourceId : nil }
 }
 
 /// Eine Sendung aus dem Programm, die gerade groß gezeigt wird.
@@ -256,8 +265,9 @@ final class AppModel {
     /// Lässt den Film auf einem anderen Gerät weiterlaufen, an derselben Stelle.
     func handOver(to device: RemoteDevice) {
         guard let item = playback?.item, let position = playback?.position else { return }
+        let version = item.kind == .channel ? nil : playback?.plan?.source.id
         connect.choose(device)
-        connect.play(item, from: item.kind == .channel ? 0 : position)
+        connect.play(item, from: item.kind == .channel ? 0 : position, version: version)
         playRequest = nil
     }
 
@@ -346,7 +356,7 @@ final class AppModel {
         let item = resume.apply(to: item)
         // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
         let start = fromBeginning ? 0 : item.resumeSeconds
-        if connect.target != nil { return connect.play(item, from: start) }
+        if let device = connect.target { return play(item, on: device, fromBeginning: fromBeginning) }
         if party.isActive, item.kind != .channel { return party.play(item, from: start) }
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         var asks = settings.values.sourceChoice != .never && item.kind != .channel
@@ -360,6 +370,22 @@ final class AppModel {
         findVersions(of: item, purpose: .play, always: settings.values.sourceChoice == .always, fromBeginning: fromBeginning)
     }
 
+    /// Spielt auf dem verbundenen Gerät ab. Gibt es mehrere Quellen, lässt sich vorher eine auswählen, genau wie hier.
+    func play(_ item: JellyfinItem, on device: RemoteDevice, fromBeginning: Bool = false, started: (() -> Void)? = nil) {
+        guard settings.values.sourceChoice != .never, item.kind != .channel else {
+            connect.play(item, from: fromBeginning ? 0 : item.resumeSeconds)
+            started?()
+            return
+        }
+        findVersions(of: item, purpose: .play, always: settings.values.sourceChoice == .always, fromBeginning: fromBeginning, device: device, started: started)
+    }
+
+    /// Andere Quelle für das, was auf dem verbundenen Gerät gerade läuft. Es geht dort an derselben Stelle weiter.
+    func changeSource(on device: RemoteDevice) {
+        guard let item = device.nowPlayingItem else { return }
+        findVersions(of: item, purpose: .play, always: true, device: device, isRunning: true)
+    }
+
     #if os(iOS)
     func download(_ item: JellyfinItem) {
         guard settings.values.downloadQuality == .ask else { return downloads.add(item) }
@@ -369,7 +395,8 @@ final class AppModel {
 
     /// Holt die Fassungen und fragt nur nach, wenn es etwas zu wählen gibt.
     private func findVersions(
-        of item: JellyfinItem, purpose: SourceRequest.Purpose, always: Bool, fromBeginning: Bool = false
+        of item: JellyfinItem, purpose: SourceRequest.Purpose, always: Bool, fromBeginning: Bool = false,
+        device: RemoteDevice? = nil, isRunning: Bool = false, started: (() -> Void)? = nil
     ) {
         guard let client, !isPreparing else { return }
         isPreparing = true
@@ -380,7 +407,9 @@ final class AppModel {
             // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
             for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
             isPreparing = false
-            let request = SourceRequest(purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions)
+            let request = SourceRequest(
+                purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions, device: device, isRunning: isRunning, started: started
+            )
             guard let found = answer.versions, found.count < 2, !always else {
                 sourceRequest = request
                 return
@@ -388,6 +417,7 @@ final class AppModel {
             #if os(iOS)
             if purpose == .download { return downloads.add(item, version: found.first) }
             #endif
+            if device != nil { return send(found.first, for: request) }
             playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
         }
     }
@@ -400,8 +430,23 @@ final class AppModel {
             return
         }
         #endif
+        if request.device != nil {
+            sourceRequest = nil
+            return send(version, for: request)
+        }
         chosenRequest = PlayRequest(item: request.item, fromBeginning: request.fromBeginning, versionID: version?.id)
         sourceRequest = nil
+    }
+
+    /// Bestellt den Titel auf dem anderen Gerät.
+    private func send(_ version: JellyfinMediaSource?, for request: SourceRequest) {
+        // Wer inzwischen ein anderes Gerät gewählt oder die Verbindung getrennt hat, meint diesen Auftrag nicht mehr.
+        guard let device = request.device, connect.target?.isSame(as: device) == true else { return }
+        // Läuft diese Quelle dort schon, soll der Film nicht neu beginnen.
+        if request.isRunning, version == nil || version?.id == request.playing { return }
+        let start = request.isRunning ? connect.position() : request.fromBeginning ? 0 : request.item.resumeSeconds
+        connect.play(request.item, from: start, version: version?.id)
+        request.started?()
     }
 
     func startChosenSource() {

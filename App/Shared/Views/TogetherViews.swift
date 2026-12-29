@@ -252,12 +252,15 @@ struct RemoteView: View {
             }
             if target.can("SetVolume") { sound(target) }
             if !isLive {
-                Button {
-                    let position = connect.position()
-                    connect.steer("Stop")
-                    connect.release()
-                    app.playHere(item, from: position)
-                } label: { Label("Hier weiterschauen", systemImage: "arrow.down.left.square.fill") }.buttonStyle(.themed)
+                FlowLayout(spacing: 12 * Metrics.gapScale) {
+                    Button { app.changeSource(on: target) } label: { Label("Andere Quelle", systemImage: "list.bullet") }.buttonStyle(.themed)
+                    Button {
+                        let position = connect.position(), version = target.playState?.mediaSourceId
+                        connect.steer("Stop")
+                        connect.release()
+                        app.playHere(item, from: position, version: version)
+                    } label: { Label("Hier weiterschauen", systemImage: "arrow.down.left.square.fill") }.buttonStyle(.themed)
+                }
             }
         }
     }
@@ -421,8 +424,8 @@ private struct RemotePicker: View {
             }
             let title = app.resume.apply(to: found)
             let label = title.seriesName.map { "\($0), \(title.episodeLabel ?? "")" } ?? title.title
-            status = "„\(label)“ startet auf „\(name)“ …"
-            app.connect.play(title, from: title.resumeSeconds)
+            guard let device = app.connect.target else { return }
+            app.play(title, on: device) { status = "„\(label)“ startet auf „\(name)“ …" }
         }
     }
 }

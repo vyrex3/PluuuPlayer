@@ -120,6 +120,17 @@ struct Zusammen {
             check("Springen wirkt dort", await wait(8) { abs((connect.target?.seconds ?? 0) - 55) < 1 })
             connect.press("SetVolume", ["Volume": "20"])
             check("Lautstärke wirkt dort", await wait(8) { connect.target?.playState?.volumeLevel == 20 })
+            // Ein Film mit zwei Fassungen: Die gewählte läuft dort, und beim Wechsel geht es an derselben Stelle weiter.
+            if let clock = try await client.lookup("Das Uhrwerk", isMovie: true).first {
+                let versions = try await client.playbackPlan(itemId: clock.id).versions
+                check("Der Film hat zwei Quellen", versions.count == 2)
+                if versions.count == 2 {
+                    connect.play(clock, from: 0, version: versions[1].id)
+                    check("Dort läuft die gewählte Quelle", await wait(12) { connect.target?.nowPlayingItem?.id == clock.id && connect.target?.playState?.mediaSourceId == versions[1].id })
+                    connect.play(clock, from: 40, version: versions[0].id)
+                    check("Die andere Quelle läuft an derselben Stelle weiter", await wait(12) { connect.target?.playState?.mediaSourceId == versions[0].id && (connect.target?.seconds ?? 0) >= 40 })
+                }
+            } else { check("Das Uhrwerk ist da", false) }
             connect.steer("Stop")
             // Aus der Auswahl in der Fernbedienung: Bei einer Serie startet die nächste offene Folge.
             let newest = try await client.titles(TitleQuery(types: ["Movie"], sort: .newest), limit: 20)

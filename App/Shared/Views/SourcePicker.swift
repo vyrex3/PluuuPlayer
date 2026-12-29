@@ -19,7 +19,7 @@ struct SourcePicker: View {
                 VStack(spacing: 22) {
                     header
                     if let failure {
-                        FailureView(message: failure) { request.purpose == .play ? app.choose(nil, for: request) : dismiss() }
+                        FailureView(message: failure) { request.purpose == .play && !request.isRunning ? app.choose(nil, for: request) : dismiss() }
                     } else if let versions {
                         if resolutions.count > 1 { filter }
                         list(versions.filter { resolution == nil || VersionInfo($0).resolution == resolution })
@@ -53,7 +53,7 @@ struct SourcePicker: View {
         do {
             let found = try await request.versions.value
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
-            if found.count < 2, request.purpose == .download || app.settings.values.sourceChoice != .always {
+            if found.count < 2, !request.isRunning, request.purpose == .download || app.settings.values.sourceChoice != .always {
                 app.choose(found.first, for: request)
             } else {
                 withAnimation { versions = found }
@@ -85,6 +85,7 @@ struct SourcePicker: View {
             if let episode = request.item.episodeLabel {
                 Text("\(episode) · \(request.item.title)").font(.system(.headline, weight: .heavy))
             }
+            if let device = request.device { Text("Auf \(device.name)").font(.callout.bold()).opacity(0.85) }
         }
         .multilineTextAlignment(.center)
         .themedLettering()
@@ -108,13 +109,18 @@ struct SourcePicker: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func symbol(_ version: JellyfinMediaSource) -> String {
+        if request.purpose == .download { return "arrow.down.circle.fill" }
+        return version.id != nil && version.id == request.playing ? "checkmark.circle.fill" : "play.circle.fill"
+    }
+
     private func list(_ shown: [JellyfinMediaSource]) -> some View {
         LazyVStack(spacing: 16) {
             ForEach(shown, id: \.self) { version in
                 Button { app.choose(version, for: request) } label: {
                     HStack(spacing: 12) {
                         VersionRow(version: version)
-                        Image(systemName: request.purpose == .play ? "play.circle.fill" : "arrow.down.circle.fill").font(.title.weight(.bold))
+                        Image(systemName: symbol(version)).font(.title.weight(.bold))
                             .foregroundStyle(theme.palette.accent.color)
                     }
                     .themedPanel()
