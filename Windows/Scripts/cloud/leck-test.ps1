@@ -34,23 +34,7 @@ try {
     foreach ($i in 1..3) { Use-App 'click:Filme' 'wait:700' 'click:Nordlicht, 2025' 'wait:900' 'click:Zurück' 'wait:700' }
     [GC]::Collect(); [GC]::WaitForPendingFinalizers(); Start-Sleep 13
     "Ausgelesen: $((Get-Content $log -Encoding UTF8 | Select-Object -Last 1).Substring(0, 330))"
-    $isRead = $true
-    if ($isRead) {
-        dotnet tool install --global dotnet-dump 2>&1 | Out-Null
-        $tool = "$env:USERPROFILE\.dotnet\tools\dotnet-dump.exe"
-        $dump = "$env:TEMP\pluuu.dmp"
-        & $tool collect -p $player.Id -o $dump --type Heap | Out-Null
-        foreach ($type in @($failures) + 'DetailPage' | Where-Object { $_ -ne 'Speicher' }) {
-            $list = & $tool analyze $dump -c "dumpheap -type $type" -c 'exit'
-            $table = $list | Where-Object { $_ -match "^\s*([0-9a-f]+)\s+\d+\s+[\d,]+\s+PluuuPlayer\.\w+\.$type\s*$" } | Select-Object -First 1
-            if (-not $table) { "Keine Tabelle für $type"; $list | Select-Object -Last 15; continue }
-            $mt = [regex]::Match($table, '[0-9a-f]{8,}').Value
-            $first = & $tool analyze $dump -c "dumpheap -mt $mt" -c 'exit' | Where-Object { $_ -match "^\s*([0-9a-f]{8,})\s+$mt" } | Select-Object -First 1
-            $address = [regex]::Match($first, '[0-9a-f]{8,}').Value
-            "`n===== Wer hält $type ($address) fest"
-            & $tool analyze $dump -c "gcroot $address" -c 'exit' | Select-Object -Skip 3 -First 60 | ForEach-Object { $_.Substring(0, [math]::Min($_.Length, 230)) }
-        }
-    }
+    & "$PSScriptRoot\halter.ps1" -Id $player.Id -Types (@($failures) + 'DetailPage' | Where-Object { $_ -ne 'Speicher' }) -Each 1
 }
 catch { $failures += "$_"; "FEHLER  $_"; try { Use-App "shot:$Output\Fehler Leck.png" } catch { "$_" } }
 finally {

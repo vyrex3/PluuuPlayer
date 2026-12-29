@@ -1,6 +1,6 @@
 ﻿# Benutzt die App zehn Minuten lang ohne Pause: blättern, abspielen, spulen, Quelle, Folge, Sender und Stil wechseln, schnell auf und zu.
 # Nach jeder Runde misst es Speicher, Fenstergriffe und Tempo. So zeigt sich, was erst mit der Zeit kaputtgeht. Läuft bei GitHub (dauer.yml).
-param([Parameter(Mandatory)][string]$Output, [Parameter(Mandatory)][string]$Videos, [int]$Minutes = 10)
+param([Parameter(Mandatory)][string]$Output, [Parameter(Mandatory)][string]$Videos, [int]$Minutes = 10, [switch]$WithRoots)
 $ErrorActionPreference = 'Stop'
 $windows = Resolve-Path "$PSScriptRoot\..\.."
 $data = Join-Path $env:TEMP "pluuu-dauer-$PID"
@@ -77,6 +77,7 @@ try {
         "    $(Get-Content "$data\speicher.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 1)"
     }
     Use-App "shot:$Output\Am Ende.png"
+    if ($WithRoots) { & "$PSScriptRoot\halter.ps1" -Id $player.Id -Types DetailPage, PlayerView, DesignPage }
     # Die erste Runde lädt alles zum ersten Mal, verglichen wird deshalb ab der zweiten.
     if ($rounds.Count -ge 4) {
         $first, $last = $rounds[1], $rounds[-1]
