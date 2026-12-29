@@ -13,7 +13,7 @@ function New-Film([string]$name, [string[]]$options) {
     if ($LASTEXITCODE) { throw "Testfilm $name fehlt" }
 }
 # Kapitel stehen hier nur in der Datei, nicht auf dem Server.
-$chapters = ";FFMETADATA1`n" + (@(@(0, 'Prolog'), @(30, 'Chapter 02'), @(75, 'Abspann')) | ForEach-Object { "[CHAPTER]`nTIMEBASE=1/1`nSTART=$($_[0])`nEND=$($_[0] + 30)`ntitle=$($_[1])`n" })
+$chapters = ";FFMETADATA1`n" + ((@(@(0, 'Prolog'), @(30, 'Chapter 02'), @(75, 'Abspann')) | ForEach-Object { "[CHAPTER]`nTIMEBASE=1/1`nSTART=$($_[0])`nEND=$($_[0] + 30)`ntitle=$($_[1])`n" }) -join '')
 [IO.File]::WriteAllText("$work\kapitel.txt", $chapters)
 & $ffmpeg -loglevel error @picture @sound -i "$work\kapitel.txt" -map_metadata 2 -map 0:v -map 1:a -t 120 -c:v mpeg4 -q:v 6 -c:a aac "$Folder\film.mkv"
 if ($LASTEXITCODE) { throw 'Testfilm film.mkv fehlt' }

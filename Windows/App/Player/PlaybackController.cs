@@ -169,7 +169,18 @@ public sealed class PlaybackController
         // Am Ende eines Films hält libmpv von selbst an. Der nächste Player beginnt trotzdem ohne Pause.
         (IsPaused, IsMuted, IsSeeking, IsBuffering, IsSeekable) = (false, false, false, false, true);
         mpv.PropertyChanged += (name, value) => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) PropertyChanged(name, value); });
-        mpv.FileLoaded += () => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) _loading?.TrySetResult(null); });
+        mpv.FileLoaded += () =>
+        {
+            // Hier nachgefragt statt zugehört: Haben zwei Folgen dieselben Kapitel, meldet libmpv beim Wechsel keine Änderung.
+            var chapters = mpv.Get("chapter-list");
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_mpv != mpv) return;
+                ReadFileChapters(chapters);
+                ReadChapters();
+                _loading?.TrySetResult(null);
+            });
+        };
         mpv.FileEnded += error => Dispatcher.UIThread.Post(() => { if (_mpv == mpv) FileEnded(error); });
         mpv.PlaybackRestarted += () => Dispatcher.UIThread.Post(() =>
         {
@@ -181,7 +192,7 @@ public sealed class PlaybackController
         // Erst zuhören, dann fragen. Andersherum ginge der erste Stand manchmal verloren.
         foreach (var name in new[] { "time-pos", "duration", "demuxer-cache-time", "volume", "speed", "frame-drop-count" }) mpv.ObserveNumber(name);
         foreach (var name in new[] { "pause", "mute", "seeking", "paused-for-cache", "eof-reached", "seekable" }) mpv.ObserveFlag(name);
-        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "chapter-list", "video-params/w", "video-params/h", "osd-width", "osd-height" })
+        foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h", "osd-width", "osd-height" })
             mpv.ObserveText(name);
     }
 
@@ -575,6 +586,7 @@ public sealed class PlaybackController
         // Schnelle Sprünge hintereinander zählt libmpv selbst zusammen.
         _mpv?.Command("seek", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "relative+exact");
         Position = Math.Clamp(Position + seconds, 0, Duration > 0 && !IsLive ? Duration : double.MaxValue);
+        ReportSoon();
         TimeChanged?.Invoke();
     }
 
@@ -594,6 +606,8 @@ public sealed class PlaybackController
         IsFinished = false;
         _mpv?.Command("seek", target.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), isExact ? "absolute+exact" : "absolute+keyframes");
         Position = target;
+        // Liegt die Stelle schon im Zwischenspeicher, springt libmpv, ohne es eigens zu melden.
+        ReportSoon();
         TimeChanged?.Invoke();
     }
 
@@ -880,10 +894,6 @@ public sealed class PlaybackController
                 if (wasPaused != IsPaused) ReportSoon();
                 break;
             case "eof-reached": if (value is true && !_isOpening && Item is not null) Interrupted(); return;
-            case "chapter-list":
-                ReadFileChapters(value as string);
-                ReadChapters();
-                break;
             case "track-list":
                 ReadTracks(value as string);
                 if (_mpv is { } player)

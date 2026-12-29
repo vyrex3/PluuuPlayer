@@ -12,8 +12,8 @@ function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] 
 function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
 function Get-Reports { @(Invoke-RestMethod http://127.0.0.1:8097/berichte) }
 # Die App meldet Sprünge nach kurzer Zeit von selbst, darauf warten die Prüfungen.
-function Wait-Report([string]$what, [scriptblock]$isRight, [int]$seconds = 14) {
-    for ($i = 0; $i -lt $seconds * 2; $i++) { $last = (Get-Reports)[-1]; if ($last -and (& $isRight $last)) { return Test-That $what $true }; Start-Sleep -Milliseconds 500 }
+function Wait-Report([string]$what, [scriptblock]$isRight) {
+    for ($i = 0; $i -lt 28; $i++) { $last = (Get-Reports)[-1]; if ($last -and (& $isRight $last)) { return Test-That $what $true }; Start-Sleep -Milliseconds 500 }
     Test-That "$what, zuletzt: $($last.ItemId) $($last.MediaSourceId) bei $([math]::Round($last.PositionTicks / 1e7, 1)) s" $false
 }
 function Test-Part([string]$name, [scriptblock]$part) {
