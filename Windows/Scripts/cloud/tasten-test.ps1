@@ -43,8 +43,8 @@ try {
     Use-App 'wait:1500' 'set:Adresse, z. B. 192.168.1.5:8096=127.0.0.1:8097' 'click:Verbinden' 'wait:1500' 'set:Benutzername=demo' 'set:Passwort=test' 'click:Anmelden' 'wait:2500'
     Use-App 'click:Filme' 'wait:900' 'click:Neonregen, 2026' 'wait:900' 'click:Abspielen'
     Test-Keys 'Gleich nach dem Start' 'm4'
-    Use-App 'click:Suche' 'wait:500' 'set:Suche nach=neon' 'wait:1500' 'click:Neonregen' 'wait:900' 'click:Von vorn'
-    Test-Keys 'Aus der Suche' 'm4'
+    Use-App 'click:Suche' 'wait:500' 'set:Suche nach=nordl' 'wait:1500' 'click:Nordlicht' 'wait:1200' 'click:Von vorn' 'wait:900' 'click:4K Fassung'
+    Test-Keys 'Aus der Suche' 'm1'
     Use-App 'click:Filme' 'wait:900' 'key:Escape' 'wait:600' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:900' 'click:Nordfunk 1 einschalten'
     Test-Keys 'Nach Zurück mit Escape' 'c0' -IsLive
     Use-App 'click:Suche' 'wait:900' 'click:Einstellungen' 'wait:900' 'click:Aussehen' 'wait:900' 'click:Dark' 'wait:900' 'click:Live-TV' 'wait:900' 'click:Nordfunk 1 einschalten'
