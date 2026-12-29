@@ -47,6 +47,9 @@ public sealed class RemoteImage : Control
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.MediumQuality);
     }
 
+    /// <summary>Das Bild lässt sich nicht laden.</summary>
+    public event Action? Failed;
+
     /// <summary>Lädt schon, bevor es zu sehen ist. Für Kacheln, die es ohnehin nur in der Nähe des sichtbaren Bereichs gibt.</summary>
     public bool LoadsAhead { get; init; }
 
@@ -89,6 +92,7 @@ public sealed class RemoteImage : Control
         }
         (_picture, _isMissing) = (picture, picture is null);
         InvalidateVisual();
+        if (_isMissing) Failed?.Invoke();
     }
 
     public override void Render(DrawingContext context)

@@ -85,7 +85,8 @@ public sealed class FigurePage(JellyfinClient client) : Page(client)
     /// <summary>Auswahl als Reihe kleiner Figuren. Jede zeigt, wie die eigene damit aussähe.</summary>
     private ScrollRow Tiles<T>(string automatic, T? selected, Func<T, string> title, Func<MascotLook, T?, MascotLook> change) where T : struct, Enum
     {
-        var choices = Enum.GetValues<T>().Select(value => (T?)value).Prepend(null);
+        // Die dunklen Stile haben kein eigenes Kostüm.
+        var choices = Enum.GetValues<T>().Where(value => (object)value is not (AppStyle.Dark or AppStyle.UltraDark)).Select(value => (T?)value).Prepend(null);
         return new ScrollRow(choices.Select(choice =>
         {
             var isSelected = EqualityComparer<T?>.Default.Equals(choice, selected);

@@ -42,7 +42,9 @@ public sealed record MascotLook
 
     internal Outfit Dress(AppStyle style)
     {
-        var costume = Costumes[(int)(Costume ?? style)];
+        var chosen = Costume ?? style;
+        // Die dunklen Stile haben kein eigenes Kostüm.
+        var costume = Costumes[(int)(chosen is AppStyle.Dark or AppStyle.UltraDark ? AppStyle.Modern : chosen)];
         costume = costume with
         {
             Head = Head ?? costume.Head, Glasses = Glasses ?? costume.Glasses, Extra = Extra ?? costume.Extra, Eyes = Eyes ?? costume.Eyes, Skin = Skin ?? costume.Skin,

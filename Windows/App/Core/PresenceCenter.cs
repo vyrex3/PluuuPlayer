@@ -12,6 +12,7 @@ public sealed class PresenceCenter
     private readonly Func<DiscordDetail> _detail;
     private readonly Func<JellyfinClient?> _client;
     private readonly Dictionary<string, string?> _posters = [];
+    private readonly PosterFinder _finder = new(AppInfo.Version, AppInfo.ClientId("Trakt"), TrackerCenter.Rerouted);
 
     private DiscordLink? _link;
     private DiscordActivity? _shown;
@@ -85,7 +86,7 @@ public sealed class PresenceCenter
         if (_detail() == DiscordDetail.AppOnly) return new DiscordActivity(null, _playback.IsPaused ? "Pausiert" : null, _playback.IsPaused ? null : since);
 
         // Folgen haben selten ein eigenes Poster. Das der Serie erkennt man auch schneller.
-        var poster = isLive ? null : Poster(item.SeriesId ?? item.Id);
+        var poster = isLive ? null : Poster(item);
         if (isLive)
         {
             var program = AppModel.Shared.ProgramOn(item)?.Title ?? "Live-TV";
@@ -97,8 +98,9 @@ public sealed class PresenceCenter
     }
 
     /// <summary>Das Bild kommt etwas später nach, denn der Server fragt dafür erst die Filmdatenbank.</summary>
-    private string? Poster(string id)
+    private string? Poster(JellyfinItem item)
     {
+        var id = item.SeriesId ?? item.Id;
         if (_posters.TryGetValue(id, out var known)) return known;
         _posters[id] = null;
         Load();
@@ -106,9 +108,29 @@ public sealed class PresenceCenter
 
         async void Load()
         {
-            try { _posters[id] = _client() is { } client ? await client.PublicPoster(id) : null; }
-            catch (JellyfinException) { return; }
-            Update();
+            string? found = null;
+            if (_client() is { } client)
+            {
+                try { found = await client.PublicPoster(id).WaitAsync(TimeSpan.FromSeconds(12)); }
+                catch (Exception error) when (error is JellyfinException or TimeoutException or OperationCanceledException) { }
+                found ??= await Search(client);
+            }
+            _posters[id] = found;
+            if (found is not null) Update();
+            // Beim nächsten Abspielen noch einmal versuchen, vielleicht fehlte nur kurz die Verbindung.
+            else DispatcherTimer.RunOnce(() => _posters.Remove(id), TimeSpan.FromMinutes(5));
+        }
+
+        // Kennt der Server keine öffentliche Adresse, etwa bei Titeln aus Plugins, helfen die Filmdatenbanken selbst.
+        async Task<string?> Search(JellyfinClient client)
+        {
+            try
+            {
+                var known = await client.Item(id);
+                var ids = (known.ProviderIds ?? []).Where(entry => !string.IsNullOrEmpty(entry.Value)).GroupBy(entry => entry.Key.ToLowerInvariant()).ToDictionary(group => group.Key, group => group.First().Value!);
+                return await _finder.Find(TitleMatcher<JellyfinItem>.SeriesTitle(known.Title), known.Kind == ItemKind.Movie, AppModel.Shared.IsAnime(known), ids);
+            }
+            catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException) { return null; }
         }
     }
 }

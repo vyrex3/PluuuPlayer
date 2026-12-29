@@ -30,6 +30,8 @@ public sealed record PlayerSettings
     public bool DetectsAnime { get; init; } = true;
     /// <summary>Gibt Dolby und DTS unverändert an einen Receiver weiter, samt Atmos und DTS:X.</summary>
     public bool PassesAudioThrough { get; init; }
+    /// <summary>Gibt Dolby Atmos von selbst unverändert weiter, wenn das Ausgabegerät es annimmt.</summary>
+    public bool DetectsAtmos { get; init; } = true;
     public DtsOutput Dts { get; init; } = DtsOutput.Automatic;
     /// <summary>Kleiner als das Original rechnet der Server den Film vorher um.</summary>
     public StreamQuality Quality { get; init; } = StreamQuality.Original;
@@ -45,6 +47,8 @@ public sealed record PlayerSettings
     public double Volume { get; init; } = 100;
     /// <summary>Anfangs aus: Was jemand schaut, geht andere nur auf Wunsch etwas an.</summary>
     public DiscordDetail Discord { get; init; } = DiscordDetail.Off;
+    /// <summary>Andere Geräte am selben Konto dürfen diese App steuern.</summary>
+    public bool AllowsControl { get; init; } = true;
 
     [JsonIgnore] public string Downloads => DownloadFolder.Length > 0 ? DownloadFolder : Folders.DefaultDownloads;
 }

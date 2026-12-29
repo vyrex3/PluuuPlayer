@@ -143,6 +143,10 @@ public static class Formats
         };
     }
 
+    /// <summary>„Heute", „Morgen" oder „Mi., 31. Dez.".</summary>
+    public static string Day(DateTimeOffset? time, DateTimeOffset? now = null) => time?.ToLocalTime() is not { } local ? "–"
+        : (local.Date - (now ?? DateTimeOffset.Now).ToLocalTime().Date).Days switch { 0 => "Heute", 1 => "Morgen", -1 => "Gestern", _ => local.ToString("ddd, d. MMM") };
+
     public static string TrackerError(Exception? error) => error is PluuuPlayer.Trackers.TrackerException ? error.Message : "Keine Verbindung zum Dienst.";
 
     public static string Clock(DateTimeOffset? time) => time?.ToLocalTime().ToString("HH:mm") ?? "–";

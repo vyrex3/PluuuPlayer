@@ -66,11 +66,13 @@ public sealed record PlaybackPlan(
 public sealed record TranscodeSelection(int? AudioIndex = null, int? SubtitleIndex = null);
 
 internal sealed record PlaybackReport(
-    string ItemId, string? MediaSourceId, string? PlaySessionId, string? LiveStreamId, string PlayMethod, long PositionTicks, bool IsPaused)
+    string ItemId, string? MediaSourceId, string? PlaySessionId, string? LiveStreamId, string PlayMethod, long PositionTicks, bool IsPaused, int? VolumeLevel = null, bool IsMuted = false)
 {
-    public bool IsMuted => false;
     public bool CanSeek => true;
 }
+
+/// <summary>Was ein anderes Gerät beim Fernsteuern außer der Stelle noch sehen will.</summary>
+public sealed record PlayerState(bool IsPaused, int? Volume = null, bool IsMuted = false);
 
 /// <summary>
 /// Sagt dem Server, was die App selbst abspielen kann. Alles, was hier steht, schickt Jellyfin unverändert
@@ -222,8 +224,8 @@ public sealed partial class JellyfinClient
     public Task ReportStart(PlaybackPlan plan, StreamMethod method, double seconds) =>
         SendWithoutResult(HttpMethod.Post, "/Sessions/Playing", body: Report(plan, method, seconds, isPaused: false));
 
-    public Task ReportProgress(PlaybackPlan plan, StreamMethod method, double seconds, bool isPaused) =>
-        SendWithoutResult(HttpMethod.Post, "/Sessions/Playing/Progress", body: Report(plan, method, seconds, isPaused));
+    public Task ReportProgress(PlaybackPlan plan, StreamMethod method, double seconds, PlayerState state) =>
+        SendWithoutResult(HttpMethod.Post, "/Sessions/Playing/Progress", body: Report(plan, method, seconds, state.IsPaused) with { VolumeLevel = state.Volume, IsMuted = state.IsMuted });
 
     public Task ReportStop(PlaybackPlan plan, StreamMethod method, double seconds) =>
         SendWithoutResult(HttpMethod.Post, "/Sessions/Playing/Stopped", body: Report(plan, method, seconds, isPaused: true));

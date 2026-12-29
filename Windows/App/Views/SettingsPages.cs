@@ -43,6 +43,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 "Nur einschalten, wenn ein Receiver oder eine Soundbar an HDMI hängt. Dolby Atmos, TrueHD, DTS-HD und DTS:X kommen dort dann unverändert an. "
                 + "Ausgeschaltet decodiert der PC selbst, verlustfreie Spuren bis 7.1 ohne Verlust. "
                 + "Versteht dein Fernseher kein DTS, wandle es in Dolby Digital oder PCM um. „Automatisch“ reicht DTS nur beim Durchreichen weiter und nimmt sonst PCM.",
+                Form.Toggle("Dolby Atmos automatisch ausgeben", settings.DetectsAtmos, value => Change(known => known with { DetectsAtmos = value })),
                 Form.Toggle("Ton an Receiver durchreichen", settings.PassesAudioThrough, value => Change(known => known with { PassesAudioThrough = value })),
                 Form.Picker("DTS umwandeln in", settings.Dts, value => value.Title(), value => Change(known => known with { Dts = value })),
                 Form.Picker("Sprache", Languages, settings.AudioLanguage, code => LanguageTitle(code, "Standard der Datei"), value => Change(known => known with { AudioLanguage = value }))),
@@ -54,7 +55,8 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
                 Form.Link(Symbols.Folder, "Speicherort", ChooseFolder, note: settings.Downloads)),
             Form.Section("Liederkennung", null, Form.Link(Symbols.Music, "Welches Lied läuft?", () => Open(new SongPage(Client)))),
-            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden oder in Discord zeigen, was du gerade schaust.",
+            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
+                Form.Toggle("Andere Geräte dürfen diese App steuern", settings.AllowsControl, value => Change(known => known with { AllowsControl = value })),
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
             Form.Section("Konto", null,
@@ -82,7 +84,7 @@ public sealed class KeysPage(JellyfinClient client) : Page(client)
     protected override Control Build() => Ui.Scroll(Form.Page(
         Form.Section("Im Player", null, new[]
         {
-            ("Leertaste oder K", "Pause und weiter"), ("← und →", "Zurück und vor"), ("Umschalt + ← und →", "Eine Minute springen"), ("↑ und ↓", "Lautstärke"), ("M", "Stumm"),
+            ("Leertaste oder K", "Pause und weiter"), ("← und →", "Zurück und vor"), ("Umschalt + ← und →", "Eine Minute springen"), ("↑ und ↓", "Lautstärke, beim Fernsehen voriger und nächster Sender"), ("R", "Sender aufnehmen"), ("M", "Stumm"),
             ("F oder Doppelklick", "Vollbild"), ("Esc", "Vollbild verlassen, dann schließen"), ("A", "Nächste Tonspur"), ("U", "Nächste Untertitel"), ("L", "Welches Lied läuft?"),
             ("N", "Nächste Folge"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
         }.Select(entry => Form.Value(entry.Item1, entry.Item2))),
@@ -216,7 +218,7 @@ internal sealed class StylePicker(AppStyle? selection, bool includesAppStyle, Ac
                 new ThemedFrame(box, 12).Themed(theme, theme.Colors.Surface.Text),
                 Ui.Icon(style == selection ? Symbols.CheckCircle : Symbols.Circle, 20).Align(HorizontalAlignment.Center)), () => choose(style)).Named(title, showsTip: false);
         }
-        IEnumerable<Control> tiles = Enum.GetValues<AppStyle>().Select(style => Tile(style, StyleSpec.For(style).Title, AppTheme.Standard(style)));
+        IEnumerable<Control> tiles = StyleSpec.InOrder.Select(style => Tile(style, StyleSpec.For(style).Title, AppTheme.Standard(style)));
         return new ScrollRow(includesAppStyle ? tiles.Prepend(Tile(null, "Wie die App", App())) : tiles, 18, 8, 20);
         static AppTheme App() => AppModel.Shared.Theme;
     }

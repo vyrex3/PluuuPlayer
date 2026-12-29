@@ -45,6 +45,8 @@ public sealed record JellyfinItem
     public string? Name { get; init; }
     public string? Type { get; init; }
     public string? CollectionType { get; init; }
+    /// <summary>Titel in der Sprache des Landes, aus dem der Film kommt.</summary>
+    public string? OriginalTitle { get; init; }
     public string? Overview { get; init; }
     public List<string>? Genres { get; init; }
     public List<string>? Tags { get; init; }
@@ -116,7 +118,7 @@ public sealed record JellyfinPerson(string Id, string? Name, string? Role, strin
 
 /// <summary>Eine Sendung im Fernsehprogramm.</summary>
 public sealed partial record LiveProgram(
-    string Id, string? Name, string? EpisodeTitle, string? Overview, string? StartDate, string? EndDate, string? ChannelId = null)
+    string Id, string? Name, string? EpisodeTitle, string? Overview, string? StartDate, string? EndDate, string? ChannelId = null, Dictionary<string, string>? ImageTags = null, bool? IsSeries = null)
 {
     [JsonIgnore] public string Title => Name ?? "Ohne Titel";
     [JsonIgnore] public DateTimeOffset? Start => Parse(StartDate);

@@ -111,6 +111,9 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
         ItemsChanged?.Invoke();
     }
 
+    /// <summary>Ob ein Titel in dieser Kategorie steht, soweit sie schon geladen ist.</summary>
+    public bool Knows(string id) => Items.Any(item => item.Id == id) || Shelves.Any(shelf => shelf.Items.Any(item => item.Id == id));
+
     public void Show(string? genre, TitleSort sort)
     {
         if (genre == Genre && sort == Sort) return;

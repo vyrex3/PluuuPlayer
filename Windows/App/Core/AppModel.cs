@@ -35,12 +35,16 @@ public sealed class AppModel
     public DiscoverCenter Discover { get; }
     public ResumeCenter Resume { get; }
     public SongCenter Songs { get; } = new();
+    public CharacterCenter Characters { get; } = new();
     public PlaybackController Playback { get; } = new();
     public PresenceCenter Presence { get; }
+    public PartyCenter Party { get; }
+    public ConnectCenter Connect { get; }
     public DownloadCenter Downloads { get; }
 
     private readonly Dictionary<Category, CategoryModel> _categories = [];
     private LiveModel? _live;
+    private RecordingCenter? _recordings;
     private bool _isPreparing;
 
     private AppModel()
@@ -58,6 +62,10 @@ public sealed class AppModel
         Playback.Tracking += Trackers.Report;
         Presence = new PresenceCenter(Playback, () => Settings.Discord, () => Client);
         Presence.Apply();
+        Party = new PartyCenter(Playback);
+        Party.Opened += request => PlayRequested?.Invoke(request);
+        Connect = new ConnectCenter(Party);
+        Connect.Open(Client, Settings.AllowsControl);
     }
 
     // Einstellungen
@@ -67,9 +75,11 @@ public sealed class AppModel
         get;
         set
         {
+            var allowsControl = field.AllowsControl;
             field = value;
             Preferences.Save("wiedergabe", value);
             Presence.Apply();
+            if (allowsControl != value.AllowsControl) Connect.Open(Client, value.AllowsControl);
         }
     } = Preferences.Load<PlayerSettings>("wiedergabe");
 
@@ -118,7 +128,11 @@ public sealed class AppModel
         return model;
     }
 
+    /// <summary>Am Titel selbst zu erkennen, oder weil er in einer Mediathek für Anime steht.</summary>
+    public bool IsAnime(JellyfinItem item) => item.IsAnime || _categories.TryGetValue(Category.Anime, out var model) && model.Knows(item.Id);
+
     public LiveModel Live(JellyfinClient client) => _live ??= new LiveModel(client);
+    public RecordingCenter Recordings(JellyfinClient client) => _recordings ??= new RecordingCenter(client);
 
     /// <summary>Was auf einem Sender gerade läuft. Während des Schauens wechselt die Sendung.</summary>
     public LiveProgram? ProgramOn(JellyfinItem channel) => _live?.Current(channel.Id) ?? (channel.CurrentProgram is { } known && known.End > DateTimeOffset.Now ? known : null);
@@ -127,7 +141,7 @@ public sealed class AppModel
     {
         Resume.Forget();
         _categories.Clear();
-        _live = null;
+        (_live, _recordings) = (null, null);
         Titles.Close();
     }
 
@@ -141,6 +155,7 @@ public sealed class AppModel
         Vault.Save("anmeldung", new SavedSession(client.BaseUrl, serverName, credentials));
         (Client, ServerName) = (client, serverName);
         Downloads.SessionChanged();
+        Connect.Open(client, Settings.AllowsControl);
         SessionChanged?.Invoke();
     }
 
@@ -151,6 +166,8 @@ public sealed class AppModel
         DiskCache.Clear();
         ForgetLibrary();
         (Client, ServerName) = (null, "");
+        _ = Party.Leave();
+        Connect.Open(null, false);
         SessionChanged?.Invoke();
         try { await (old?.SignOut() ?? Task.CompletedTask); }
         catch (JellyfinException) { }
@@ -161,10 +178,28 @@ public sealed class AppModel
     public void Play(JellyfinItem item, bool fromBeginning = false)
     {
         item = Resume.Apply(item);
+        // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
+        if (Connect.Target is not null)
+        {
+            Connect.Play(item, fromBeginning ? 0 : item.ResumeSeconds);
+            return;
+        }
+        if (Party.IsActive && item.Kind != ItemKind.Channel)
+        {
+            Party.Play(item, fromBeginning ? 0 : item.ResumeSeconds);
+            return;
+        }
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         var asks = Settings.SourceChoice != SourceChoice.Never && item.Kind != ItemKind.Channel && !Downloads.IsFinished(item.Id);
         if (asks) FindVersions(item, fromBeginning, isDownload: false, isAlways: Settings.SourceChoice == SourceChoice.Always);
         else PlayRequested?.Invoke(new PlayRequest(item, fromBeginning));
+    }
+
+    /// <summary>Spielt hier ab, ohne zu fragen, zum Beispiel weil ein anderes Gerät es so möchte.</summary>
+    public void PlayHere(JellyfinItem item, double? startSeconds, string? version = null)
+    {
+        if (startSeconds is { } start) item = item with { UserData = (item.UserData ?? new UserData(null, null, null, null)) with { PlaybackPositionTicks = Ticks.From(start) } };
+        PlayRequested?.Invoke(new PlayRequest(item, FromBeginning: startSeconds is null or < 1, version));
     }
 
     public void Download(JellyfinItem item)

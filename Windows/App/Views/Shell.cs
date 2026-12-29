@@ -10,7 +10,7 @@ using PluuuPlayer.JellyfinKit;
 
 namespace PluuuPlayer.Views;
 
-public enum Area { Home, Movies, Series, Anime, Live, Folders, Discover, Downloads, Search, Settings }
+public enum Area { Home, Movies, Series, Anime, Live, Folders, Discover, Together, Downloads, Search, Settings }
 
 /// <summary>Eine Seite in der Mediathek.</summary>
 public abstract class Page(JellyfinClient client) : View
@@ -55,6 +55,8 @@ public sealed class Shell : Grid
         _figure = new MascotCorner(_overlay, () => OpenFigure());
         SetColumn(stage, 1);
         SetColumnSpan(_overlay, 2);
+        // Die Leiste für verbundene Geräte liegt über den Seiten, damit sie überall zu erreichen ist.
+        stage.Children.Add(new TogetherBar(client, this));
         Children.AddRange([_sidebar, stage, _figure, _overlay]);
         SizeChanged += (_, e) => Arrange(e.NewSize);
         Show(default);
@@ -100,6 +102,7 @@ public sealed class Shell : Grid
         Area.Live => new LiveTvPage(_client),
         Area.Folders => new FoldersPage(_client),
         Area.Discover => new DiscoverPage(_client),
+        Area.Together => new TogetherPage(_client),
         Area.Downloads => new DownloadsPage(_client),
         Area.Search => new SearchPage(_client),
         Area.Settings => new SettingsPage(_client),
@@ -199,7 +202,7 @@ internal sealed class PageHeader : View
 internal sealed class Sidebar : View
 {
     public static readonly Area[] Order =
-        [Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Downloads, Area.Search, Area.Settings];
+        [Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Together, Area.Downloads, Area.Search, Area.Settings];
 
     private readonly Shell _shell;
 
@@ -269,6 +272,7 @@ internal sealed class Sidebar : View
             Area.Live => (Category.Live.Symbol(), "Live-TV"),
             Area.Folders => (symbols.Libraries, "Ordner"),
             Area.Discover => (Symbols.Compass, "Erkunden"),
+            Area.Together => (Symbols.Cast, "Verbinden"),
             Area.Downloads => (Symbols.Download, "Downloads"),
             Area.Search => (symbols.Search, "Suche"),
             _ => (symbols.Settings, "Einstellungen"),

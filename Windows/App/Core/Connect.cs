@@ -1,0 +1,132 @@
+using System.Text.Json.Nodes;
+using Avalonia.Threading;
+using PluuuPlayer.JellyfinKit;
+
+namespace PluuuPlayer.Core;
+
+/// <summary>
+/// Verbindung zu den anderen Geräten am selben Server: Diese App steuert sie, und sie steuern diese App. Läuft auf dem Thread der Oberfläche.
+/// </summary>
+public sealed class ConnectCenter
+{
+    private readonly PartyCenter _party;
+    private readonly DispatcherTimer _watch;
+    private ServerSocket? _socket;
+    private JellyfinClient? _client;
+    private int _missing;
+    private bool _isAsking;
+    private (double Seconds, long At) _known;
+
+    /// <summary>Was ein anderes Gerät hier möchte.</summary>
+    public event Action<RemoteOrder>? Ordered;
+    public event Action? Changed;
+
+    public List<RemoteDevice>? Devices { get; private set; }
+    /// <summary>Das Gerät, auf dem gerade abgespielt und gesteuert wird. null: hier.</summary>
+    public RemoteDevice? Target { get; private set; }
+    public string? Failure { get; private set; }
+
+    public ConnectCenter(PartyCenter party)
+    {
+        _party = party;
+        _watch = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) => _ = Look());
+        _watch.Stop();
+    }
+
+    /// <summary>Nach An- und Abmeldung und nach dem Umschalten in den Einstellungen.</summary>
+    /// <param name="allowsControl">Andere Geräte dürfen diese App steuern.</param>
+    public void Open(JellyfinClient? client, bool allowsControl)
+    {
+        if (!ReferenceEquals(client, _client)) Release();
+        _socket?.Dispose();
+        (_client, _socket) = (client, null);
+        if (client is null) return;
+        var socket = _socket = new ServerSocket(client);
+        var isFirst = true;
+        socket.Connected += () => Dispatcher.UIThread.Post(async () =>
+        {
+            if (_socket != socket) return;
+            if (!isFirst) _party.Reconnected();
+            isFirst = false;
+            if (!allowsControl) return;
+            try { await client.ReportCapabilities(JellyfinClient.RemoteCommands.Where(command => !command.StartsWith("Move", StringComparison.Ordinal) && command != "Select")); }
+            catch (Exception error) when (error is JellyfinException or OperationCanceledException) { }
+        });
+        socket.Received += (type, data) => Dispatcher.UIThread.Post(() => { if (_socket == socket) Receive(type, data, allowsControl); });
+    }
+
+    private void Receive(string type, JsonNode? data, bool allowsControl)
+    {
+        if (type.StartsWith("SyncPlay", StringComparison.Ordinal)) _party.Receive(type, data);
+        else if (allowsControl && RemoteOrder.Read(type, data) is { } order) Ordered?.Invoke(order);
+    }
+
+    // Andere Geräte steuern
+
+    public async Task Look()
+    {
+        if (_client is not { } client || _isAsking) return;
+        _isAsking = true;
+        try
+        {
+            var found = await client.Devices();
+            (Devices, Failure) = (found, null);
+            if (Target is { } target)
+            {
+                // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
+                var fresh = found.FirstOrDefault(device => device.Id == target.Id) ?? found.FirstOrDefault(device => device.DeviceId == target.DeviceId);
+                _missing = fresh is null ? _missing + 1 : 0;
+                if (fresh is not null) Take(fresh);
+                else if (_missing >= 4) Release();
+            }
+        }
+        catch (Exception error) { Failure = Formats.ErrorText(error); }
+        _isAsking = false;
+        Changed?.Invoke();
+    }
+
+    private void Take(RemoteDevice device)
+    {
+        // Der Server kennt nur die zuletzt gemeldete Stelle. Bis zur nächsten Meldung zählt die App selbst weiter.
+        if (Target is null || device.NowPlayingItem?.Id != Target.NowPlayingItem?.Id || Math.Abs(device.Seconds - Target.Seconds) > 0.01 || device.IsPaused != Target.IsPaused) _known = (device.Seconds, Environment.TickCount64);
+        Target = device;
+    }
+
+    /// <summary>Stelle auf dem anderen Gerät, zwischen den Meldungen weitergezählt.</summary>
+    public double Position => Target is not { } target ? 0 : target.IsPaused ? _known.Seconds
+        : Math.Min(_known.Seconds + (Environment.TickCount64 - _known.At) / 1000d, target.NowPlayingItem?.RuntimeSeconds ?? double.MaxValue);
+
+    public void Choose(RemoteDevice device)
+    {
+        (Target, _missing) = (null, 0);
+        Take(device);
+        _watch.Start();
+        Changed?.Invoke();
+    }
+
+    public void Release()
+    {
+        _watch.Stop();
+        if (Target is null) return;
+        Target = null;
+        Changed?.Invoke();
+    }
+
+    public async void Do(Func<JellyfinClient, RemoteDevice, Task> action)
+    {
+        if (_client is not { } client || Target is not { } target) return;
+        try { await action(client, target); }
+        catch (Exception error) { Failure = Formats.ErrorText(error); }
+        // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
+        await Task.Delay(500);
+        await Look();
+    }
+
+    public void Play(JellyfinItem item, double startSeconds, string? version = null) => Do((client, device) => client.PlayOn(device, item.Id, startSeconds, version));
+
+    public void Seek(double seconds)
+    {
+        _known = (seconds, Environment.TickCount64);
+        Do((client, device) => client.Steer(device, "Seek", seconds));
+    }
+}

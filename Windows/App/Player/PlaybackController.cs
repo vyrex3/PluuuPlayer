@@ -18,9 +18,9 @@ public interface IOfflineLibrary
 }
 
 /// <summary>Eine Ton- oder Untertitelspur, wie libmpv sie in der Datei findet.</summary>
-public sealed record Track(int Id, string Type, string? Title, string? Lang, string? Codec, string? Profile, int Channels, bool IsSelected, bool IsForced, bool IsHearingImpaired)
+public sealed record Track(int Id, string Type, string? Title, string? Lang, string? Codec, string? Profile, int Channels, bool IsSelected, bool IsForced, bool IsHearingImpaired, int StreamIndex = -1)
 {
-    private bool IsAtmos => Profile?.Contains("Atmos", StringComparison.OrdinalIgnoreCase) == true;
+    public bool IsAtmos => Profile?.Contains("Atmos", StringComparison.OrdinalIgnoreCase) == true;
     private bool IsDtsx => Profile?.Contains("DTS:X", StringComparison.OrdinalIgnoreCase) == true;
 
     public string FormatName => MediaBadges.AudioName(Codec ?? "", Profile, IsAtmos, IsDtsx);
@@ -46,6 +46,14 @@ public sealed record Track(int Id, string Type, string? Title, string? Lang, str
     };
 }
 
+/// <summary>Was jemand am Player bedient. Bei einer Watch Party gilt das für alle und geht deshalb erst an die Gruppe.</summary>
+public abstract record PlayerWish
+{
+    public sealed record Pause(bool IsPaused) : PlayerWish;
+    public sealed record Seek(double Seconds) : PlayerWish;
+    public sealed record Speed : PlayerWish;
+}
+
 /// <summary>Verbindet Jellyfin mit libmpv: startet Titel, meldet den Fortschritt und räumt auf. Läuft auf dem Thread der Oberfläche.</summary>
 public sealed class PlaybackController
 {
@@ -69,6 +77,10 @@ public sealed class PlaybackController
     public bool IsFinished { get; private set; }
     public Upscaling Upscaling { get; private set; }
     public bool PassesAudioThrough { get; private set; }
+    /// <summary>Dolby Atmos geht gerade von selbst unverändert an das Ausgabegerät.</summary>
+    public bool PassesAtmos { get; private set; }
+    /// <summary>Datei, in die diese App den Sender gerade mitschneidet.</summary>
+    public string? Recording { get; private set; }
     public DtsOutput Dts { get; private set; }
     public StreamQuality Quality { get; private set; }
     public BufferSize Buffer { get; private set; } = BufferSize.Normal;
@@ -87,6 +99,11 @@ public sealed class PlaybackController
     /// <summary>Geladene Titel spielt die App ohne Server.</summary>
     public IOfflineLibrary? Offline { get; set; }
 
+    /// <summary>true: Die Watch Party kümmert sich darum, der Player macht selbst nichts.</summary>
+    public Func<PlayerWish, bool>? Wishes { get; set; }
+    /// <summary>Der nächste Titel bleibt am Anfang stehen, bis alle so weit sind.</summary>
+    public bool StartsPaused { get; set; }
+
     private Mpv? _mpv;
     private PlayerSettings _settings = new();
     private JellyfinClient? _client;
@@ -104,6 +121,7 @@ public sealed class PlaybackController
     private int? _dolbyTrack;
     /// <summary>Das Ausgabegerät nimmt kein Dolby Digital an. Gilt, bis die App oder die Einstellung neu startet.</summary>
     private bool _isDolbyRefused;
+    private AudioOutput.Support _output = AudioOutput.Support.None;
     private DispatcherTimer? _progress;
     private TrackingEvent _lastTracked = TrackingEvent.Stop;
     private TaskCompletionSource<string?>? _loading;
@@ -183,6 +201,8 @@ public sealed class PlaybackController
         (Position, _engineDuration, HasPicture, IsFinished, Failure, _isTooSlow, _drops) = (0, 0, false, false, null, false, default);
         PassesAudioThrough = settings.PassesAudioThrough;
         Changed?.Invoke();
+        if (settings.DetectsAtmos && !settings.PassesAudioThrough) _output = await AudioOutput.Ask();
+        if (current != _generation) return;
         var local = version is null ? Offline?.Plan(item) : null;
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
         Upscaling = local is null ? await PreferredUpscaling(item, client, settings) : settings.Upscaling;
@@ -210,6 +230,7 @@ public sealed class PlaybackController
     {
         if (Item is not { } item || _client is not { } client || _mpv is not { } mpv) return;
         var current = ++_generation;
+        StopRecording();
         FinishReporting();
         _loading?.TrySetCanceled();
         // Schließt man den Film, bevor er läuft, bleibt die gemerkte Stelle auf dem Server so erhalten.
@@ -355,7 +376,7 @@ public sealed class PlaybackController
         mpv.Set("aid", "auto");
         mpv.Set("sid", "auto");
         mpv.Set("speed", 1);
-        mpv.Set("pause", false);
+        mpv.Set("pause", StartsPaused);
         _dolbyTrack = null;
         mpv.Set("af", "");
         ApplyAudio(mpv);
@@ -388,6 +409,7 @@ public sealed class PlaybackController
     {
         Track(TrackingEvent.Stop);
         _generation++;
+        StopRecording();
         FinishReporting();
         _loading?.TrySetCanceled();
         _mpv?.Command("stop");
@@ -450,6 +472,23 @@ public sealed class PlaybackController
         return _mpv == mpv && await mpv.Run("dump-cache", At(Position - seconds), At(Position), file) && File.Exists(file);
     }
 
+    /// <summary>Schneidet einen Sender in eine Datei auf diesem PC mit, ohne ihn ein zweites Mal zu öffnen.</summary>
+    public void StartRecording(string file)
+    {
+        if (_mpv is not { } mpv || !IsLive || !HasPicture) return;
+        mpv.Set("stream-record", file);
+        Recording = file;
+        Changed?.Invoke();
+    }
+
+    public void StopRecording()
+    {
+        if (Recording is null) return;
+        _mpv?.Set("stream-record", "");
+        Recording = null;
+        Changed?.Invoke();
+    }
+
     public async Task<JellyfinItem?> NextEpisode()
     {
         if (Item is not { } item || _client is not { } client) return null;
@@ -469,14 +508,21 @@ public sealed class PlaybackController
 
     public void SetPaused(bool isPaused)
     {
+        if (Wishes?.Invoke(new PlayerWish.Pause(isPaused)) != true) ApplyPause(isPaused);
+    }
+
+    /// <summary>Hält an oder spielt weiter, ohne die Watch Party zu fragen.</summary>
+    public void ApplyPause(bool isPaused)
+    {
         // Am Ende stehen geblieben: noch einmal von vorn.
-        if (!isPaused && IsFinished) SeekTo(0);
+        if (!isPaused && IsFinished) ApplySeek(0);
         _mpv?.Set("pause", isPaused);
     }
 
     public void Skip(double seconds)
     {
         if (!CheckSeekable()) return;
+        if (Wishes?.Invoke(new PlayerWish.Seek(Math.Max(Position + seconds, 0))) == true) return;
         // Schnelle Sprünge hintereinander zählt libmpv selbst zusammen.
         _mpv?.Command("seek", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "relative+exact");
         Position = Math.Clamp(Position + seconds, 0, Duration > 0 && !IsLive ? Duration : double.MaxValue);
@@ -487,6 +533,14 @@ public sealed class PlaybackController
     public void SeekTo(double seconds, bool isExact = true)
     {
         if (!CheckSeekable()) return;
+        // Beim Ziehen an der Zeitleiste springt die Gruppe erst mit, wenn man loslässt.
+        if (!isExact && Wishes is not null) return;
+        if (Wishes?.Invoke(new PlayerWish.Seek(Math.Max(seconds, 0))) != true) ApplySeek(seconds, isExact);
+    }
+
+    /// <summary>Springt, ohne die Watch Party zu fragen.</summary>
+    public void ApplySeek(double seconds, bool isExact = true)
+    {
         var target = Math.Clamp(seconds, 0, Duration > 0 && !IsLive ? Duration : double.MaxValue);
         IsFinished = false;
         _mpv?.Command("seek", target.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), isExact ? "absolute+exact" : "absolute+keyframes");
@@ -502,7 +556,7 @@ public sealed class PlaybackController
     }
 
     /// <summary>Kurzer Hinweis über dem Bild, der von selbst verschwindet.</summary>
-    private void Say(string text)
+    public void Say(string text)
     {
         Notice = text;
         Changed?.Invoke();
@@ -514,7 +568,13 @@ public sealed class PlaybackController
         }, TimeSpan.FromSeconds(5));
     }
 
-    public void SetSpeed(double speed) => _mpv?.Set("speed", Math.Clamp(speed, 0.25, 4));
+    public void SetSpeed(double speed)
+    {
+        if (Wishes?.Invoke(new PlayerWish.Speed()) == true) Say("In der Watch Party läuft es bei allen gleich schnell.");
+        else ApplySpeed(speed);
+    }
+
+    public void ApplySpeed(double speed) => _mpv?.Set("speed", Math.Clamp(speed, 0.25, 4));
     public void SetVolume(double volume)
     {
         _mpv?.Set("volume", Math.Clamp(volume, 0, 100));
@@ -524,6 +584,19 @@ public sealed class PlaybackController
     public void ToggleMute() => _mpv?.Set("mute", !IsMuted);
     public void SelectAudio(Track track) => _mpv?.Set("aid", track.Id.ToString());
     public void SelectSubtitle(Track? track) => _mpv?.Set("sid", track?.Id.ToString() ?? "no");
+    /// <summary>Tonspur nach ihrer Nummer beim Server, so wie andere Geräte sie nennen.</summary>
+    public void SelectAudioStream(int index)
+    {
+        if (IsTranscoding) _ = Select(Selection with { AudioIndex = index });
+        else if (AudioTracks.FirstOrDefault(track => track.StreamIndex == index) is { } track) SelectAudio(track);
+    }
+
+    public void SelectSubtitleStream(int index)
+    {
+        if (IsTranscoding) _ = Select(Selection with { SubtitleIndex = index < 0 ? null : index });
+        else if (index < 0 || SubtitleTracks.Any(track => track.StreamIndex == index)) SelectSubtitle(SubtitleTracks.FirstOrDefault(track => track.StreamIndex == index));
+    }
+
     /// <summary>Hebt die Untertitel über die Leiste, solange sie zu sehen ist.</summary>
     public void LiftSubtitles(bool isLifted) => _mpv?.Set("sub-pos", isLifted ? 84 : 100);
     public void SetFill(bool fills) => _mpv?.Set("panscan", fills ? 1 : 0);
@@ -575,8 +648,16 @@ public sealed class PlaybackController
     private void ApplyAudio(Mpv mpv)
     {
         // Ein Receiver bekommt den Ton unverändert. Kann das Gerät ein Format nicht, decodiert libmpv es selbst.
-        mpv.Set("audio-spdif", !PassesAudioThrough ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
+        PassesAtmos = !PassesAudioThrough && _settings.DetectsAtmos && ActiveAudio is { IsAtmos: true } track && _output.Takes(track.Codec);
+        mpv.Set("audio-spdif", PassesAtmos ? ActiveAudio!.Codec! : !PassesAudioThrough ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
         ApplyDolby(mpv, isForced: true);
+    }
+
+    /// <summary>Welche Tonspur läuft, steht erst nach dem Öffnen fest, und sie kann jederzeit wechseln.</summary>
+    private void ApplyAtmos(Mpv mpv)
+    {
+        var wanted = !PassesAudioThrough && _settings.DetectsAtmos && ActiveAudio is { IsAtmos: true } track && _output.Takes(track.Codec);
+        if (wanted != PassesAtmos) ApplyAudio(mpv);
     }
 
     private static bool IsDts(Track track) => track.Codec is "dts" or "dca";
@@ -594,7 +675,7 @@ public sealed class PlaybackController
         if (!isForced && wanted == _dolbyTrack) return;
         var isNew = wanted is not null && wanted != _dolbyTrack;
         _dolbyTrack = wanted;
-        mpv.Set("audio-exclusive", PassesAudioThrough || wanted is not null);
+        mpv.Set("audio-exclusive", PassesAudioThrough || PassesAtmos || wanted is not null);
         mpv.Set("af", wanted is null ? "" : "lavcac3enc=bitrate=640");
         if (!isNew) return;
         CheckLater(_generation);
@@ -695,7 +776,8 @@ public sealed class PlaybackController
             if (IsTranscoding) return "Der Server wandelt diesen Titel um. Der Originalton ist dabei nicht möglich.";
             if (ActiveAudio is not { } track) return "";
             if (_dolbyTrack is not null && IsPassedThrough) return "DTS wird in Dolby Digital 5.1 umgerechnet, mit 640 kbit/s.";
-            if (IsPassedThrough) return "Der Ton geht unverändert an deinen Receiver, samt Atmos oder DTS:X.";
+            if (IsPassedThrough) return track.IsAtmos ? "Dolby Atmos geht unverändert an dein Ausgabegerät, mit allen Höhenkanälen." : "Der Ton geht unverändert an deinen Receiver, samt Atmos oder DTS:X.";
+            if (track.IsAtmos) return "Diese Tonspur hat Dolby Atmos. Dein Ausgabegerät nimmt es am PC nicht unverändert an, deshalb läuft sie als mehrkanaliger Ton ohne Höhenkanäle.";
             return track.IsLossless ? "Lossless ist aktiv: Die Tonspur wird ohne Verlust ausgegeben."
                 : "Diese Tonspur liegt schon in der Datei komprimiert vor.";
         }
@@ -730,21 +812,29 @@ public sealed class PlaybackController
             case "duration": _engineDuration = value as double? ?? 0; break;
             case "frame-drop-count": WatchDrops(value as double? ?? 0); return;
             case "demuxer-cache-time": _cacheEnd = value as double? ?? 0; return;
-            case "volume": Volume = value as double? ?? Volume; break;
+            case "volume": Volume = value as double? ?? Volume; ReportSoon(); break;
             case "speed": Speed = value as double? ?? 1; break;
-            case "mute": IsMuted = value is true; break;
-            case "seeking": IsSeeking = value is true; break;
+            case "mute": IsMuted = value is true; ReportSoon(); break;
+            case "seeking":
+                if (IsSeeking && value is not true) ReportSoon();
+                IsSeeking = value is true;
+                break;
             case "paused-for-cache": IsBuffering = value is true; break;
             case "seekable": if (value is bool isSeekable) IsSeekable = isSeekable; break;
             case "pause":
                 var wasPaused = IsPaused;
                 IsPaused = value is true;
                 if (wasPaused != IsPaused && !_isOpening && !IsFinished && Active is not null) Track(IsPaused ? TrackingEvent.Pause : TrackingEvent.Start);
+                if (wasPaused != IsPaused) ReportSoon();
                 break;
             case "eof-reached": if (value is true && !_isOpening && Item is not null) Interrupted(); return;
             case "track-list":
                 ReadTracks(value as string);
-                if (_mpv is { } player) ApplyDolby(player);
+                if (_mpv is { } player)
+                {
+                    ApplyAtmos(player);
+                    ApplyDolby(player);
+                }
                 break;
             case "video-target-params/gamma":
                 _outputGamma = value as string;
@@ -804,7 +894,7 @@ public sealed class PlaybackController
             if (Text("type") == "video" && Flag("selected") && Number("dolby-vision-profile") > 0) _dolbyVision = "Dolby Vision";
             tracks.Add(new Track(
                 Number("id"), Text("type") ?? "", Text("title"), Text("lang"), Text("codec"), Text("codec-profile"), Number("demux-channel-count"),
-                Flag("selected"), Flag("forced"), Flag("hearing-impaired")));
+                Flag("selected"), Flag("forced"), Flag("hearing-impaired"), entry.TryGetProperty("ff-index", out var place) && place.TryGetInt32(out var index) ? index : -1));
         }
         AudioTracks = tracks.Where(track => track.Type == "audio").ToList();
         SubtitleTracks = tracks.Where(track => track.Type == "sub").ToList();
@@ -833,13 +923,37 @@ public sealed class PlaybackController
         Tracking?.Invoke(next, item, Duration > 0 ? Position / Duration * 100 : 0, client);
     }
 
+    /// <summary>Meldet den Stand sofort. So sieht ein anderes Gerät, das diese App steuert, gleich, was geschehen ist.</summary>
+    private async void ReportNow()
+    {
+        if (!_hasReportedStart || Plan is not { } plan || Active is not { } active || _client is not { } client) return;
+        try { await client.ReportProgress(plan, active.Method, Position, new PlayerState(IsPaused, (int)Volume, IsMuted)); }
+        // Ohne Verbindung läuft der Film trotzdem weiter.
+        catch (JellyfinException) { }
+    }
+
+    private DispatcherTimer? _soon;
+
+    /// <summary>Beim Ziehen am Lautstärkeregler reicht eine Meldung zum Schluss.</summary>
+    private void ReportSoon()
+    {
+        if (!_hasReportedStart) return;
+        _soon?.Stop();
+        _soon = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
+        {
+            _soon?.Stop();
+            ReportNow();
+        });
+        _soon.Start();
+    }
+
     private void StartReporting(PlaybackPlan plan, StreamMethod method, JellyfinClient client)
     {
         // Ab jetzt gibt der Server den Sender mit der letzten Meldung selbst frei.
         (_hasReportedStart, _openChannel) = (true, null);
         Send(client.ReportStart(plan, method, Position));
         _progress = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background,
-            (_, _) => Send(client.ReportProgress(plan, method, Position, IsPaused)));
+            (_, _) => ReportNow());
         _progress.Start();
 
         // Ohne Verbindung läuft der Film trotzdem weiter.

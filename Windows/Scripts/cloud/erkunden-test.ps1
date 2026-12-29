@@ -69,6 +69,29 @@ catch {
     $failures += "$_"; "FEHLER  $_"
     try { Use-App "shot:$Output\Fehler Erkunden 2.png" list } catch { "$_" }
 }
+try {
+    Use-App 'click:Anime' 'wait:2000' 'click:Klingen im Nebel, 2025' 'wait:1800' 'click:Charaktere' 'wait:3500' "shot:$Output\c1 Charaktere.png"
+    Test-Shown 'Der Anime zeigt seine Charaktere' 'Charaktere · 4', 'Mika Sato', 'Ren Kuroda', 'Hauptfigur', 'Nebenfigur', 'Kräfte'
+    $names = Get-Names
+    Test-That 'Die Kräfte der Hauptfiguren stehen auf Deutsch da' (@($names -match '^Auf Deutsch: Technique: Mist Blade\. She can turn fog into blades').Count -eq 1)
+    Test-That 'Wendungen der Geschichte verrät die App nicht' (-not ($names -match 'princess'))
+    Test-That 'Ohne Angaben erfindet sie nichts' ($names -contains 'Kurz vorgestellt' -and $names -contains 'Noch keine Beschreibung')
+    Use-App 'click:Mika Sato' 'wait:2500' "shot:$Output\c2 Figur.png"
+    Test-Shown 'Die Karte zeigt alles zu einer Figur' '佐藤ミカ', 'Kräfte', 'Über die Figur', 'Stimme: Akane Mori', 'Rang: Captain'
+    Use-App 'click:Schließen' 'wait:800' 'click:Folgen' 'wait:1200'
+    Test-Shown 'Zurück zu den Folgen' 'Folgen', 'Charaktere'
+    # Die beiden dunklen Designs, je mit Startseite und einer Titelseite
+    foreach ($style in 'Dark', 'Ultra Dark') {
+        Use-App 'click:Einstellungen' 'wait:1200' 'click:Aussehen' 'wait:1200' "click:$style" 'wait:1500' "shot:$Output\s1 $style Aussehen.png" 'click:Start' 'wait:2500' "shot:$Output\s2 $style Start.png" 'click:Anime' 'wait:1500' "shot:$Output\s3 $style Anime.png"
+    }
+    $colors = (Get-Content (Get-ChildItem $data -Recurse -Filter 'aussehen.json').FullName -Raw | ConvertFrom-Json)
+    Test-That 'Ultra Dark ist ganz schwarz' ($colors.Colors.Background.Hex -eq 0)
+    Use-App 'click:Einstellungen' 'wait:1000' 'click:Aussehen' 'wait:1000' 'click:Cartoon' 'wait:800'
+}
+catch {
+    $failures += "$_"; "FEHLER  $_"
+    try { Use-App "shot:$Output\Fehler Erkunden 2.png" list } catch { "$_" }
+}
 finally { Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue }
 
 # Nur Bilder: dieselbe Seite mit den echten Listen. Fällt ein Dienst gerade aus, ist das kein Fehler der App.

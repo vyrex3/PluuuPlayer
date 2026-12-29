@@ -36,6 +36,8 @@ public static class Look
         return control;
     }
 
+    public static Color WithAlpha(this Color color, double opacity) => Color.FromArgb((byte)(opacity * 255), color.R, color.G, color.B);
+
     public static IBrush Brush(this Color color, double opacity = 1) =>
         new SolidColorBrush(Color.FromArgb((byte)(color.A * opacity), color.R, color.G, color.B)).ToImmutable();
 
@@ -44,6 +46,8 @@ public static class Look
     /// <summary>Pluuu im Kostüm eines Stils.</summary>
     public static Bitmap Figure(AppStyle style)
     {
+        // Die dunklen Stile haben kein eigenes Kostüm.
+        if (style is AppStyle.Dark or AppStyle.UltraDark) style = AppStyle.Modern;
         if (Figures.TryGetValue(style, out var known)) return known;
         using var stream = AssetLoader.Open(new Uri($"avares://PluuuPlayer/Assets/Figuren/P-{style.ToString().ToLowerInvariant()}.imageset/p.png"));
         return Figures[style] = new Bitmap(stream);

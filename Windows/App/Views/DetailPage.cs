@@ -17,6 +17,8 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     private string? _failure;
     private int? _version;
     private SeriesSection? _series;
+    private CharacterSection? _characters;
+    private bool _showsCharacters;
     private ScrollViewer? _scroll;
     /// <summary>Kommen später mehr Angaben dazu, baut sich die Seite neu. Auftreten soll sie nur einmal.</summary>
     private bool _hasEntered;
@@ -32,6 +34,8 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         base.OnAttachedToVisualTree(e);
         App.LibraryChanged += Update;
         App.Resume.Changed += Refresh;
+        App.Connect.Changed += TargetChanged;
+        App.Party.Changed += TargetChanged;
         Update();
     }
 
@@ -40,6 +44,19 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         base.OnDetachedFromVisualTree(e);
         App.LibraryChanged -= Update;
         App.Resume.Changed -= Refresh;
+        App.Connect.Changed -= TargetChanged;
+        App.Party.Changed -= TargetChanged;
+    }
+
+    private (string?, bool) _target;
+
+    /// <summary>Der Knopf zum Abspielen sagt, wo der Film laufen wird.</summary>
+    private void TargetChanged()
+    {
+        var now = (App.Connect.Target?.Name, App.Party.IsActive);
+        if (_target == now) return;
+        _target = now;
+        Refresh();
     }
 
     private async void Update()
@@ -67,7 +84,12 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         var offset = _scroll?.Offset ?? default;
         var shown = Shown;
         if (_series is { Parent: Panel old }) old.Children.Remove(_series);
+        if (_characters is { Parent: Panel other }) other.Children.Remove(_characters);
         if (shown.Kind == ItemKind.Series) _series ??= new SeriesSection(Client, shown);
+        var hasCharacters = App.IsAnime(shown) && shown.Kind is ItemKind.Series or ItemKind.Movie;
+        // Ein Film hat keine Folgen, dort stehen die Figuren gleich mit auf der Seite.
+        if (hasCharacters && (_showsCharacters || shown.Kind == ItemKind.Movie)) _characters ??= new CharacterSection(shown);
+        var showsCharacters = hasCharacters && _showsCharacters && shown.Kind == ItemKind.Series;
         var people = shown.People ?? [];
         var cast = (people.Any(person => person.IsActor) ? people.Where(person => person.IsActor) : people).Take(30).ToList();
 
@@ -77,7 +99,9 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
             shown.IsPlayable ? First(PlayButtons(shown), 3) : null,
             string.IsNullOrEmpty(shown.Overview) ? null : First(new ThemedPanel(Ui.Text(shown.Overview, 15.5)).Limited(), 5),
             _failure is null ? null : new ThemedPanel(Form.Message(Symbols.Warning, _failure)).Limited(),
-            _series).Margin(Metrics.Edge, 22, Metrics.Edge, 0);
+            !hasCharacters || shown.Kind != ItemKind.Series ? null : Ui.Flow(12,
+                new ThemedButton("Folgen", !_showsCharacters, () => Choose(false), Symbols.Television), new ThemedButton("Charaktere", _showsCharacters, () => Choose(true), Symbols.Sparkles)),
+            showsCharacters ? _characters : _series, shown.Kind == ItemKind.Movie && hasCharacters ? _characters : null).Margin(Metrics.Edge, 22, Metrics.Edge, 0);
 
         _scroll = Ui.Scroll(Ui.Column(26, Header(shown), info,
             cast.Count == 0 ? null : new CastRow(Client, cast),
@@ -86,6 +110,13 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         var scroll = _scroll;
         scroll.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => scroll.Offset = offset, Avalonia.Threading.DispatcherPriority.Loaded);
         return scroll;
+    }
+
+    private void Choose(bool showsCharacters)
+    {
+        if (_showsCharacters == showsCharacters) return;
+        _showsCharacters = showsCharacters;
+        Refresh();
     }
 
     private Control Header(JellyfinItem shown)
@@ -147,7 +178,8 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         });
         quality.Named("Qualität beim Schauen");
         return Ui.Flow(12,
-            new ThemedButton(resume > 5 ? $"Weiter ab {Formats.PlaybackTime(resume)}" : "Abspielen", true, () => App.Play(shown), Symbols.Play),
+            new ThemedButton((resume > 5 ? $"Weiter ab {Formats.PlaybackTime(resume)}" : "Abspielen") + (App.Connect.Target is { } target ? $" auf {target.Name}" : App.Party.IsActive ? " für alle" : ""), true, () => App.Play(shown),
+                App.Connect.Target is not null ? Symbols.Cast : App.Party.IsActive ? Symbols.People : Symbols.Play),
             resume > 5 ? new ThemedButton("Von vorn", false, () => App.Play(shown, fromBeginning: true)) : null,
             quality,
             new ThemedButton(Ui.Icon(isPlayed ? Symbols.Eye : Symbols.EyeLine, 22), false, () => SetPlayed(!isPlayed)).Named(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren"),

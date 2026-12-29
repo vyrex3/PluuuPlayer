@@ -20,7 +20,7 @@ public sealed partial class JellyfinClient
     private sealed record ProgramPage(List<LiveProgram>? Items);
 
     /// <summary>Was auf einem Sender läuft und danach kommt, mit Beschreibung.</summary>
-    public async Task<List<LiveProgram>> Programs(string channelId, DateTimeOffset? from = null, int limit = 40) =>
+    public async Task<List<LiveProgram>> Programs(string channelId, DateTimeOffset? from = null, int limit = 600) =>
         (await Send<ProgramPage>(HttpMethod.Get, "/LiveTv/Programs",
         [
             .. UserQuery, ("channelIds", channelId), ("minEndDate", Moment(from ?? DateTimeOffset.UtcNow)),
@@ -32,7 +32,7 @@ public sealed partial class JellyfinClient
         (await Send<ProgramPage>(HttpMethod.Get, "/LiveTv/Programs",
         [
             .. UserQuery, ("channelIds", string.Join(',', channelIds)), ("minEndDate", Moment(from)), ("maxStartDate", Moment(to)),
-            ("sortBy", "StartDate"), ("enableTotalRecordCount", "false"), ("enableImages", "false"), ("enableUserData", "false"),
+            ("sortBy", "StartDate"), ("enableTotalRecordCount", "false"), ("enableImageTypes", "Primary"), ("enableImageTypes", "Thumb"), ("imageTypeLimit", "1"), ("enableUserData", "false"),
         ], timeout: 60)).Items ?? [];
 
     /// <summary>

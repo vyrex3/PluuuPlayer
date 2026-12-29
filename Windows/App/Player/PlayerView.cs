@@ -25,6 +25,17 @@ internal sealed class VideoHost : NativeControlHost
     }
 }
 
+/// <summary>Mitschnitte von Sendern auf diesem PC.</summary>
+internal static class LocalRecordings
+{
+    public static string NewFile(JellyfinItem? channel)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(AppModel.Shared.Settings.Downloads, "Aufnahmen")).FullName;
+        var name = string.Concat($"{channel?.Title ?? "Sender"} {DateTime.Now:yyyy-MM-dd HH.mm.ss}".Select(letter => Path.GetInvalidFileNameChars().Contains(letter) ? '-' : letter));
+        return Path.Combine(folder, name + ".mkv");
+    }
+}
+
 /// <summary>
 /// Vollflächiger Player. Über einer Videofläche kann Windows nichts anderes im selben Fenster zeichnen. Die Bedienung
 /// liegt deshalb in einem zweiten, durchsichtigen Fenster, das genau über dem Video mitwandert.
@@ -116,6 +127,13 @@ public sealed class PlayerView : Panel
         _title.Text = _playback.Item is not { } item ? "" : item.SeriesName is { } series ? $"{series} – {item.Title}" : item.Title;
         if (!_playback.IsFinished || _isStartingNext || _isClosed) return;
         _isStartingNext = true;
+        // In der Watch Party geht es für alle zugleich weiter.
+        if (AppModel.Shared.Party.Next())
+        {
+            await Task.Delay(3000);
+            _isStartingNext = false;
+            return;
+        }
         var next = AppModel.Shared.Settings.PlaysNextEpisode ? await _playback.NextEpisode() : null;
         // Wurde der Player inzwischen geschlossen oder zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!_isClosed && _playback.IsFinished)
@@ -126,9 +144,60 @@ public sealed class PlayerView : Panel
         _isStartingNext = false;
     }
 
+    /// <summary>Wechselt im offenen Player auf einen anderen Titel.</summary>
+    public void Play(PlayRequest request) => _ = _playback.Start(request.Item, request.VersionId, _client, AppModel.Shared.Settings, request.FromBeginning);
+
+    /// <summary>Nächster oder voriger Sender, in der Reihenfolge der Senderliste.</summary>
+    /// <param name="step">1: eins weiter runter, -1: eins hoch.</param>
+    public void Zap(int step)
+    {
+        if (_playback.Item is not { Kind: ItemKind.Channel } channel) return;
+        var model = AppModel.Shared.Live(_client);
+        if (model.Neighbor(channel.Id, step) is not { } next) return;
+        Play(new PlayRequest(model.WithProgram(next), FromBeginning: true));
+        _playback.Say(string.Join("  ", new[] { next.ChannelNumber, next.Title }.OfType<string>()) + (model.Current(next.Id) is { } program ? $" · {program.Title}" : ""));
+        _controls.Touch();
+    }
+
+    private bool _isRecording;
+
+    /// <summary>Lässt den Server aufnehmen. Darf er nicht, schneidet dieser PC mit.</summary>
+    public async void ToggleRecording()
+    {
+        if (_isRecording || _playback.Item is not { Kind: ItemKind.Channel } item) return;
+        if (_playback.Recording is { } file)
+        {
+            _playback.StopRecording();
+            _playback.Say($"Gespeichert: {Path.GetFileName(file)}");
+            return;
+        }
+        _isRecording = true;
+        var center = AppModel.Shared.Recordings(_client);
+        await center.Open();
+        if (center.Running(item.Id) is { } running) _playback.Say(await center.Cancel(running) ?? "Aufnahme beendet. Du findest sie unter Live-TV, „Aufnahmen“.");
+        else if (await center.Record(AppModel.Shared.Live(_client).WithProgram(item)) is not { } failure) _playback.Say("Der Server nimmt auf.");
+        else if (!_isClosed)
+        {
+            _playback.StartRecording(LocalRecordings.NewFile(item));
+            _playback.Say(_playback.Recording is null ? failure : "Der Server kann gerade nicht aufnehmen. Dieser PC schneidet mit, solange der Sender läuft.");
+        }
+        _isRecording = false;
+        _controls.Update();
+    }
+
+    /// <summary>Ein anderes Gerät macht an dieser Stelle weiter, hier ist Schluss.</summary>
+    public void HandOver(RemoteDevice device)
+    {
+        if (_playback.Item is not { } item) return;
+        var (position, connect) = (_playback.IsLive ? 0 : _playback.Position, AppModel.Shared.Connect);
+        _close();
+        connect.Choose(device);
+        connect.Play(item, position);
+    }
+
     public async void PlayNext()
     {
-        if (_isStartingNext) return;
+        if (_isStartingNext || AppModel.Shared.Party.Next()) return;
         _isStartingNext = true;
         if (await _playback.NextEpisode() is { } next && !_isClosed) await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
         _isStartingNext = false;
@@ -202,6 +271,9 @@ public sealed class PlayerView : Panel
             case Key.Space or Key.K or Key.MediaPlayPause: _playback.TogglePause(); break;
             case Key.Left: _playback.Skip(isShift ? -60 : -skip); break;
             case Key.Right: _playback.Skip(isShift ? 60 : skip); break;
+            // Beim Fernsehen schalten die Pfeile um, wie auf einer Fernbedienung. Lauter und leiser geht mit dem Mausrad.
+            case Key.Up or Key.PageUp when _playback.IsLive: Zap(-1); break;
+            case Key.Down or Key.PageDown when _playback.IsLive: Zap(1); break;
             case Key.Up: ChangeVolume(5); break;
             case Key.Down: ChangeVolume(-5); break;
             case Key.M: _playback.ToggleMute(); break;
@@ -211,6 +283,7 @@ public sealed class PlayerView : Panel
             case Key.A: _controls.CycleAudio(); break;
             case Key.U: _controls.CycleSubtitles(); break;
             case Key.L: _controls.FindSong(); break;
+            case Key.R when _playback.IsLive: ToggleRecording(); break;
             case Key.OemPlus or Key.Add: _playback.SetSpeed(Math.Min(_playback.Speed + 0.25, 3)); break;
             case Key.OemMinus or Key.Subtract: _playback.SetSpeed(Math.Max(_playback.Speed - 0.25, 0.25)); break;
             case >= Key.D0 and <= Key.D9: _playback.SeekTo(_playback.Duration * (e.Key - Key.D0) / 10); break;

@@ -31,7 +31,7 @@ public sealed class TrackerCenter
 
     /// <summary>Nur bei Prüfungen mit eigenem Datenordner: Statt der echten Dienste antwortet der Beispielserver unter dieser Adresse.</summary>
     private static readonly string? Stage = Folders.IsTest ? Environment.GetEnvironmentVariable("PLUUU_TRACKER") : null;
-    internal static readonly HttpClient? Rerouted = Stage is null ? null : new HttpClient(Reroute(new SocketsHttpHandler())) { Timeout = TimeSpan.FromSeconds(20) };
+    public static readonly HttpClient? Rerouted = Stage is null ? null : new HttpClient(Reroute(new SocketsHttpHandler())) { Timeout = TimeSpan.FromSeconds(20) };
 
     public static HttpMessageHandler Reroute(HttpMessageHandler inner) => Stage is null ? inner : new Detour(Stage, inner);
 

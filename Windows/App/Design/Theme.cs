@@ -70,6 +70,7 @@ public sealed record AppTheme
     [JsonIgnore]
     public Motion ActiveMotion => Motion != Motion.Auto ? Motion : Pattern switch
     {
+        _ when Spec.IsQuiet => Motion.Off,
         Pattern.Dots => Motion.Bubbles,
         Pattern.Stripes => Motion.Stripes,
         Pattern.Petals => Motion.Petals,
@@ -85,7 +86,7 @@ public sealed record AppTheme
     };
 
     /// <summary>Dunkle Tinte für Konturen. Auf fast schwarzem Grund wäre sie unsichtbar, dort leuchtet die Akzentfarbe.</summary>
-    [JsonIgnore] public Color Outline => Colors.Background.Luminance < 0.02 ? Colors.Accent.Color : Rgb.Ink;
+    [JsonIgnore] public Color Outline => Spec.IsQuiet ? Colors.Background.Text.WithAlpha(0.28) : Colors.Background.Luminance < 0.02 ? Colors.Accent.Color : Rgb.Ink;
     [JsonIgnore] public double OutlineWidth => HasThickOutlines ? 3 : 1;
     /// <summary>Versatz des harten Schattens.</summary>
     [JsonIgnore] public double Depth => HasThickOutlines ? 4 : 2;
@@ -139,6 +140,8 @@ public sealed record AppTheme
         Make("Minze", 0xD4F5E4, 0xFFFFFF, 0x0B7F57, 0xFF9BB3),
         Make("Lavendel", 0x3A2E5F, 0x51437F, 0xC9A7FF, 0xFFD6F2),
         Make("Abendrot", 0x4A1942, 0x6B2A5B, 0xFFA04D, 0xFF8FA8),
+        Make("Dunkel", 0x15161A, 0x23252B, 0xF1F2F4, 0xA9AFBA),
+        Make("Tiefschwarz", 0x000000, 0x0C0C0F, 0xD5D8DE, 0x858B96),
     ];
 }
 

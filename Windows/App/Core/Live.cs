@@ -22,6 +22,8 @@ public sealed class LiveModel(JellyfinClient client)
     public bool IsLoading { get; private set; }
     /// <summary>Warum es gerade kein Programm gibt. Die Sender gehen trotzdem.</summary>
     public string? ProgramFailure { get; private set; }
+    /// <summary>So weit reicht das Programm, höchstens zwei Wochen. Bis der Server es sagt, gilt eine Woche.</summary>
+    public DateTimeOffset GuideEnd { get; private set; } = DateTimeOffset.Now.AddDays(7);
 
     /// <summary>Die Liste der Sender ist neu.</summary>
     public event Action? Changed;
@@ -68,10 +70,28 @@ public sealed class LiveModel(JellyfinClient client)
         }
         IsLoading = false;
         Changed?.Invoke();
+        try
+        {
+            if (await client.GuideEnd() is not { } end) return;
+            var most = DateTimeOffset.Now.AddDays(14);
+            GuideEnd = end > most ? most : end < DateTimeOffset.Now.AddDays(1) ? DateTimeOffset.Now.AddDays(1) : end;
+            Changed?.Invoke();
+        }
+        catch (Exception error) when (error is JellyfinException or OperationCanceledException) { }
     }
 
     private static List<JellyfinItem> Sorted(IEnumerable<JellyfinItem> channels) => [.. channels.OrderBy(channel =>
         double.TryParse(channel.ChannelNumber, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : double.PositiveInfinity)];
+
+    /// <summary>Der Sender eins weiter unten oder oben in der Liste. Nach dem letzten kommt der erste. Schaut man gerade Lieblingssender, bleibt es dabei.</summary>
+    public JellyfinItem? Neighbor(string channelId, int step)
+    {
+        var all = Channels ?? [];
+        var favorites = all.Where(channel => channel.UserData?.IsFavorite == true).ToList();
+        var list = Preferences.Load<LiveChoice>("livetv").OnlyFavorites && favorites.Exists(channel => channel.Id == channelId) ? favorites : all;
+        var index = list.FindIndex(channel => channel.Id == channelId);
+        return list.Count < 2 || index < 0 ? null : list[((index + step) % list.Count + list.Count) % list.Count];
+    }
 
     // Programm
 

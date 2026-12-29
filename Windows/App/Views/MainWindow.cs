@@ -71,6 +71,8 @@ public sealed class MainWindow : Window
         _app.DesignChanged += ApplyDesign;
         _app.SessionChanged += ShowSession;
         _app.PlayRequested += OpenPlayer;
+        _app.Connect.Ordered += Obey;
+        _app.Party.Said += text => { if (_player is not null) _app.Playback.Say(text); };
         _app.SourceRequested += request => ShowSheet(new SourcePicker(_app.Client!, request, CloseSheet));
 
         Activated += (_, _) => UpdateBackdrop();
@@ -144,7 +146,12 @@ public sealed class MainWindow : Window
     {
         if (_app.Client is not { } client) return;
         CloseSheet();
-        ClosePlayer();
+        // Läuft schon etwas, wechselt der Player nur den Titel. So bleiben Vollbild und Fenster, wie sie sind.
+        if (_player is not null)
+        {
+            _player.Play(request);
+            return;
+        }
         _player = new PlayerView(this, client, request, ClosePlayer);
         _root.Children.Add(_player);
         _library.IsVisible = false;
@@ -164,6 +171,57 @@ public sealed class MainWindow : Window
         // Erst wenn libmpv fertig ist, darf seine Videofläche verschwinden.
         await closing;
         _root.Children.Remove(player);
+    }
+
+    /// <summary>Führt aus, was ein anderes Gerät möchte.</summary>
+    private async void Obey(RemoteOrder order)
+    {
+        var playback = _app.Playback;
+        switch (order)
+        {
+            case RemoteOrder.Play play when _app.Client is { } client:
+                try { _app.PlayHere(await client.Item(play.ItemIds[Math.Clamp(play.StartIndex, 0, play.ItemIds.Count - 1)]), play.StartSeconds, play.MediaSourceId); }
+                catch (JellyfinException) { return; }
+                BringToFront();
+                break;
+            case RemoteOrder.Playstate state when _player is not null:
+                switch (state.Command)
+                {
+                    case "PlayPause": playback.TogglePause(); break;
+                    case "Pause": playback.SetPaused(true); break;
+                    case "Unpause": playback.SetPaused(false); break;
+                    case "Stop": ClosePlayer(); break;
+                    case "Seek" when state.Seconds is { } seconds: playback.SeekTo(seconds); break;
+                    case "NextTrack": _player.PlayNext(); break;
+                    case "PreviousTrack": playback.SeekTo(0); break;
+                    case "Rewind": playback.Skip(-_app.PlayerLook.SkipSeconds); break;
+                    case "FastForward": playback.Skip(_app.PlayerLook.SkipSeconds); break;
+                }
+                break;
+            case RemoteOrder.General general:
+                switch (general.Name)
+                {
+                    case "SetVolume" when general.Arguments.TryGetValue("Volume", out var text) && double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var volume): playback.SetVolume(volume); break;
+                    case "VolumeUp": _player?.ChangeVolume(5); break;
+                    case "VolumeDown": _player?.ChangeVolume(-5); break;
+                    case "ToggleMute": playback.ToggleMute(); break;
+                    case "Mute" when !playback.IsMuted: playback.ToggleMute(); break;
+                    case "Unmute" when playback.IsMuted: playback.ToggleMute(); break;
+                    case "SetAudioStreamIndex" when Index() is { } index: playback.SelectAudioStream(index); break;
+                    case "SetSubtitleStreamIndex" when Index() is { } index: playback.SelectSubtitleStream(index); break;
+                    case "ToggleFullscreen": _player?.ToggleFullScreen(); break;
+                    case "ChannelUp": _player?.Zap(-1); break;
+                    case "ChannelDown": _player?.Zap(1); break;
+                    case "DisplayMessage" when general.Arguments.TryGetValue("Text", out var message): playback.Say(message); break;
+                    case "Back" when _player is not null: ClosePlayer(); break;
+                    case "Back": GoBack(); break;
+                    case "GoHome": ClosePlayer(); _shell?.Open(Area.Home); break;
+                    case "GoToSearch": ClosePlayer(); _shell?.Open(Area.Search); break;
+                    case "GoToSettings": ClosePlayer(); _shell?.Open(Area.Settings); break;
+                }
+                int? Index() => general.Arguments.TryGetValue("Index", out var number) && int.TryParse(number, out var value) ? value : null;
+                break;
+        }
     }
 
     // Tastatur

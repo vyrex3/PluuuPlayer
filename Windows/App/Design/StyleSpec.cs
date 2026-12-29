@@ -3,7 +3,7 @@ using Avalonia.Media;
 namespace PluuuPlayer.Design;
 
 /// <summary>Grundstil der App. Was ihn ausmacht, steht vollständig in seiner <see cref="StyleSpec"/>.</summary>
-public enum AppStyle { Cartoon, Anime, Manga, Modern, Glass, Retro, Cyber, Space, Cinema, Spooky, Candy, Sketch }
+public enum AppStyle { Cartoon, Anime, Manga, Modern, Glass, Retro, Cyber, Space, Cinema, Spooky, Candy, Sketch, Dark, UltraDark }
 
 public enum FrameKind { Comic, Cut, Soft, Pixel, Gold, Manga, Orbit, Drip, Bubble, Glass, Sketch, Circuit }
 public enum HeadingKind { Sticker, Ribbon, Plain, Terminal, Rule, Caption, Orbit, Glow, Candy, Glass, Marker, Hazard }
@@ -26,6 +26,11 @@ public sealed record StyleSpec(
 {
     public bool IsItalic { get; init; }
     public bool HasThickOutlines { get; init; }
+    /// <summary>Dunkel und ruhig: Von selbst bewegt sich nichts, und Konturen bleiben unauffällig.</summary>
+    public bool IsQuiet { get; init; }
+
+    /// <summary>Reihenfolge in der Auswahl. Die beiden dunklen stehen vorn, damit man sie nicht suchen muss.</summary>
+    public static readonly AppStyle[] InOrder = [AppStyle.Cartoon, AppStyle.Dark, AppStyle.UltraDark, .. Enum.GetValues<AppStyle>().Where(style => style is not (AppStyle.Cartoon or AppStyle.Dark or AppStyle.UltraDark))];
 
     public static StyleSpec For(AppStyle style) => All[(int)style];
 
@@ -39,6 +44,12 @@ public sealed record StyleSpec(
         new("Georgia"),
         new("Cascadia Mono, Consolas"),
     ];
+
+    private static StyleSpec Calm(string title, string palette) =>
+        new(title, FontDesign.Default, FrameKind.Soft, HeadingKind.Plain, LetteringKind.Soft, StickerKind.Soft, DiscKind.Frosted, BarStyle.Line,
+            new(Symbols.HomeLine, Symbols.Layers, Symbols.Search, Symbols.GearLine),
+            new("Weiterschauen", "Als Nächstes", "Neu in {0}", "Besetzung", "Ähnliche Titel", "Nichts vorhanden", "Etwas ging schief", "Zuletzt gesucht", "Vorschläge"),
+            palette, ButtonShape.Rounded, ButtonLook.Flat, Pattern.None) { IsQuiet = true };
 
     private static readonly StyleSpec[] All =
     [
@@ -90,5 +101,8 @@ public sealed record StyleSpec(
             new(Symbols.Pencil, Symbols.Notebook, Symbols.Search, Symbols.Eraser),
             new("Weiterkritzeln", "Nächste Seite", "Neu im Heft: {0}", "Die Figuren", "Ähnliche Skizzen", "Leeres Blatt", "Verzeichnet!", "Notizen", "Ideenblatt"),
             "Skizzenblock", ButtonShape.Wobbly, ButtonLook.Outline, Pattern.Paper),
+        Calm("Dark", "Dunkel"),
+        // Reines Schwarz: Auf OLED-Bildschirmen bleiben diese Punkte ganz aus.
+        Calm("Ultra Dark", "Tiefschwarz"),
     ];
 }

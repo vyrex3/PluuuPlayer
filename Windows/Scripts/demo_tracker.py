@@ -133,6 +133,8 @@ def answer(method, host, path, query, body, signed):
         return answer_wetrakr(method, path, query, body, signed)
     if host == "graphql.anilist.co":
         return answer_anilist(body, signed)
+    if host == "api.mymemory.translated.net":
+        return 200, {"responseData": {"translatedText": f"Auf Deutsch: {query['q']}"}, "quotaFinished": False}, {}
     return 404, {}, {}
 
 
@@ -242,8 +244,24 @@ def answer_wetrakr(method, path, query, body, signed):
     return 200, wetrakr(kind, row) if len(parts) == 2 else [wetrakr(kind, other) for other in rows if other is not row][:5], {}
 
 
+CHARACTERS = [
+    ("Mika Sato", "佐藤ミカ", "MAIN", "Akane Mori", "__Occupation:__ Swordsman\n__Rank:__ Captain\n__Technique:__ Mist Blade\n\nMika is the youngest captain of the guard. She can turn fog into blades and is feared for her speed. ~!She is the lost princess.!~"),
+    ("Ren Kuroda", "黒田レン", "MAIN", "Taro Abe", "Ren grew up in the harbor district. He controls the flames of old lanterns and fights with two short swords."),
+    ("Großmutter Ito", None, "SUPPORTING", None, "She runs the tea house and knows everyone in town."),
+    ("Der Fährmann", None, "SUPPORTING", "Ken Ono", None),
+]
+
+
+def characters():
+    return {"characters": {"pageInfo": {"hasNextPage": False}, "edges": [
+        {"role": role, "node": {"id": 900 + number, "name": {"full": name, "native": native}, "image": {"large": picture("anime", number + 1)}, "description": text}, "voiceActors": [{"name": {"full": voice}}] if voice else []}
+        for number, (name, native, role, voice, text) in enumerate(CHARACTERS)]}}
+
+
 def answer_anilist(body, signed):
     query, variables = body.get("query", ""), body.get("variables") or {}
+    if "characters(" in query:
+        return 200, {"data": {"Media": characters()}}, {}
     if "SaveMediaListEntry" in query:
         if "scoreRaw" in query:
             RATINGS.append({"anilist": variables})

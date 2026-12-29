@@ -252,6 +252,10 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         : (await Page($"/Shows/{seriesId}/Episodes", [("startItemId", item.Id), ("limit", "2"), ("isMissing", "false")]))
             .Items.FirstOrDefault(next => next.Id != item.Id);
 
+    /// <summary>Die Folgen nach dieser, der Reihe nach.</summary>
+    public async Task<List<JellyfinItem>> EpisodesAfter(JellyfinItem item, int limit) => item.SeriesId is not { } seriesId ? []
+        : (await Page($"/Shows/{seriesId}/Episodes", [("startItemId", item.Id), ("limit", $"{limit + 1}"), ("isMissing", "false")])).Items.Where(next => next.Id != item.Id).ToList();
+
     /// <summary>Was schon gesehen oder angefangen ist. Höchstens hundert Titel je Anfrage, denn die Kennungen stehen in der Adresse.</summary>
     public async Task<Dictionary<string, UserData?>> States(IEnumerable<string> ids)
     {

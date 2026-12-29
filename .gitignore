@@ -23,3 +23,6 @@ xcuserdata/
 # Ergebnisse der Cloud-Builds
 Builds/
 IPA/
+
+# Python
+__pycache__/

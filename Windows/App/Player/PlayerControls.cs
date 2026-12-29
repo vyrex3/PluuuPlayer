@@ -56,6 +56,8 @@ internal sealed class PlayerControls : View
         base.OnAttachedToVisualTree(e);
         _playback.Changed += Update;
         _playback.TimeChanged += UpdateTime;
+        AppModel.Shared.Party.Changed += Update;
+        if (AppModel.Shared.Client is { } client) AppModel.Shared.Recordings(client).Changed += Update;
         AppModel.Shared.Songs.Changed += ShowSong;
         _hide.Start();
     }
@@ -65,6 +67,8 @@ internal sealed class PlayerControls : View
         base.OnDetachedFromVisualTree(e);
         _playback.Changed -= Update;
         _playback.TimeChanged -= UpdateTime;
+        AppModel.Shared.Party.Changed -= Update;
+        if (AppModel.Shared.Client is { } client) AppModel.Shared.Recordings(client).Changed -= Update;
         AppModel.Shared.Songs.Changed -= ShowSong;
         AppModel.Shared.Songs.Close();
         _hide.Stop();
@@ -211,6 +215,29 @@ internal sealed class PlayerControls : View
 
     private bool _fills;
 
+    /// <summary>Gibt den Film an der jetzigen Stelle an ein anderes Gerät weiter.</summary>
+    private SquishButton? CastButton()
+    {
+        if (_isCompact) return null;
+        SquishButton? button = null;
+        button = Tool(Symbols.Cast, "Auf einem anderen Gerät weiterschauen", async () =>
+        {
+            var connect = AppModel.Shared.Connect;
+            await connect.Look();
+            if (button is null || !IsShown) return;
+            var menu = new ContextMenu();
+            foreach (var device in connect.Devices ?? [])
+            {
+                var entry = new MenuItem { Header = device.Name, Icon = Ui.Icon(DeviceRow.Symbol(device), 18) };
+                entry.Click += (_, _) => _player.HandOver(device);
+                menu.Items.Add(entry);
+            }
+            if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "Kein anderes Gerät gefunden. Öffne die App dort.", IsEnabled = false });
+            menu.Open(button);
+        });
+        return button;
+    }
+
     public void Update()
     {
         if (_bars is null) return;
@@ -227,7 +254,9 @@ internal sealed class PlayerControls : View
         _transport!.Set(!_playback.IsPaused, _playback.IsBusy);
         _busy!.IsVisible = !_isVisible && _playback.IsBusy;
 
+        var party = AppModel.Shared.Party;
         var labels = Look.ShowsFormats && !_isCompact ? _playback.FormatLabels : [];
+        if (party.IsActive) labels = [.. labels, $"Watch Party {party.Code} · {party.Members.Count} dabei", .. party.IsWaiting ? new[] { "Warte auf die anderen …" } : []];
         if (string.Join("|", labels) is var formats && formats != _shownFormats)
         {
             _shownFormats = formats;
@@ -235,12 +264,16 @@ internal sealed class PlayerControls : View
         }
 
         var isEpisode = item?.Kind == ItemKind.Episode;
-        var tools = $"{isEpisode}{_fills}{_player.IsMini}{_player.IsFullScreen}";
+        var isRecording = _playback.IsLive && item is not null && (_playback.Recording is not null || AppModel.Shared.Client is { } own && AppModel.Shared.Recordings(own).Running(item.Id) is not null);
+        var tools = $"{isEpisode}{_fills}{_player.IsMini}{_player.IsFullScreen}{_playback.IsLive}{isRecording}";
         if (tools != _shownTools)
         {
             _shownTools = tools;
             _tools!.Child = Ui.Row(2,
                 isEpisode && !_isCompact ? Tool(Symbols.Next, "Nächste Folge", _player.PlayNext) : null,
+                _playback.IsLive ? Tool(Symbols.ChevronUp, "Voriger Sender", () => _player.Zap(-1)) : null,
+                _playback.IsLive ? Tool(Symbols.ChevronDown, "Nächster Sender", () => _player.Zap(1)) : null,
+                _playback.IsLive ? Tool(isRecording ? Symbols.RecordStop : Symbols.Record, isRecording ? "Aufnahme beenden" : "Aufnehmen", _player.ToggleRecording) : CastButton(),
                 _isCompact ? null : Tool(_fills ? Symbols.Fit : Symbols.Fill, _fills ? "Ganzes Bild zeigen" : "Bildschirm füllen", () =>
                 {
                     _playback.SetFill(_fills = !_fills);
@@ -487,7 +520,7 @@ internal sealed class TrackPanel : View
 
     private string State => string.Join("|", _playback.AudioTracks.Concat(_playback.SubtitleTracks).Select(track => $"{track.Type}{track.Id}{track.IsSelected}"))
         + _playback.Selection + _playback.Plan?.Source.Id + _playback.Speed + _playback.Upscaling + _playback.PassesAudioThrough + _playback.VideoFormat + _playback.AudioFormat
-        + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable + _playback.Quality + _playback.Dts + _playback.Buffer;
+        + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable + _playback.Quality + _playback.Dts + _playback.Buffer + _playback.Recording;
 
     private static void Save(Func<PlayerSettings, PlayerSettings> change) => AppModel.Shared.Settings = change(AppModel.Shared.Settings);
 
@@ -538,6 +571,12 @@ internal sealed class TrackPanel : View
                     Save(known => known with { Quality = value });
                     _ = _playback.SetQuality(value);
                 }))),
+            !_playback.IsLive ? null : Form.Section("Mitschnitt auf diesem PC", "Speichert den Sender, solange er hier läuft. Der Knopf „Aufnehmen“ lässt dagegen den Server aufnehmen, auch wenn der PC aus ist.",
+                Row(_playback.Recording is null ? "Mitschnitt starten" : "Mitschnitt beenden", _playback.Recording is not null, () =>
+                {
+                    if (_playback.Recording is null) _playback.StartRecording(LocalRecordings.NewFile(_playback.Item));
+                    else _playback.StopRecording();
+                })),
             Form.Section("Tonqualität", _playback.LosslessStatus, Form.Toggle("Ton an Receiver durchreichen", _playback.PassesAudioThrough, value =>
             {
                 if (value == _playback.PassesAudioThrough) return;

@@ -67,6 +67,8 @@ public sealed class LiveTvPage : Page
         _model.ProgramsChanged += ProgramsChanged;
         _clock.Start();
         _ = _model.Open();
+        App.Recordings(Client).Changed += ProgramsChanged;
+        _ = App.Recordings(Client).Open();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -74,6 +76,7 @@ public sealed class LiveTvPage : Page
         base.OnDetachedFromVisualTree(e);
         _model.Changed -= Fill;
         _model.ProgramsChanged -= ProgramsChanged;
+        App.Recordings(Client).Changed -= ProgramsChanged;
         _clock.Stop();
     }
 
@@ -164,7 +167,7 @@ public sealed class LiveTvPage : Page
     {
         var now = DateTimeOffset.Now;
         var hasFavorites = _model.Channels?.Any(channel => channel.UserData?.IsFavorite == true) == true;
-        var state = $"{Chosen}{_from}{_halfHours}{hasFavorites}{_followsClock}{(Chosen.ShowsGuide ? now.Minute : 0)}{_model.ProgramFailure}";
+        var state = $"{Chosen}{_model.GuideEnd:d}{_from}{_halfHours}{hasFavorites}{_followsClock}{(Chosen.ShowsGuide ? now.Minute : 0)}{_model.ProgramFailure}";
         if (_shownTools == state) return;
         // Das Suchfeld behält beim Umbau der Leiste den Fokus und den Text.
         var isTyping = _field.IsKeyboardFocusWithin;
@@ -174,20 +177,38 @@ public sealed class LiveTvPage : Page
         var bar = Ui.Flow(10,
             new ThemedButton("Jetzt", !Chosen.ShowsGuide, () => Choose(Chosen with { ShowsGuide = false }), Symbols.Broadcast),
             new ThemedButton("Programm", Chosen.ShowsGuide, () => Choose(Chosen with { ShowsGuide = true }), Symbols.Calendar),
+            new ThemedButton("Aufnahmen", false, () => Open(new RecordingsPage(Client)), Symbols.Record),
             hasFavorites || Chosen.OnlyFavorites ? new ThemedButton("Lieblingssender", Chosen.OnlyFavorites, () => Choose(Chosen with { OnlyFavorites = !Chosen.OnlyFavorites }), Symbols.Star) : null,
             _field);
         var step = TimeSpan.FromMinutes(30 * Math.Max(_halfHours - 1, 1));
         var times = !Chosen.ShowsGuide ? null : Ui.Column(8,
             Ui.Flow(10,
-                Tool(Symbols.ChevronLeft, "Früher", () => Move(_from - step)),
+                Tool(Symbols.ChevronLeft, "Früher", () => Move(_from - step < now.AddDays(-1) ? _from : _from - step)),
                 new ThemedButton("Jetzt läuft", _followsClock, () => Move(Guide.HalfHour(DateTimeOffset.Now), true)),
                 new ThemedButton("20:15", !_followsClock && _from == Guide.HalfHour(Guide.Evening(now)), () => Move(Guide.HalfHour(Guide.Evening(DateTimeOffset.Now)))),
-                Tool(Symbols.ChevronRight, "Später", () => Move(_from + step)),
+                Tool(Symbols.ChevronRight, "Später", () => Move(_from + step > _model.GuideEnd ? _from : _from + step)),
                 Ui.Text(Day(_from, now), 16, FontWeight.ExtraBold)),
+            Days(now),
             new TimeRuler(_from, Span, now));
         _tools.Child = Ui.Column(12, bar, times, _model.ProgramFailure is { } failure ? Ui.Text("Das Programm lädt gerade nicht: " + failure, 13, FontWeight.SemiBold, 0.85) : null)
             .Margin(Metrics.Edge, 6, Metrics.Edge, 8);
         if (isTyping) Dispatcher.UIThread.Post(() => _field.Focus(), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Ein Knopf für jeden Tag, den der Server schon kennt. Die Uhrzeit bleibt beim Wechsel gleich.</summary>
+    private ScrollRow Days(DateTimeOffset now)
+    {
+        var count = (_model.GuideEnd.ToLocalTime().Date - now.Date).Days + 1;
+        return new ScrollRow(Enumerable.Range(0, Math.Clamp(count, 1, 15)).Select(day =>
+        {
+            var date = now.Date.AddDays(day);
+            var isShown = _from.Date == date;
+            return (Control)new ThemedButton(day switch { 0 => "Heute", 1 => "Morgen", _ => date.ToString("ddd d.M.") }, isShown, () =>
+            {
+                if (day == 0) Move(Guide.HalfHour(DateTimeOffset.Now), true);
+                else Move(new DateTimeOffset(date.Add(_from.TimeOfDay), now.Offset));
+            });
+        }), 8, 2, 20);
     }
 
     private static string Day(DateTimeOffset from, DateTimeOffset now) => (from.Date - now.Date).Days switch
@@ -239,19 +260,24 @@ internal abstract class LiveRow : View
 /// <summary>Ein Sender mit der laufenden und der nächsten Sendung. Ein Klick schaltet ein, das Info-Zeichen zeigt das ganze Programm.</summary>
 internal sealed class ChannelRow(JellyfinClient client, LiveModel model, JellyfinItem channel, Action open) : LiveRow
 {
-    protected override object State => (model.Current(channel.Id), model.Next(channel.Id), model.Programs(channel.Id) is null, DateTime.Now.Minute);
+    private readonly RecordingCenter _recordings = AppModel.Shared.Recordings(client);
+
+    protected override object State => (model.Current(channel.Id), model.Next(channel.Id), model.Programs(channel.Id) is null, DateTime.Now.Minute, _recordings.Running(channel.Id)?.Id);
 
     protected override Control Content()
     {
         var (program, next) = (model.Current(channel.Id), model.Next(channel.Id));
         var progress = program?.Progress(DateTimeOffset.Now);
         var title = program?.Title ?? (model.Programs(channel.Id) is null ? "Programm lädt …" : "Keine Programmdaten");
-        var play = new SquishButton(Ui.Columns("Auto,*", 14, new ChannelLogo(client, channel).Sized(84, 62), Ui.Column(3,
-            Ui.Text(string.Join(" · ", new[] { channel.ChannelNumber, channel.Title }.OfType<string>()), 12.5, FontWeight.Bold, 0.75, lines: 1),
+        var cover = program is null ? null : client.ImageUrl(program, 200);
+        var name = Ui.Text(string.Join(" · ", new[] { channel.ChannelNumber, channel.Title }.OfType<string>()), 12.5, FontWeight.Bold, 0.75, lines: 1);
+        var play = new SquishButton(Ui.Columns("Auto,*,Auto", 14, new ChannelLogo(client, channel).Sized(84, 62), Ui.Column(3,
+            _recordings.Running(channel.Id) is null ? name : Ui.Row(6, Ui.Icon(Symbols.Record, 14, Color.FromRgb(230, 40, 40).Brush()), name),
             Ui.Text(title, 15.5, FontWeight.ExtraBold, lines: 1),
             progress is not { } value ? null : Ui.Columns("*,Auto", 8, new ProgressLine(value, 5).Align(vertical: VerticalAlignment.Center),
                 Ui.Text($"bis {Formats.Clock(program!.End)}", 11.5, FontWeight.SemiBold)),
-            next is null ? null : Ui.Text($"{Formats.Clock(next.Start)}  {next.Title}", 12.5, FontWeight.SemiBold, 0.8, lines: 1)).Align(vertical: VerticalAlignment.Center)),
+            next is null ? null : Ui.Text($"{Formats.Clock(next.Start)}  {next.Title}", 12.5, FontWeight.SemiBold, 0.8, lines: 1)).Align(vertical: VerticalAlignment.Center),
+            cover is null ? null : new Border { Width = 62, Height = 88, CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = new RemoteImage(cover, 200) }),
             () => AppModel.Shared.Play(model.WithProgram(channel)), 1).Named($"{channel.Title} einschalten", showsTip: false);
         var info = new SquishButton(Ui.Icon(Symbols.Info, 24).Center().Margin(8, 8, 8, 8), open).Named($"Programm von {channel.Title}");
         var box = new Border
@@ -266,7 +292,9 @@ internal sealed class ChannelRow(JellyfinClient client, LiveModel model, Jellyfi
 /// <summary>Ein Sender in der Programmübersicht: links Logo und Name, rechts die Sendungen so breit, wie sie dauern.</summary>
 internal sealed class GuideRow(JellyfinClient client, LiveModel model, JellyfinItem channel, Func<(DateTimeOffset From, TimeSpan Span)> window, Action open) : LiveRow
 {
-    protected override object State => (model.Programs(channel.Id), window(), DateTime.Now.Minute);
+    private readonly RecordingCenter _recordings = AppModel.Shared.Recordings(client);
+
+    protected override object State => (model.Programs(channel.Id), window(), DateTime.Now.Minute, _recordings.Timers?.Count(timer => timer.ChannelId == channel.Id) ?? 0);
 
     protected override Control Content()
     {
@@ -293,16 +321,25 @@ internal sealed class GuideRow(JellyfinClient client, LiveModel model, JellyfinI
         // Passt das längste Wort nicht hinein, lieber abschneiden als mitten im Wort umbrechen.
         var room = cell.Width * (span / TimeSpan.FromMinutes(30)) * LiveTvPage.HalfHourWidth - 24;
         title.TextWrapping = text.Split(' ', '-').Max(word => word.Length) * 8 > room ? TextWrapping.NoWrap : TextWrapping.WrapWithOverflow;
+        Control lines = Ui.Column(1, title, program is null ? null : Ui.Row(5, _recordings.For(program) is null ? null : Ui.Icon(Symbols.Record, 13, Color.FromRgb(230, 40, 40).Brush()),
+            Ui.Text($"{Formats.Clock(program.Start)} – {Formats.Clock(program.End)}", 11, FontWeight.SemiBold, 0.8, lines: 1))).Align(vertical: VerticalAlignment.Center);
+        // Ein Bild nur dort, wo daneben noch der Titel Platz hat.
+        if (program is not null && room > 190 && client.ImageUrl(program, 120) is { } cover)
+            lines = Ui.Columns("Auto,*", 9, new Border { Width = 38, Height = 54, CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = new RemoteImage(cover, 120) }, lines);
         var box = new Border
         {
             Background = colors.Color.Brush(program is null ? 0.35 : isRunning ? 1 : 0.92), CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 5), Margin = new Thickness(0, 0, 4, 0), ClipToBounds = true,
             BorderBrush = Theme.Outline.Brush(program is null ? 0.25 : 1), BorderThickness = new Thickness(1.5),
-            Child = Ui.Column(1, title, program is null ? null : Ui.Text($"{Formats.Clock(program.Start)} – {Formats.Clock(program.End)}", 11, FontWeight.SemiBold, 0.8, lines: 1))
-                .Align(vertical: VerticalAlignment.Center),
+            Child = lines,
         };
         TextElement.SetForeground(box, colors.Text.Brush());
-        // Was läuft, schaltet ein Klick ein. Alles andere führt zum Programm des Senders mit den Beschreibungen.
-        var button = new SquishButton(box, () => { if (isRunning) AppModel.Shared.Play(model.WithProgram(channel)); else open(); }, 1)
+        // Ein Klick zeigt die Sendung mit Beschreibung. Dort lässt sie sich einschalten oder aufnehmen.
+        SquishButton? button = null;
+        button = new SquishButton(box, () =>
+        {
+            if (program is null) open();
+            else if (MainWindow.Of(button!) is { } window) window.ShowSheet(new ProgramSheet(client, channel, program, window.CloseSheet));
+        }, 1)
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
         };
@@ -379,7 +416,12 @@ internal sealed class ChannelLogo : Border
         var url = client.ImageUrl(channel, ImageShape.Poster, 240);
         var letters = Ui.Text(channel.Title.Length > 3 ? channel.Title[..3].ToUpper() : channel.Title.ToUpper(), 17, FontWeight.Black, 0.7);
         letters.Foreground = Brushes.Black;
-        Child = url is null ? letters.Center() : new RemoteImage(url, 400, fits: true) { Margin = new Thickness(7) };
+        Child = letters.Center();
+        if (url is null) return;
+        var logo = new RemoteImage(url, 400, fits: true) { Margin = new Thickness(7) };
+        // Mancher Anbieter nennt Logos, die es nicht mehr gibt. Dann bleibt der Name des Senders.
+        logo.Failed += () => Child = letters.Center();
+        Child = logo;
     }
 }
 
@@ -388,12 +430,15 @@ public sealed class ChannelPage(JellyfinClient client, JellyfinItem channel) : P
 {
     private List<LiveProgram>? _programs;
     private string? _failure;
+    private string? _message;
+    private DateTime? _day;
 
     public override string Title => channel.Title;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _ = App.Recordings(Client).Open();
         if (_programs is null) Load();
     }
 
@@ -410,17 +455,31 @@ public sealed class ChannelPage(JellyfinClient client, JellyfinItem channel) : P
     protected override Control Build() => Ui.Scroll(Ui.Column(16,
     [
         Ui.Row(18, new ChannelLogo(Client, channel).Sized(120, 86), new ThemedButton("Einschalten", true, Play, Symbols.Play).Align(vertical: VerticalAlignment.Center)),
+        _message is null ? null : new ThemedPanel(Form.Message(Symbols.Warning, _message)),
+        DayRow(),
         .. Rows(),
         _programs is null && _failure is null ? new BusyRing() : null,
         _programs?.Count == 0 ? new ThemedPanel(Ui.Text("Für diesen Sender gibt es keine Programmdaten.")) : null,
         _failure is null ? null : new ThemedPanel(Ui.Column(12, Form.Message(Symbols.Warning, _failure), new ThemedButton("Erneut versuchen", true, Load))),
     ]).Within(900).Margin(Metrics.Edge, 8, Metrics.Edge, 40));
 
+    /// <summary>Tage zur Auswahl. Das ganze Programm auf einmal wären über tausend Zeilen.</summary>
+    private ScrollRow? DayRow()
+    {
+        var days = (_programs ?? []).Select(program => program.Start?.ToLocalTime().Date).OfType<DateTime>().Where(day => day >= DateTime.Today).Distinct().Order().ToList();
+        return days.Count < 2 ? null : new ScrollRow(days.Select(day => (Control)new ThemedButton(day == DateTime.Today ? "Heute" : day == DateTime.Today.AddDays(1) ? "Morgen" : day.ToString("ddd d.M."), day == (_day ?? DateTime.Today), () =>
+        {
+            _day = day;
+            Refresh();
+        })), 8, 2, 20);
+    }
+
     /// <summary>Sendungen mit einer Überschrift, sobald ein neuer Tag beginnt.</summary>
     private IEnumerable<Control> Rows()
     {
-        var day = DateTimeOffset.Now.Date;
-        foreach (var program in _programs ?? [])
+        var day = _day ?? DateTime.Today;
+        // Die Nacht gehört noch zum Abend davor.
+        foreach (var program in (_programs ?? []).Where(program => program.Start?.ToLocalTime().DateTime is { } start && start < day.AddDays(1).AddHours(5) && (start >= day || _day is null)))
         {
             if (program.Start?.ToLocalTime() is { } start && start.Date > day)
             {
@@ -431,14 +490,17 @@ public sealed class ChannelPage(JellyfinClient client, JellyfinItem channel) : P
         }
     }
 
-    private static Control Row(LiveProgram program)
+    private Control Row(LiveProgram program)
     {
         var progress = program.Progress(DateTimeOffset.Now) ?? 0;
-        return new ThemedPanel(Ui.Columns("Auto,*", 16,
+        var cover = Client.ImageUrl(program, 200);
+        return new ThemedPanel(Ui.Columns("Auto,Auto,*,Auto", 16,
             Ui.Text(Formats.Clock(program.Start), 16, FontWeight.Black).Align(vertical: VerticalAlignment.Top),
+            cover is null ? null : new Border { Width = 70, Height = 100, CornerRadius = new CornerRadius(8), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, Child = new RemoteImage(cover, 200) },
             Ui.Column(4, Ui.Text(program.Title, 16, FontWeight.ExtraBold),
                 program.EpisodeTitle is null ? null : Ui.Text(program.EpisodeTitle, 13, FontWeight.SemiBold, 0.8),
                 string.IsNullOrEmpty(program.Overview) ? null : Ui.Text(program.Overview, 13.5, opacity: 0.85, lines: 3),
-                progress is > 0 and < 1 ? new ProgressLine(progress, 6).Margin(0, 4, 0, 0) : null)));
+                progress is > 0 and < 1 ? new ProgressLine(progress, 6).Margin(0, 4, 0, 0) : null),
+            new RecordButton(Client, program, isCompact: true, text => { _message = text; Refresh(); }) { VerticalAlignment = VerticalAlignment.Top }));
     }
 }
