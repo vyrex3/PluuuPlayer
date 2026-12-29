@@ -19,7 +19,8 @@ Aussehen, Texte und Logik entsprechen der Windows- und der iPhone-App.
 ## Bauen
 
 Jeder Push auf `android` ohne `[skip ci]` im Titel startet `.github/workflows/android.yml`: Tests, Tondecoder (aus dem
-Zwischenspeicher), APK, danach sechs Emulatoren gleichzeitig: dreimal Handy (Android 15), Fernseher mit Android 14, 9 und 7.1.
+Zwischenspeicher), APK, danach acht Emulatoren gleichzeitig: Handy (Android 15) und Fernseher mit Android 14, 9 und 7.1. Zwei davon („zusammen“) prüfen Watch Party,
+Fernsteuerung und Aufnahmen gegen einen echten Jellyfin (`zusammen-test.py`), die übrigen gegen den Beispielserver.
 Die APK liegt danach als `apk` beim Lauf, Bilder und Protokolle als `bilder-…`. Ein Durchgang dauert etwa zwölf Minuten.
 
 - `[Test <Run-ID>]` im Titel prüft nur die APK aus jenem Lauf noch einmal, ohne neu zu bauen.
@@ -67,6 +68,11 @@ Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier 
 `core/Resume.kt`, `core/Songs.kt`. `player/ListeningSink.kt` behält für die Liederkennung die letzten Sekunden Ton im Arbeitsspeicher.
 
 Fire OS 6 (Android 7.1) kennt `java.time` nicht. Deshalb ist Core Library Desugaring eingeschaltet, ohne stürzt dort alles mit Uhrzeiten ab.
+
+## Verbinden, Watch Party, Aufnahmen und Charaktere
+
+Aufbau und Gründe stehen ebenfalls in `Windows/README.md`. Hier liegen sie in `kit/…/Remote.kt`, `Party.kt`, `Recordings.kt` und `Characters.kt`, dazu je eine Datei
+gleichen Namens in `core/`. Vom anderen Gerät kommen am Fernseher auch Pfeile und OK an: `MainActivity` macht daraus echte Tastendrücke.
 
 ## Erkunden
 
