@@ -13,6 +13,14 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 # „Zusammen“ prüft gegen einen echten Jellyfin-Server statt gegen den Beispielserver.
 isReal=; [[ "${6:-}" == Zusammen* ]] && isReal=1
 
+# Je ein Dauertest auf dem Handy und den drei Fernsehern. Die übrigen Prüfungen behalten ihre kurzen Filme.
+# Schnellere Emulatoren spielen etwas länger, damit sich die Zeiträume überlappen.
+if [[ "$test" == fernseher-alt-test.py ]]; then export PLUUU_PROBEN=30
+elif [[ "$test" == fernseher-test.py ]]; then export PLUUU_PROBEN=25
+elif [[ "${6:-}" == Player ]]; then export PLUUU_PROBEN=27
+fi
+if [[ -n "${PLUUU_PROBEN:-}" ]]; then export PLUUU_DAUER=$((PLUUU_PROBEN * 30 + 100)); fi
+
 films() {
   { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; } > /dev/null
   if [ $isReal ]; then
@@ -38,6 +46,16 @@ films() {
   ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=440" "${rest[@]}" -s 640x360 -c:a aac -f hls -hls_time 4 -hls_playlist_type vod -hls_segment_filename "$films/klein%d.ts" "$films/klein.m3u8" &
   ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.thd" "${rest[@]}" -c:a copy "$films/hdr.mkv" &
   wait
+  if [[ -n "${PLUUU_DAUER:-}" ]]; then
+    # Den fertig codierten Testfilm verlängern, die Tonspur bleibt unverändert.
+    local names=(film)
+    if [[ "$test" == fernseher-alt-test.py ]]; then names+=(hdr klein); fi
+    for name in "${names[@]}"; do
+      if [[ "$test" == handy-test.py ]]; then ln "$films/$name.mkv" "$films/$name-kurz.mkv"; fi
+      ffmpeg -y -loglevel error -stream_loop 11 -i "$films/$name.mkv" -t "$PLUUU_DAUER" -map 0 -c copy "$films/$name-lang.mkv"
+      mv "$films/$name-lang.mkv" "$films/$name.mkv"
+    done
+  fi
 }
 films & filming=$!
 if [ $isReal ]; then
@@ -74,7 +92,9 @@ done
 # Auf alten Fassungen stürzt manchmal ein Dienst von Google ab, und seine Meldung liegt dann über der App.
 timeout 60 adb shell 'pm disable-user --user 0 com.google.android.configupdater; am force-stop com.google.android.configupdater; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS' > /dev/null 2>&1 || true
 echo "Prüfung beginnt nach $SECONDS s"
-status=0; timeout 1100 python3 -u "$here/$test" "$output" "${6:-}" || status=$?
+limit=1100
+if [[ -n "${PLUUU_DAUER:-}" ]]; then limit=1740; fi
+status=0; timeout "$limit" python3 -u "$here/$test" "$output" "${6:-}" || status=$?
 [ $isReal ] && docker logs jellyfin > "$output/jellyfin.txt" 2>&1
 timeout 20 adb emu kill > /dev/null 2>&1 || true
 exit $status

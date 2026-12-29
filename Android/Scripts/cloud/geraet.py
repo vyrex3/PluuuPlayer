@@ -1,5 +1,6 @@
 """Bedient die App im Emulator über adb: tippt auf Beschriftungen, drückt Tasten der Fernbedienung und macht Bilder."""
 import collections
+import os
 import re
 import subprocess
 import sys
@@ -146,6 +147,37 @@ class Device:
         time.sleep(10)
         second = self.player()
         assert first[0] and second[1] > first[1] + 5, f"Die Wiedergabe läuft nicht: {first}, {second}"
+
+        if os.environ.get("PLUUU_DAUER") and not getattr(self, "lange_geprueft", False):
+            self.lange_geprueft = True
+            self.dauertest()
+
+    def dauertest(self):
+        """Echte Spielzeit, Bildwechsel und Tonausgabe auf demselben Gerät prüfen."""
+        start = time.monotonic()
+        first = last = self.player()[1]
+        problems = []
+        samples = int(os.environ["PLUUU_PROBEN"])
+        print(f"Dauertest gestartet bei {first:.1f} s", flush=True)
+        for n in range(1, samples + 1):
+            time.sleep(max(0, start + n * 30 - time.monotonic()))
+            assert self.is_running(), "Die App hat sich im Dauertest beendet."
+            playing, at = self.player()
+            sound = self.has_sound()
+            elapsed = time.monotonic() - start
+            print(f"Dauertest {n}/{samples} nach {elapsed:.1f} s, Stelle {at:.1f} s, läuft {playing}, Ton {sound}", flush=True)
+            if not playing or at <= last or not sound:
+                problems.append((n, playing, at, sound))
+            if n in (1, 10, 21, samples):
+                self.shot(f"Dauer-{n}")
+                try:
+                    self.moves(6)
+                except AssertionError:
+                    problems.append((n, "Bild oder Ton fehlt"))
+            last = at
+        assert last - first >= 600, f"Nur {last - first:.1f} Sekunden weitergelaufen."
+        assert not problems, f"Auffällige Messungen im Dauertest: {problems}"
+        print(f"Dauertest bestanden, {last - first:.1f} Sekunden Film", flush=True)
 
     def moves(self, seconds=20):
         """Ob sich das Bild bewegt und Ton kommt. Für Sender, denn dort nennt Android keine Stelle."""

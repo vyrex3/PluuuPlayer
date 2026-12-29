@@ -1,5 +1,6 @@
 """Geht die App im Handy-Emulator einmal durch. Erwartet den Beispielserver auf Port 8097 mit Testfilmen."""
 import json
+import os
 import re
 import sys
 import time
@@ -384,7 +385,8 @@ def controls():
     shell(f"input tap {left + (right - left) * 6 // 10} {(top + bottom) // 2}")
     time.sleep(3)
     now = d.player()[1]
-    assert 48 < now < 60, f"Nach dem Tippen auf die Zeitleiste steht der Film bei {now}."
+    target = float(os.environ.get("PLUUU_DAUER", "90")) * 0.6
+    assert abs(now - target) < 6, f"Nach dem Tippen auf die Zeitleiste steht der Film bei {now} statt {target}."
     d.tap("Untertitel")
     d.shot("15 Untertitel wählen")
     d.tap("Deutsch")
@@ -549,6 +551,10 @@ elif sys.argv[2] == "Neues":
 else:
     d.check("Abspielen", play("Salzwind", "13 Player"))
     d.check("Spulen und Beenden", controls)
+    if os.environ.get("PLUUU_DAUER"):
+        # Für den Download gilt wieder die normale Dateigröße.
+        videos = os.path.join(os.environ["RUNNER_TEMP"], "videos")
+        os.replace(os.path.join(videos, "film-kurz.mkv"), os.path.join(videos, "film.mkv"))
     d.check("Quelle wählen, DTS und TrueHD", versions)
     d.check("Downloads", downloads)
 d.finish()
