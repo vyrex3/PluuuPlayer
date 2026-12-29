@@ -93,7 +93,8 @@ def reach(wanted):
         goal = next((node for node in nodes if (node["text"] == wanted if exact else node["text"].startswith(wanted))), None)
         here = next((node for node in nodes if node["focused"]), None)
         name = here["text"] if here else ""
-        if here and (name == wanted if exact else name.startswith(wanted)):
+        # Kacheln heißen „Salzwind, 2024“, der Text darunter nur „Salzwind“.
+        if here and (name == wanted or name.startswith(wanted + ",") or not exact and name.startswith(wanted)):
             return
         stuck = bool(seen) and seen[-1] == (name, here and here["y"])
         seen.append((name, here and here["y"]))
@@ -185,7 +186,7 @@ def keys():
     after = focused()
     assert before != after, f"Die Auswahl steht immer noch auf „{before}“."
     ask("fern/befehl", name="GoHome")
-    d.find("Salzwind", 15)
+    d.find("Das Uhrwerk", 15)
 
 
 def steering():
