@@ -112,7 +112,7 @@ struct Proben {
             ("01 Fortschritt je Konto", accounts), ("33 Alte Bestätigung", lateConfirmation), ("02 Zielgerät", targets), ("19 Späte Auswahl", latePick),
             ("32 Fehlermeldung", failureStays), ("10 Wiedereinstieg", comeBack), ("11 Später Wunsch", lateWish), ("12 Abgebrochener Beitritt", abandonedJoin),
             ("16 Abgebrochenes Neuladen", cancelledReload), ("17 Gestrichene Aufnahme", removedTimer), ("18 Doppelter Druck", doublePress),
-            ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms),
+            ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder),
         ] as [(String, () async -> Void)] {
             print("\n== \(name)")
             FakeServer.reset()
@@ -405,6 +405,29 @@ struct Proben {
         await leaving.value
         await settle(0.2)
         check("Wer beim Wiedereinsteigen verlässt, ist draußen", !party.isActive && FakeServer.count(join) == 1 && FakeServer.count("POST /SyncPlay/Leave") == 1)
+    }
+
+    // MARK: - Meldungen über die Wiedergabe
+
+    private static func reportsInOrder() async {
+        let line = ReportLine()
+        var arrived: [String] = [], state = "läuft", isStuck = true
+        line.send { arrived.append("Start") }
+        // Diese Meldung hängt unterwegs. Der Server bekommt sie erst, wenn sie durch ist.
+        line.update {
+            let sent = state
+            while isStuck { try await Task.sleep(for: .milliseconds(10)) }
+            arrived.append(sent)
+        }
+        await settle(0.1)
+        state = "pausiert"
+        for _ in 0 ..< 5 { line.update { arrived.append(state) } }
+        let end = line.send { arrived.append("Ende") }, failed = line.send { throw PartyError("Server weg") }
+        await settle(0.1)
+        isStuck = false
+        let isKnown = await end.value, hasFailed = await !failed.value
+        check("Ein altes „läuft“ überholt kein neues „pausiert“", arrived == ["Start", "läuft", "pausiert", "Ende"])
+        check("Das Ergebnis stimmt, und ein Fehler hält nichts auf", await isKnown && hasFailed && line.send {}.value)
     }
 
     // MARK: - Live-TV und Aufnahmen
