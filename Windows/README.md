@@ -50,6 +50,25 @@ es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` z
 „Theos Handy“ für die Watch Party und „Wohnzimmer TV“ zum Steuern. Befehle nimmt es unter `http://127.0.0.1:8099` an. Dieselbe Datei benutzen die Prüfungen von
 Android (`zusammen-test.py`) und Apple (`Scripts/zusammen/`). Der Arbeitsordner darf nicht unter `%TEMP%` liegen: Dort ist der Pfad abgekürzt, und Jellyfin findet nichts.
 
+`player-test.ps1` prüft das Fenster im Player und die Wünsche. Seerr und Radarr spielt dabei `demo_wishes.py` nach (`demo_server.py --wuensche`, Schlüssel `demo-key`).
+Der Job „Wünsche an ein echtes Seerr und Radarr“ richtet beide wirklich ein und prüft die Logik auf Linux dagegen (`Scripts/cloud/wuensche/`).
+
+Zwei Messungen laufen nur auf eigenen Branches: `dauer/…` benutzt die App zehn Minuten ohne Pause (`dauer-test.ps1`), `tempo/…` misst Start und Seitenwechsel (`tempo-test.ps1`).
+
+## Fenster im Player
+
+- Ein Knopf öffnet neben dem Film Folgen, Kapitel, Info, Charaktere und Quelle (`App/Player/PlayerPanel.cs`). Tasten: E, C, I und Q, Bild hoch und runter springt durch die Kapitel.
+- Kapitel kommen vom Server, sonst aus der Datei, sonst gibt es feste Abschnitte von fünf oder zehn Minuten (`JellyfinKit/Chapters.cs`). Die Zeitleiste zeigt nur echte Kapitel.
+- Ein Wechsel der Quelle bleibt an derselben Stelle, ein Wechsel der Folge gilt in der Watch Party für alle.
+
+## Wünsche: Seerr und Radarr
+
+- Filme und Serien, die auf dem Server fehlen, lassen sich unter „Erkunden“, „Wünsche“ bestellen. Verbunden wird unter „Einstellungen“, „Radarr und Seerr“.
+- Mit [Seerr](https://github.com/seerr-team/seerr) (auch Jellyseerr) braucht es kein Passwort: Die App bestätigt den Quick-Connect-Code von Seerr mit der Anmeldung bei Jellyfin.
+  Klappt das nicht, geht der API-Schlüssel. Radarr verlangt immer den Schlüssel.
+- Schlüssel und Sitzung liegen verschlüsselt auf dem Gerät und gehen nur an die geprüfte Adresse. Weiterleitungen folgt `WishServer` deshalb nicht von selbst.
+- Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr. Serien brauchen Seerr. Zustand in `App/Core/Wishes.cs`, Abfragen in `TrackerKit/Wishes.cs`.
+
 ## Erkunden
 
 - Eigener Bereich mit den Katalogen von Trakt, Simkl, WeTrakr und AniList. Oben wechselt man den Dienst. Ohne Anmeldung gibt es die öffentlichen Listen,
