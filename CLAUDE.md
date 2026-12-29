@@ -20,8 +20,8 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
 
 **Als Nächstes:**
 1. Rückmeldungen zu 0.9.0 abwarten, vor allem: Lädt Live-TV jetzt auf seinem Server? Kommt DTS als Dolby Digital am Gerät an? Laufen iPhone und Apple TV?
-2. Simulator-Bilder von iPhone und Apple TV fehlen. Am 28.12.2026 gab es bei GitHub den ganzen Abend keinen Mac, weder `xcode-27` noch `macos-26`.
-   `Builds/Hilfen/mac.sh 4` stößt den Lauf mit Bildern so lange neu an, bis einer frei ist. Neu dabei sind die Ansichten `guide`, `controls` und `menu`.
+2. Simulator-Bilder von iPhone und Apple TV fehlen. Neu dabei sind die Ansichten `guide`, `controls` und `menu`. Seit dem 27.12.2026, etwa 21 Uhr UTC, bekommt das Repo
+   bei GitHub keinen Mac mehr, siehe „Kein Mac bei GitHub“. `Builds/Hilfen/mac.sh` deshalb nicht mehr blind wiederholen. Ausweg: Bilder bei Codemagic machen (Nutzer vorher fragen).
 3. „Erkunden“ und „Weiterschauen“ mit echten Konten: liefen bisher nur mit nachgespielten Diensten.
 4. Dem Nutzer angeboten, noch nicht beauftragt: Speicher von „Erkunden“ in Windows senken (etwa 570 MB, Startseite 183 MB).
 5. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
@@ -64,8 +64,7 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
 - `ios-0.7.0`: dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. `ios-0.8.0`: dazu „Erkunden“ und Fehlerbehebungen. `ios-0.9.0`: dazu alles aus
   0.9.0, **der neueste Stand für Apple**.
   `windows`: Windows-App. `android`: Android-App.
-- `Scripts/logik.sh` (auf `ios-0.9.0`) kompiliert die App-Logik auf Linux und liest alle anderen Dateien auf Schreibfehler, falls kein Mac frei ist. Am 28.12.2026 bekam GitHub den ganzen Tag keinen
-  („not acquired by Runner“, Überlastung), Codemagic schon.
+- `Scripts/logik.sh` (auf `ios-0.9.0`) kompiliert die App-Logik auf Linux und liest alle anderen Dateien auf Schreibfehler, falls kein Mac frei ist.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Zweiter Weg zum Bauen: Codemagic
@@ -73,8 +72,10 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
   des Nutzers (vorher fragen) oder mit einem Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
 - Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3x/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
   Codemagic-Konto des Nutzers.
-- Am Abend des 27.12.2026 bekam das Repo bei GitHub keinen Mac („not acquired by Runner"), Linux-Tests liefen. GitHub bricht dann nach
-  15 Minuten ab.
+- **Kein Mac bei GitHub:** Am 27.12.2026 um 20:36 Uhr UTC lief der letzte Mac-Job, seit 21:12 Uhr bricht jeder nach 15 Minuten ab („not acquired by Runner“).
+  Linux, Windows und Android laufen. Am 29.12.2026 geprüft: Es ist keine allgemeine Überlastung. GitHub meldet keine Störung, `jellyfin/Swiftfin` und `Homebrew/brew`
+  bekamen in denselben Stunden Macs, und bei uns hängt kein alter Lauf. Vermutlich eine Sperre oder Grenze für das Konto (erst seit 9.12.2026), klären kann das nur
+  der GitHub-Support.
 
 ## Apple-Fassungen bis 0.6.0
 **0.5.0 (iPhone läuft beim Nutzer, Apple TV als IPA übergeben):** 12 Stile (`StyleSpec.swift`), Player gestalten, „Quelle wählen" vor dem
