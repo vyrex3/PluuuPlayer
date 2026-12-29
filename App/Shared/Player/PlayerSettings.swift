@@ -160,6 +160,8 @@ final class PlayerSettings {
         var audioLanguage = ""
         /// Leer: keine Untertitel.
         var subtitleLanguage = ""
+        /// Andere Geräte am selben Server dürfen hier abspielen und steuern.
+        var allowsControl = true
         var playsNextEpisode = true
         var downloadQuality = DownloadQuality.ask
         var downloadsOnlyOnWifi = true

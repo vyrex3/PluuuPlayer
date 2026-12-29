@@ -2,13 +2,16 @@ import SwiftUI
 
 /// Grundstil der App. Was ihn ausmacht, steht vollständig in seinem `StyleSpec`.
 enum AppStyle: String, Codable, CaseIterable, Identifiable {
-    case cartoon, anime, manga, modern, glass, retro, cyber, space, cinema, spooky, candy, sketch
+    // Die Reihenfolge gilt auch in der Auswahl. Dunkel suchen viele, deshalb steht es vorn.
+    case cartoon, dark, ultraDark, anime, manga, modern, glass, retro, cyber, space, cinema, spooky, candy, sketch
 
     var id: Self { self }
 
     var spec: StyleSpec {
         switch self {
         case .cartoon: .cartoon
+        case .dark: .dark
+        case .ultraDark: .ultraDark
         case .anime: .anime
         case .manga: .manga
         case .modern: .modern
@@ -24,6 +27,10 @@ enum AppStyle: String, Codable, CaseIterable, Identifiable {
     }
 
     var title: String { spec.title }
+    /// Dark und Ultra Dark: nichts bewegt sich, nichts leuchtet.
+    var isQuiet: Bool { self == .dark || self == .ultraDark }
+    /// Kostüm der Figur. Die dunklen Stile haben kein eigenes.
+    var costume: AppStyle { isQuiet ? .modern : self }
 }
 
 /// Überschriften und kurze Texte. Jeder Stil spricht seine eigene Sprache.
@@ -70,6 +77,17 @@ struct StyleSpec {
     let buttonLook: AppTheme.ButtonLook
     let pattern: AppTheme.Pattern
     var hasThickOutlines = false
+
+    static let dark = calm("Dark", palette: "Dunkel")
+    /// Reines Schwarz. Auf einem OLED-Bildschirm bleiben diese Stellen ganz aus.
+    static let ultraDark = calm("Ultra Dark", palette: "Tiefschwarz")
+
+    private static func calm(_ title: String, palette: String) -> StyleSpec {
+        StyleSpec(
+            title: title, fontDesign: .default, frame: .soft, heading: .plain, lettering: .soft, sticker: .soft, disc: .frosted, bar: .line,
+            tabs: modern.tabs, words: modern.words, palette: palette, buttonShape: .rounded, buttonLook: .flat, pattern: .none
+        )
+    }
 
     static let cartoon = StyleSpec(
             title: "Cartoon", fontDesign: .rounded, frame: .comic, heading: .sticker, lettering: .outlined,

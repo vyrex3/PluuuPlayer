@@ -170,6 +170,7 @@ struct AppTheme: Codable, Equatable {
 
     var activeMotion: Motion {
         guard motion == .auto else { return motion }
+        if style.isQuiet { return .off }
         return switch pattern {
         case .dots: .bubbles
         case .stripes: .stripes
@@ -195,7 +196,8 @@ struct AppTheme: Codable, Equatable {
 
     /// Dunkle Tinte für Konturen. Auf fast schwarzem Grund wäre sie unsichtbar, dort leuchtet die Akzentfarbe.
     var outline: Color {
-        palette.background.luminance < 0.02 ? palette.accent.color : Color(.sRGB, red: 0.1, green: 0.04, blue: 0.18)
+        if style.isQuiet { return palette.background.text.opacity(0.28) }
+        return palette.background.luminance < 0.02 ? palette.accent.color : Color(.sRGB, red: 0.1, green: 0.04, blue: 0.18)
     }
 
     var outlineWidth: CGFloat { hasThickOutlines ? 3 : 1 }
@@ -252,6 +254,8 @@ extension AppTheme {
         Preset("Sakura", 0x2A1533, 0x43224F, 0xFF6FA8, 0xFFC4DD),
         Preset("Shonen", 0x101C3D, 0x1D2F60, 0xFF7A1A, 0xFFD60A),
         Preset("Graphit", 0x101114, 0x1E2026, 0x4C9BFF, 0xE8EAEE),
+        Preset("Dunkel", 0x15161A, 0x23252B, 0xF1F2F4, 0xA9AFBA),
+        Preset("Tiefschwarz", 0x000000, 0x0C0C0F, 0xD5D8DE, 0x858B96),
         Preset("Papier", 0xF4F5F7, 0xFFFFFF, 0x0A63E0, 0x1C1D21),
         Preset("Arcade", 0x120826, 0x24104A, 0xFF3FA4, 0x2DE2FF),
         Preset("Samt", 0x1C0A0E, 0x33141B, 0xE0B84C, 0xF3DFA8),

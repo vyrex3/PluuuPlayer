@@ -26,6 +26,12 @@ struct PlayerScreen: View {
                 failureView(failure)
             } else {
                 PlayerControls(playback: playback, engine: playback.engine, look: look, close: { dismiss() })
+                if let zapped = app.zapped {
+                    ChannelBanner(client: client, channel: zapped)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.top, 70 * Metrics.controlScale).padding(.horizontal, 24 * Metrics.controlScale)
+                        .allowsHitTesting(false)
+                }
                 SongCard(songs: app.songs)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 96 * Metrics.controlScale).padding(.horizontal)
@@ -34,9 +40,17 @@ struct PlayerScreen: View {
         .environment(\.theme, playerTheme)
         .fontDesign(playerTheme.style.spec.fontDesign)
         .task { await play(request.item, version: request.versionID, fromBeginning: request.fromBeginning) }
+        .onChange(of: app.switchRequest?.id) {
+            guard let new = app.switchRequest else { return }
+            app.songs.close()
+            Task { await play(new.item, version: new.versionID, fromBeginning: new.fromBeginning) }
+        }
         .animation(.spring(duration: 0.35), value: app.songs.state)
+        .animation(.easeInOut(duration: 0.25), value: app.zapped?.id)
+        .onAppear { app.party.playerOpened() }
         .onDisappear {
             playback.stop()
+            app.party.playerClosed()
             app.songs.close()
         }
         .onChange(of: playback.isFinished) { _, isFinished in
@@ -60,6 +74,8 @@ struct PlayerScreen: View {
     }
 
     private func playNextOrClose() async {
+        // In einer Watch Party wechselt der Server für alle zugleich.
+        if app.party.next() { return }
         let next = app.settings.values.playsNextEpisode ? await playback.nextEpisode() : nil
         // Wurde der Player inzwischen geschlossen, darf die nächste Folge nicht mehr starten.
         guard playback.isFinished else { return }
@@ -72,7 +88,10 @@ struct PlayerScreen: View {
 
     private func failureView(_ message: String) -> some View {
         MascotMessage(title: playerTheme.style.spec.words.error, message: message) {
-            Button("Schließen") { dismiss() }.buttonStyle(.themedProminent)
+            FlowLayout(spacing: 12 * Metrics.gapScale) {
+                if playback.item?.kind == .channel { Button("Nächster Sender") { app.zap(1) }.buttonStyle(.themedProminent) }
+                Button("Schließen") { dismiss() }.buttonStyle(ThemedButtonStyle(isProminent: playback.item?.kind != .channel))
+            }
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

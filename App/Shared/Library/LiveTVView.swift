@@ -2,19 +2,13 @@ import JellyfinKit
 import Observation
 import SwiftUI
 
-/// Zuletzt gewählte Ansicht. Gilt, bis jemand sie ändert, auch nach einem Neustart.
-struct LiveChoice: Codable, Equatable {
-    var showsGuide = false
-    var onlyFavorites = false
-}
-
 /// Live-TV. „Jetzt" zeigt zu jedem Sender, was läuft und was danach kommt, „Programm" alle Sender auf einer Zeitachse.
 struct LiveTVView: View {
     let client: JellyfinClient
     let model: LiveModel
 
-    private static let key = "liveTV"
-    @State private var choice = Preferences.load(Self.key, default: LiveChoice())
+    @Environment(AppModel.self) private var app
+    @State private var choice = Preferences.load(LiveChoice.key, default: LiveChoice())
     @State private var term = ""
     @State private var from = Guide.halfHour(.now)
     @State private var followsClock = true
@@ -58,7 +52,8 @@ struct LiveTVView: View {
         #if DEBUG
         .onAppear { if Demo.screen == .guide { choice.showsGuide = true } }
         #endif
-        .onChange(of: choice) { Preferences.save(choice, Self.key) }
+        .task { await app.recordings(for: client).open() }
+        .onChange(of: choice) { Preferences.save(choice, LiveChoice.key) }
         .task {
             while !Task.isCancelled {
                 model.open()
@@ -98,8 +93,39 @@ struct LiveTVView: View {
     private func window(_ start: Date) -> GuideWindow { GuideWindow(from: start, halfHours: halfHours, isNarrow: width < 600) }
 
     private func move(_ start: Date, by steps: Int) {
-        from = start.addingTimeInterval(Double(steps * max(halfHours - 1, 1)) * 1800)
+        let next = start.addingTimeInterval(Double(steps * max(halfHours - 1, 1)) * 1800)
+        // Weiter zurück als einen Tag und weiter vor, als der Server das Programm kennt, wäre alles leer.
+        guard next > .now.addingTimeInterval(-86400), next < model.guideEnd else { return }
+        from = next
         followsClock = false
+    }
+
+    /// Ein Knopf für jeden Tag, den der Server schon kennt. Die Uhrzeit bleibt beim Wechsel gleich.
+    private func days(_ now: Date, _ start: Date) -> some View {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: now)
+        let count = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: model.guideEnd)).day ?? 0
+        return ScrollView(.horizontal) {
+            HStack(spacing: 8 * Metrics.gapScale) {
+                ForEach(0 ... min(max(count, 0), 14), id: \.self) { number in
+                    let day = calendar.date(byAdding: .day, value: number, to: today) ?? today
+                    chip(Self.shortDay(day), nil, isOn: calendar.isDate(start, inSameDayAs: day)) {
+                        followsClock = number == 0
+                        let time = calendar.dateComponents([.hour, .minute], from: start)
+                        from = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) ?? day
+                    }
+                }
+            }
+            .padding(.vertical, 4 + Metrics.ringInset)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    static func shortDay(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Heute" }
+        if calendar.isDateInTomorrow(day) { return "Morgen" }
+        return day.formatted(.dateTime.weekday(.abbreviated).day().month(.defaultDigits))
     }
 
     @ViewBuilder
@@ -108,6 +134,7 @@ struct LiveTVView: View {
             FlowLayout(spacing: 10 * Metrics.gapScale) {
                 chip("Jetzt", "dot.radiowaves.left.and.right", isOn: !choice.showsGuide) { choice.showsGuide = false }
                 chip("Programm", "calendar", isOn: choice.showsGuide) { choice.showsGuide = true }
+                NavigationLink(value: AppRoute.recordings) { Label("Aufnahmen", systemImage: "record.circle") }.buttonStyle(.themed)
                 if choice.onlyFavorites || model.channels?.contains(where: { $0.userData?.isFavorite == true }) == true {
                     chip("Lieblingssender", "star.fill", isOn: choice.onlyFavorites) { choice.onlyFavorites.toggle() }
                 }
@@ -130,6 +157,7 @@ struct LiveTVView: View {
                     chip("Später", "chevron.right", isOn: false, showsTitle: false) { move(start, by: 1) }
                     Text(Self.day(start)).font(.headline.weight(.heavy)).padding(.vertical, 10)
                 }
+                days(now, start)
             }
             if let failure = model.programFailure { Text("Das Programm lädt gerade nicht: \(failure)").font(.caption.weight(.semibold)).opacity(0.85) }
             if model.channels?.isEmpty == false, !model.isLoading, shown(now).isEmpty {
@@ -159,7 +187,8 @@ struct LiveTVView: View {
     }
 }
 
-private extension Date {
+extension Date {
+    /// Uhrzeit mit Stunde und Minute.
     var clock: String { formatted(date: .omitted, time: .shortened) }
 }
 
@@ -180,8 +209,13 @@ private struct ChannelRow: View {
                 HStack(spacing: 14) {
                     ChannelLogo(client: client, channel: channel).frame(width: 72, height: 54)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text([channel.channelNumber, channel.title].compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(.caption, weight: .bold)).opacity(0.75)
+                        HStack(spacing: 5) {
+                            if app.recordings(for: client).running(on: channel.id, at: now) != nil {
+                                Image(systemName: "record.circle.fill").foregroundStyle(.red).accessibilityLabel("Nimmt auf")
+                            }
+                            Text([channel.channelNumber, channel.title].compactMap { $0 }.joined(separator: " · ")).opacity(0.75)
+                        }
+                        .font(.system(.caption, weight: .bold))
                         Text(program?.title ?? (model.programs(on: channel.id) == nil ? "Programm lädt …" : "Keine Programmdaten"))
                             .font(.system(.subheadline, weight: .heavy))
                         if let program, let progress = program.progress(at: now) {
@@ -196,6 +230,9 @@ private struct ChannelRow: View {
                     // Alle Kästen sind gleich hoch, auch ohne Programm. Sonst springt die Liste, während es lädt.
                     .frame(minHeight: 78 * Metrics.controlScale)
                     Spacer(minLength: 0)
+                    if let program, let cover = client.imageURL(for: program, width: 200) {
+                        RemoteImage(url: cover).frame(width: 52 * Metrics.controlScale, height: 74 * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -301,7 +338,7 @@ private struct GuideRow: View {
             // Der Strich für „jetzt“ liegt hinter den Feldern, sonst ginge er mitten durch die Titel.
             TimeRow(places: (part.map { [($0, 0)] } ?? []) + cells.map { ($0.start, $0.width) }, height: 62 * Metrics.controlScale) {
                 if part != nil { theme.palette.accent.color.frame(width: 3).allowsHitTesting(false) }
-                ForEach(cells, id: \.self) { GuideCellView(model: model, channel: channel, cell: $0, isLoading: programs == nil, isNarrow: window.isNarrow, now: now) }
+                ForEach(cells, id: \.self) { GuideCellView(client: client, model: model, channel: channel, cell: $0, isLoading: programs == nil, isNarrow: window.isNarrow, now: now) }
             }
         }
         #if os(tvOS)
@@ -339,6 +376,7 @@ private struct GuideRow: View {
 }
 
 private struct GuideCellView: View {
+    let client: JellyfinClient
     let model: LiveModel
     let channel: JellyfinItem
     let cell: GuideCell
@@ -350,10 +388,12 @@ private struct GuideCellView: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        // Was läuft, schaltet ein Druck ein. Alles andere führt zum Programm des Senders mit den Beschreibungen.
+        // Was läuft, schaltet ein Druck ein. Alles andere zeigt die Sendung mit Beschreibung und dem Knopf zum Aufnehmen.
         Group {
             if isRunning {
                 Button { app.play(model.withProgram(channel)) } label: { label }
+            } else if let program = cell.program {
+                Button { app.programRequest = ProgramRequest(channel: channel, program: program) } label: { label }
             } else {
                 NavigationLink(value: channel) { label }
             }
@@ -374,14 +414,26 @@ private struct GuideCellView: View {
         let isEmpty = cell.program == nil
         let colors = isRunning ? theme.palette.accent : theme.palette.surface
         let shape = RoundedRectangle(cornerRadius: 9)
-        return VStack(alignment: .leading, spacing: 1) {
-            Text(text).font(.system(.footnote, weight: .heavy)).lineLimit(isEmpty ? 1 : 2).minimumScaleFactor(0.8)
+        // In einem schmalen Feld würde der Umbruch mitten im Wort trennen. Eine Zeile mit Auslassung liest sich besser.
+        let lines = isEmpty || cell.width < (isNarrow ? 0.34 : 0.12) ? 1 : 2
+        let isRecorded = cell.program.map { app.recordings(for: client).timer(for: $0) != nil } ?? false
+        let cover = isNarrow || cell.width < 0.24 ? nil : cell.program.flatMap { client.imageURL(for: $0, width: 120) }
+        let texts = VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                if isRecorded { Image(systemName: "record.circle.fill").foregroundStyle(.red).accessibilityLabel("Wird aufgenommen") }
+                Text(text).lineLimit(lines).minimumScaleFactor(0.8)
+            }
+            .font(.system(.footnote, weight: .heavy))
             if let start = cell.program?.start, let end = cell.program?.end, cell.width > (isNarrow ? 0.14 : 0.07) {
                 // In schmalen Feldern steht nur der Anfang, denn das Ende wäre abgeschnitten.
                 Text(cell.width > (isNarrow ? 0.35 : 0.2) ? "\(start.clock) – \(end.clock)" : start.clock).font(.caption2.weight(.semibold)).opacity(0.8).lineLimit(1)
             }
         }
         .multilineTextAlignment(.leading)
+        return HStack(spacing: 8) {
+            if let cover { RemoteImage(url: cover).frame(width: 36 * Metrics.controlScale, height: 52 * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 6)) }
+            texts
+        }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .foregroundStyle(colors.text)
@@ -418,6 +470,20 @@ struct ChannelView: View {
     @Environment(AppModel.self) private var app
     @State private var programs: [LiveProgram]?
     @State private var failure: String?
+    @State private var message: String?
+    /// Gewählter Tag. nil: ab jetzt.
+    @State private var day: Date?
+
+    private var days: [Date] {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: .now)
+        return Set((programs ?? []).compactMap { $0.start.map(calendar.startOfDay) }).filter { $0 >= today }.sorted()
+    }
+
+    /// Das ganze Programm auf einmal wären über tausend Zeilen. Die Nacht gehört noch zum Abend davor.
+    private var shown: [LiveProgram] {
+        let start = day ?? Calendar.current.startOfDay(for: .now), end = start.addingTimeInterval(29 * 3600)
+        return (programs ?? []).filter { program in program.start.map { $0 < end && ($0 >= start || day == nil) } ?? false }
+    }
 
     var body: some View {
         ScrollView {
@@ -427,12 +493,26 @@ struct ChannelView: View {
                     Button(action: play) { Label("Einschalten", systemImage: "play.fill") }.buttonStyle(.themedProminent)
                     Spacer(minLength: 0)
                 }
-                ForEach(Array((programs ?? []).enumerated()), id: \.element.id) { index, program in
+                if let message { Label(message, systemImage: "exclamationmark.triangle.fill").themedPanel() }
+                if days.count > 1 {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8 * Metrics.gapScale) {
+                            ForEach(days, id: \.self) { date in
+                                let isOn = Calendar.current.isDate(date, inSameDayAs: day ?? .now)
+                                Button(LiveTVView.shortDay(date)) { day = Calendar.current.isDateInToday(date) ? nil : date }.buttonStyle(ThemedButtonStyle(isProminent: isOn))
+                                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                            }
+                        }
+                        .padding(.vertical, 4 + Metrics.ringInset)
+                    }
+                    .scrollIndicators(.hidden).scrollClipDisabled()
+                }
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, program in
                     // Beginnt mit dieser Sendung ein neuer Tag, steht er darüber.
-                    if index > 0, let start = program.start, let before = programs?[index - 1].start, !Calendar.current.isDate(start, inSameDayAs: before) {
+                    if index > 0, let start = program.start, let before = shown[index - 1].start, !Calendar.current.isDate(start, inSameDayAs: before) {
                         SectionTitle(LiveTVView.day(start))
                     }
-                    ProgramRow(program: program)
+                    ProgramRow(client: client, channel: channel, program: program) { message = $0 }
                 }
                 if programs == nil, failure == nil { ProgressView().frame(maxWidth: .infinity).padding() }
                 if programs?.isEmpty == true {
@@ -448,6 +528,7 @@ struct ChannelView: View {
         .themedPage()
         .navigationTitle(channel.title)
         .task { await load() }
+        .task { await app.recordings(for: client).open() }
     }
 
     private func play() {
@@ -467,15 +548,31 @@ struct ChannelView: View {
 }
 
 private struct ProgramRow: View {
+    let client: JellyfinClient
+    let channel: JellyfinItem
     let program: LiveProgram
+    let say: (String?) -> Void
+
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let progress = program.progress(at: .now) ?? 0
         HStack(alignment: .top, spacing: 14) {
+            Button { app.programRequest = ProgramRequest(channel: channel, program: program) } label: { info }.buttonStyle(SquishButtonStyle())
+            RecordButton(client: client, program: program, isCompact: true, say: say)
+        }
+        .themedPanel()
+    }
+
+    private var info: some View {
+        let progress = program.progress(at: .now) ?? 0
+        return HStack(alignment: .top, spacing: 14) {
             Text(program.start?.clock ?? "–")
                 .font(.system(.subheadline, weight: .black).monospacedDigit())
                 .frame(minWidth: 52, alignment: .leading)
+            if let cover = client.imageURL(for: program, width: 200) {
+                RemoteImage(url: cover).frame(width: 56 * Metrics.controlScale, height: 80 * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 8))
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(program.title).font(.system(.subheadline, weight: .heavy))
                 if let episode = program.episodeTitle { Text(episode).font(.caption.weight(.semibold)).opacity(0.8) }
@@ -484,9 +581,7 @@ private struct ProgramRow: View {
             }
             Spacer(minLength: 0)
         }
-        .themedPanel()
-        #if os(tvOS)
-        .focusable()
-        #endif
+        .multilineTextAlignment(.leading)
+        .contentShape(Rectangle())
     }
 }

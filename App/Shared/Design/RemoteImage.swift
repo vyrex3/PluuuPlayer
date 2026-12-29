@@ -20,6 +20,10 @@ final class ImageStore {
         configuration.requestCachePolicy = .returnCacheDataElseLoad
         configuration.httpMaximumConnectionsPerHost = 8
         configuration.timeoutIntervalForRequest = 30
+        #if DEBUG
+        // Eine eigene Sitzung fragt den Beispielserver nur, wenn er hier eingetragen ist.
+        if Demo.screen != nil { configuration.protocolClasses = Demo.protocols }
+        #endif
         session = URLSession(configuration: configuration)
     }
 

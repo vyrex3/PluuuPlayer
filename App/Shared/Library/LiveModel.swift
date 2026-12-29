@@ -2,6 +2,13 @@ import Foundation
 import JellyfinKit
 import Observation
 
+/// Zuletzt gewählte Ansicht. Gilt, bis jemand sie ändert, auch nach einem Neustart.
+struct LiveChoice: Codable, Equatable {
+    static let key = "liveTV"
+    var showsGuide = false
+    var onlyFavorites = false
+}
+
 /// Sender und Programm. Die Sender kommen seitenweise, das Programm nur für die, die gerade zu sehen sind. So steht die Seite auch bei
 /// tausenden Sendern nach einem Augenblick da.
 @MainActor
@@ -19,6 +26,8 @@ final class LiveModel {
     private(set) var isLoading = false
     /// Warum es gerade kein Programm gibt. Die Sender gehen trotzdem.
     private(set) var programFailure: String?
+    /// So weit reicht das Programm, höchstens zwei Wochen. Bis der Server es sagt, gilt eine Woche.
+    private(set) var guideEnd = Date.now.addingTimeInterval(7 * 86400)
     private var known: [String: Known] = [:]
 
     @ObservationIgnored private let client: JellyfinClient
@@ -44,6 +53,7 @@ final class LiveModel {
         Task {
             await load()
             isLoading = false
+            if let end = try? await client.guideEnd() { guideEnd = min(max(end, .now.addingTimeInterval(86400)), .now.addingTimeInterval(14 * 86400)) }
         }
     }
 
@@ -85,6 +95,15 @@ final class LiveModel {
             let (first, second) = (left.element.channelNumber.flatMap(Double.init) ?? .infinity, right.element.channelNumber.flatMap(Double.init) ?? .infinity)
             return first == second ? left.offset < right.offset : first < second
         }.map(\.element)
+    }
+
+    /// Der Sender eins weiter unten oder oben in der Liste. Nach dem letzten kommt der erste. Schaut man gerade Lieblingssender, bleibt es dabei.
+    func neighbor(of channelId: String, _ step: Int) -> JellyfinItem? {
+        let all = channels ?? [], favorites = all.filter { $0.userData?.isFavorite == true }
+        let onlyFavorites = Preferences.load(LiveChoice.key, default: LiveChoice()).onlyFavorites
+        let list = onlyFavorites && favorites.contains { $0.id == channelId } ? favorites : all
+        guard list.count > 1, let index = list.firstIndex(where: { $0.id == channelId }) else { return nil }
+        return list[((index + step) % list.count + list.count) % list.count]
     }
 
     // MARK: - Programm

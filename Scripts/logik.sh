@@ -14,7 +14,8 @@ let package = Package(
     targets: [.target(name: "Logik", dependencies: [.product(name: "JellyfinKit", package: "JellyfinKit"), .product(name: "TrackerKit", package: "JellyfinKit")])]
 )
 EOF
-for file in Discover Trackers Resume Library/LiveModel Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat; do
+for file in Discover Trackers Resume Library/LiveModel Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat \
+  Together/Party Together/Connect Together/Recordings Together/Characters; do
   # Netzwerk liegt auf Linux in einem eigenen Modul, SwiftUI und Apples Frameworks gibt es dort nicht.
   { echo 'import FoundationNetworking'; grep -vE '^import (SwiftUI|UIKit)$' "$root/App/Shared/$file.swift"; } > "$work/Sources/Logik/$(basename "$file").swift"
 done
@@ -34,5 +35,6 @@ extension Error {
     var isCancellation: Bool { self is CancellationError }
 }
 EOF
+{ echo 'import Foundation'; sed -n '/^enum Preferences {/,/^}/p' "$root/App/Shared/Player/PlayerSettings.swift"; } > "$work/Sources/Logik/Einstellungen.swift"
 { echo 'import JellyfinKit'; sed -n '/^extension JellyfinItem {/,/^}/p' "$root/App/Shared/Views/HomeView.swift"; } > "$work/Sources/Logik/Mediathek.swift"
 swift build --package-path "$work"

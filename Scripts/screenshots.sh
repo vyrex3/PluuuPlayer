@@ -11,16 +11,18 @@ case $platform in
 esac
 
 # Ansicht:Stil. Auf dem iPhone jeder Stil, auf den anderen Geräten eine Auswahl.
-styles=(cartoon anime manga modern glass retro cyber space cinema spooky candy sketch)
-few=(home:space home:cartoon discover:cartoon figure:cartoon movies:cartoon live:modern guide:cartoon downloads:glass series:candy sources:cartoon)
+styles=(cartoon dark ultraDark anime manga modern glass retro cyber space cinema spooky candy sketch)
+few=(home:space home:cartoon discover:cartoon figure:cartoon movies:cartoon live:modern guide:cartoon downloads:glass series:candy sources:cartoon characters:anime guide:ultraDark together:dark recordings:dark)
 # Auf dem Apple TV zusätzlich helle und dunkle Listen: Dort hebt das System die gewählte Zeile selbst hervor.
 tv=(home:cartoon home:space discover:cartoon libraries:glass detail:cinema detail:cartoon series:candy search:cartoon sources:cartoon
   sources:cyber settings:cartoon settings:candy design:cartoon player:space trackers:space login:cartoon
-  movies:cartoon anime:anime live:modern guide:cartoon guide:space controls:cartoon controls:cyber menu:space figure:cartoon)
+  movies:cartoon anime:anime live:modern guide:cartoon guide:space controls:cartoon controls:cyber menu:space figure:cartoon
+  home:dark home:ultraDark guide:ultraDark characters:anime character:anime together:cartoon remote:dark recordings:cartoon program:cartoon)
 all=()
 for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
 all+=(discover:cartoon movies:cartoon series2:modern anime:anime live:modern live:cartoon guide:cartoon guide:modern folders:glass downloads:space downloads:cartoon search:cartoon
-  series:candy settings:modern sources:cartoon sources:cyber player:space controls:cartoon menu:cartoon design:cartoon trackers:cartoon login:cartoon figure:cartoon figure:space)
+  series:candy settings:modern sources:cartoon sources:cyber player:space controls:cartoon menu:cartoon design:cartoon trackers:cartoon login:cartoon figure:cartoon figure:space
+  characters:anime characters:ultraDark character:anime together:cartoon together:ultraDark remote:cartoon remote:dark recordings:cartoon program:cartoon guide:ultraDark)
 
 # Die Geräte stehen schon vor dem langen Bauen fest, damit ein fehlendes sofort auffällt.
 find_device() { xcrun simctl list devices available | grep -E "$1" | head -1 | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}"; }

@@ -30,6 +30,11 @@ final class PlaybackController: ObservableObject {
     /// Start, Pause und Stopp für die Tracker, mit dem Fortschritt in Prozent.
     var onTracking: ((TrackingEvent, JellyfinItem, Double, JellyfinClient) -> Void)?
     private var lastTracked = TrackingEvent.stop
+    var wishes: ((PlayerWish) -> Bool)?
+    var startsPaused = false
+    /// Ob der Film nach dem letzten Befehl der App stehen müsste. Weicht der Player davon ab, war es das Kontrollzentrum oder ein Kopfhörer.
+    private var expectsPause = false
+    private var soon: Task<Void, Never>?
     /// Geladene Titel spielt die App ohne Server. Diese Anbindung liefert Datei, Stelle und nächste Folge.
     var offline: OfflineLibrary?
     private var liveRetries = 0
@@ -52,6 +57,9 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var audioOutput = AudioOutput()
     @Published private(set) var quality = StreamQuality.original
     @Published private(set) var buffer = BufferSize.normal
+    /// Lautstärke in der App von 0 bis 100. Die des Geräts darf iOS keiner App überlassen.
+    @Published private(set) var volume = 100
+    @Published private(set) var isMuted = false
     /// Die Engine verrät ihr Tempo nicht. Sie setzt es bei jedem neuen Titel auf 1 zurück, `open` auch hier.
     @Published private(set) var speed: Float = 1
     #if os(iOS)
@@ -167,6 +175,7 @@ final class PlaybackController: ObservableObject {
         notice = nil
         isFinished = false
         speed = 1
+        expectsPause = startsPaused
         isOpening = true
         defer { if current == generation { isOpening = false } }
 
@@ -369,11 +378,38 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
-        let end = duration > 0 ? duration : .greatestFiniteMagnitude
-        let target = min(max(seconds, 0), end)
+        let target = clamped(seconds)
+        if wishes?(.seek(target)) == true { return }
+        applySeek(target)
+    }
+
+    private func clamped(_ seconds: Double) -> Double { min(max(seconds, 0), duration > 0 ? duration : .greatestFiniteMagnitude) }
+
+    func togglePause() {
+        if wishes?(.pause(engine.state == .playing)) == true { return }
+        engine.togglePlayPause()
+    }
+
+    func setPaused(_ isPaused: Bool) {
+        if wishes?(.pause(isPaused)) == true { return }
+        applyPause(isPaused)
+    }
+
+    func applyPause(_ isPaused: Bool) {
+        expectsPause = isPaused
+        if isPaused { engine.pause() } else { engine.play() }
+    }
+
+    func applySpeed(_ factor: Double) { engine.setRate(min(speed * Float(factor), engine.maxSupportedRate)) }
+
+    func applySeek(_ seconds: Double) {
+        let target = clamped(seconds)
         pendingSeek = target
         openedAt = target
-        Task { await engine.seek(to: target) }
+        Task {
+            await engine.seek(to: target)
+            reportSoon()
+        }
     }
 
     private var pendingSeek: Double?
@@ -384,12 +420,43 @@ final class PlaybackController: ObservableObject {
         say("Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version.")
     }
 
-    private func say(_ text: String) {
+    func say(_ text: String) {
         notice = text
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { self?.notice = nil }
+        }
+    }
+
+    func setVolume(_ newValue: Int) {
+        volume = min(max(newValue, 0), 100)
+        isMuted = false
+        applyVolume()
+    }
+
+    func setMuted(_ newValue: Bool) {
+        isMuted = newValue
+        applyVolume()
+    }
+
+    private func applyVolume() {
+        engine.volume = isMuted ? 0 : Float(volume) / 100
+        reportSoon()
+    }
+
+    /// Tonspur oder Untertitel nach der Nummer beim Server. So nennt sie, wer die App von einem anderen Gerät steuert.
+    func selectStream(_ index: Int, isAudio: Bool) {
+        if isTranscoding {
+            var choice = selection
+            if isAudio { choice.audioIndex = index } else { choice.subtitleIndex = index < 0 ? nil : index }
+            Task { await select(choice) }
+        } else if isAudio {
+            if engine.audioTracks.contains(where: { $0.id == index }) { engine.selectAudioTrack(index: index) }
+        } else if index < 0 {
+            engine.clearSubtitle()
+        } else if engine.subtitleTracks.contains(where: { $0.id == index }) {
+            engine.selectSubtitleTrack(index: index)
         }
     }
 
@@ -480,6 +547,7 @@ final class PlaybackController: ObservableObject {
 
     private func loadOptions(for plan: PlaybackPlan, candidate: StreamCandidate) -> LoadOptions {
         var options = LoadOptions()
+        options.autoplay = !startsPaused
         options.httpHeaders = candidate.headers
         options.nativeRemoteHLS = candidate.method == .transcode || (isLive && candidate.isPlaylist)
         if isLive {
@@ -571,9 +639,36 @@ final class PlaybackController: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 try? await client.reportProgress(
                     plan, method: method, seconds: self.reportedPosition,
-                    isPaused: self.engine.state == .paused
+                    isPaused: self.engine.state == .paused, volume: self.volume, isMuted: self.isMuted
                 )
             }
+        }
+    }
+
+    /// Meldet Pause, Sprung und Lautstärke gleich. Sonst sähe man auf der Fernbedienung am anderen Gerät bis zu zehn Sekunden den alten Stand.
+    private func reportSoon() {
+        guard hasReportedStart, let plan, let client, let method = active?.method else { return }
+        soon?.cancel()
+        soon = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self, self.hasReportedStart, self.plan?.playSessionId == plan.playSessionId else { return }
+            try? await client.reportProgress(
+                plan, method: method, seconds: self.reportedPosition, isPaused: self.engine.state == .paused, volume: self.volume, isMuted: self.isMuted
+            )
+        }
+    }
+
+    /// Kontrollzentrum, Kopfhörer und Bild-in-Bild steuern die Engine direkt. Bei einer Watch Party soll das trotzdem für alle gelten.
+    private func passOn(_ state: PlaybackState) {
+        guard wishes != nil, !isOpening, state == .paused && !expectsPause || state == .playing && expectsPause else { return }
+        let current = generation
+        Task {
+            // Beim Springen wechselt der Zustand manchmal kurz hin und her. Das ist kein Tastendruck.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard current == generation, engine.state == state, !engine.isSeeking, UIApplication.shared.applicationState != .background,
+                  expectsPause == (state == .playing) else { return }
+            if state == .playing { applyPause(true) } else { expectsPause = true }
+            _ = wishes?(.pause(state == .paused))
         }
     }
 
@@ -581,6 +676,7 @@ final class PlaybackController: ObservableObject {
     private func finishReporting() {
         progressTask?.cancel()
         progressTask = nil
+        soon?.cancel()
         if !hasReportedStart { releaseChannel() }
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
@@ -597,6 +693,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private func stateChanged(_ state: PlaybackState) {
+        passOn(state)
+        if state == .playing || state == .paused { reportSoon() }
         switch state {
         case .playing: track(.start)
         case .paused: if lastTracked == .start { track(.pause) }
@@ -605,6 +703,20 @@ final class PlaybackController: ObservableObject {
             isFinished = true
         case .error(let message): if !isOpening { failure = message }
         default: break
+        }
+    }
+}
+
+extension PlaybackController: PartyPlayer {
+    var itemId: String? { item?.id }
+    var position: Double { reportedPosition }
+    var isPaused: Bool { engine.state == .paused }
+
+    var isReady: Bool {
+        guard active != nil, !isOpening, failure == nil, !engine.isSeeking else { return false }
+        return switch engine.playbackPhase {
+        case .playing, .paused: true
+        default: false
         }
     }
 }

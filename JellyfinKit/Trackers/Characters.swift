@@ -8,6 +8,11 @@ public struct AnimeCharacter: Codable, Hashable, Identifiable, Sendable {
     public struct Fact: Codable, Hashable, Sendable {
         public let label: String
         public let value: String
+
+        public init(label: String, value: String) {
+            self.label = label
+            self.value = value
+        }
     }
 
     public let id: Int
@@ -21,6 +26,18 @@ public struct AnimeCharacter: Codable, Hashable, Identifiable, Sendable {
     public let powers: String?
     /// Wer die Figur ist, auf Englisch und ohne verratene Wendungen.
     public let about: String?
+
+    public init(id: Int, name: String, nativeName: String?, image: URL?, isMain: Bool, voice: String?, facts: [Fact], powers: String?, about: String?) {
+        self.id = id
+        self.name = name
+        self.nativeName = nativeName
+        self.image = image
+        self.isMain = isMain
+        self.voice = voice
+        self.facts = facts
+        self.powers = powers
+        self.about = about
+    }
 }
 
 /// Liest aus dem Text einer Figur, was sie kann. AniList schreibt vorn Angaben wie „__Cursed Technique:__ Limitless" und danach Sätze.
@@ -120,7 +137,7 @@ public struct CharacterService: Sendable {
     private let client: TrackerClient
 
     public init(appVersion: String, session: URLSession = .shared) {
-        client = TrackerClient(service: .anilist, clientID: "", appVersion: appVersion, session: session)
+        client = TrackerClient(service: .aniList, clientID: "", appVersion: appVersion, session: session)
     }
 
     private static let fields = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } "
@@ -155,10 +172,9 @@ public struct CharacterService: Sendable {
     /// Der Anime mit genau diesem Namen. Bei mehreren zählt das Jahr, sonst der älteste, denn der stellt die Figuren vor.
     static func best(_ title: String, year: Int?, isMovie: Bool, in media: [JSONNode]) -> Int? {
         let wanted = AnimeMatcher.normalized(title)
-        func year(of entry: JSONNode) -> Int? { entry["seasonYear"].int ?? entry["startDate"]["year"].int }
         func rank(_ entry: JSONNode) -> (Int, Int, Int) {
-            let own = year(of: entry)
-            let distance = year.flatMap { wanted in own.map { abs(wanted - $0) } } ?? 50
+            let own = entry["seasonYear"].int ?? entry["startDate"]["year"].int
+            let distance = year.flatMap { year in own.map { abs(year - $0) } } ?? 50
             return ((entry["format"].text == "MOVIE") == isMovie ? 0 : 1, distance, own ?? 9999)
         }
         return media.filter { entry in

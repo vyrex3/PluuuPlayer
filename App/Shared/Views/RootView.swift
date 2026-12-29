@@ -5,6 +5,8 @@ import UIKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
+    @State private var wasAway = false
 
     var body: some View {
         @Bindable var app = app
@@ -17,6 +19,16 @@ struct RootView: View {
         }
         .sheet(item: $app.sourceRequest, onDismiss: { app.startChosenSource() }) { request in
             if let client = app.client { SourcePicker(client: client, request: request) }
+        }
+        .sheet(item: $app.programRequest, onDismiss: { app.startChosenSource() }) { request in
+            if let client = app.client { ProgramSheet(client: client, request: request) }
+        }
+        .sheet(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0) }
+        .onChange(of: phase) { _, phase in
+            if phase == .background { wasAway = true }
+            guard phase == .active, wasAway else { return }
+            wasAway = false
+            app.woke()
         }
         .fullScreenCover(item: $app.playRequest) { request in
             if let client = app.client, let playback = app.playback {
@@ -40,6 +52,12 @@ extension RootView {
         switch Demo.screen {
         case .detail: NavigationStack { ItemDetailView(client: client, item: Demo.movie) }
         case .series: NavigationStack { ItemDetailView(client: client, item: Demo.series) }
+        case .characters: NavigationStack { ItemDetailView(client: client, item: Demo.anime) }
+        case .character: CharacterSheet(character: Demo.characters[0])
+        case .remote: NavigationStack { RemoteView(client: client, device: nil) }
+        case .recordings: NavigationStack { RecordingsView(client: client) }
+        case .program: ProgramSheet(client: client, request: Demo.program)
+        case .together where !Self.isTelevision: NavigationStack { TogetherView(client: client).navigationTitle("Verbinden") }
         case .search: NavigationStack { SearchView(client: client, term: "Ne") }
         case .design: NavigationStack { DesignView() }
         case .player: NavigationStack { PlayerDesignView() }
@@ -90,7 +108,7 @@ private extension View {
 }
 
 enum AppArea: Hashable {
-    case home, category(Category), libraries, discover, downloads, search, settings
+    case home, category(Category), libraries, discover, together, downloads, search, settings
 }
 
 /// Auf dem iPhone fünf Bereiche unten, die Einstellungen öffnet dort das Zahnrad oben rechts. Auf iPad und Apple TV ist Platz für jede Kategorie als eigenen Bereich.
@@ -138,6 +156,11 @@ struct MainView: View {
             Tab("Erkunden", systemImage: "safari.fill", value: AppArea.discover) {
                 page { DiscoverView(client: client).areaTitle("Erkunden") }
             }
+            if isWide {
+                Tab("Verbinden", systemImage: "airplayvideo", value: AppArea.together) {
+                    page { TogetherView(client: client).areaTitle("Verbinden") }
+                }
+            }
             #if os(iOS)
             Tab("Downloads", systemImage: "arrow.down.circle.fill", value: AppArea.downloads) {
                 page { DownloadsView(client: client).navigationTitle("Downloads") }
@@ -166,7 +189,7 @@ struct MainView: View {
             #endif
             // Wird das Fenster auf dem iPad schmal, gibt es die einzelnen Kategorien unten nicht mehr.
             if !isWide, case .category(let category) = app.area { app.open(category) }
-            if !isWide, app.area == .settings { app.area = .home }
+            if !isWide, app.area == .settings || app.area == .together { app.area = .home }
         }
     }
 
@@ -176,6 +199,9 @@ struct MainView: View {
             #if os(iOS)
             .toolbar {
                 if !isWide {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink(value: AppRoute.together) { Image(systemName: "airplayvideo") }.accessibilityLabel("Verbinden")
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         NavigationLink { SettingsView().navigationTitle("Einstellungen") } label: { Image(systemName: symbols.settings) }
                             .accessibilityLabel("Einstellungen")
@@ -190,10 +216,19 @@ struct MainView: View {
                 default: ItemDetailView(client: client, item: item)
                 }
             }
+            .navigationDestination(for: AppRoute.self) { route in
+                switch route {
+                case .together: TogetherView(client: client).navigationTitle("Verbinden")
+                case .remote(let device): RemoteView(client: client, device: device)
+                case .recordings: RecordingsView(client: client)
+                }
+            }
             .navigationDestination(for: JellyfinPerson.self) { PersonView(client: client, person: $0) }
             .navigationDestination(for: GenreLink.self) { GenreView(client: client, genre: $0.name) }
             .navigationDestination(for: DiscoverList.self) { DiscoverListView(client: client, list: $0) }
             .navigationDestination(for: DiscoverItem.self) { DiscoverDetailView(client: client, item: $0) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if TogetherBar.isNeeded(app) { TogetherBar() } }
+            .animation(.easeInOut(duration: 0.25), value: TogetherBar.isNeeded(app))
         }
     }
 }

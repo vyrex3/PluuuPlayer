@@ -268,3 +268,10 @@ extension JellyfinItem {
         self = try JellyfinJSON.decoder().decode(JellyfinItem.self, from: Data(demoJSON.utf8))
     }
 }
+
+extension JellyfinClient {
+    /// Für Beispielinhalte: eine Sendung aus dem Programm.
+    public static func demoProgram(_ json: String) throws -> LiveProgram { try JellyfinJSON.decoder().decode(LiveProgram.self, from: Data(json.utf8)) }
+    /// Für Beispielinhalte: andere Geräte am selben Server.
+    public static func demoDevices(_ json: String) throws -> [RemoteDevice] { try JellyfinJSON.decoder().decode([RemoteDevice].self, from: Data(json.utf8)) }
+}

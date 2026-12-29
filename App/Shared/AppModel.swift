@@ -1,6 +1,7 @@
 import Foundation
 import JellyfinKit
 import Observation
+import TrackerKit
 import UIKit
 
 struct PlayRequest: Identifiable {
@@ -22,6 +23,13 @@ struct SourceRequest: Identifiable {
     let versions: Task<[JellyfinMediaSource], Error>
 }
 
+/// Eine Sendung aus dem Programm, die gerade groß gezeigt wird.
+struct ProgramRequest: Identifiable {
+    let channel: JellyfinItem
+    let program: LiveProgram
+    var id: String { program.id }
+}
+
 /// Nimmt eine Antwort entgegen, auf die nur kurz gewartet wird.
 @MainActor
 private final class Answer {
@@ -38,11 +46,20 @@ final class AppModel {
     private(set) var libraryVersion = 0
     var playRequest: PlayRequest?
     var sourceRequest: SourceRequest?
+    var programRequest: ProgramRequest?
+    var character: AnimeCharacter?
+    /// Neuer Titel für den Player, der schon offen ist.
+    private(set) var switchRequest: PlayRequest?
+    /// Sender, auf den gerade umgeschaltet wurde. Sein Name steht kurz im Bild.
+    private(set) var zapped: JellyfinItem?
+    /// Kurze Meldung außerhalb des Players.
+    private(set) var message: String?
     /// Geöffneter Bereich und, auf dem iPhone, die Kategorie in der Mediathek. nil zeigt die Ordner des Servers.
     var area = AppArea.home
     var hubCategory: Category? = .movies
     @ObservationIgnored private var categories: [Category: CategoryModel] = [:]
     @ObservationIgnored private var liveModel: LiveModel?
+    @ObservationIgnored private var recordingCenter: RecordingCenter?
     /// Startet erst, wenn das Auswahlfenster ganz zu ist. Zwei Fenster zugleich kann iOS nicht wechseln.
     private var chosenRequest: PlayRequest?
     private var isPreparing = false
@@ -56,6 +73,9 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var discover = DiscoverCenter(trackers: trackers, titles: titles)
     @ObservationIgnored private(set) lazy var resume = ResumeCenter(trackers: trackers, discover: discover)
     let songs = SongCenter()
+    let characters: CharacterCenter
+    let party: PartyCenter
+    let connect: ConnectCenter
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
     let playback: PlaybackController?
     #if os(iOS)
@@ -65,7 +85,11 @@ final class AppModel {
     init() {
         let clientInfo = Self.makeClientInfo()
         self.clientInfo = clientInfo
-        playback = try? PlaybackController()
+        let playback = try? PlaybackController()
+        self.playback = playback
+        characters = CharacterCenter(version: clientInfo.version)
+        party = PartyCenter(player: playback)
+        connect = ConnectCenter(party: party)
         if let saved = SessionStore.load() {
             client = JellyfinClient(baseURL: saved.baseURL, info: clientInfo, credentials: saved.credentials)
             serverName = saved.serverName
@@ -74,6 +98,9 @@ final class AppModel {
         playback?.onTracking = { [trackers] event, item, progress, client in
             trackers.report(event, item: item, progress: progress, client: client)
         }
+        party.opened = { [weak self] in self?.playHere($0, from: $1) }
+        party.said = { [weak self] in self?.say($0) }
+        connect.ordered = { [weak self] in self?.obey($0) }
         #if os(iOS)
         playback?.offline = downloads
         downloads.client = { [weak self] in self?.client }
@@ -90,8 +117,139 @@ final class AppModel {
                 design.theme = .standard(for: style)
                 design.player.apply(nil, app: style)
             }
+            Demo.prepare(self)
+            return
         }
         #endif
+        openConnection()
+    }
+
+    // MARK: - Verbinden
+
+    /// Leitung zum Server, über die andere Geräte und die Watch Party diese App erreichen.
+    func openConnection() { connect.open(client, allowsControl: settings.values.allowsControl) }
+
+    /// Zurück aus dem Hintergrund.
+    func woke() {
+        connect.woke()
+        party.woke()
+    }
+
+    func say(_ text: String) {
+        if playRequest != nil {
+            playback?.say(text)
+            return
+        }
+        message = text
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if message == text { message = nil }
+        }
+    }
+
+    private func obey(_ order: RemoteOrder) {
+        guard let client, let playback else { return }
+        let isWatching = playRequest != nil
+        switch order {
+        case .play(let ids, let start, let version, let index):
+            Task {
+                guard let item = try? await client.item(ids[min(max(index, 0), ids.count - 1)]) else { return }
+                playHere(item, from: start ?? 0, version: version)
+            }
+        case .playstate(let command, let seconds):
+            guard isWatching else { return }
+            switch command {
+            case "PlayPause": playback.togglePause()
+            case "Pause": playback.setPaused(true)
+            case "Unpause": playback.setPaused(false)
+            case "Stop": playRequest = nil
+            case "Seek": if let seconds { playback.seek(to: seconds) }
+            case "NextTrack": playNext()
+            case "PreviousTrack": playback.seek(to: 0)
+            case "Rewind": playback.skip(-Double(design.player.skipSeconds))
+            case "FastForward": playback.skip(Double(design.player.skipSeconds))
+            default: break
+            }
+        case .general(let name, let arguments):
+            let index = arguments["index"].flatMap(Int.init)
+            switch name {
+            case "SetVolume": if let volume = arguments["volume"].flatMap(Int.init) { playback.setVolume(volume) }
+            case "VolumeUp": playback.setVolume(playback.volume + 5)
+            case "VolumeDown": playback.setVolume(playback.volume - 5)
+            case "ToggleMute": playback.setMuted(!playback.isMuted)
+            case "Mute": playback.setMuted(true)
+            case "Unmute": playback.setMuted(false)
+            case "SetAudioStreamIndex": if let index { playback.selectStream(index, isAudio: true) }
+            case "SetSubtitleStreamIndex": if let index { playback.selectStream(index, isAudio: false) }
+            // Wie CH+ auf einer Fernbedienung: ein Programmplatz höher, also in der Liste eins weiter runter.
+            case "ChannelUp": zap(1)
+            case "ChannelDown": zap(-1)
+            case "DisplayMessage": if let text = arguments["text"] { say(text) }
+            case "Back": playRequest = nil
+            case "GoHome": show(.home)
+            case "GoToSearch": show(.search)
+            case "GoToSettings": if hasCategoryTabs { show(.settings) }
+            default: break
+            }
+        }
+    }
+
+    private func show(_ area: AppArea) {
+        closeSheets()
+        playRequest = nil
+        self.area = area
+    }
+
+    private func closeSheets() { (sourceRequest, programRequest, character) = (nil, nil, nil) }
+
+    // MARK: - Abspielen ohne Umweg
+
+    /// Spielt hier ab, ohne zu fragen, zum Beispiel weil ein anderes Gerät es so möchte.
+    func playHere(_ item: JellyfinItem, from seconds: Double, version: String? = nil) {
+        var item = item
+        var state = item.userData ?? JellyfinItem.UserData()
+        state.playbackPositionTicks = Ticks.from(seconds: seconds)
+        item.userData = state
+        present(PlayRequest(item: item, fromBeginning: seconds < 1, versionID: version))
+    }
+
+    private func present(_ request: PlayRequest) {
+        if playRequest != nil {
+            switchRequest = request
+        } else if sourceRequest != nil || programRequest != nil || character != nil {
+            // Zwei Fenster zugleich kann iOS nicht wechseln. Der Player kommt, sobald das andere zu ist.
+            chosenRequest = request
+            closeSheets()
+        } else {
+            playRequest = request
+        }
+    }
+
+    func playNext() {
+        if party.next() { return }
+        Task { if let next = await playback?.nextEpisode() { present(PlayRequest(item: resume.apply(to: next), fromBeginning: false)) } }
+    }
+
+    /// Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch.
+    func zap(_ step: Int) {
+        guard let client, let channel = playback?.item, channel.kind == .channel else { return }
+        let live = live(for: client)
+        guard let next = live.neighbor(of: zapped?.id ?? channel.id, step) else { return live.open() }
+        needProgram(on: next)
+        zapped = next
+        present(PlayRequest(item: live.withProgram(next), fromBeginning: true))
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if zapped?.id == next.id { zapped = nil }
+        }
+    }
+
+    /// Lässt den Film auf einem anderen Gerät weiterlaufen, an derselben Stelle.
+    func handOver(to device: RemoteDevice) {
+        guard let item = playback?.item, let position = playback?.position else { return }
+        connect.choose(device)
+        connect.play(item, from: item.kind == .channel ? 0 : position)
+        playRequest = nil
     }
 
     // MARK: - Kategorien
@@ -108,6 +266,13 @@ final class AppModel {
         let model = LiveModel(client: client)
         liveModel = model
         return model
+    }
+
+    func recordings(for client: JellyfinClient) -> RecordingCenter {
+        if let recordingCenter { return recordingCenter }
+        let center = RecordingCenter(client: client)
+        recordingCenter = center
+        return center
     }
 
     /// Was auf einem Sender gerade läuft, auch wenn er schon seit Stunden an ist.
@@ -136,6 +301,7 @@ final class AppModel {
     private func forgetLibrary() {
         categories = [:]
         liveModel = nil
+        recordingCenter = nil
         titles.close()
         resume.forget()
         area = .home
@@ -149,6 +315,7 @@ final class AppModel {
         SessionStore.save(SavedSession(baseURL: client.baseURL, serverName: serverName, credentials: credentials))
         self.serverName = serverName
         self.client = client
+        openConnection()
     }
 
     func signOut() {
@@ -158,18 +325,26 @@ final class AppModel {
         forgetLibrary()
         client = nil
         serverName = ""
-        Task { try? await oldClient?.signOut() }
+        openConnection()
+        Task {
+            await party.leave()
+            try? await oldClient?.signOut()
+        }
     }
 
     func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
         let item = resume.apply(to: item)
+        // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
+        let start = fromBeginning ? 0 : item.resumeSeconds
+        if connect.target != nil { return connect.play(item, from: start) }
+        if party.isActive, item.kind != .channel { return party.play(item, from: start) }
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         var asks = settings.values.sourceChoice != .never && item.kind != .channel
         #if os(iOS)
         if downloads.isFinished(item.id) { asks = false }
         #endif
         guard asks else {
-            playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
+            present(PlayRequest(item: item, fromBeginning: fromBeginning))
             return
         }
         findVersions(of: item, purpose: .play, always: settings.values.sourceChoice == .always, fromBeginning: fromBeginning)
@@ -220,8 +395,9 @@ final class AppModel {
     }
 
     func startChosenSource() {
+        guard let chosenRequest else { return }
         playRequest = chosenRequest
-        chosenRequest = nil
+        self.chosenRequest = nil
     }
 
     func libraryChanged() {

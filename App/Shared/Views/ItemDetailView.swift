@@ -26,7 +26,13 @@ struct ItemDetailView: View {
                         Text(overview).frame(maxWidth: .infinity, alignment: .leading).themedPanel().entering(5)
                     }
                     if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
-                    if shown.kind == .series { SeriesSection(client: client, series: shown) }
+                    if shown.kind == .series, shown.isAnime {
+                        AnimeSections(client: client, series: shown)
+                    } else if shown.kind == .series {
+                        SeriesSection(client: client, series: shown)
+                    } else if shown.kind == .movie, shown.isAnime {
+                        CharacterSection(item: shown)
+                    }
                     if !cast.isEmpty { CastRow(client: client, people: cast) }
                 }
                 .padding(.horizontal)
@@ -101,7 +107,7 @@ struct ItemDetailView: View {
             Button {
                 app.play(shown)
             } label: {
-                Label(resume > 5 ? "Weiter ab \(resume.playbackTime)" : "Abspielen", systemImage: "play.fill")
+                Label(playTitle(resume), systemImage: "play.fill")
             }
             .buttonStyle(.themedProminent)
             if resume > 5 {
@@ -120,6 +126,13 @@ struct ItemDetailView: View {
             DownloadButton(item: shown)
             #endif
         }
+    }
+
+    /// Sagt gleich dazu, wo der Film startet.
+    private func playTitle(_ resume: Double) -> String {
+        let title = resume > 5 ? "Weiter ab \(resume.playbackTime)" : "Abspielen"
+        if let target = app.connect.target { return "\(title) auf \(target.name)" }
+        return app.party.isActive ? "\(title) für alle" : title
     }
 
     // MARK: - Laden

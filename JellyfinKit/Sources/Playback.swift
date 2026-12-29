@@ -117,7 +117,8 @@ struct PlaybackReport: Encodable {
     let playMethod: String
     let positionTicks: Int64
     let isPaused: Bool
-    let isMuted = false
+    let volumeLevel: Int
+    let isMuted: Bool
     let canSeek = true
 }
 
@@ -256,10 +257,10 @@ extension JellyfinClient {
     }
 
     public func reportProgress(
-        _ plan: PlaybackPlan, method: StreamCandidate.Method, seconds: Double, isPaused: Bool
+        _ plan: PlaybackPlan, method: StreamCandidate.Method, seconds: Double, isPaused: Bool, volume: Int = 100, isMuted: Bool = false
     ) async throws {
         try await sendWithoutResult(
-            "POST", "/Sessions/Playing/Progress", body: report(plan, method, seconds, isPaused: isPaused)
+            "POST", "/Sessions/Playing/Progress", body: report(plan, method, seconds, isPaused: isPaused, volume: volume, isMuted: isMuted)
         )
     }
 
@@ -275,12 +276,12 @@ extension JellyfinClient {
     public func reportOffline(itemId: String, mediaSourceId: String?, seconds: Double) async throws {
         try await sendWithoutResult("POST", "/Sessions/Playing/Stopped", body: PlaybackReport(
             itemId: itemId, mediaSourceId: mediaSourceId, playSessionId: nil, liveStreamId: nil,
-            playMethod: "DirectPlay", positionTicks: Ticks.from(seconds: seconds), isPaused: true
+            playMethod: "DirectPlay", positionTicks: Ticks.from(seconds: seconds), isPaused: true, volumeLevel: 100, isMuted: false
         ))
     }
 
     private func report(
-        _ plan: PlaybackPlan, _ method: StreamCandidate.Method, _ seconds: Double, isPaused: Bool
+        _ plan: PlaybackPlan, _ method: StreamCandidate.Method, _ seconds: Double, isPaused: Bool, volume: Int = 100, isMuted: Bool = false
     ) -> PlaybackReport {
         PlaybackReport(
             itemId: plan.itemId,
@@ -289,7 +290,9 @@ extension JellyfinClient {
             liveStreamId: plan.source.liveStreamId,
             playMethod: method.reportName,
             positionTicks: Ticks.from(seconds: seconds),
-            isPaused: isPaused
+            isPaused: isPaused,
+            volumeLevel: volume,
+            isMuted: isMuted
         )
     }
 }

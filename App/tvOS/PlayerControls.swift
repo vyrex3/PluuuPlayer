@@ -2,14 +2,14 @@ import AetherEngine
 import SwiftUI
 
 /// Bedienung mit der Siri Remote.
-/// Ohne Leiste: links/rechts springt, Klick pausiert, hoch/runter blendet die Leiste ein.
+/// Ohne Leiste: links/rechts springt, Klick pausiert, hoch/runter blendet die Leiste ein. Beim Fernsehen schaltet hoch/runter um, und der Klick öffnet die Leiste.
 struct PlayerControls: View {
     @ObservedObject var playback: PlaybackController
     @ObservedObject var engine: AetherEngine
     let look: PlayerLook
     let close: () -> Void
 
-    private enum Field { case picture, back, playPause, forward, song, tracks }
+    private enum Field { case picture, back, playPause, forward, record, song, tracks }
 
     @Environment(AppModel.self) private var app
     @State private var showsBar = false
@@ -23,7 +23,7 @@ struct PlayerControls: View {
         ZStack(alignment: .bottom) {
             if !showsBar {
                 Button {
-                    engine.togglePlayPause()
+                    if !isChannel { playback.togglePause() }
                     show()
                 } label: {
                     Color.clear.contentShape(Rectangle())
@@ -35,6 +35,10 @@ struct PlayerControls: View {
             }
             if showsBar || showsTime {
                 bar
+            }
+            if let notice = playback.notice, !showsBar, !showsTime {
+                Text(notice).font(.callout.bold()).multilineTextAlignment(.center).themedPanel()
+                    .padding(80).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             if isBusy {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,7 +53,7 @@ struct PlayerControls: View {
         }
         .onChange(of: focus) { lastInput = .now }
         .onPlayPauseCommand {
-            engine.togglePlayPause()
+            playback.togglePause()
             show()
         }
         .onExitCommand {
@@ -74,8 +78,12 @@ struct PlayerControls: View {
         }
     }
 
+    private var isChannel: Bool { playback.item?.kind == .channel }
+
     private func move(_ direction: MoveCommandDirection) {
         switch direction {
+        case .down where isChannel: app.zap(1)
+        case .up where isChannel: app.zap(-1)
         case .left: skip(-Double(look.skipSeconds))
         case .right: skip(Double(look.skipSeconds))
         default: show()
@@ -124,12 +132,18 @@ struct PlayerControls: View {
                         engine.state == .playing ? "Pause" : "Abspielen",
                         engine.state == .playing ? "pause.fill" : "play.fill"
                     ) {
-                        engine.togglePlayPause()
+                        playback.togglePause()
                     }
                     .focused($focus, equals: .playPause)
                     button("\(look.skipSeconds) Sekunden vor", "goforward.\(look.skipSeconds)") { skip(Double(look.skipSeconds)) }
                         .focused($focus, equals: .forward)
                     Spacer()
+                    if let client = app.client, let channel = playback.item, isChannel {
+                        RecordNowButton(client: client, channel: channel) { isRecording in
+                            Label(isRecording ? "Aufnahme beenden" : "Aufnehmen", systemImage: isRecording ? "stop.circle.fill" : "record.circle")
+                        }
+                        .focused($focus, equals: .record)
+                    }
                     button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
                         .focused($focus, equals: .song)
                     button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }

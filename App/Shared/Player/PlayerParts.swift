@@ -80,13 +80,15 @@ struct TransportButtons: View {
     let isBusy: Bool
     let skip: (Double) -> Void
     let toggle: () -> Void
+    /// Bei Sendern stehen neben der Pause statt der Sprünge der vorige und der nächste Sender.
+    var zap: ((Int) -> Void)?
 
     @Environment(\.theme) private var theme
 
     var body: some View {
         let scale = look.buttonSize.scale
         HStack(spacing: 44 * scale) {
-            skipButton(-1)
+            if let zap { zapButton(-1, zap) } else { skipButton(-1) }
             Button(action: toggle) {
                 ZStack {
                     if isBusy {
@@ -102,9 +104,20 @@ struct TransportButtons: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(isPlaying ? "Pause" : "Abspielen")
-            skipButton(1)
+            if let zap { zapButton(1, zap) } else { skipButton(1) }
         }
         .buttonStyle(SquishButtonStyle())
+    }
+
+    private func zapButton(_ step: Int, _ zap: @escaping (Int) -> Void) -> some View {
+        Button { zap(step) } label: {
+            Image(systemName: step < 0 ? "chevron.up" : "chevron.down")
+                .font(.system(size: 30 * look.buttonSize.scale, weight: .black))
+                .foregroundStyle(look.controlColor)
+                .frame(width: 60 * look.buttonSize.scale, height: 60 * look.buttonSize.scale)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(step < 0 ? "Voriger Sender" : "Nächster Sender")
     }
 
     private func skipButton(_ direction: Int) -> some View {
@@ -266,6 +279,58 @@ struct LiveBar: View {
         }
         .buttonStyle(SquishButtonStyle())
         .disabled(!isBehind)
+    }
+}
+
+/// Nach dem Umschalten: Logo, Name und was dort läuft.
+struct ChannelBanner: View {
+    let client: JellyfinClient
+    let channel: JellyfinItem
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ChannelLogo(client: client, channel: channel).frame(width: 64 * Metrics.controlScale, height: 46 * Metrics.controlScale)
+            VStack(alignment: .leading, spacing: 2) {
+                Text([channel.channelNumber, channel.title].compactMap { $0 }.joined(separator: " · ")).font(.headline.weight(.black))
+                if let program = app.program(on: channel) { Text(program.title).font(.subheadline.weight(.semibold)).opacity(0.85) }
+            }
+            .lineLimit(1)
+        }
+        .frame(maxWidth: 380 * Metrics.controlScale)
+        .fixedSize(horizontal: true, vertical: true)
+        .themedPanel()
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Nimmt auf, was auf dem Sender gerade läuft. Noch einmal drücken beendet die Aufnahme.
+struct RecordNowButton<Label: View>: View {
+    let client: JellyfinClient
+    let channel: JellyfinItem
+    @ViewBuilder let label: (_ isRecording: Bool) -> Label
+
+    @Environment(AppModel.self) private var app
+    @State private var isWorking = false
+
+    var body: some View {
+        let center = app.recordings(for: client)
+        let timer = center.running(on: channel.id)
+        Button {
+            guard !isWorking else { return }
+            isWorking = true
+            Task {
+                var current = channel
+                current.currentProgram = app.program(on: channel)
+                let failure = if let timer { await center.cancel(timer) } else { await center.record(current) }
+                isWorking = false
+                app.say(failure ?? (timer == nil ? "Aufnahme läuft. Du findest sie danach unter „Aufnahmen“." : "Aufnahme beendet."))
+            }
+        } label: { label(timer != nil) }
+        .accessibilityLabel(timer == nil ? "Aufnehmen" : "Aufnahme beenden")
+        .task(id: channel.id) { await center.open() }
     }
 }
 

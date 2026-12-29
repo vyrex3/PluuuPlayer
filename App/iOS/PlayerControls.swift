@@ -29,13 +29,20 @@ struct PlayerControls: View {
                 TransportButtons(
                     look: look, isPlaying: engine.state == .playing, isBusy: isBusy,
                     skip: { touched(); playback.skip($0) },
-                    toggle: { touched(); engine.togglePlayPause() }
+                    toggle: { touched(); playback.togglePause() },
+                    zap: playback.item?.kind == .channel ? { touched(); app.zap($0) } : nil
                 )
                 VStack(spacing: 14) {
                     topBar
                     HStack(alignment: .top) {
                         if look.showsFormats { FormatLabels(labels: playback.formatLabels) }
                         Spacer(minLength: 0)
+                        if let client = app.client, let channel = playback.item, channel.kind == .channel {
+                            RecordNowButton(client: client, channel: channel) { isRecording in
+                                symbol(isRecording ? "stop.circle.fill" : "record.circle").foregroundStyle(isRecording ? .red : look.controlColor)
+                            }
+                            .buttonStyle(SquishButtonStyle())
+                        }
                         button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
                     }
                     Spacer()
@@ -70,6 +77,7 @@ struct PlayerControls: View {
             TrackPicker(playback: playback, engine: engine).presentationDetents([.medium, .large])
         }
         .onDisappear { engine.videoGravity = .resizeAspect }
+        .task { await app.connect.look() }
     }
 
     private func touched() {
@@ -88,6 +96,13 @@ struct PlayerControls: View {
                 withAnimation(.easeInOut(duration: 0.2)) { isVisible.toggle() }
                 touched()
             }
+            // Beim Fernsehen schaltet Wischen um: nach oben zum nächsten Sender, nach unten zum vorigen.
+            .gesture(
+                DragGesture(minimumDistance: 60).onEnded { drag in
+                    let way = drag.translation
+                    if playback.item?.kind == .channel, abs(way.height) > 2 * abs(way.width) { app.zap(way.height < 0 ? 1 : -1) }
+                }
+            )
             .accessibilityHidden(true)
     }
 
@@ -106,6 +121,14 @@ struct PlayerControls: View {
                 if let subtitle { Text(subtitle).font(.caption.bold()).opacity(0.8).lineLimit(1) }
             }
             Spacer(minLength: 0)
+            if let devices = app.connect.devices, !devices.isEmpty {
+                Menu {
+                    Section("Dort weiterschauen") {
+                        ForEach(devices) { device in Button(device.name, systemImage: device.symbol) { app.handOver(to: device) } }
+                    }
+                } label: { symbol("airplayvideo") }
+                .accessibilityLabel("Auf einem anderen Gerät weiterschauen")
+            }
             if playback.isPictureInPicturePossible {
                 button("Bild in Bild", "pip.enter") { playback.startPictureInPicture() }
             }
@@ -131,14 +154,16 @@ struct PlayerControls: View {
         Button {
             touched()
             action()
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 18 * look.buttonSize.scale, weight: .bold))
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
+        } label: { self.symbol(symbol) }
         .buttonStyle(SquishButtonStyle())
         .accessibilityLabel(label)
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 18 * look.buttonSize.scale, weight: .bold))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

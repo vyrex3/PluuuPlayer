@@ -112,6 +112,19 @@ struct SettingsView: View {
             #endif
 
             Section {
+                Toggle("Andere Geräte dürfen steuern", isOn: $settings.values.allowsControl)
+                    .onChange(of: settings.values.allowsControl) { app.openConnection() }
+            } header: {
+                ListNote("Verbinden")
+            } footer: {
+                ListNote("""
+                Dann kannst du von deinem anderen Handy, Fernseher oder PC aus hier etwas abspielen, pausieren und umschalten. \
+                Das geht nur mit demselben Benutzer am selben Server und solange die App offen ist.
+                """)
+            }
+            .themedRows()
+
+            Section {
                 NavigationLink { TrackersView() } label: {
                     Label("Tracker", systemImage: "list.bullet.clipboard.fill").font(.headline)
                 }

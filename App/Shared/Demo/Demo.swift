@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import JellyfinKit
+import TrackerKit
 import UIKit
 
 /// Beispielinhalte für Screenshots ohne echten Server. Nur in Debug-Builds enthalten.
@@ -9,12 +10,14 @@ enum Demo {
     enum Screen: String {
         case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
         case movies, series2, anime, live, guide, folders, downloads, motion, figure, discover
+        case characters, character, together, remote, recordings, program
 
         var area: AppArea {
             switch self {
             case .libraries, .movies, .series2, .anime, .live, .guide, .folders: .libraries
             case .settings: .settings
             case .discover: .discover
+            case .together: .together
             #if os(iOS)
             case .downloads: .downloads
             #endif
@@ -39,6 +42,8 @@ enum Demo {
     /// `-style anime` zeigt die Beispielinhalte in einem anderen Stil.
     static let style = UserDefaults.standard.string(forKey: "style").flatMap(AppStyle.init)
 
+    static let protocols: [AnyClass] = [DemoServer.self]
+
     static func startServer(info: ClientInfo) -> JellyfinClient {
         URLProtocol.registerClass(DemoServer.self)
         return JellyfinClient(
@@ -50,6 +55,44 @@ enum Demo {
 
     static func sourceRequest(_ client: JellyfinClient) -> SourceRequest {
         SourceRequest(item: movie, fromBeginning: false, versions: Task { try await client.playbackPlan(itemId: "m1").versions })
+    }
+
+    static var anime: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.anime[0].json) }
+
+    static var program: ProgramRequest {
+        let channel = try! JellyfinItem(demoJSON: DemoServer.channels[2].json)
+        return ProgramRequest(channel: channel, program: try! JellyfinClient.demoProgram(DemoServer.programs(on: "c2")[5]))
+    }
+
+    /// Ausgedachte Figuren mit deutschen Texten.
+    static let characters = [
+        AnimeCharacter(
+            id: 1, name: "Rin Asagiri", nativeName: "朝霧 凛", image: DemoServer.picture("rin"), isMain: true, voice: "Mei Sakamoto",
+            facts: [.init(label: "Beruf", value: "Klingenträgerin"), .init(label: "Rang", value: "Wächterin des Nordtors")],
+            powers: "Atemtechnik: Nebelklinge. Rin löst ihr Schwert in feinen Nebel auf und setzt es an jeder Stelle wieder zusammen, die sie sehen kann.",
+            about: "Rin wuchs in einem Grenzdorf auf und bewacht seit dem Fall des Nordtors die Straße in die Hauptstadt."
+        ),
+        AnimeCharacter(
+            id: 2, name: "Kaito Mori", nativeName: "森 海斗", image: DemoServer.picture("kaito"), isMain: true, voice: "Daichi Ueda", facts: [.init(label: "Art", value: "Halbgeist")],
+            powers: "Kaito hört Schritte, bevor sie gemacht werden, und weicht Angriffen deshalb mit geschlossenen Augen aus.", about: "Ein wortkarger Bote."
+        ),
+        AnimeCharacter(
+            id: 3, name: "Oma Tsuru", nativeName: "鶴", image: DemoServer.picture("tsuru"), isMain: false, voice: nil, facts: [], powers: nil,
+            about: "Sie führt das Teehaus am Fluss und kennt jedes Gerücht im Tal."
+        ),
+        AnimeCharacter(
+            id: 4, name: "Hauptmann Genji", nativeName: "源次", image: DemoServer.picture("genji"), isMain: false, voice: nil, facts: [],
+            powers: "Waffe: Donnerlanze. Ein Wurf entlädt sich wie ein Blitz und trifft alles in einer Linie.", about: nil
+        ),
+    ]
+
+    /// Zustände, die sonst erst durch andere Geräte entstehen.
+    @MainActor
+    static func prepare(_ app: AppModel) {
+        app.characters.showDemo(characters)
+        guard screen == .remote || screen == .together, let devices = try? JellyfinClient.demoDevices(DemoServer.devices) else { return }
+        app.connect.showDemo(devices, target: screen == .remote ? devices[0] : nil)
+        if screen == .together { app.party.showDemo(code: "K7M2P", members: ["Nela", "Theo", "Jonas"]) }
     }
 
     static var series: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.series[0].json) }
@@ -159,9 +202,18 @@ private final class DemoServer: URLProtocol {
         let begin = Date.now.addingTimeInterval(Double(start) * 60)
         let end = begin.addingTimeInterval(Double(minutes) * 60)
         return """
-        {"Id":"\(id)","ChannelId":"\(channel)","Name":"\(name)","StartDate":"\(begin.formatted(.iso8601))","EndDate":"\(end.formatted(.iso8601))"}
+        {"Id":"\(id)","ChannelId":"\(channel)","Name":"\(name)","StartDate":"\(begin.formatted(.iso8601))","EndDate":"\(end.formatted(.iso8601))","ImageTags":{"Primary":"1"},"IsSeries":\(name.hasPrefix("Küsten"))}
         """
     }
+
+    static func picture(_ id: String) -> URL? { URL(string: "https://\(host)/Items/\(id)/Images/Primary") }
+
+    static let devices = """
+    [{"Id":"d1","DeviceId":"d1","DeviceName":"Fernseher im Wohnzimmer","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume","MoveUp","MoveDown"],
+      "NowPlayingItem":{"Id":"m4","Name":"Neonregen","Type":"Movie","ProductionYear":2026,"RunTimeTicks":66000000000,"ImageTags":{"Primary":"1"}},"PlayState":{"PositionTicks":19800000000,"IsPaused":false,"VolumeLevel":62}},
+     {"Id":"d2","DeviceId":"d2","DeviceName":"Arbeits-PC","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume"]},
+     {"Id":"d3","DeviceId":"d3","DeviceName":"Theos Handy","Client":"Pluuu Player","SupportsRemoteControl":true}]
+    """
 
     static func episode(_ id: String, _ name: String, _ series: String, _ number: Int, played: Int) -> DemoTitle {
         DemoTitle(id: id, name: name, year: 2025, type: "Episode", extra: """
@@ -228,6 +280,19 @@ private final class DemoServer: URLProtocol {
             return page([DemoTitle(id: "p1", name: "Nela Brandt", year: 1990, type: "Person"), DemoTitle(id: "p4", name: "Theo Nebel", year: 1984, type: "Person")])
         case "LiveTv/Channels":
             return page(channels)
+        case "LiveTv/GuideInfo":
+            return Data(#"{"EndDate":"\#(Date.now.addingTimeInterval(9 * 86400).formatted(.iso8601))"}"#.utf8)
+        case "LiveTv/Timers":
+            func timer(_ id: String, _ name: String, _ channel: String, _ start: Double, _ minutes: Double, _ status: String) -> String {
+                let begin = Date.now.addingTimeInterval(start * 60)
+                return """
+                {"Id":"\(id)","Name":"\(name)","ChannelId":"c0","ChannelName":"\(channel)","ProgramId":"c1-4","Status":"\(status)",
+                 "StartDate":"\(begin.formatted(.iso8601))","EndDate":"\(begin.addingTimeInterval(minutes * 60).formatted(.iso8601))"}
+                """
+            }
+            return Data("{\"Items\":[\(timer("r1", "Handball: Finale", "Nordfunk 1", -20, 105, "InProgress")),\(timer("r2", "Spätfilm: Neonregen", "Kino Eins", 640, 110, "New"))]}".utf8)
+        case "LiveTv/Recordings":
+            return page([movies[2], episode("r3", "Folge 12", "Küstenwache Ost", 12, played: 0)])
         case "LiveTv/Programs":
             let wanted = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "channelIds" }?.value ?? "c0"
             return Data("{\"Items\":[\(wanted.split(separator: ",").flatMap { programs(on: String($0)) }.joined(separator: ","))]}".utf8)
@@ -279,5 +344,9 @@ private final class DemoServer: URLProtocol {
             )
         }
     }
+}
+
+extension CharacterCenter {
+    func showDemo(_ characters: [AnimeCharacter]) { remember(characters, for: Demo.anime) }
 }
 #endif

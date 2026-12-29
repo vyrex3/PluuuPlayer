@@ -96,7 +96,7 @@ struct MascotDesignView: View {
 
     /// Auswahl als Reihe kleiner Figuren. Jede zeigt, wie die eigene damit aussähe.
     private func tiles<Part: MascotPart>(_ automatic: String, _ key: WritableKeyPath<MascotLook, Part?>) -> some View {
-        let choices: [Part?] = [nil] + Array(Part.allCases).map(Optional.some)
+        let choices: [Part?] = [nil] + Part.choices.map(Optional.some)
         let scale = Metrics.controlScale
         return ScrollView(.horizontal) {
             LazyHStack(spacing: 14 * Metrics.gapScale) {

@@ -487,7 +487,7 @@ struct ThemedFigure: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Image("P-\(theme.style.rawValue)").resizable().scaledToFit()
+        Image("P-\(theme.style.costume.rawValue)").resizable().scaledToFit()
     }
 }
 

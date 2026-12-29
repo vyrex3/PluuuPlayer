@@ -102,14 +102,29 @@ extension JellyfinClient {
 /// Dauerhafte Leitung zum Server. Über sie kommen Befehle anderer Geräte und die Absprachen der Watch Party. Reißt sie ab, baut sie sich von selbst neu auf.
 @MainActor
 public final class ServerSocket {
+    private let client: JellyfinClient
+    private let connected: @MainActor () async -> Void
+    private let received: @MainActor (String, RawJSON) -> Void
     private var running: Task<Void, Never>?
+    private var socket: URLSessionWebSocketTask?
 
     /// - Parameter connected: Die Leitung steht, auch nach einem Abriss wieder.
     public init(client: JellyfinClient, connected: @escaping @MainActor () async -> Void, received: @escaping @MainActor (String, RawJSON) -> Void) {
-        running = Task {
+        self.client = client
+        self.connected = connected
+        self.received = received
+        start()
+    }
+
+    private func start() {
+        running?.cancel()
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        running = Task { [weak self] in
             var failures = 0
             while !Task.isCancelled {
-                if await Self.listen(client, connected, received) { failures = 0 }
+                guard let wasOpen = await self?.listen() else { return }
+                if wasOpen { failures = 0 }
                 // Erst schnell, dann immer seltener, höchstens jede Minute.
                 try? await Task.sleep(for: .seconds(Self.pause(failures)))
                 failures += 1
@@ -117,21 +132,49 @@ public final class ServerSocket {
         }
     }
 
-    public func close() { running?.cancel() }
+    public func close() {
+        running?.cancel()
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+    }
 
-    static func pause(_ failures: Int) -> Double { min(2 * pow(2, Double(min(failures, 6))), 60) }
+    /// Nach einer Pause der App ist die Leitung meistens tot, ohne dass es jemand gemeldet hat.
+    public func check() {
+        guard let socket else { return start() }
+        Task {
+            let isAlive = await Self.answers(socket)
+            // Vielleicht steht inzwischen schon eine neue.
+            if !isAlive, self.socket === socket || self.socket == nil { start() }
+        }
+    }
 
-    static func read(_ text: String) -> (type: String, data: RawJSON)? {
+    private nonisolated static func answers(_ socket: URLSessionWebSocketTask) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { (try? await socket.send(.string(#"{"MessageType":"KeepAlive"}"#))) != nil }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(4))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+    }
+
+    nonisolated static func pause(_ failures: Int) -> Double { min(2 * pow(2, Double(min(failures, 6))), 60) }
+
+    nonisolated static func read(_ text: String) -> (type: String, data: RawJSON)? {
         guard let message = RawJSON(text: text), let type = message["MessageType"].text else { return nil }
         return (type, message["Data"])
     }
 
     /// - Returns: true, wenn die Leitung stand.
-    private static func listen(_ client: JellyfinClient, _ connected: @MainActor () async -> Void, _ received: @MainActor (String, RawJSON) -> Void) async -> Bool {
+    private func listen() async -> Bool {
         var request = URLRequest(url: client.socketURL)
         request.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 20
         let socket = URLSession.shared.webSocketTask(with: request)
+        self.socket = socket
         // Eine Liste mit vielen Titeln kann größer werden als das übliche eine Megabyte.
         socket.maximumMessageSize = 8 << 20
         socket.resume()
@@ -139,17 +182,17 @@ public final class ServerSocket {
         defer {
             alive?.cancel()
             socket.cancel(with: .goingAway, reason: nil)
+            if self.socket === socket { self.socket = nil }
         }
         var isOpen = false
         while !Task.isCancelled {
-            let message = try? await withTaskCancellationHandler { try await socket.receive() } onCancel: { socket.cancel(with: .goingAway, reason: nil) }
-            guard let message else { return isOpen }
+            guard let message = try? await socket.receive(), !Task.isCancelled else { return isOpen }
             // Der Server grüßt sofort. Erst dann steht die Leitung wirklich.
             if !isOpen {
                 isOpen = true
                 await connected()
             }
-            guard case .string(let text) = message, let (type, data) = read(text) else { continue }
+            guard case .string(let text) = message, let (type, data) = Self.read(text) else { continue }
             if type == "ForceKeepAlive" {
                 guard alive == nil else { continue }
                 // Der Server trennt, wer sich eine Weile nicht meldet.

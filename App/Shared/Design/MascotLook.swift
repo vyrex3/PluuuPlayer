@@ -3,9 +3,16 @@ import SwiftUI
 /// Etwas, das man an der Figur auswählen kann.
 protocol MascotPart: CaseIterable, Codable, Hashable {
     var title: String { get }
+    static var choices: [Self] { get }
 }
 
-extension AppStyle: MascotPart {}
+extension MascotPart {
+    static var choices: [Self] { Array(allCases) }
+}
+
+extension AppStyle: MascotPart {
+    static var choices: [AppStyle] { allCases.filter { !$0.isQuiet } }
+}
 
 /// Die Figur der App, wie sie der Benutzer gestaltet hat. nil heißt überall: passend zum Kostüm.
 struct MascotLook: Codable, Equatable {
@@ -205,8 +212,8 @@ struct Outfit: Equatable {
     /// Nachgezeichnet nach den Bildern in Art.xcassets.
     static func costume(_ style: AppStyle) -> Outfit {
         var plain = Outfit(0x7B3FF2, 0x5A22C8, 0xA67BFF)
-        switch style {
-        case .cartoon:
+        switch style.costume {
+        case .cartoon, .dark, .ultraDark:
             return plain
         case .anime:
             plain.head = .headband
