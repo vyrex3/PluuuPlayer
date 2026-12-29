@@ -390,7 +390,7 @@ final class AppModel {
     ) {
         guard let client, !isPreparing else { return }
         isPreparing = true
-        wishes += 1
+        if purpose == .play { wishes += 1 }
         let wish = wishes
         let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
         let answer = Answer()
@@ -400,7 +400,7 @@ final class AppModel {
             for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
             isPreparing = false
             // Inzwischen kam ein neuerer Wunsch oder die Abmeldung.
-            guard wish == wishes else { return }
+            guard purpose == .download || wish == wishes else { return }
             let request = SourceRequest(purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions)
             guard let found = answer.versions, found.count < 2, !always else {
                 sourceRequest = request
