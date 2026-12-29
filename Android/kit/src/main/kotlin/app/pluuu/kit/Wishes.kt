@@ -203,7 +203,7 @@ class SeerrClient(address: String, key: String? = null, cookie: String? = null, 
 
     private suspend fun page(path: String, page: Int, isMovie: Boolean?): WishPage {
         val json = check(server.send("GET", "${path}page=$page&language=de"))
-        return WishPage(json.list("results").mapNotNull { read(it, isMovie) }, page < (json.whole("totalPages") ?: 1))
+        return WishPage(json.list("results").mapNotNull { read(it, isMovie) }.distinctBy { it.key }, page < (json.whole("totalPages") ?: 1))
     }
 
     /** Alles zu einem Titel, bei Serien auch die Staffeln. */
@@ -330,7 +330,7 @@ class RadarrClient(address: String, val key: String, http: OkHttpClient? = null)
 
     suspend fun profiles(): List<RadarrChoice> = (get("/api/v3/qualityprofile") as? JsonArray).orEmpty().mapNotNull { entry -> entry.whole("id")?.let { RadarrChoice(it, entry.text("name") ?: "$it") } }
     suspend fun folders(): List<RadarrFolder> = (get("/api/v3/rootfolder") as? JsonArray).orEmpty().mapNotNull { entry -> entry.text("path")?.let { RadarrFolder(it, entry.number("freeSpace")?.div(1e9)) } }
-    suspend fun search(term: String): List<WishItem> = (get("/api/v3/movie/lookup?term=${encoded(term)}") as? JsonArray).orEmpty().mapNotNull(::read)
+    suspend fun search(term: String): List<WishItem> = (get("/api/v3/movie/lookup?term=${encoded(term)}") as? JsonArray).orEmpty().mapNotNull(::read).distinctBy { it.key }
 
     /** Wie Radarr einen Film kennt. null, wenn er dort nicht steht. */
     suspend fun movie(tmdbId: Int): WishItem? = (get("/api/v3/movie?tmdbId=$tmdbId") as? JsonArray).orEmpty().firstNotNullOfOrNull(::read)

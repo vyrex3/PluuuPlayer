@@ -65,6 +65,8 @@ class WishesTest {
         fun client(text: String) = SeerrClient("http://nas", "k", null, fake { _, _ -> Answer(200, text) })
         assertTrue(client("""{"results":[1,null,"x",{"media":3},{"media":{"tmdbId":"a"}}]}""").requests().isEmpty())
         assertTrue(client("""{"results":[1,[],{"id":"x"}]}""").trending().items.isEmpty())
+        // Steht ein Titel zweimal in einer Liste, stürzte die Ansicht darüber ab.
+        assertEquals(1, client("""{"results":[{"id":1,"mediaType":"movie","title":"A"},{"id":1,"mediaType":"movie","title":"A"}]}""").trending().items.size)
         assertEquals(WishState.None, client("[1]").request(WishItem(tmdbId = 1, isMovie = true, title = "A")))
     }
 
