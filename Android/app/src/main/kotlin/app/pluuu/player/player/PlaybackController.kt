@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -333,7 +334,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         cues = CueGroup.EMPTY_TIME_ZERO
         val player = player ?: makePlayer().also {
             player = it
-            session = MediaSession.Builder(context, it).setId("pluuu").build()
+            session = MediaSession.Builder(context, Outside(it)).setId("pluuu").build()
         }
         opening = app.scope.launch {
             try {
@@ -600,6 +601,16 @@ class PlaybackController(private val context: Context, private val app: AppModel
     }
 
     // Steuerung
+
+    /** So steuern Kopfhörer, Benachrichtigung und Sprachassistent. In einer Watch Party gilt auch das für alle. */
+    private inner class Outside(player: ExoPlayer) : ForwardingPlayer(player) {
+        override fun play() = this@PlaybackController.switchPause(false)
+        override fun pause() = this@PlaybackController.switchPause(true)
+        override fun setPlayWhenReady(playWhenReady: Boolean) = this@PlaybackController.switchPause(!playWhenReady)
+        override fun seekTo(positionMs: Long) = this@PlaybackController.seekTo(positionMs / 1000.0)
+        override fun seekBack() = this@PlaybackController.skip(-10.0)
+        override fun seekForward() = this@PlaybackController.skip(10.0)
+    }
 
     fun togglePause() = switchPause(!isPaused)
 
