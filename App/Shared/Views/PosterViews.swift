@@ -90,7 +90,8 @@ struct ItemCard: View {
     private var progress: some View {
         if let percentage = item.userData?.playedPercentage, percentage > 0, percentage < 100 {
             GeometryReader { geometry in
-                Capsule().fill(.white)
+                // Die dunklen Stile füllen den Balken fast weiß. Auf weißem Grund sähe man ihn nicht.
+                Capsule().fill(theme.style.isQuiet ? Color.black.opacity(0.65) : Color.white)
                     .overlay(alignment: .leading) {
                         Capsule().fill(theme.palette.accent.color).frame(width: geometry.size.width * percentage / 100)
                     }
