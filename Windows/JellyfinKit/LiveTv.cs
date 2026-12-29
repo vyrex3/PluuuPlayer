@@ -19,13 +19,30 @@ public sealed partial class JellyfinClient
 
     private sealed record ProgramPage(List<LiveProgram>? Items);
 
+    /// <summary>So viele Sendungen holt eine Anfrage. Zwei Wochen mit lauter halben Stunden sind 672.</summary>
+    private const int ProgramsPerRequest = 600;
+
     /// <summary>Was auf einem Sender läuft und danach kommt, mit Beschreibung.</summary>
-    public async Task<List<LiveProgram>> Programs(string channelId, DateTimeOffset? from = null, int limit = 600) =>
-        (await Send<ProgramPage>(HttpMethod.Get, "/LiveTv/Programs",
-        [
-            .. UserQuery, ("channelIds", channelId), ("minEndDate", Moment(from ?? DateTimeOffset.UtcNow)),
-            ("sortBy", "StartDate"), ("enableTotalRecordCount", "false"), ("fields", "Overview"), ("limit", $"{limit}"),
-        ])).Items ?? [];
+    /// <param name="limit">null holt alles, was der Server kennt, notfalls in mehreren Teilen.</param>
+    public async Task<List<LiveProgram>> Programs(string channelId, DateTimeOffset? from = null, int? limit = null)
+    {
+        List<LiveProgram> all = [];
+        HashSet<string> ids = [];
+        var start = Moment(from ?? DateTimeOffset.UtcNow);
+        while (all.Count < 10 * ProgramsPerRequest)
+        {
+            var page = (await Send<ProgramPage>(HttpMethod.Get, "/LiveTv/Programs",
+            [
+                .. UserQuery, ("channelIds", channelId), ("minEndDate", start), ("sortBy", "StartDate"), ("enableTotalRecordCount", "false"), ("fields", "Overview"),
+                ("limit", $"{limit ?? ProgramsPerRequest}"), ("startIndex", all.Count == 0 ? null : $"{all.Count}"),
+            ])).Items ?? [];
+            var fresh = page.Where(program => ids.Add(program.Id)).ToList();
+            all.AddRange(fresh);
+            // Mancher Server kennt keine Seiten und schickt immer dasselbe.
+            if (limit is not null || fresh.Count == 0 || page.Count < ProgramsPerRequest) break;
+        }
+        return all;
+    }
 
     /// <summary>Programm mehrerer Sender in einem Zeitraum. Höchstens vierzig Sender je Anfrage, denn die Kennungen stehen in der Adresse.</summary>
     public async Task<List<LiveProgram>> Programs(IReadOnlyCollection<string> channelIds, DateTimeOffset from, DateTimeOffset to) =>
@@ -109,6 +126,14 @@ public static class Guide
         time = DateTime.SpecifyKind(time, DateTimeKind.Unspecified);
         while (zone.IsInvalidTime(time)) time = time.AddMinutes(1);
         return new DateTimeOffset(time, zone.GetUtcOffset(time));
+    }
+
+    /// <summary>Sendungen eines Tages. Die Nacht gehört noch zum Abend davor, bis 5 Uhr.</summary>
+    /// <param name="withRunning">Auch was am Tag davor begonnen hat und noch läuft.</param>
+    public static List<LiveProgram> OfDay(IEnumerable<LiveProgram> programs, DateTime day, bool withRunning, TimeZoneInfo zone)
+    {
+        var end = day.AddDays(1).AddHours(5);
+        return [.. programs.Where(program => program.Start is { } time && TimeZoneInfo.ConvertTime(time, zone).DateTime is var start && start < end && (start >= day || withRunning))];
     }
 
     /// <summary>Sender, deren Name, Nummer oder laufende Sendung zur Suche passt.</summary>

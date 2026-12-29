@@ -389,22 +389,15 @@ internal sealed class RemotePicker : StackPanel
         _results.Child = found.Count == 0 ? Ui.Text($"Zu „{term}“ gibt es auf dem Server nichts.", 15).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : new ItemRow(_client, _ => "Treffer", found, chosen: Play);
     }
 
-    private async void Play(JellyfinItem item)
+    private void Play(JellyfinItem item)
     {
         if (Connect.Target is not { } target) return;
-        try
+        // Bei einer Serie die nächste offene Folge
+        _ = Connect.Pick(async () => (item.Kind == ItemKind.Series ? await _client.EpisodeToPlay(item.Id) : item) is { } title ? AppModel.Shared.Resume.Apply(title) : null, (title, failure) =>
         {
-            // Bei einer Serie die nächste offene Folge
-            var title = item.Kind == ItemKind.Series ? await _client.EpisodeToPlay(item.Id) : item;
-            if (title is null) Say($"Zu „{item.Title}“ gibt es noch keine Folgen.");
-            else
-            {
-                title = AppModel.Shared.Resume.Apply(title);
-                var name = title.SeriesName is { } series ? $"{series}, {title.EpisodeLabel}" : title.Title;
-                AppModel.Shared.PlayOn(target, title, started: () => Say($"„{name}“ startet auf „{target.Name}“ …"));
-            }
-        }
-        catch (Exception error) when (error is JellyfinException or OperationCanceledException) { Say(Formats.ErrorText(error)); }
+            if (title is null) Say(failure ?? $"Zu „{item.Title}“ gibt es noch keine Folgen.");
+        }, title => AppModel.Shared.PlayOn(target, title, started: () =>
+            Say($"„{(title.SeriesName is { } series ? $"{series}, {title.EpisodeLabel}" : title.Title)}“ startet auf „{target.Name}“ …")));
     }
 
     private async void Say(string text)
@@ -444,7 +437,20 @@ internal sealed class TogetherBar : View
         AppModel.Shared.Party.Changed -= Update;
     }
 
-    private string State => $"{_shell.ShowsRemote}{AppModel.Shared.Connect.Target?.Id}{AppModel.Shared.Connect.Target?.Name}{AppModel.Shared.Connect.Target?.NowPlayingItem?.Id}{AppModel.Shared.Connect.Target?.IsPaused}{AppModel.Shared.Party.Phase}{AppModel.Shared.Party.Code}{AppModel.Shared.Party.Members.Count}{AppModel.Shared.Party.CanReturn}";
+    private string? _message;
+
+    /// <summary>Kurze Meldung, solange kein Player offen ist. Sie steht in der Leiste, damit nicht zwei übereinander liegen.</summary>
+    public async void Say(string text)
+    {
+        _message = text;
+        Update();
+        await Task.Delay(TimeSpan.FromSeconds(6));
+        if (_message != text) return;
+        _message = null;
+        Update();
+    }
+
+    private string State => $"{_message}{_shell.ShowsRemote}{AppModel.Shared.Connect.Target?.Id}{AppModel.Shared.Connect.Target?.Name}{AppModel.Shared.Connect.Target?.NowPlayingItem?.Id}{AppModel.Shared.Connect.Target?.IsPaused}{AppModel.Shared.Party.Phase}{AppModel.Shared.Party.Code}{AppModel.Shared.Party.Members.Count}{AppModel.Shared.Party.CanReturn}";
 
     internal void Update()
     {
@@ -455,18 +461,15 @@ internal sealed class TogetherBar : View
     {
         _shown = State;
         var (connect, party) = (AppModel.Shared.Connect, AppModel.Shared.Party);
-        IsVisible = (connect.Target is not null || party.IsActive) && !_shell.ShowsRemote;
+        IsVisible = _message is not null || (connect.Target is not null || party.IsActive) && !_shell.ShowsRemote;
         if (!IsVisible) return new Panel();
         Control content;
-        if (connect.Target is { } target)
+        if (_message is { } message) content = Ui.Text(message, 14, FontWeight.Bold).Within(620);
+        else if (connect.Target is { } target)
         {
             var item = target.NowPlayingItem;
             var open = new SquishButton(Ui.Row(12, Ui.Icon(DeviceRow.Symbol(target), 24), Ui.Column(0, Ui.Text(target.Name, 14, FontWeight.Black, lines: 1),
-                Ui.Text(item is null ? "Verbunden" : item.SeriesName ?? item.Title, 12.5, FontWeight.SemiBold, 0.8, lines: 1))), () =>
-                {
-                    _shell.Open(Area.Together);
-                    _shell.Push(new RemotePage(_client));
-                }, 1).Named($"{target.Name} steuern", showsTip: false);
+                Ui.Text(item is null ? "Verbunden" : item.SeriesName ?? item.Title, 12.5, FontWeight.SemiBold, 0.8, lines: 1))), _shell.OpenRemote, 1).Named($"{target.Name} steuern", showsTip: false);
             content = Ui.Row(14, open,
                 item is null ? null : new SquishButton(Ui.Icon(target.IsPaused ? Symbols.Play : Symbols.Pause, 26).Margin(8, 6, 8, 6), () => connect.Do((client, device) => client.Steer(device, "PlayPause"))).Named(target.IsPaused ? "Weiter" : "Pause"),
                 new SquishButton(Ui.Icon(Symbols.Close, 20).Margin(8, 6, 8, 6), connect.Release).Named("Trennen"));

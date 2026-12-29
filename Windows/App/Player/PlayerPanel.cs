@@ -87,7 +87,7 @@ internal sealed class PlayerPanel : View
             PlayerTab.Info => new InfoTab(_playback),
             PlayerTab.Characters => new CharactersTab(_playback, _client),
             PlayerTab.Source => new SourceTab(_playback),
-            _ => new TrackPanel(_playback),
+            _ => new TrackPanel(_playback, _player.RecordHere),
         };
         (_content.Parent as Panel)?.Children.Remove(_content);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Background = Colors.Background.Color.Brush(0.96) };

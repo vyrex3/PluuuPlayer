@@ -142,6 +142,17 @@ public sealed class Shell : Grid
         Show(new Vector(70, 0));
     }
 
+    /// <summary>Die Fernbedienung ist schon offen? Dann dieselbe zeigen. Jede weitere liefe verdeckt weiter.</summary>
+    public void OpenRemote()
+    {
+        if (_area != Area.Together) Open(Area.Together);
+        if (ShowsRemote) return;
+        Stack.RemoveAll(page => page is RemotePage);
+        Push(new RemotePage(_client));
+    }
+
+    public void Say(string text) => _together.Say(text);
+
     public bool GoBack()
     {
         if (Stack.Count > 1) Stack.RemoveAt(Stack.Count - 1);

@@ -514,10 +514,11 @@ internal sealed class TrackPanel : View
     private static readonly double[] Speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
     private readonly PlaybackController _playback;
+    private readonly Action _recordHere;
     private string _shown = "";
     private Vector _offset;
 
-    public TrackPanel(PlaybackController playback) => _playback = playback;
+    public TrackPanel(PlaybackController playback, Action recordHere) => (_playback, _recordHere) = (playback, recordHere);
 
     private string State => string.Join("|", _playback.AudioTracks.Concat(_playback.SubtitleTracks).Select(track => $"{track.Type}{track.Id}{track.IsSelected}"))
         + _playback.Selection + _playback.Plan?.Source.Id + _playback.Speed + _playback.Upscaling + _playback.PassesAudioThrough + _playback.VideoFormat + _playback.AudioFormat
@@ -572,7 +573,7 @@ internal sealed class TrackPanel : View
             !_playback.IsLive ? null : Form.Section("Mitschnitt auf diesem PC", "Speichert den Sender, solange er hier läuft. Der Knopf „Aufnehmen“ lässt dagegen den Server aufnehmen, auch wenn der PC aus ist.",
                 Row(_playback.Recording is null ? "Mitschnitt starten" : "Mitschnitt beenden", _playback.Recording is not null, () =>
                 {
-                    if (_playback.Recording is null) _playback.StartRecording(LocalRecordings.NewFile(_playback.Item));
+                    if (_playback.Recording is null) _recordHere();
                     else _playback.StopRecording();
                 })),
             Form.Section("Tonqualität", _playback.LosslessStatus, Form.Toggle("Ton an Receiver durchreichen", _playback.PassesAudioThrough, value =>

@@ -15,7 +15,8 @@ public sealed class ConnectCenter
     private JellyfinClient? _client;
     private int _missing;
     private bool _isAsking;
-    private int _session, _selection;
+    private int _session, _selection, _picks;
+    private DateTime _failedAt;
     private (double Seconds, long At) _known;
 
     /// <summary>Was ein anderes Gerät hier möchte.</summary>
@@ -80,7 +81,9 @@ public sealed class ConnectCenter
         {
             var found = await client.Devices();
             if (session != _session) return;
-            (Devices, Failure) = (found, null);
+            Devices = found;
+            // Dass die Liste kommt, heißt nicht, dass der Befehl von eben ankam. Seine Meldung bleibt kurz stehen.
+            if (DateTime.UtcNow - _failedAt > TimeSpan.FromSeconds(6)) Failure = null;
             if (selection == _selection && Target is { } target)
             {
                 // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
@@ -115,7 +118,7 @@ public sealed class ConnectCenter
     public void Choose(RemoteDevice device)
     {
         _selection++;
-        (Target, _missing) = (null, 0);
+        (Target, _missing, Failure) = (null, 0, null);
         Take(device);
         _watch.Start();
         Changed?.Invoke();
@@ -126,7 +129,7 @@ public sealed class ConnectCenter
         _watch.Stop();
         _selection++;
         if (Target is null) return;
-        Target = null;
+        (Target, Failure) = (null, null);
         Changed?.Invoke();
     }
 
@@ -135,10 +138,37 @@ public sealed class ConnectCenter
         if (_client is not { } client || Target is not { } target) return;
         var (session, selection) = (_session, _selection);
         try { await action(client, target); }
-        catch (Exception error) { if (session == _session && selection == _selection) Failure = Formats.ErrorText(error); }
+        catch (Exception error)
+        {
+            if (session == _session && selection == _selection)
+            {
+                (Failure, _failedAt) = (Formats.ErrorText(error), DateTime.UtcNow);
+                Changed?.Invoke();
+            }
+        }
         // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
         await Task.Delay(500);
         if (session == _session && selection == _selection) await Look();
+    }
+
+    /// <summary>
+    /// Sucht mit <paramref name="find"/> einen Titel und spielt ihn auf dem Gerät ab. Das Suchen dauert einen Moment. Wer inzwischen ein anderes Gerät oder einen
+    /// anderen Titel wählt, meint diesen nicht mehr.
+    /// </summary>
+    /// <param name="done">Was gefunden wurde und wo es läuft, oder warum es nicht ging. Bleibt bei überholten Aufträgen aus.</param>
+    /// <param name="play">Wie der Titel startet. null: ohne Rückfrage.</param>
+    public async Task Pick(Func<Task<JellyfinItem?>> find, Action<JellyfinItem?, string?> done, Action<JellyfinItem>? play = null)
+    {
+        if (Target is null) return;
+        var (selection, pick) = (_selection, ++_picks);
+        JellyfinItem? found = null;
+        string? failure = null;
+        try { found = await find(); }
+        catch (Exception error) { failure = Formats.ErrorText(error); }
+        if (selection != _selection || pick != _picks) return;
+        if (found is not null && play is not null) play(found);
+        else if (found is not null) Play(found, found.ResumeSeconds);
+        done(found, failure);
     }
 
     public void Play(JellyfinItem item, double startSeconds, string? version = null) => Do((client, device) => client.PlayOn(device, item.Id, startSeconds, version));

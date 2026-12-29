@@ -478,8 +478,7 @@ public sealed class ChannelPage(JellyfinClient client, JellyfinItem channel) : P
     private IEnumerable<Control> Rows()
     {
         var day = _day ?? DateTime.Today;
-        // Die Nacht gehört noch zum Abend davor.
-        foreach (var program in (_programs ?? []).Where(program => program.Start?.ToLocalTime().DateTime is { } start && start < day.AddDays(1).AddHours(5) && (start >= day || _day is null)))
+        foreach (var program in Guide.OfDay(_programs ?? [], day, withRunning: _day is null, TimeZoneInfo.Local))
         {
             if (program.Start?.ToLocalTime() is { } start && start.Date > day)
             {

@@ -52,4 +52,7 @@
     <Content Include="Assets\Lizenzen\*.txt" CopyToOutputDirectory="PreserveNewest" Link="Lizenzen\%(Filename)%(Extension)" />
     <Content Include="..\libs\libmpv-2.dll" CopyToOutputDirectory="PreserveNewest" Link="libmpv-2.dll" Condition="Exists('..\libs\libmpv-2.dll')" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tests" />
+  </ItemGroup>
 </Project>
