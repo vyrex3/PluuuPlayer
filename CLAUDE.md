@@ -3,29 +3,34 @@
 Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#) und Android/Fire TV (Kotlin). Aufbau und Formate stehen in `README.md`,
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
-## Hier geht es weiter (Stand 29.12.2026)
-**Neu ist 0.10.0** (Auftrag vom 29.12.2026): Charaktere im Anime, Dark und Ultra Dark, Dolby Atmos am PC, Cover in Discord, Live-TV aufnehmen, Programm bis zu zwei Wochen
-voraus mit Bildern, Umschalten mit Pfeil runter, andere Geräte steuern („Verbinden“), Watch Party mit Code, weniger Speicher. Aufbau und Gründe stehen in `Windows/README.md`.
+## Hier geht es weiter (Stand 29.12.2026, abends)
+**In Arbeit ist 0.11.0** (Auftrag vom 29.12.2026): im Player Folgen, Kapitel, Info, Charaktere und Quelle in einem Fenster, dazu Wünsche über Seerr und Radarr, danach zehn Minuten
+Dauertest und schneller machen. Fertig übergeben ist 0.10.0. Danach kommt der Fehlerbericht von ChatGPT dran (`Builds/ChatGPT/Fehlerbericht von ChatGPT.txt`, seine Regeln stehen darin).
 
-| Fassung | Branch, Ordner auf dem PC | Fertige Datei (nicht im Repo) | Geprüft |
+| Fassung | Branch 0.11.0, Ordner auf dem PC | Letzte übergebene Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.10.0.exe` | Alle Cloud-Prüfungen, auch gegen einen echten Jellyfin. Am 29.12.2026 auf dem PC des Nutzers installiert |
-| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.10.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Alle Prüfungen im Emulator bestanden, auch gegen einen echten Jellyfin (Lauf 52519149866). Am 29.12.2026 übergeben, auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `ios-0.10.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.10.0.ipa`, `Builds/AppleTV/Pluuu Player 0.10.0 Apple TV.ipa` | Bei Codemagic gebaut, Kern-Tests und Logik gegen einen echten Jellyfin auf Linux bestanden. Am 29.12.2026 übergeben, auf echten Geräten noch nicht gelaufen |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.10.0.exe`, beim Nutzer installiert | Alle Cloud-Prüfungen, auch gegen echtes Jellyfin, Seerr und Radarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.10.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.10.0.ipa`, `Builds/AppleTV/Pluuu Player 0.10.0 Apple TV.ipa` | 0.11.0 nur auf Linux (Logik). **Noch von keinem Xcode übersetzt**, Codemagic erst nach Freigabe |
 
-Aktuell ist nur diese `CLAUDE.md` auf dem Branch `windows`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
+`neu/windows-0.11.0` zweigt von `chatgpt/windows` ab (Pull Request 1 von ChatGPT, geprüft und gut), die beiden anderen von `android` und `ios-0.10.0`. Zusammengeführt ist nichts.
+Aktuell ist nur diese `CLAUDE.md`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
 Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
 `cm.sh <Commit> <Workflow> <Startzeit>` (Codemagic. GitHub zeigt jeden Bau doppelt, ein Eintrag bleibt für immer auf „läuft“), `uebersicht.ps1` (mehrere Bilder in eins).
+
+**Dauertest und Tempo:** Ein Push auf `dauer/…` benutzt die App zehn Minuten ohne Pause, `tempo/…` misst Start und Seitenwechsel (Windows und Android haben je eigene Abläufe, bei Android
+kommt die APK aus dem Lauf, der als `[Test 123]` im Titel steht). Solche Branches brechen keine laufende Prüfung ab und dürfen danach weg.
 
 **Prüfen gegen einen echten Jellyfin:** `Windows/Scripts/cloud/echter_server.py` richtet ihn in der Cloud ein und spielt Theos Handy und einen Fernseher. Damit laufen
 `zusammen-test.ps1` (Windows), `zusammen-test.py` (Android) und `Scripts/zusammen/` (Logik der Apple-App auf Linux, Job in `build.yml`). Ändert sich etwas an Watch Party, Fernsteuerung
 oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. Der Nutzer lässt ChatGPT nach Fehlern suchen (29.12.2026). Der Prompt liegt in `Builds/ChatGPT/`. Dessen Pull Requests und Patches erst prüfen, nie ungesehen übernehmen.
-2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung durch 0.10.0 ersetzen.
-3. Rückmeldungen abwarten: Läuft die Watch Party mit seinem Server und Freunden? Zeigt Discord das Cover? Kommt Atmos am Receiver an? Darf sein Benutzer aufnehmen?
-4. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
+1. 0.11.0 fertig prüfen, Dateien und Bilder schicken. Für Apple vorher nach Codemagic fragen (etwa 90 von 250 Minuten frei, neue ab 1.1.2027).
+2. Fehlerbericht von ChatGPT abarbeiten: eigener Branch je Fassung, Pull Requests, nichts mergen. Unter Windows sind viele Punkte mit Pull Request 1 schon behoben.
+3. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
+4. Rückmeldungen abwarten: Watch Party mit seinem Server und Freunden, Cover in Discord, Atmos am Receiver, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server.
+5. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Umgang mit dem Nutzer
 - Deutsch, einfach und kurz erklären. Hat nur Windows, keinen Mac, und ein eigenes iPhone zum Testen (Sideloadly).
