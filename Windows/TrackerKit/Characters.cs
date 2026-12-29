@@ -216,7 +216,16 @@ public sealed class Translator(HttpClient? http = null, string address = "https:
                 part.Clear();
             }
             if (part.Length > 0) part.Append(' ');
-            part.Append(word);
+            // Auch ungewöhnlich lange Wörter müssen in das Byte-Limit passen.
+            foreach (var rune in word.EnumerateRunes())
+            {
+                if (Encoding.UTF8.GetByteCount(part.ToString()) + rune.Utf8SequenceLength > most && part.Length > 0)
+                {
+                    yield return part.ToString();
+                    part.Clear();
+                }
+                part.Append(rune.ToString());
+            }
         }
         if (part.Length > 0) yield return part.ToString();
     }

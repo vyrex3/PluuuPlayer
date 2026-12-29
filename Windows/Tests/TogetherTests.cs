@@ -110,6 +110,15 @@ public class TogetherTests
     }
 
     [Fact]
+    public void DeviceWithoutIdentifierNeverSwitchesToAnother()
+    {
+        var target = new RemoteDevice { Id = "alt" };
+        Assert.Null(target.FindIn([new RemoteDevice { Id = "fremd" }]));
+        Assert.Equal("alt", target.FindIn([new RemoteDevice { Id = "fremd" }, target])?.Id);
+        Assert.Equal("neu", (target with { DeviceId = "tv" }).FindIn([new RemoteDevice { Id = "neu", DeviceId = "tv" }])?.Id);
+    }
+
+    [Fact]
     public void ReadsSocketMessages()
     {
         Assert.Equal("ForceKeepAlive", ServerSocket.Read("""{"MessageType":"ForceKeepAlive","Data":60}""")?.Type);

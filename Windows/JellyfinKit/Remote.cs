@@ -32,6 +32,11 @@ public sealed record RemoteDevice
     [JsonIgnore] public bool IsPaused => PlayState?.IsPaused == true;
     [JsonIgnore] public double Seconds => Ticks.Seconds(PlayState?.PositionTicks ?? 0);
     public bool Can(string command) => SupportedCommands?.Contains(command) == true;
+
+    /// <summary>Fehlt die Gerätekennung, darf nur die Sitzungskennung passen.</summary>
+    public RemoteDevice? FindIn(IEnumerable<RemoteDevice> devices) =>
+        devices.FirstOrDefault(device => device.Id == Id) ??
+        (string.IsNullOrWhiteSpace(DeviceId) ? null : devices.FirstOrDefault(device => device.DeviceId == DeviceId));
 }
 
 /// <summary>Was ein anderes Gerät von dieser App möchte.</summary>
