@@ -207,7 +207,7 @@ public sealed class SeerrClient(Uri address, string? key = null, string? cookie 
     private async Task<WishPage> Page(string path, int page, bool? isMovie, CancellationToken cancel)
     {
         var json = Check(await _server.Send(HttpMethod.Get, $"{path}page={page}&language=de", cancel: cancel));
-        return new WishPage(WishServer.List(json, "results").Select(entry => Read(entry, isMovie)).OfType<WishItem>().ToList(), page < (WishServer.Whole(json, "totalPages") ?? 1));
+        return new WishPage(WishServer.List(json, "results").Select(entry => Read(entry, isMovie)).OfType<WishItem>().DistinctBy(item => item.Key).ToList(), page < (WishServer.Whole(json, "totalPages") ?? 1));
     }
 
     /// <summary>Alles zu einem Titel, bei Serien auch die Staffeln.</summary>
