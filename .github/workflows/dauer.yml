@@ -1,0 +1,41 @@
+name: Dauertest
+
+# Benutzt die Android-App zehn Minuten lang ohne Pause, auf dem Handy und am Fernseher. Läuft bei jedem Push auf einen Branch „dauer/…“.
+# Die APK kommt aus dem Lauf, dessen Nummer als „[Test 123]“ im Titel des Commits steht.
+on:
+  push:
+    branches: ["dauer/**"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: ${{ matrix.name }} zehn Minuten
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Handy, image: "system-images;android-35;google_apis;x86_64", device: pixel_7 }
+          - { name: Fernseher, image: "system-images;android-34;android-tv;x86", device: tv_1080p }
+    steps:
+      - uses: actions/checkout@v7
+      - name: APK holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: gh run download "$(grep -oP '\[Test \K\d+' <<< "$MESSAGE")" -n apk -D apk
+      - run: bash Android/Scripts/cloud/emulator.sh "${{ matrix.image }}" "${{ matrix.device }}" dauer-test.py "apk/Pluuu Player.apk" "$RUNNER_TEMP/ergebnis" "${{ matrix.name }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dauer-${{ matrix.name }}
+          path: ${{ runner.temp }}/ergebnis
+          retention-days: 7
