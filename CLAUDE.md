@@ -58,6 +58,8 @@ oder Aufnahmen, diese drei laufen lassen.
 - Fehlt noch, macht der Nutzer später: `MAL_CLIENT_ID` (Typ iOS, Redirect `pluuuplayer://myanimelist`).
 - Discord (nur Windows): Application ID steht in `Windows/App/PluuuPlayer.csproj`, Name und Symbol verwaltet der Nutzer im Discord Developer Portal.
 - Client Secrets braucht die App nie.
+- **Omniphile** (Wunsch des Nutzers vom 29.12.2026) hat keine offene Schnittstelle und zeichnet laut eigener Webseite nichts von Playern auf. Es gleicht sich aber kostenlos mit Trakt ab,
+  in beide Richtungen. Deshalb gibt es unter „Tracker“ nur eine Seite, die den Weg über Trakt zeigt. Kostenlose Trakt-Konten lassen seit Juli 2026 wohl nur eine fremde App zu.
 - „Erkunden“ (Merkliste, Vorschläge, Angesagtes, Suche, Bewerten) gibt es in allen drei Fassungen mit denselben Tests. Aufbau und Vorgaben der Dienste stehen in
   `Windows/README.md`. Zum Prüfen spielt `Windows/Scripts/demo_tracker.py` alle vier Dienste nach.
 
