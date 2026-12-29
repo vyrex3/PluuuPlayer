@@ -425,9 +425,9 @@ struct Proben {
         let end = line.send { arrived.append("Ende") }, failed = line.send { throw PartyError("Server weg") }
         await settle(0.1)
         isStuck = false
-        let isKnown = await end.value, hasFailed = await !failed.value
+        let isKnown = await end.value, hasFailed = await !failed.value, goesOn = await line.send {}.value
         check("Ein altes „läuft“ überholt kein neues „pausiert“", arrived == ["Start", "läuft", "pausiert", "Ende"])
-        check("Das Ergebnis stimmt, und ein Fehler hält nichts auf", await isKnown && hasFailed && line.send {}.value)
+        check("Das Ergebnis stimmt, und ein Fehler hält nichts auf", isKnown && hasFailed && goesOn)
     }
 
     // MARK: - Live-TV und Aufnahmen
