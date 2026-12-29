@@ -327,6 +327,9 @@ def dark():
         d.shot(picture)
         d.tap("Einstellungen")
         d.tap("Aussehen")
+    # Die Reihe steht beim gewählten Stil. Cartoon ist der erste, also ganz nach links.
+    row = d.find("Ultra Dark")["y"]
+    d.swipe(int(width * 0.3), row, int(width * 0.9), row)
     d.tap("Cartoon")
     d.key("BACK")
 
