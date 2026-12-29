@@ -53,4 +53,7 @@ finally {
     if (Test-Path "$data\fehler.log") { Copy-Item "$data\fehler.log" "$Output\fehler-speicher.log"; $failures += 'Die App hat einen Fehler gemeldet'; Get-Content "$data\fehler.log" -Encoding UTF8 }
 }
 if ($failures) { "`n$($failures.Count) Fehler"; exit 1 }
-"`nAlles in Ordnung"
+"`nSpeicherprüfung abgeschlossen"
+# Getrennte Diagnose mit simulierten Antworten. Die Beobachtungen stehen im Protokoll.
+dotnet run --project "$PSScriptRoot\Proben" -c Release | Tee-Object -FilePath "$Output\Proben.txt"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }

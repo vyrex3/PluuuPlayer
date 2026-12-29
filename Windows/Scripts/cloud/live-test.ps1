@@ -104,7 +104,7 @@ try {
             $first = [double]$start.PositionTicks / 1e7
             $last = $first
             "Dauertest gestartet bei $first s"
-            for ($n = 1; $n -le 21; $n++) {
+            for ($n = 1; $n -le 27; $n++) {
                 Start-Sleep -Seconds 30
                 $player.Refresh()
                 if ($player.HasExited) { throw 'Player während des Dauertests beendet' }
@@ -112,9 +112,9 @@ try {
                 $at = [math]::Round([double]$reports[-1].PositionTicks / 1e7, 2)
                 $elapsed = [int]$clock.Elapsed.TotalSeconds
                 $memory = [int]($player.WorkingSet64 / 1MB)
-                Test-That "Dauertest $n/21 nach $elapsed s, Stelle $at s, $memory MiB, $($reports.Count) Meldungen" ($player.Responding -and $at -gt $last)
+                Test-That "Dauertest $n/27 nach $elapsed s, Stelle $at s, $memory MiB, $($reports.Count) Meldungen" ($player.Responding -and $at -gt $last)
                 $last = $at
-                if ($n -in 1, 10, 21) { Use-App "shot:$Output\Dauer-$n.png" }
+                if ($n -in 1, 10, 21, 27) { Use-App "shot:$Output\Dauer-$n.png" }
                 if ($n -in 5, 15) {
                     Use-App 'key:M'
                     $muted = -not $reports[-1].IsMuted

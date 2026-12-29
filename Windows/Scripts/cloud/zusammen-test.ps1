@@ -60,6 +60,25 @@ try {
         Use-App "shot:$Output\e2 Ferngesteuert.png"
         Ask 'fern/zustand?befehl=Stop' | Out-Null
         Test-That 'Beenden schließt den Player' (Wait-Until { -not (Ask 'stand').Titel } 8)
+        # Beim ersten Lauf kam eine Pause nicht rechtzeitig beim Server an. Mehrfach direkt nach dem Start prüfen.
+        foreach ($n in 1..5) {
+            Ask 'fern/spiele?name=Salzwind&sekunden=30' | Out-Null
+            if (-not (Wait-Until { $s = Ask 'stand'; $s.Titel -eq 'Salzwind' -and $s.Sekunden -ge 29 } 20)) { throw "Kein Start in Runde $n" }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            Ask 'fern/zustand?befehl=Pause' | Out-Null
+            $paused = Wait-Until { (Ask 'stand').Pausiert -eq $true } 4
+            Test-That "Sofortpause $n nach $($clock.ElapsedMilliseconds) ms gemeldet" $paused
+            if (-not $paused) {
+                Use-App "shot:$Output\Pause-$n-a.png"
+                Start-Sleep -Seconds 2
+                Use-App "shot:$Output\Pause-$n-b.png"
+                $late = Wait-Until { (Ask 'stand').Pausiert -eq $true } 7
+                "Spaete Pause in Runde $n nach $($clock.ElapsedMilliseconds) ms = $late"
+            }
+            Ask 'fern/zustand?befehl=Stop' | Out-Null
+            Test-That "Player nach Sofortpause $n geschlossen" (Wait-Until { -not (Ask 'stand').Titel } 8)
+            Start-Sleep -Milliseconds 700
+        }
     }
 
     Test-Part 'Ein anderes Gerät steuern' {
