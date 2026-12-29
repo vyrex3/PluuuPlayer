@@ -233,7 +233,7 @@ final class AppModel {
     /// Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch.
     func zap(_ step: Int) {
         guard let client, let channel = playback?.item, channel.kind == .channel else { return }
-        let live = live(for: client)
+        let live = self.live(for: client)
         guard let next = live.neighbor(of: zapped?.id ?? channel.id, step) else { return live.open() }
         needProgram(on: next)
         zapped = next

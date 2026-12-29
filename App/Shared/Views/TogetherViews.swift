@@ -6,10 +6,11 @@ enum AppRoute: Hashable { case together, remote(RemoteDevice?), recordings }
 
 extension RemoteDevice {
     var symbol: String {
-        let name = "\(name) \(client ?? "")".lowercased()
-        if ["tv", "fernseh", "shield", "wohnzimmer", "chromecast"].contains(where: name.contains) { return "tv.fill" }
-        if name.contains("ipad") || name.contains("tablet") { return "ipad" }
-        if ["phone", "handy", "pixel", "galaxy", "ios", "android"].contains(where: name.contains) { return "iphone" }
+        let words = "\(name) \(client ?? "")".lowercased()
+        func has(_ parts: String...) -> Bool { parts.contains { words.contains($0) } }
+        if has("tv", "fernseh", "shield", "wohnzimmer", "chromecast") { return "tv.fill" }
+        if has("ipad", "tablet") { return "ipad" }
+        if has("phone", "handy", "pixel", "galaxy", "ios", "android") { return "iphone" }
         return "desktopcomputer"
     }
 

@@ -36,7 +36,7 @@ say() { echo "$(date +%T) $*"; }
 limit() { perl -e 'alarm shift; exec @ARGV or die "$!"' "$@"; }
 
 # Für das Video mit allen bewegten Hintergründen
-[ "$platform" = iOS ] && { command -v ffmpeg || brew install ffmpeg; } > /dev/null 2>&1 &
+[ "$platform" = iOS ] && [ -z "${NUR:-}" ] && { command -v ffmpeg || brew install ffmpeg; } > /dev/null 2>&1 &
 
 say "Baue für den Simulator"
 xcodebuild build \
