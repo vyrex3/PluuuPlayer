@@ -490,7 +490,7 @@ struct ChannelView: View {
 
     /// Das ganze Programm auf einmal wären über tausend Zeilen. Die Nacht gehört noch zum Abend davor.
     private var shown: [LiveProgram] {
-        let start = day ?? Calendar.current.startOfDay(for: .now), end = start.addingTimeInterval(29 * 3600)
+        let start = day ?? Calendar.current.startOfDay(for: .now), end = Guide.dayEnd(start)
         return (programs ?? []).filter { program in program.start.map { $0 < end && ($0 >= start || day == nil) } ?? false }
     }
 

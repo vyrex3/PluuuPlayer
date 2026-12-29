@@ -113,6 +113,51 @@ final class TogetherTests: XCTestCase {
         XCTAssertFalse(try other(#"{"Id":"s2"}"#).isSame(as: try other(#"{"Id":"s3"}"#)))
     }
 
+    /// Punkt 02 aus dem Fehlerbericht: Zwei Geräte ohne Kennung sind nicht dasselbe.
+    func testDeviceWithoutIdNeverSwitches() throws {
+        func device(_ json: String) throws -> RemoteDevice { try JellyfinJSON.decoder().decode(RemoteDevice.self, from: Data(json.utf8)) }
+        let target = try device(#"{"Id":"alt"}"#), foreign = try device(#"{"Id":"fremd"}"#), screen = try device(#"{"Id":"alt","DeviceId":"tv"}"#)
+        XCTAssertNil(target.find(in: [foreign]))
+        XCTAssertNil(try device(#"{"Id":"alt","DeviceId":""}"#).find(in: [try device(#"{"Id":"fremd","DeviceId":""}"#)]))
+        XCTAssertEqual(target.find(in: [foreign, target])?.id, "alt")
+        let again = try device(#"{"Id":"neu","DeviceId":"tv"}"#)
+        XCTAssertEqual(screen.find(in: [again])?.id, "neu")
+        // Zwei Sitzungen desselben Geräts: Welche gemeint ist, weiß niemand.
+        XCTAssertNil(screen.find(in: [again, try device(#"{"Id":"neu2","DeviceId":"tv"}"#)]))
+    }
+
+    /// Punkt 04
+    func testRefusesAnAmbiguousOrder() throws {
+        XCTAssertNil(RemoteOrder.read("GeneralCommand", try json(#"{"Name":"SetVolume","Arguments":{"Volume":"30","volume":"35"}}"#)))
+        XCTAssertEqual(RemoteOrder.read("GeneralCommand", try json(#"{"Name":"SetVolume","Arguments":{"Volume":"30"}}"#)), .general(name: "SetVolume", arguments: ["volume": "30"]))
+    }
+
+    /// Punkt 13: Wer sich während der Prüfung der Leitung abmeldet, bekommt keine neue.
+    @MainActor
+    func testClosedSocketStaysClosed() async throws {
+        func socket() async -> ServerSocket {
+            let socket = ServerSocket(client: JellyfinClient(baseURL: URL(string: "http://127.0.0.1:9")!, info: ClientInfo(client: "a", device: "b", deviceId: "c", version: "1")), connected: {}, received: { _, _ in })
+            while socket.socket == nil { await Task.yield() }
+            socket.isAlive = { _ in
+                try? await Task.sleep(for: .milliseconds(150))
+                return false
+            }
+            return socket
+        }
+        let closed = await socket()
+        closed.check()
+        try await Task.sleep(for: .milliseconds(30))
+        closed.close()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(closed.starts, 1, "Die alte Leitung ist wieder angelaufen")
+        // Ohne Abmelden baut sie sich weiterhin neu auf.
+        let torn = await socket()
+        torn.check()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(torn.starts, 2)
+        torn.close()
+    }
+
     @MainActor
     func testReadsSocketMessages() {
         XCTAssertEqual(ServerSocket.read(#"{"MessageType":"ForceKeepAlive","Data":60}"#)?.type, "ForceKeepAlive")

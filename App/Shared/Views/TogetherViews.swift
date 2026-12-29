@@ -218,7 +218,7 @@ struct RemoteView: View {
         }
         .themedPage()
         .navigationTitle(connect.target?.name ?? "Fernbedienung")
-        .onAppear { if let device, connect.target?.deviceId != device.deviceId { connect.choose(device) } }
+        .onAppear { if let device, connect.target.flatMap({ device.find(in: [$0]) }) == nil { connect.choose(device) } }
     }
 
     private func idle(_ target: RemoteDevice) -> some View {
@@ -353,6 +353,7 @@ private struct RemotePicker: View {
     @State private var rows: [Row]?
     @State private var term = ""
     @State private var hits: [JellyfinItem]?
+    @State private var failure: String?
     @State private var status: String?
 
     private var query: String { term.trimmingCharacters(in: .whitespaces) }
@@ -371,7 +372,9 @@ private struct RemotePicker: View {
             }
             .padding(.horizontal)
             if !query.isEmpty {
-                if let hits, hits.isEmpty {
+                if let failure {
+                    Label(failure, systemImage: "exclamationmark.triangle.fill").padding(.horizontal)
+                } else if let hits, hits.isEmpty {
                     Text("Zu „\(query)“ gibt es auf dem Server nichts.").padding(.horizontal)
                 } else if let hits {
                     ItemRow(client: client, title: "Treffer", items: hits, choose: play)
@@ -406,26 +409,30 @@ private struct RemotePicker: View {
     }
 
     private func search() async {
-        hits = nil
+        (hits, failure) = (nil, nil)
         // Erst wenn man kurz innehält, fragt die App. Sonst wäre es bei jedem Buchstaben eine Anfrage.
         guard !query.isEmpty, (try? await Task.sleep(for: .milliseconds(320))) != nil else { return }
-        let found = try? await client.items(types: ["Movie", "Series"], searchTerm: query, limit: 24).items
-        if !Task.isCancelled { hits = found ?? [] }
+        do {
+            let found = try await client.items(types: ["Movie", "Series"], searchTerm: query, limit: 24).items
+            if !Task.isCancelled { hits = found }
+        } catch {
+            if !Task.isCancelled, !error.isCancellation { failure = error.localizedDescription }
+        }
     }
 
     private func play(_ item: JellyfinItem) {
-        Task {
+        app.connect.pick {
             // Bei einer Serie die nächste offene Folge
-            var found: JellyfinItem? = item
-            if item.kind == .series { found = try? await client.episodeToPlay(of: item.id) }
-            guard let found else {
-                status = "Zu „\(item.title)“ gibt es noch keine Folgen."
-                return
+            try await (item.kind == .series ? client.episodeToPlay(of: item.id) : item).map { app.resume.apply(to: $0) }
+        } done: { found in
+            switch found {
+            case .success(.some): break
+            case .success: status = "Zu „\(item.title)“ gibt es noch keine Folgen."
+            case .failure(let error): status = error.localizedDescription
             }
-            let title = app.resume.apply(to: found)
-            let label = title.seriesName.map { "\($0), \(title.episodeLabel ?? "")" } ?? title.title
+        } play: { title in
             guard let device = app.connect.target else { return }
-            app.play(title, on: device) { status = "„\(label)“ startet auf „\(name)“ …" }
+            app.play(title, on: device) { status = "„\(title.seriesName.map { "\($0), \(title.episodeLabel ?? "")" } ?? title.title)“ startet auf „\(name)“ …" }
         }
     }
 }
@@ -438,7 +445,10 @@ struct TogetherBar: View {
     var body: some View {
         let connect = app.connect, party = app.party
         Group {
-            if let target = connect.target {
+            // Eine Meldung geht kurz vor. Sonst bliebe unsichtbar, warum zum Beispiel ein Film in der Watch Party nicht startet.
+            if let message = app.message {
+                Text(message).font(.callout.bold()).frame(minHeight: 40)
+            } else if let target = connect.target {
                 HStack(spacing: 14) {
                     NavigationLink(value: AppRoute.remote(nil)) {
                         label(target.symbol, target.name, target.nowPlayingItem.map { $0.seriesName ?? $0.title } ?? "Verbunden")
@@ -454,8 +464,6 @@ struct TogetherBar: View {
                     NavigationLink(value: AppRoute.together) { label("person.3.fill", "Watch Party \(party.code ?? "")", "\(party.members.count) dabei") }
                     if party.canReturn { Button("Einsteigen", action: party.comeBack).buttonStyle(.themedProminent) }
                 }
-            } else if let message = app.message {
-                Text(message).font(.callout.bold())
             }
         }
         .buttonStyle(SquishButtonStyle())
@@ -485,6 +493,6 @@ struct TogetherBar: View {
 
     /// showsDevices: false auf der Seite „Verbinden“. Dort erscheinen nur noch Hinweise.
     static func isNeeded(_ app: AppModel, showsDevices: Bool) -> Bool {
-        app.connect.target != nil || app.party.isActive ? showsDevices : app.message != nil
+        app.message != nil || showsDevices && (app.connect.target != nil || app.party.isActive)
     }
 }

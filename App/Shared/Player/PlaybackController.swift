@@ -16,8 +16,9 @@ protocol OfflineLibrary: AnyObject {
     func plan(for item: JellyfinItem) -> PlaybackPlan?
     /// Stelle, die der Server noch nicht kennt.
     func position(of item: JellyfinItem) -> Double?
-    func remember(_ position: Double, of duration: Double, for item: JellyfinItem)
-    func markSynced(_ itemId: String)
+    /// - Returns: Kennung dieses Standes für `markSynced`.
+    func remember(_ position: Double, of duration: Double, for item: JellyfinItem, client: JellyfinClient) -> String?
+    func markSynced(_ itemId: String, client: JellyfinClient, revision: String?)
     func episode(after item: JellyfinItem) -> JellyfinItem?
 }
 
@@ -134,6 +135,10 @@ final class PlaybackController: ObservableObject {
         let previous = item.seriesId != nil && item.seriesId == self.item?.seriesId ? plan?.source : nil
         track(.stop)
         finishReporting()
+        // Ab hier gilt nur noch dieser Start, auch wenn ein früherer noch auf den Server wartet.
+        generation += 1
+        let current = generation
+        isFinished = false
         self.client = client
         self.item = item
         self.settings = settings
@@ -145,8 +150,11 @@ final class PlaybackController: ObservableObject {
         let local = version == nil ? offline?.plan(for: item) : nil
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
         upscaling = settings.upscaling
-        if local == nil { upscaling = await preferredUpscaling(for: item, client: client, settings: settings) }
-        guard !Task.isCancelled else { return }
+        if local == nil {
+            let preferred = await preferredUpscaling(for: item, client: client, settings: settings)
+            guard current == generation, !Task.isCancelled else { return }
+            upscaling = preferred
+        }
         let resume = (local == nil ? nil : offline?.position(of: item)) ?? item.resumeSeconds
         await open(
             version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : resume, local: local
@@ -738,11 +746,11 @@ final class PlaybackController: ObservableObject {
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
         let position = reportedPosition
-        if method == .local, let item { offline?.remember(position, of: duration, for: item) }
+        let revision = method == .local ? item.flatMap { offline?.remember(position, of: duration, for: $0, client: client) } : nil
         released = Task { [weak self] in
             do {
                 try await client.reportStop(plan, method: method, seconds: position)
-                if method == .local { self?.offline?.markSynced(plan.itemId) }
+                if method == .local { self?.offline?.markSynced(plan.itemId, client: client, revision: revision) }
             } catch {}
             if plan.source.isLive { return }
             self?.onProgressSaved?()
