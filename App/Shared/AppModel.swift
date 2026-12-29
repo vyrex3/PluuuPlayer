@@ -73,7 +73,7 @@ final class AppModel {
     private var chosenRequest: PlayRequest?
     private var isPreparing = false
     /// Steigt mit jedem Start, Stopp und Abmelden. Was noch auf den Server wartet, gilt danach nicht mehr.
-    @ObservationIgnored private var wishes = 0
+    @ObservationIgnored private var turns = 0
     @ObservationIgnored private var zaps = 0
 
     let clientInfo: ClientInfo
@@ -166,14 +166,14 @@ final class AppModel {
         let isWatching = playRequest != nil
         switch order {
         case .play(let ids, let start, let version, let index):
-            wishes += 1
-            let wish = wishes
+            turns += 1
+            let turn = turns
             Task {
-                guard let item = try? await client.item(ids[min(max(index, 0), ids.count - 1)]), wish == wishes else { return }
+                guard let item = try? await client.item(ids[min(max(index, 0), ids.count - 1)]), turn == turns else { return }
                 playHere(item, from: start ?? 0, version: version)
             }
         case .playstate(let command, let seconds):
-            if command == "Stop" { wishes += 1 }
+            if command == "Stop" { turns += 1 }
             guard isWatching else { return }
             switch command {
             case "PlayPause": playback.togglePause()
@@ -203,7 +203,7 @@ final class AppModel {
             case "ChannelDown": zap(-1)
             case "DisplayMessage": if let text = arguments["text"] { say(text) }
             case "Back":
-                wishes += 1
+                turns += 1
                 playRequest = nil
             case "GoHome": show(.home)
             case "GoToSearch": show(.search)
@@ -214,7 +214,7 @@ final class AppModel {
     }
 
     private func show(_ area: AppArea) {
-        wishes += 1
+        turns += 1
         closeSheets()
         playRequest = nil
         self.area = area
@@ -234,7 +234,7 @@ final class AppModel {
     }
 
     private func present(_ request: PlayRequest) {
-        wishes += 1
+        turns += 1
         if playRequest != nil {
             switchRequest = request
         } else if sourceRequest != nil || programRequest != nil || character != nil {
@@ -248,9 +248,9 @@ final class AppModel {
 
     func playNext() {
         if party.next() { return }
-        let wish = wishes
+        let turn = turns
         Task {
-            guard let next = await playback?.nextEpisode(), wish == wishes, playRequest != nil else { return }
+            guard let next = await playback?.nextEpisode(), turn == turns, playRequest != nil else { return }
             present(PlayRequest(item: resume.apply(to: next), fromBeginning: false))
         }
     }
@@ -344,7 +344,7 @@ final class AppModel {
     var hasCategoryTabs = false
 
     private func forgetLibrary() {
-        wishes += 1
+        turns += 1
         categories = [:]
         liveModel = nil
         recordingCenter = nil
@@ -427,8 +427,8 @@ final class AppModel {
     ) {
         guard let client, !isPreparing else { return }
         isPreparing = true
-        wishes += 1
-        let wish = wishes
+        turns += 1
+        let turn = turns
         let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
         let answer = Answer()
         Task { answer.versions = try? await versions.value }
@@ -437,7 +437,7 @@ final class AppModel {
             for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
             isPreparing = false
             // Inzwischen kam ein neuerer Wunsch oder die Abmeldung.
-            guard wish == wishes else { return }
+            guard turn == turns else { return }
             let request = SourceRequest(
                 purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions, device: device, isRunning: isRunning, started: started
             )
