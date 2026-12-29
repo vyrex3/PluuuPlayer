@@ -17,6 +17,8 @@ def starts(name):
         text = shell(f"am start -W -n {PACKAGE}/.MainActivity")
         values.append(int(re.search(r"TotalTime: (\d+)", text)[1]))
         time.sleep(2.5)
+    steps = [re.search(r"PluuuStart\S*\s*: (.*)", line)[1] for line in shell("logcat -d -s PluuuStart", check=False).splitlines() if "PluuuStart" in line and "ms" in line]
+    print(f"  {name}, Schritte zuletzt: {', '.join(steps[-4:])}", flush=True)
     # Der erste Start holt die Dateien noch von der Festplatte.
     print(f"  {name}: im Mittel {statistics.median(values[1:]):.0f} ms, einzeln {values}", flush=True)
     return statistics.median(values[1:])

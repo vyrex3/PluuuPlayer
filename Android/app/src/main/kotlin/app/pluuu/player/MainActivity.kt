@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -35,7 +36,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         open(intent)
+        PluuuApp.mark("Fenster beginnt")
         setContent { RootView(model, isStill, isInPicture, ::askForNotifications) }
+        window.decorView.doOnPreDraw { PluuuApp.mark("Erstes Bild") }
         // Drückt jemand auf seinem Handy die Pfeile, wirkt das hier wie die eigene Fernbedienung.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {

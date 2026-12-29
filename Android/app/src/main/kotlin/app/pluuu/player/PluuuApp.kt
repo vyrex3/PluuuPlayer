@@ -2,6 +2,9 @@ package app.pluuu.player
 
 import android.app.ActivityManager
 import android.app.Application
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import app.pluuu.kit.SharedHttp
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Folders
@@ -22,9 +25,18 @@ class PluuuApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        mark("App beginnt")
         BackdropPace.isSaving = isWeak
         Folders.open(this)
         model = AppModel(this)
+        mark("Daten geladen")
+    }
+
+    companion object {
+        /** Wie lange der Start bis hierher gedauert hat. `tempo-test.py` liest es aus dem Protokoll. */
+        fun mark(step: String) {
+            Log.i("PluuuStart", "$step ${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()} ms")
+        }
     }
 
     /** Wenig Arbeitsspeicher, wie bei vielen Fire TV Sticks. Dort sparen Bilder und Hintergrund, damit das Blättern flüssig bleibt. */
