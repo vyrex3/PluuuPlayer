@@ -116,7 +116,8 @@ def login():
     d.find("Benutzername", 30)
     time.sleep(1)
     if is_tv:
-        walk("DPAD_DOWN", "Benutzername", 6)
+        # Leere Felder tragen am Fernseher keine Beschriftung.
+        walk("DPAD_DOWN", "Eingabefeld", 4)
         d.write("nela")
         d.key("DPAD_DOWN")
         d.write("test")
@@ -261,7 +262,7 @@ def join():
     area("Verbinden")
     if is_tv:
         walk("DPAD_RIGHT", "Watch Party eröffnen", 3)
-        walk("DPAD_DOWN", "Code der Watch Party", 3)
+        walk("DPAD_DOWN", "Eingabefeld", 3)
         d.write("k7m2p")
         d.key("ENTER")
     else:
