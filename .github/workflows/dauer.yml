@@ -30,7 +30,8 @@ jobs:
       - run: Windows\Scripts\get-libmpv.ps1
       - run: Windows\Scripts\cloud\videos.ps1 -Folder $env:RUNNER_TEMP\videos
       - run: dotnet build Windows\App -c Release; exit $LASTEXITCODE
-      - run: Windows\Scripts\cloud\dauer-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos; exit $LASTEXITCODE
+      # „[kurz]“ im Titel des Commits: vier statt zehn Minuten, zum Suchen von Fehlern.
+      - run: Windows\Scripts\cloud\dauer-test.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos -Minutes ${{ contains(github.event.head_commit.message, '[kurz]') && 4 || 10 }}; exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
         with:

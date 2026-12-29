@@ -17,6 +17,7 @@ function Test-Part([string]$name, [scriptblock]$part) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try { & $part } catch {
         $script:failures += "Runde $round, $name`: $_"; "FEHLER  Runde $round, $name`: $_"
+        'Die letzten Tasten:'; Get-Content "$data\tasten.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { "    $_" }
         try { Use-App "shot:$Output\Fehler $round $name.png" list | Select-Object -First 60 } catch { "$_" }
         try { Use-App 'key:Escape' 'wait:600' 'key:Escape' 'wait:1200' } catch { "$_" }
     }
@@ -87,6 +88,7 @@ catch { $failures += "$_"; "FEHLER  $_"; try { Use-App "shot:$Output\Fehler Daue
 finally {
     if ($player.HasExited) { $failures += "Die App ist abgestürzt (Code $($player.ExitCode))"; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message } }
     $player, $server | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path "$data\tasten.log") { Copy-Item "$data\tasten.log" "$Output\tasten.log" }
     if (Test-Path "$data\fehler.log") { Copy-Item "$data\fehler.log" "$Output\fehler-dauer.log"; $failures += 'Die App hat einen Fehler gemeldet'; Get-Content "$data\fehler.log" -Encoding UTF8 }
 }
 if ($failures) { "`n$($failures.Count) Fehler"; $failures; exit 1 }
