@@ -22,7 +22,10 @@ struct LiveTVView: View {
                 let start = followsClock ? Guide.halfHour(now) : from
                 LazyVStack(alignment: .leading, spacing: 8 * Metrics.gapScale, pinnedViews: .sectionHeaders) {
                     tools(now, start)
-                    if choice.showsGuide {
+                    if model.failure != nil || model.channels?.isEmpty != false { status }
+                    if model.channels?.isEmpty != false {
+                        // Ohne Sender gibt es auch keine Zeitachse.
+                    } else if choice.showsGuide {
                         Section {
                             ForEach(shown(now)) { GuideRow(client: client, model: model, channel: $0, window: window(start), now: now) }
                         } header: {
@@ -37,18 +40,6 @@ struct LiveTVView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .themedPage()
-        .overlay {
-            if let failure = model.failure {
-                FailureView(message: failure) { model.open(isForced: true) }
-            } else if model.channels == nil {
-                BusyMascot()
-            } else if model.channels?.isEmpty == true, !model.isLoading {
-                MascotMessage(
-                    title: "Keine Sender",
-                    message: "Auf deinem Server ist noch kein Live-TV eingerichtet. Das geht in Jellyfin im Dashboard unter „Live-TV“."
-                )
-            }
-        }
         #if DEBUG
         .onAppear { if Demo.screen == .guide { choice.showsGuide = true } }
         #endif
@@ -63,6 +54,24 @@ struct LiveTVView: View {
         #if os(iOS)
         .refreshable { await model.reload() }
         #endif
+    }
+
+    /// Steht unter den Knöpfen und nicht darüber, sonst verdeckt die Figur auf dem iPhone die Tage.
+    @ViewBuilder
+    private var status: some View {
+        Group {
+            if let failure = model.failure {
+                FailureView(message: failure) { model.open(isForced: true) }
+            } else if model.channels == nil {
+                BusyMascot()
+            } else if model.channels?.isEmpty == true, !model.isLoading {
+                MascotMessage(
+                    title: "Keine Sender",
+                    message: "Auf deinem Server ist noch kein Live-TV eingerichtet. Das geht in Jellyfin im Dashboard unter „Live-TV“."
+                )
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 30)
     }
 
     private func shown(_ now: Date) -> [JellyfinItem] {

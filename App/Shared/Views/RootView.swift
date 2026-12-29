@@ -158,7 +158,7 @@ struct MainView: View {
             }
             if isWide {
                 Tab("Verbinden", systemImage: "airplayvideo", value: AppArea.together) {
-                    page { TogetherView(client: client).areaTitle("Verbinden") }
+                    page(showsBar: false) { TogetherView(client: client).areaTitle("Verbinden") }
                 }
             }
             #if os(iOS)
@@ -193,7 +193,8 @@ struct MainView: View {
         }
     }
 
-    private func page(@ViewBuilder content: () -> some View) -> some View {
+    /// „Verbinden“ zeigt Party und Geräte schon selbst, dort würde die Leiste nur etwas verdecken.
+    private func page(showsBar: Bool = true, @ViewBuilder content: () -> some View) -> some View {
         NavigationStack {
             content()
             #if os(iOS)
@@ -227,8 +228,8 @@ struct MainView: View {
             .navigationDestination(for: GenreLink.self) { GenreView(client: client, genre: $0.name) }
             .navigationDestination(for: DiscoverList.self) { DiscoverListView(client: client, list: $0) }
             .navigationDestination(for: DiscoverItem.self) { DiscoverDetailView(client: client, item: $0) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if TogetherBar.isNeeded(app) { TogetherBar() } }
-            .animation(.easeInOut(duration: 0.25), value: TogetherBar.isNeeded(app))
+            .safeAreaInset(edge: .bottom, spacing: 0) { if TogetherBar.isNeeded(app, showsDevices: showsBar) { TogetherBar() } }
+            .animation(.easeInOut(duration: 0.25), value: TogetherBar.isNeeded(app, showsDevices: showsBar))
         }
     }
 }

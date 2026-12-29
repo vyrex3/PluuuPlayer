@@ -316,6 +316,8 @@ private final class DemoServer: URLProtocol {
             })
         case "Items/t1":
             return Data(series[0].json.utf8)
+        case "Items/a1":
+            return Data(anime[0].json.utf8)
         case "Items" where url.query()?.contains("searchTerm") == true:
             return page([movies[3], series[0], movies[0], movies[4]])
         case "Items" where url.query()?.contains("parentId=l4") == true:

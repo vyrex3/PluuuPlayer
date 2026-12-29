@@ -145,7 +145,7 @@ private struct DeviceRow: View {
     var body: some View {
         NavigationLink(value: AppRoute.remote(device)) {
             HStack(spacing: 16) {
-                Image(systemName: device.symbol).font(.title.weight(.bold)).frame(width: 44 * Metrics.controlScale)
+                Image(systemName: device.symbol).resizable().scaledToFit().frame(width: 42 * Metrics.controlScale, height: 34 * Metrics.controlScale)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name).font(.system(.headline, weight: .black))
                     Text(device.status).font(.caption.weight(.semibold)).opacity(0.8)
@@ -480,5 +480,8 @@ struct TogetherBar: View {
         Button(action: action) { Image(systemName: symbol).font(.headline.weight(.black)).frame(width: 40, height: 40).contentShape(Rectangle()) }.accessibilityLabel(label)
     }
 
-    static func isNeeded(_ app: AppModel) -> Bool { app.connect.target != nil || app.party.isActive || app.message != nil }
+    /// showsDevices: false auf der Seite „Verbinden“. Dort erscheinen nur noch Hinweise.
+    static func isNeeded(_ app: AppModel, showsDevices: Bool) -> Bool {
+        app.connect.target != nil || app.party.isActive ? showsDevices : app.message != nil
+    }
 }

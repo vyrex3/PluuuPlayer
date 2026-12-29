@@ -100,6 +100,12 @@ struct RecordingsView: View {
     @Environment(\.theme) private var theme
     @State private var message: String?
     @State private var asksDelete: JellyfinItem?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    private var isNarrow: Bool { widthClass == .compact }
+    #else
+    private let isNarrow = false
+    #endif
 
     var body: some View {
         let center = app.recordings(for: client)
@@ -164,14 +170,14 @@ struct RecordingsView: View {
     }
 
     private func recording(_ item: JellyfinItem) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: isNarrow ? 10 : 14) {
             RemoteImage(url: client.imageURL(for: item, shape: .landscape, width: 300))
-                .frame(width: 104 * Metrics.controlScale, height: 62 * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(width: (isNarrow ? 72 : 104) * Metrics.controlScale, height: (isNarrow ? 48 : 62) * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(.system(.headline, weight: .heavy)).lineLimit(2)
                 if let text = item.overview.flatMap({ $0.isEmpty ? nil : $0 }) ?? item.runtimeSeconds.map(\.shortDuration) { Text(text).font(.caption).opacity(0.85).lineLimit(2) }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button { app.play(item) } label: { Image(systemName: "play.fill") }.buttonStyle(.themedProminent).accessibilityLabel("\(item.title) ansehen")
             Button { asksDelete = item } label: { Image(systemName: "trash") }.buttonStyle(.themed).accessibilityLabel("\(item.title) löschen")
         }

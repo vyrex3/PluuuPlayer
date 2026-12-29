@@ -63,12 +63,15 @@ for device in "${devices[@]}"; do
   [ "$name" = iPhone ] && shots=("${all[@]}")
   [ "$name" = AppleTV ] && shots=("${tv[@]}")
   if [ -n "${NUR:-}" ]; then read -ra shots <<< "$NUR"; fi
+  # Der allererste Start dauert auf einem frischen Simulator viel länger, sonst zeigt das erste Bild nur den Startbildschirm.
+  limit 120 xcrun simctl launch "$udid" "$bundle" -demo home -style cartoon >/dev/null || true
+  sleep 20
   for shot in "${shots[@]}"; do
     screen=${shot%%:*} style=${shot#*:}
     # Erst beenden, dann in Ruhe starten: Sonst landet der Apple-TV-Simulator oft auf seinem Startbildschirm.
     limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
     sleep 2
-    limit 60 xcrun simctl launch "$udid" "$bundle" -demo "$screen" -style "$style" >/dev/null \
+    limit 60 xcrun simctl launch "$udid" "$bundle" -demo "$screen" -style "$style" -AppleLocale de_DE >/dev/null \
       || { say "$name $shot: Start fehlgeschlagen"; continue; }
     sleep "${WARTEN:-5}"
     xcrun simctl spawn "$udid" launchctl list | grep "$bundle" >/dev/null || say "$name $shot: ABGESTÜRZT"
