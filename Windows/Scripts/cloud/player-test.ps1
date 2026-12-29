@@ -10,6 +10,8 @@ function Use-App { & "$PSScriptRoot\bedienen.ps1" @args }
 function Test-That([string]$what, [bool]$isTrue) { if ($isTrue) { "OK      $what" } else { "FEHLER  $what"; $script:failures += $what } }
 function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] }) }
 function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
+# Erst der Umweg über eine Funktion macht aus der Antwort einzelne Einträge.
+function Get-Wishes([int]$port) { Invoke-RestMethod "http://127.0.0.1:$port/anfragen" }
 function Get-Reports { @(Invoke-RestMethod http://127.0.0.1:8097/berichte) }
 # Die App meldet Sprünge nach kurzer Zeit von selbst, darauf warten die Prüfungen.
 function Wait-Report([string]$what, [scriptblock]$isRight) {
@@ -90,16 +92,16 @@ try {
         Use-App 'set:Film oder Serie suchen=berg' 'key:Return' 'wait:2000' "shot:$Output\w5 Suche.png" 'click:Der gläserne Berg, 2026' 'wait:2000' "shot:$Output\w6 Titel.png"
         Test-Shown 'Der Titel lässt sich wünschen' 'Wünschen', 'Direkt zu Radarr'
         Use-App 'click:Wünschen' 'wait:2500' "shot:$Output\w7 Gewünscht.png"
-        $wanted = @(Invoke-RestMethod http://127.0.0.1:5055/anfragen)
+        $wanted = @(Get-Wishes 5055)
         Test-That 'Der Wunsch kam bei Seerr an' ($wanted[-1].Dienst -eq 'Seerr' -and $wanted[-1].mediaType -eq 'movie' -and $wanted[-1].mediaId -eq 1004)
         Test-That 'Ein zweites Mal geht nicht' ((Get-Names) -notcontains 'Wünschen')
         Use-App 'click:Zurück' 'wait:800' 'click:Zurück' 'wait:1500' 'set:Film oder Serie suchen=hafen' 'key:Return' 'wait:2000' 'click:Hafenviertel, 2024, Teilweise da' 'wait:2500' "shot:$Output\w8 Serie.png"
         Test-Shown 'Die Serie liegt schon zum Teil auf dem Server' 'Auf deinem Server öffnen', 'Staffel 1 · Ist da', 'Staffel 2 · 8 Folgen'
         Use-App 'click:Staffel 3 · 8 Folgen' 'wait:700' 'click:Staffel 3 wünschen' 'wait:2500' "shot:$Output\w9 Staffel.png"
-        $wanted = @(Invoke-RestMethod http://127.0.0.1:5055/anfragen)
+        $wanted = @(Get-Wishes 5055)
         Test-That 'Nur die gewählte Staffel ist gewünscht' ($wanted[-1].mediaId -eq 2001 -and "$($wanted[-1].seasons)" -eq '3')
         Use-App 'click:Erkunden' 'wait:1500' 'click:Papierdrachen, 2022' 'wait:2500' "shot:$Output\x1 Erkunden.png" 'click:Wünschen' 'wait:2500' 'click:Direkt zu Radarr' 'wait:2500' "shot:$Output\x2 Radarr.png"
-        $wanted = @(Invoke-RestMethod http://127.0.0.1:7878/anfragen)
+        $wanted = @(Get-Wishes 7878)
         Test-That 'Radarr bekam den Film mit der gewählten Qualität' ($wanted[-1].Dienst -eq 'Radarr' -and $wanted[-1].tmdbId -eq 1006 -and $wanted[-1].qualityProfileId -eq 4 -and $wanted[-1].addOptions.searchForMovie)
         Use-App 'click:Suche' 'wait:1200' 'set:Suche nach=papier' 'wait:2500' "shot:$Output\x3 Suche.png"
         Test-Shown 'Die Suche bietet das Wünschen an' '„papier“ wünschen'
