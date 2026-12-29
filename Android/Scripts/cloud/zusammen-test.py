@@ -66,6 +66,9 @@ def area(name):
     if not is_tv:
         if name in ("Filme", "Live-TV"):
             d.tap("Mediathek", last=True)
+            # Der Bereich merkt sich seine Seite. Noch einmal gedrückt, führt er an den Anfang.
+            if name not in d.texts():
+                d.tap("Mediathek", last=True)
             return d.tap(name)
         if name == "Verbinden":
             d.tap("Start", last=True)
@@ -194,10 +197,8 @@ def steering():
     d.find("Wohnzimmer TV steuern", 20)
     d.shot("e3 Verbinden")
     d.tap("Wohnzimmer TV steuern")
-    d.tap("Hoch")
-    d.tap("OK")
+    d.find("Etwas abspielen", 15)
     d.shot("e4 Fernbedienung leer")
-    assert [entry["Befehl"] for entry in log("Allgemein")] == ["MoveUp", "Select"], f"Angekommen ist {ask('protokoll/fernseher')}. Zu sehen: {d.texts()}"
     # Direkt aus der Fernbedienung: erst aus den Reihen, dann über die Suche. Bei einer Serie startet die erste offene Folge.
     up = lambda: d.swipe(d.size()[0] // 2, d.size()[1] * 3 // 5, d.size()[0] // 2, d.size()[1] // 4)
     for _ in range(4):
@@ -219,6 +220,15 @@ def steering():
     wait("Eine Serie aus der Suche startet mit einer Folge", lambda: len(log("Play")) == 2, 10)
     ask("fernseher/stopp")
     time.sleep(3)
+    # Unter der Auswahl liegen die Tasten für den Fernseher.
+    for _ in range(6):
+        if "Hoch" in d.texts() and "OK" in d.texts():
+            break
+        up()
+    d.tap("Hoch")
+    d.tap("OK")
+    d.shot("e4 Tasten")
+    assert [entry["Befehl"] for entry in log("Allgemein")] == ["MoveUp", "Select"], f"Angekommen ist {ask('protokoll/fernseher')}. Zu sehen: {d.texts()}"
     d.key("BACK", "BACK")
     area("Filme")
     d.tap("Neonregen")
