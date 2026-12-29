@@ -256,7 +256,8 @@ public struct SeerrClient: Sendable {
 
     private func list(_ path: String, _ page: Int, isMovie: Bool?) async throws -> WishPage {
         let json = try check(await server.send("GET", "\(path)page=\(page)&language=de"))
-        return WishPage(items: json["results"].list.compactMap { Self.read($0, isMovie: isMovie) }, hasMore: page < json["totalPages"].int ?? 1)
+        var seen = Set<String>()
+        return WishPage(items: json["results"].list.compactMap { Self.read($0, isMovie: isMovie) }.filter { seen.insert($0.id).inserted }, hasMore: page < json["totalPages"].int ?? 1)
     }
 
     /// Alles zu einem Titel, bei Serien auch die Staffeln.
