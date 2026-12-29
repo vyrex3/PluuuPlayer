@@ -1,0 +1,13 @@
+# Was Android schon vor dem ersten Start in Maschinencode übersetzen soll. Ohne diese Liste läuft neuer Code anfangs etwa dreimal langsamer,
+# das merkt man vor allem auf Fire TV Sticks. Compose bringt seine eigene Liste mit, hier stehen die App und was sie beim Laden der Seiten braucht.
+HSPLapp/pluuu/**->**(**)**
+Lapp/pluuu/**;
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLcoil3/**->**(**)**
+HPLandroidx/media3/exoplayer/**->**(**)**
+HPLandroidx/media3/extractor/**->**(**)**
+HPLandroidx/media3/common/**->**(**)**
+HPLandroidx/media3/datasource/**->**(**)**
