@@ -176,6 +176,9 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
     private string _shown = "";
     private bool _isSetting;
     private DateTime _touched, _touchedVolume;
+    /// <summary>Die Auswahl bleibt stehen, auch wenn sich oben der Film ändert. Sonst verlöre das Suchfeld beim Tippen den Text.</summary>
+    private readonly Decorator _top = new(), _bottom = new();
+    private RemotePicker? _picker;
 
     public override string Title => App.Connect.Target?.Name ?? "Fernbedienung";
 
@@ -244,19 +247,32 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
     {
         var target = App.Connect.Target;
         var state = $"{target?.Id}{target?.NowPlayingItem?.Id}{target?.IsPaused}{target?.PlayState?.IsMuted}{App.Connect.Failure}";
-        if (state != _shown) Refresh();
+        if (state != _shown)
+        {
+            // Nur mit oder ohne Gerät sieht die ganze Seite anders aus.
+            if (target is null || _shown.Length == 0) Refresh();
+            else ShowDevice(target);
+        }
         ShowTime();
     }
 
     protected override Control Build()
     {
-        foreach (Control part in new Control[] { _time, _volume, _start, _end }) (part.Parent as Panel)?.Children.Remove(part);
-        var connect = App.Connect;
-        if (connect.Target is not { } target)
+        if (App.Connect.Target is not { } target)
         {
             _shown = "";
             return new MascotMessage("Nicht mehr verbunden", "Das Gerät ist gerade nicht erreichbar.", new ThemedButton("Geräte zeigen", true, () => Shell.Of(this)?.Open(Area.Together)));
         }
+        _picker ??= new RemotePicker(Client);
+        foreach (var part in new Control[] { _top, _bottom, _picker }) (part.Parent as Panel)?.Children.Remove(part);
+        ShowDevice(target);
+        return Ui.Scroll(Ui.Column(22, _top.Within(980).Margin(Metrics.Edge, 8, Metrics.Edge, 0), _picker, _bottom.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 40)));
+    }
+
+    private void ShowDevice(RemoteDevice target)
+    {
+        foreach (Control part in new Control[] { _time, _volume, _start, _end }) (part.Parent as Panel)?.Children.Remove(part);
+        var connect = App.Connect;
         _shown = $"{target.Id}{target.NowPlayingItem?.Id}{target.IsPaused}{target.PlayState?.IsMuted}{connect.Failure}";
         Control Tool(string symbol, string name, Action action, bool isBig = false) => new ThemedButton(Ui.Icon(symbol, isBig ? 34 : 24), isBig, action) { MinWidth = isBig ? 84 : 58, MinHeight = isBig ? 64 : 52 }.Named(name);
         void Steer(string command) => connect.Do((client, device) => client.Steer(device, command));
@@ -282,8 +298,8 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
                 isLive ? null : new ThemedButton("Hier weiterschauen", false, () => Fetch(item), Symbols.Monitor));
             now = new ThemedPanel(Bounds.Width is > 0 and < 720 ? Ui.Column(18, picture, controls) : Ui.Columns("Auto,*", 26, picture, controls));
         }
-        else now = new ThemedPanel(Ui.Column(12, Ui.Text("Auf diesem Gerät läuft gerade nichts.", 17, FontWeight.Bold), Ui.Text($"Such dir einen Film oder eine Folge aus und drück auf Abspielen. Sie startet dann auf „{target.Name}“.", 15),
-            new ThemedButton("Etwas aussuchen", true, () => Shell.Of(this)?.Open(Area.Home), Symbols.Home)));
+        else now = new ThemedPanel(Ui.Column(8, Ui.Text("Auf diesem Gerät läuft gerade nichts.", 17, FontWeight.Bold),
+            Ui.Text($"Wähl unten einen Film oder eine Serie aus. Ein Klick, und es läuft auf „{target.Name}“.", 15)));
 
         // Nur Fernseher kennen Tasten wie auf einer Fernbedienung.
         var pad = !target.Can("MoveUp") ? null : new ThemedPanel(Ui.Column(8,
@@ -291,12 +307,12 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             Ui.Row(8, Tool(Symbols.ChevronLeft, "Links", () => General("MoveLeft")), Tool(Symbols.Check, "OK", () => General("Select"), isBig: true), Tool(Symbols.ChevronRight, "Rechts", () => General("MoveRight"))).Center(),
             Tool(Symbols.ChevronDown, "Runter", () => General("MoveDown")).Center(),
             Ui.Row(8, Tool(Symbols.Back, "Zurück", () => General("Back")), Tool(Symbols.Home, "Startseite", () => General("GoHome"))).Center()));
-        return Ui.Scroll(Ui.Column(22, now, pad, connect.Failure is { } failure ? Form.Message(Symbols.Warning, failure) : null,
-            Ui.Flow(12, new ThemedButton("Trennen", false, () =>
+        _top.Child = Ui.Column(14, now, connect.Failure is { } failure ? Form.Message(Symbols.Warning, failure) : null);
+        _bottom.Child = Ui.Column(22, pad, Ui.Flow(12, new ThemedButton("Trennen", false, () =>
             {
                 connect.Release();
                 Shell.Of(this)?.GoBack();
-            }, Symbols.Logout))).Margin(Metrics.Edge, 8, Metrics.Edge, 40).Within(980));
+            }, Symbols.Logout)));
     }
 
     /// <summary>Holt den Film vom anderen Gerät hierher, an derselben Stelle.</summary>
@@ -306,6 +322,95 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
         App.Connect.Do((client, device) => client.Steer(device, "Stop"));
         App.Connect.Release();
         App.PlayHere(item, position);
+    }
+}
+
+/// <summary>Filme und Serien zum sofortigen Abspielen auf dem anderen Gerät: Suche, Angefangenes und Neues.</summary>
+internal sealed class RemotePicker : StackPanel
+{
+    private readonly JellyfinClient _client;
+    private readonly Decorator _results = new();
+    private readonly TextBlock _state = Ui.Text("", 14.5, FontWeight.Bold);
+    private readonly TextBox _field = new()
+    {
+        PlaceholderText = "Film oder Serie suchen", FontSize = 17, MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 8),
+    };
+    private List<(string Title, List<JellyfinItem> Items, bool IsWide)>? _rows;
+    private int _run;
+
+    private static ConnectCenter Connect => AppModel.Shared.Connect;
+
+    public RemotePicker(JellyfinClient client)
+    {
+        _client = client;
+        Spacing = 14;
+        _state.IsVisible = false;
+        _field.Named("Film oder Serie suchen", showsTip: false);
+        _field.TextChanged += (_, _) => Search();
+        Children.AddRange([new SectionTitle("Etwas abspielen").Margin(Metrics.Edge, 0, Metrics.Edge, 0), _field.Within(620).Margin(Metrics.Edge, 0, Metrics.Edge, 0), _state.Margin(Metrics.Edge, 0, Metrics.Edge, 0), _results]);
+        Load();
+    }
+
+    private async void Load()
+    {
+        _results.Child = new BusyRing().Margin(0, 20, 0, 20);
+        // Fällt eine Reihe aus, stehen die anderen trotzdem da.
+        async Task<List<JellyfinItem>> Try(Task<List<JellyfinItem>> request) { try { return await request; } catch (Exception error) when (error is JellyfinException or OperationCanceledException) { return []; } }
+        var (resume, next, movies, series) = (Try(_client.ResumeItems(limit: 12)), Try(_client.NextUp(12)), Try(_client.Titles(new TitleQuery(["Movie"], Sort: TitleSort.Newest), limit: 20)),
+            Try(_client.Titles(new TitleQuery(["Series"], Sort: TitleSort.Newest), limit: 20)));
+        _rows = [("Weiterschauen", await resume, true), ("Nächste Folgen", await next, true), ("Neue Filme", await movies, false), ("Neue Serien", await series, false)];
+        if (string.IsNullOrWhiteSpace(_field.Text)) ShowRows();
+    }
+
+    private void ShowRows() => _results.Child = Ui.Column(18, (_rows ?? []).Where(row => row.Items.Count > 0)
+        .Select(row => (Control)new ItemRow(_client, _ => row.Title, row.Items, row.IsWide ? ImageShape.Landscape : ImageShape.Poster, Play)));
+
+    private async void Search()
+    {
+        var run = ++_run;
+        var term = (_field.Text ?? "").Trim();
+        if (term.Length == 0)
+        {
+            ShowRows();
+            return;
+        }
+        // Erst wenn man kurz innehält, fragt die App. Sonst wäre es bei jedem Buchstaben eine Anfrage.
+        await Task.Delay(300);
+        if (run != _run) return;
+        List<JellyfinItem> found;
+        try { found = (await _client.Items(types: ["Movie", "Series"], searchTerm: term, limit: 24)).Items; }
+        catch (Exception error) when (error is JellyfinException or OperationCanceledException)
+        {
+            if (run == _run) _results.Child = Form.Message(Symbols.Warning, Formats.ErrorText(error)).Margin(Metrics.Edge, 0, Metrics.Edge, 0);
+            return;
+        }
+        if (run != _run) return;
+        _results.Child = found.Count == 0 ? Ui.Text($"Zu „{term}“ gibt es auf dem Server nichts.", 15).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : new ItemRow(_client, _ => "Treffer", found, chosen: Play);
+    }
+
+    private async void Play(JellyfinItem item)
+    {
+        if (Connect.Target is not { } target) return;
+        try
+        {
+            // Bei einer Serie die nächste offene Folge
+            var title = item.Kind == ItemKind.Series ? await _client.EpisodeToPlay(item.Id) : item;
+            if (title is null) Say($"Zu „{item.Title}“ gibt es noch keine Folgen.");
+            else
+            {
+                title = AppModel.Shared.Resume.Apply(title);
+                Say($"„{(title.SeriesName is { } series ? $"{series}, {title.EpisodeLabel}" : title.Title)}“ startet auf „{target.Name}“ …");
+                Connect.Play(title, title.ResumeSeconds);
+            }
+        }
+        catch (Exception error) when (error is JellyfinException or OperationCanceledException) { Say(Formats.ErrorText(error)); }
+    }
+
+    private async void Say(string text)
+    {
+        (_state.Text, _state.IsVisible) = (text, true);
+        await Task.Delay(6000);
+        if (_state.Text == text) _state.IsVisible = false;
     }
 }
 

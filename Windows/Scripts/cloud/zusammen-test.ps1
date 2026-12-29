@@ -65,8 +65,18 @@ try {
     Test-Part 'Ein anderes Gerät steuern' {
         Use-App 'wait:1000' 'click:Verbinden' 'wait:3000' "shot:$Output\e3 Verbinden.png" 'click:Wohnzimmer TV steuern' 'wait:2500' "shot:$Output\e4 Fernbedienung leer.png" 'click:Hoch' 'wait:800' 'click:OK' 'wait:800'
         Test-That 'Pfeile und OK kommen beim Fernseher an' ((@(Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Allgemein' }).Befehl -join ',') -eq 'MoveUp,Select')
-        Use-App 'click:Filme' 'wait:2500' 'click:Neonregen, 2026' 'wait:2500' "shot:$Output\e5 Film mit Ziel.png" 'click:Abspielen auf Wohnzimmer TV'
-        Test-That 'Der Film startet auf dem Fernseher' (Wait-Until { Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Play' } } 8)
+        # Direkt aus der Fernbedienung: erst aus den Reihen, dann über die Suche. Bei einer Serie startet die erste offene Folge.
+        function Get-Plays { @(Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Play' }).Count }
+        Use-App 'click:Das Uhrwerk, 2021, sofort abspielen'
+        Test-That 'Ein Film aus der Auswahl startet sofort auf dem Fernseher' (Wait-Until { (Get-Plays) -eq 1 } 8)
+        Use-App 'wait:2500' "shot:$Output\e4 Auswahl läuft.png"
+        Ask 'fernseher/stopp' | Out-Null
+        Use-App 'wait:2500' 'set:Film oder Serie suchen=hafen' 'wait:2500' "shot:$Output\e4 Suche.png" 'click:Hafenviertel, 2025, sofort abspielen'
+        Test-That 'Eine Serie aus der Suche startet mit einer Folge' (Wait-Until { (Get-Plays) -eq 2 } 8)
+        Test-That 'Das Suchfeld behält dabei seinen Text' ((Get-Names) -contains 'Treffer')
+        Ask 'fernseher/stopp' | Out-Null
+        Use-App 'wait:2000' 'click:Filme' 'wait:2500' 'click:Neonregen, 2026' 'wait:2500' "shot:$Output\e5 Film mit Ziel.png" 'click:Abspielen auf Wohnzimmer TV'
+        Test-That 'Der Film startet auf dem Fernseher' (Wait-Until { (Get-Plays) -eq 3 } 8)
         Test-That 'Hier geht dabei kein Player auf' (-not (Ask 'stand').Titel)
         Use-App 'wait:3000' 'click:Wohnzimmer TV steuern' 'wait:2500' "shot:$Output\e6 Fernbedienung.png" 'click:Pause' 'wait:1500'
         Test-That 'Pause kommt beim Fernseher an' (@(Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Playstate' })[-1].Befehl -eq 'PlayPause')

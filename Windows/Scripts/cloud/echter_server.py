@@ -106,6 +106,9 @@ class Device:
                     continue
                 if first & 15 == 8:
                     return
+                # Alle zwei Minuten schickt der Server von sich aus ein Lebenszeichen. Darin steht kein Text.
+                if first & 15 == 10:
+                    continue
                 text += part
                 if first & 128:
                     message, text = json.loads(text), b""
@@ -422,6 +425,10 @@ def answer(parts, query):
         return {}
     if what == "fern/befehl":
         screen.ask("POST", f"/Sessions/{app()['Id']}/Command", {"Name": query["name"], "Arguments": {key: value for key, value in query.items() if key != "name"}})
+        return {}
+    if what == "fernseher/stopp":
+        screen.report("/Stopped")
+        screen.item = None
         return {}
     if what == "aufnahmen":
         return {"Geplant": [{key: entry.get(key) for key in ("Name", "Status", "ChannelName", "StartDate", "EndDate")} for entry in admin.ask("GET", "/LiveTv/Timers")["Items"]],

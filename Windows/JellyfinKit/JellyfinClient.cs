@@ -252,6 +252,14 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         : (await Page($"/Shows/{seriesId}/Episodes", [("startItemId", item.Id), ("limit", "2"), ("isMissing", "false")]))
             .Items.FirstOrDefault(next => next.Id != item.Id);
 
+    /// <summary>Was „Abspielen“ bei einer ganzen Serie meint: die nächste offene Folge, sonst die erste.</summary>
+    public async Task<JellyfinItem?> EpisodeToPlay(string seriesId)
+    {
+        if ((await Page("/Shows/NextUp", [("seriesId", seriesId), ("limit", "1"), ("enableTotalRecordCount", "false")])).Items is [var next, ..]) return next;
+        var all = await AllEpisodes(seriesId);
+        return all.FirstOrDefault(episode => episode.ParentIndexNumber > 0) ?? all.FirstOrDefault();
+    }
+
     /// <summary>Die Folgen nach dieser, der Reihe nach.</summary>
     public async Task<List<JellyfinItem>> EpisodesAfter(JellyfinItem item, int limit) => item.SeriesId is not { } seriesId ? []
         : (await Page($"/Shows/{seriesId}/Episodes", [("startItemId", item.Id), ("limit", $"{limit + 1}"), ("isMissing", "false")])).Items.Where(next => next.Id != item.Id).ToList();

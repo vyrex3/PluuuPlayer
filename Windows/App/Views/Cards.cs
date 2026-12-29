@@ -191,6 +191,8 @@ public sealed class ItemCard : View
     public int Order { get; init; }
     /// <summary>false: war schon einmal zu sehen und steht einfach da.</summary>
     public bool Enters { get; init; } = true;
+    /// <summary>Was ein Klick tut, zum Beispiel sofort abspielen. null: Er öffnet die Seite des Titels.</summary>
+    public Action<JellyfinItem>? Chosen { get; init; }
     private bool _hasEntered;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -216,14 +218,24 @@ public sealed class ItemCard : View
                 .Margin(10, 0, 10, Theme.Spec.Frame == FrameKind.Drip ? 20 : 10));
         if (_item.UserData?.Played == true) picture.Children.Add(new PlayedMark().Align(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(0, 7, 7, 0));
 
+        if (Chosen is not null) picture.Children.Add(new Border
+        {
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Colors.Accent.Brush, BorderBrush = Theme.Outline.Brush(), BorderThickness = new Thickness(2),
+            Child = Ui.Icon(Symbols.Play, 18, Colors.Accent.Text.Brush()).Center(),
+        }.Align(HorizontalAlignment.Left, VerticalAlignment.Top).Margin(8, 8, 0, 0));
+
         var button = new SquishButton(new Ratio(new ThemedFrame(picture), _shape == ImageShape.Poster ? 2d / 3 : 16d / 9), Open, lifts: true)
-            .Named(string.Join(", ", new[] { Title, Subtitle }.OfType<string>()), showsTip: false);
+            .Named(string.Join(", ", new[] { Title, Subtitle, Chosen is null ? null : "sofort abspielen" }.OfType<string>()), showsTip: false);
         button.ContextMenu = ItemMenu.For(_client, _item, this);
         return Ui.Column(8, button, Ui.Column(1,
             Ui.Text(Title, 13.5, FontWeight.ExtraBold, lines: 1), Subtitle is null ? null : Ui.Text(Subtitle, 12, FontWeight.SemiBold, 0.75, lines: 1)));
     }
 
-    private void Open() => Shell.Of(this)?.Push(Page.For(_client, _item));
+    private void Open()
+    {
+        if (Chosen is { } choose) choose(_item);
+        else Shell.Of(this)?.Push(Page.For(_client, _item));
+    }
 
     private sealed class PlayedMark : View
     {
@@ -339,13 +351,13 @@ public sealed class ScrollRow : Panel
 /// <summary>Überschrift und darunter eine Reihe mit Kacheln.</summary>
 public sealed class ItemRow : StackPanel
 {
-    public ItemRow(JellyfinClient client, Func<StyleWords, string> title, IEnumerable<JellyfinItem> items, ImageShape shape = ImageShape.Poster)
+    public ItemRow(JellyfinClient client, Func<StyleWords, string> title, IEnumerable<JellyfinItem> items, ImageShape shape = ImageShape.Poster, Action<JellyfinItem>? chosen = null)
     {
         Spacing = 4;
         Children.Add(new TitleView(title).Margin(Metrics.Edge, 0, Metrics.Edge, 0).Entering(x: -40, y: 0));
         var (list, width) = (items.ToList(), shape == ImageShape.Poster ? Metrics.PosterWidth : Metrics.LandscapeWidth);
         Children.Add(new ScrollRow(new CardStrip(list.Count, new Size(width, ItemCard.HeightOf(shape, width)),
-            (index, order) => new ItemCard(client, list[index], shape, width) { Order = order ?? 0, Enters = order is not null }), arrowOffset: ItemCard.CaptionHeight));
+            (index, order) => new ItemCard(client, list[index], shape, width) { Order = order ?? 0, Enters = order is not null, Chosen = chosen }), arrowOffset: ItemCard.CaptionHeight));
     }
 
     /// <summary>Jeder Stil nennt die Reihe anders, deshalb entsteht der Titel erst mit dem Design.</summary>
