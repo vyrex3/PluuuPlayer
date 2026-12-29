@@ -9,22 +9,21 @@ voraus mit Bildern, Umschalten mit Pfeil runter, andere Geräte steuern („Verb
 
 | Fassung | Branch, Ordner auf dem PC | Fertige Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.10.0.exe` | Alle Cloud-Prüfungen, auch gegen einen echten Jellyfin. Auf dem PC des Nutzers noch nicht installiert |
-| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.10.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Handy-Seiten und Player bestanden. Die Prüfung gegen den echten Jellyfin (`zusammen`) lief zuletzt noch |
-| iPhone, iPad, Apple TV | `ios-0.10.0`, `Builds/Arbeit/ios` | Noch keine IPA, es fehlt ein Mac | Kern-Tests und Logik gegen einen echten Jellyfin auf Linux bestanden. Die Ansichten hat noch kein Xcode übersetzt |
+| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.10.0.exe` | Alle Cloud-Prüfungen, auch gegen einen echten Jellyfin. Am 29.12.2026 auf dem PC des Nutzers installiert |
+| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.10.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Alle Prüfungen im Emulator bestanden, auch gegen einen echten Jellyfin (Lauf 52519149866). Am 29.12.2026 übergeben, auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `ios-0.10.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.10.0.ipa`, `Builds/AppleTV/Pluuu Player 0.10.0 Apple TV.ipa` | Bei Codemagic gebaut, Kern-Tests und Logik gegen einen echten Jellyfin auf Linux bestanden. Am 29.12.2026 übergeben, auf echten Geräten noch nicht gelaufen |
 
 Aktuell ist nur diese `CLAUDE.md` auf dem Branch `windows`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
 Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
-`cm.sh <Commit> <Workflow> <Startzeit>` (Codemagic, GitHub zeigt jeden Bau dort doppelt an), `uebersicht.ps1` (mehrere Bilder in eins).
+`cm.sh <Commit> <Workflow> <Startzeit>` (Codemagic. GitHub zeigt jeden Bau doppelt, ein Eintrag bleibt für immer auf „läuft“), `uebersicht.ps1` (mehrere Bilder in eins).
 
 **Prüfen gegen einen echten Jellyfin:** `Windows/Scripts/cloud/echter_server.py` richtet ihn in der Cloud ein und spielt Theos Handy und einen Fernseher. Damit laufen
 `zusammen-test.ps1` (Windows), `zusammen-test.py` (Android) und `Scripts/zusammen/` (Logik der Apple-App auf Linux, Job in `build.yml`). Ändert sich etwas an Watch Party, Fernsteuerung
 oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. Apple bauen: GitHub gibt weiter keinen Mac (am 29.12.2026 erneut versucht). Mit Freigabe des Nutzers bei Codemagic Workflow „iPhone und Apple TV“ auf `ios-0.10.0`, danach „Neue Bilder“.
-   Noch etwa 125 von 250 Minuten frei. Übersetzungsfehler in den Ansichten sind möglich.
-2. Android: Lauf auf `android` auswerten (`lauf.sh <Run-ID>`), APK 0.10.0 übergeben, die öffentliche nur mit Zustimmung ersetzen.
+1. Der Nutzer lässt ChatGPT nach Fehlern suchen (29.12.2026). Der Prompt liegt in `Builds/ChatGPT/`. Dessen Pull Requests und Patches erst prüfen, nie ungesehen übernehmen.
+2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung durch 0.10.0 ersetzen.
 3. Rückmeldungen abwarten: Läuft die Watch Party mit seinem Server und Freunden? Zeigt Discord das Cover? Kommt Atmos am Receiver an? Darf sein Benutzer aufnehmen?
 4. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
