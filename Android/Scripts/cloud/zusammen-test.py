@@ -145,7 +145,7 @@ def login():
         d.key("ENTER")
         d.write("test")
     d.key("ENTER")
-    d.find("Frisch: Filme", 40)
+    d.find("Salzwind", 40)
     time.sleep(2)
     d.shot("e1 Start")
 
@@ -182,7 +182,7 @@ def keys():
     after = focused()
     assert before != after, f"Die Auswahl steht immer noch auf „{before}“."
     ask("fern/befehl", name="GoHome")
-    d.find("Frisch: Filme", 15)
+    d.find("Salzwind", 15)
 
 
 def steering():
