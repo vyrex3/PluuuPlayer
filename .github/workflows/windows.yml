@@ -5,7 +5,7 @@ name: Windows
 on:
   push:
     # „windows-test“ für Prüfungen, die einen laufenden Durchgang nicht abbrechen sollen
-    branches: [windows, windows-test]
+    branches: [windows, windows-test, "fehler/**"]
 
 permissions:
   contents: read
