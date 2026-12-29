@@ -65,10 +65,12 @@ try {
             foreach ($wait in 100, 500, 1500) { Use-App 'click:Filme' 'wait:200' 'click:Filme' 'wait:300' 'click:Neonregen, 2026' 'wait:600' 'click:Abspielen' "wait:$wait" 'key:Escape' 'wait:700' }
         }
         Test-Part 'Stil' { Use-App 'click:Einstellungen' 'wait:300' 'click:Einstellungen' 'wait:700' 'click:Aussehen' 'wait:700' "click:$($styles[$round % $styles.Count])" 'wait:700' 'click:Start' 'wait:900' }
+        # Beim Auslesen hält dieses Skript Ansichten der App fest, bis es selbst aufräumt. Sonst sähe das wie ein Leck der App aus.
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()
         $process = Get-Process -Id $player.Id
         if (-not $process.Responding) { $failures += "Runde $round`: Das Fenster antwortet nicht." }
         # Fünf Sekunden Ruhe auf der Startseite: So viel braucht die App, wenn nichts passiert.
-        Start-Sleep -Seconds 3; $before = (Get-Process -Id $player.Id).CPU; Start-Sleep -Seconds 5; $process = Get-Process -Id $player.Id
+        Start-Sleep -Seconds 6; $before = (Get-Process -Id $player.Id).CPU; Start-Sleep -Seconds 5; $process = Get-Process -Id $player.Id
         $now = [pscustomobject]@{ Runde = $round; Sekunden = [int]$clock.Elapsed.TotalSeconds; MB = [int]($process.PrivateMemorySize64 / 1MB); Griffe = $process.HandleCount; Faeden = $process.Threads.Count; Last = [math]::Round(($process.CPU - $before) / 5 * 100) }
         $rounds += $now
         'Runde {0,2}: {1,3} s, {2,4} MB, {3,5} Griffe, {4,3} Fäden, in Ruhe {5,3} % eines Kerns' -f $now.Runde, $now.Sekunden, $now.MB, $now.Griffe, $now.Faeden, $now.Last

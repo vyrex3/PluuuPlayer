@@ -32,7 +32,7 @@ internal static class Leaks
                 lock (Known)
                 {
                     Known.RemoveAll(entry => !entry.Thing.IsAlive);
-                    alive = string.Join(", ", Known.GroupBy(entry => entry.Name).OrderByDescending(group => group.Count()).Take(14).Select(group => $"{group.Key} {group.Count()}"));
+                    alive = string.Join(", ", Known.GroupBy(entry => entry.Name).OrderByDescending(group => group.Key.EndsWith("Page") || group.Key.StartsWith("Player")).ThenByDescending(group => group.Count()).Take(26).Select(group => $"{group.Key} {group.Count()}"));
                 }
                 using var process = Process.GetCurrentProcess();
                 var line = $"{DateTime.Now:HH:mm:ss} gesamt {process.PrivateMemorySize64 / 1048576} MB, .NET {GC.GetTotalMemory(false) / 1048576} MB, belegt {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576} MB, {ImageStore.Summary} | {alive}\n";
