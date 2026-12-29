@@ -3,28 +3,30 @@
 Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#) und Android/Fire TV (Kotlin). Aufbau und Formate stehen in `README.md`,
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
-## Hier geht es weiter (Stand 28.12.2026, nachts)
-**Neu ist 0.9.0:** Live-TV mit Programmübersicht, Weiterschauen von Trakt, Simkl und WeTrakr, Qualität (Direct Play oder kleiner), Puffer, DTS in PCM oder Dolby
-Digital, Liederkennung. Alles ist gepusht.
+## Hier geht es weiter (Stand 29.12.2026)
+**Neu ist 0.10.0** (Auftrag vom 29.12.2026): Charaktere im Anime, Dark und Ultra Dark, Dolby Atmos am PC, Cover in Discord, Live-TV aufnehmen, Programm bis zu zwei Wochen
+voraus mit Bildern, Umschalten mit Pfeil runter, andere Geräte steuern („Verbinden“), Watch Party mit Code, weniger Speicher. Aufbau und Gründe stehen in `Windows/README.md`.
 
 | Fassung | Branch, Ordner auf dem PC | Fertige Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.9.0.exe` | alle Cloud-Prüfungen, seit 28.12.2026 auf dem PC installiert |
-| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.9.0.apk`, auch öffentlich (Release `apk`) | Emulator mit Android 15, 14, 9 und 7.1, kein echtes Gerät |
-| iPhone, iPad | `ios-0.9.0`, `Builds/Arbeit/ios` | `Builds/iPhone/Pluuu Player 0.9.0.ipa` | bei Codemagic gebaut, Tests der Logik. Noch nie gelaufen, auch nicht im Simulator |
-| Apple TV | wie iPhone | `Builds/AppleTV/Pluuu Player 0.9.0 Apple TV.ipa` | wie iPhone |
+| Windows | `windows`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.10.0.exe` | Alle Cloud-Prüfungen, auch gegen einen echten Jellyfin. Auf dem PC des Nutzers noch nicht installiert |
+| Android, Fire TV | `android`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.10.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Handy-Seiten und Player bestanden. Die Prüfung gegen den echten Jellyfin (`zusammen`) lief zuletzt noch |
+| iPhone, iPad, Apple TV | `ios-0.10.0`, `Builds/Arbeit/ios` | Noch keine IPA, es fehlt ein Mac | Kern-Tests und Logik gegen einen echten Jellyfin auf Linux bestanden. Die Ansichten hat noch kein Xcode übersetzt |
 
-Aktuell ist nur diese `CLAUDE.md` auf dem Branch `windows`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>`,
-`ergebnis.sh <Run-ID> "<Handy Seiten|Handy Player|Handy Neues|Fernseher|Fernseher alt|Fernseher sehr alt>"` (Android), `warte-alles.sh <Run-ID>` (wartet, bis ein Lauf
-ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet auf Codemagic, GitHub zeigt jeden Bau dort doppelt an, einmal als laufend).
+Aktuell ist nur diese `CLAUDE.md` auf dem Branch `windows`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
+Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
+`cm.sh <Commit> <Workflow> <Startzeit>` (Codemagic, GitHub zeigt jeden Bau dort doppelt an), `uebersicht.ps1` (mehrere Bilder in eins).
+
+**Prüfen gegen einen echten Jellyfin:** `Windows/Scripts/cloud/echter_server.py` richtet ihn in der Cloud ein und spielt Theos Handy und einen Fernseher. Damit laufen
+`zusammen-test.ps1` (Windows), `zusammen-test.py` (Android) und `Scripts/zusammen/` (Logik der Apple-App auf Linux, Job in `build.yml`). Ändert sich etwas an Watch Party, Fernsteuerung
+oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. Rückmeldungen zu 0.9.0 abwarten, vor allem: Lädt Live-TV jetzt auf seinem Server? Kommt DTS als Dolby Digital am Gerät an? Laufen iPhone und Apple TV?
-2. Simulator-Bilder von iPhone und Apple TV fehlen. Neu dabei sind die Ansichten `guide`, `controls` und `menu`. Seit dem 27.12.2026, etwa 21 Uhr UTC, bekommt das Repo
-   bei GitHub keinen Mac mehr, siehe „Kein Mac bei GitHub“. `Builds/Hilfen/mac.sh` deshalb nicht mehr blind wiederholen. Ausweg: Bilder bei Codemagic machen (Nutzer vorher fragen).
-3. „Erkunden“ und „Weiterschauen“ mit echten Konten: liefen bisher nur mit nachgespielten Diensten.
-4. Dem Nutzer angeboten, noch nicht beauftragt: Speicher von „Erkunden“ in Windows senken (etwa 570 MB, Startseite 183 MB).
-5. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
+1. Apple bauen: GitHub gibt weiter keinen Mac (am 29.12.2026 erneut versucht). Mit Freigabe des Nutzers bei Codemagic Workflow „iPhone und Apple TV“ auf `ios-0.10.0`, danach „Neue Bilder“.
+   Noch etwa 125 von 250 Minuten frei. Übersetzungsfehler in den Ansichten sind möglich.
+2. Android: Lauf auf `android` auswerten (`lauf.sh <Run-ID>`), APK 0.10.0 übergeben, die öffentliche nur mit Zustimmung ersetzen.
+3. Rückmeldungen abwarten: Läuft die Watch Party mit seinem Server und Freunden? Zeigt Discord das Cover? Kommt Atmos am Receiver an? Darf sein Benutzer aufnehmen?
+4. Branches erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Umgang mit dem Nutzer
 - Deutsch, einfach und kurz erklären. Hat nur Windows, keinen Mac, und ein eigenes iPhone zum Testen (Sideloadly).
@@ -37,7 +39,7 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
 - Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3x/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
   (`C:\Program Files\GitHub CLI\gh.exe`).
 - Ablauf: Commit mit `[skip ci]` in der Nachricht, `git push`, dann
-  `gh workflow run build.yml --ref ios-0.9.0 -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
+  `gh workflow run build.yml --ref ios-0.10.0 -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
 - `screenshots=true` macht zusätzlich Bilder aller Stile (dauert etwa 15 statt 6 Minuten). Ein neuer Lauf bricht den alten ab.
 - Apple TV: `-f appletv=true`, dazu `-f ios=false`, um nur Apple TV zu bauen. Mit `screenshots=true` entstehen Bilder aus dem
   Apple-TV-Simulator. Steht im Protokoll „ABGESTÜRZT", ist die App wirklich abgestürzt, der Absturzbericht liegt bei den Bildern.
@@ -62,9 +64,9 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
 ## Branches
 - `main`: Version 0.5.0. `apple-tv-build`: dazu die Apple-TV-Anpassungen. `ios-0.6.0`: baut darauf auf und enthält **alles Neue**.
 - `ios-0.7.0`: dazu die lebendige Figur und die Animationen wie in Windows 0.7.0. `ios-0.8.0`: dazu „Erkunden“ und Fehlerbehebungen. `ios-0.9.0`: dazu alles aus
-  0.9.0, **der neueste Stand für Apple**.
+  0.9.0. `ios-0.10.0`: dazu alles aus 0.10.0, **der neueste Stand für Apple**.
   `windows`: Windows-App. `android`: Android-App.
-- `Scripts/logik.sh` (auf `ios-0.9.0`) kompiliert die App-Logik auf Linux und liest alle anderen Dateien auf Schreibfehler, falls kein Mac frei ist.
+- `Scripts/logik.sh` (auf `ios-0.10.0`) kompiliert die App-Logik auf Linux und liest alle anderen Dateien auf Schreibfehler, falls kein Mac frei ist.
 - Zusammengeführt wird erst, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Zweiter Weg zum Bauen: Codemagic
@@ -72,6 +74,8 @@ ganz fertig ist), `cm.sh <Commit> <iPhone-IPA|Apple-TV-IPA> <Startzeit>` (wartet
   des Nutzers (vorher fragen) oder mit einem Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
 - Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3x/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
   Codemagic-Konto des Nutzers.
+- Workflow „iPhone und Apple TV“ baut beide Apps in einem Lauf und meldet alle Fehler auf einmal, „Neue Bilder“ macht nur Bilder der neuen Ansichten (Liste `NUR` in
+  `codemagic.yaml`). Beides spart Minuten.
 - **Kein Mac bei GitHub:** Am 27.12.2026 um 20:36 Uhr UTC lief der letzte Mac-Job, seit 21:12 Uhr bricht jeder nach 15 Minuten ab („not acquired by Runner“).
   Linux, Windows und Android laufen. Am 29.12.2026 geprüft: Es ist keine allgemeine Überlastung. GitHub meldet keine Störung, `jellyfin/Swiftfin` und `Homebrew/brew`
   bekamen in denselben Stunden Macs, und bei uns hängt kein alter Lauf. Vermutlich eine Sperre oder Grenze für das Konto (erst seit 9.12.2026), klären kann das nur
@@ -112,6 +116,13 @@ Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App
 - Shazam lässt fremde Apps nur auf Apple-Geräten zu, und nur mit bezahltem Entwicklerkonto. Deshalb überall AudD, auf Apple erst Shazam. Ohne Schlüssel
   zehn Lieder am Tag, mit Konto 300 in 14 Tagen, danach kostenpflichtig. Die inoffizielle Schnittstelle von Shazam benutzen wir nicht.
 
+## Verbinden, Watch Party, Aufnahmen, Charaktere (alle Fassungen)
+- Alles läuft über den Jellyfin-Server des Nutzers, kein eigener Dienst. Watch Party ist „SyncPlay“, Aufnahmen macht der DVR von Jellyfin. Gründe in `Windows/README.md`.
+- Der Benutzer braucht dafür Rechte in Jellyfin: „SyncPlay“ für die Party, „Live-TV-Aufnahmen verwalten“ fürs Aufnehmen. Fehlen sie, sagt die App das.
+- CH+ und Pfeil runter schalten in allen drei Fassungen einen Sender **weiter**.
+- Neue Dienste ohne Anmeldung: AniList (Charaktere), MyMemory (Übersetzung), für das Cover in Discord außerdem Trakt, TVmaze und metahub.space.
+- Neue Stile an die Reihenfolge Cartoon, Dark, Ultra Dark, Rest halten. Dark und Ultra Dark haben kein eigenes Kostüm (die Figur trägt „Modern“) und keine Bewegung.
+
 ## Windows-App (Branch `windows`, Ordner `Windows/`)
 - C# mit .NET 10, Avalonia und libmpv (LGPL). Aufbau, Bauen und Formate stehen in `Windows/README.md`. iPhone- und Apple-TV-Code bleiben unberührt.
 - Gebaut wird auf dem PC des Nutzers. Installationsdatei: `Windows/Scripts/paket.ps1`.
@@ -135,6 +146,8 @@ mehr Animationen in der App mit Schalter unter „Aussehen". Im Cloud-Test gepr�
 **Windows 0.7.1:** Viel weniger Speicher: Bilder und Kacheln außerhalb des Fensters werden freigegeben (auf dem PC des Nutzers 2664 MB → 183 MB).
 **Windows 0.8.0:** Bereich „Erkunden“ mit Trakt, Simkl, WeTrakr und AniList. Im Cloud-Test mit nachgespielten Diensten und den echten öffentlichen Listen geprüft.
 Behoben: verlorene Stelle beim sofortigen Schließen, „gesehen“ nach Offline-Wiedergabe, Häkchen im Raster. Am 28.12.2026 auf dem PC installiert.
+**Windows 0.10.0:** siehe oben. `MainWindow.Obey` führt Befehle anderer Geräte aus, `AudioOutput` fragt Windows nach Atmos, `Shell.Tidy` gibt acht Sekunden nach einem
+Seitenwechsel Bilder verdeckter Seiten frei.
 **Windows 0.9.0:** Live-TV, Weiterschauen, Qualität, Puffer, DTS, Liederkennung. Prüfung `Windows/Scripts/cloud/live-test.ps1`. Auf den Rechnern bei GitHub fehlt ein
 Tonausgang, dort hilft `PLUUU_TON=null` (gilt nur mit eigenem Datenordner). Ansichten, die ein Vorleseprogramm gerade ausliest, nicht laufend neu aufbauen, sonst sieht
 es sie nicht mehr. Die LIVE-Leiste ändert deshalb nur ihre Texte.
@@ -150,7 +163,7 @@ Durchreichen an einen Receiver, Anmeldung bei Trakt, Simkl, WeTrakr und AniList 
 - Prüfung im Emulator (dreimal Handy, Fernseher mit Android 14, 9 und 7.1) läuft bei jedem Bau mit, Ergebnis als `bilder-…`. **0.7.0** und **0.8.0** („Erkunden“, dazu
   Fehlerbehebungen bei Downloads und gemerkter Stelle) am 28.12.2026 als APK übergeben, alle Prüfungen bestanden, auf echten Geräten noch nicht gelaufen.
 - Auf dem Handy liegen die Einstellungen seit 0.8.0 hinter dem Zahnrad oben rechts, unten steht dafür „Erkunden“. Auf dem iPhone genauso.
-- **0.9.0** hat `versionCode` 90. Android 7.1 (Fire OS 6) kennt `java.time` nicht, deshalb ist Core Library Desugaring an. Vorher stürzte Live-TV dort ab.
+- **0.10.0** hat `versionCode` 100. **0.9.0** hat `versionCode` 90. Android 7.1 (Fire OS 6) kennt `java.time` nicht, deshalb ist Core Library Desugaring an. Vorher stürzte Live-TV dort ab.
 - Wechselt eine Seite am Fernseher ihre Liste, muss die Auswahl mit (`LocalFocusMemory`), sonst springt sie ins Menü.
 - Der Player dreht das Handy quer. Ob die Seite darunter die breite Ansicht nimmt, darf sich dabei nicht ändern (`isWide` in `Shell.kt`), sonst verliert sie
   ihre Stelle und den geöffneten Titel.
