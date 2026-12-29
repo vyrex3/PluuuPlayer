@@ -1,9 +1,11 @@
 #!/bin/bash
 # Kompiliert die Teile der App, die ohne SwiftUI auskommen, auf Linux. So fallen Fehler auf, auch wenn gerade kein Mac frei ist.
+# Mit einer Datei als Angabe entsteht daraus ein Programm, das sie benutzt, und es läuft gleich.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+program=${1:-}
 # Schreibfehler in allen Dateien der App, auch in denen mit SwiftUI. Ob die Namen stimmen, zeigt erst ein Mac.
-find "$root/App" -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -swift-version 5
+[ -n "$program" ] || find "$root/App" -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -swift-version 5
 work=$(mktemp -d)
 mkdir -p "$work/Sources/Logik"
 cat > "$work/Package.swift" <<EOF
@@ -11,7 +13,7 @@ cat > "$work/Package.swift" <<EOF
 import PackageDescription
 let package = Package(
     name: "Logik", platforms: [.macOS(.v14)], dependencies: [.package(path: "$root/JellyfinKit")],
-    targets: [.target(name: "Logik", dependencies: [.product(name: "JellyfinKit", package: "JellyfinKit"), .product(name: "TrackerKit", package: "JellyfinKit")])]
+    targets: [.$([ -n "$program" ] && echo executableTarget || echo target)(name: "Logik", dependencies: [.product(name: "JellyfinKit", package: "JellyfinKit"), .product(name: "TrackerKit", package: "JellyfinKit")])]
 )
 EOF
 for file in Discover Trackers Resume Library/LiveModel Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat \
@@ -37,4 +39,6 @@ extension Error {
 EOF
 { echo 'import Foundation'; sed -n '/^enum Preferences {/,/^}/p' "$root/App/Shared/Player/PlayerSettings.swift"; } > "$work/Sources/Logik/Einstellungen.swift"
 { echo 'import JellyfinKit'; sed -n '/^extension JellyfinItem {/,/^}/p' "$root/App/Shared/Views/HomeView.swift"; } > "$work/Sources/Logik/Mediathek.swift"
-swift build --package-path "$work"
+[ -n "$program" ] || { swift build --package-path "$work"; exit; }
+cp "$program" "$work/Sources/Logik/"
+swift run --package-path "$work" Logik

@@ -51,6 +51,29 @@ jobs:
           SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
           WETRAKR_CLIENT_ID: ${{ vars.WETRAKR_CLIENT_ID }}
 
+  # Zwei Geräte zugleich hat hier niemand zur Hand. Deshalb spricht die Logik der App auf Linux mit einem echten Jellyfin und nachgespielten Freunden.
+  together:
+    name: Watch Party und Fernsteuerung am echten Server
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.screenshots }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Jellyfin einrichten
+        run: |
+          mkdir -p "$RUNNER_TEMP"/{config,cache,medien,videos}
+          docker pull -q swift:6.4 & docker pull -q jellyfin/jellyfin:latest; wait
+          docker run -d --name jellyfin --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/config:/config" -v "$RUNNER_TEMP/cache:/cache" -v "$RUNNER_TEMP/medien:$RUNNER_TEMP/medien" -v "$RUNNER_TEMP/videos:/videos" jellyfin/jellyfin:latest
+          make() { docker exec jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=220 -t 120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48 -c:a aac "$@"; }
+          make /videos/film.mkv & make -f mpegts /videos/sender.ts; wait
+          python3 -u Windows/Scripts/cloud/echter_server.py --medien "$RUNNER_TEMP/medien" --videos "$RUNNER_TEMP/videos" > "$RUNNER_TEMP/helfer.txt" 2>&1 &
+          for _ in $(seq 180); do curl -s http://127.0.0.1:8099/bereit | grep -qE '"Bereit": true|"Fehler": "' && break; sleep 1; done
+          curl -s http://127.0.0.1:8099/bereit; cat "$RUNNER_TEMP/helfer.txt"
+      - name: Prüfen
+        run: docker run --rm --network host -v "$PWD:/app" -w /app swift:6.4 bash Scripts/logik.sh Scripts/zusammen/Zusammen.swift
+      - if: failure()
+        run: tail -30 "$RUNNER_TEMP/helfer.txt"; docker logs jellyfin 2>&1 | tail -60
+
   app:
     name: App bauen (${{ matrix.platform }})
     needs: tests
