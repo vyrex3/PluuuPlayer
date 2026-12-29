@@ -403,6 +403,9 @@ def styles():
     d.tap("Aussehen")
     d.find("Abspielen")
     d.shot("22 Aussehen")
+    # Vorn stehen Cartoon, Dark und Ultra Dark, die übrigen Stile liegen rechts daneben.
+    row = d.find("Dark")["y"]
+    d.swipe(int(width * 0.8), row, int(width * 0.3), row)
     d.tap("Anime")
     time.sleep(1.5)
     d.shot("23 Stil Anime")
