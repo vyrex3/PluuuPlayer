@@ -41,6 +41,9 @@ final class WishCenter {
     @ObservationIgnored var client: () -> JellyfinClient? = { nil }
     @ObservationIgnored private var loadedAt = Date.distantPast
     @ObservationIgnored private var run = 0
+    /// Zählt die Abfragen, damit eine späte alte Antwort keine neuere überschreibt.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var answered = 0
 
     var hasSeerr: Bool { seerr != nil }
     var hasRadarr: Bool { radarr != nil }
@@ -152,10 +155,15 @@ final class WishCenter {
         }
         await states
         guard current == run else { return }
+        isLoading = false
+        // Wer die Seite vorher verlässt, bricht das Laden ab. Halbe Listen sollen dann nicht als fertig gelten.
+        guard !Task.isCancelled else { return }
         rows = found
         if found.isEmpty { failure = problem ?? failure }
-        if failure == nil { loadedAt = .now }
-        isLoading = false
+        guard failure == nil else { return }
+        loadedAt = .now
+        // Die Listen sind frisch vom Server, eigene Notizen wären jetzt älter.
+        changed = [:]
     }
 
     private nonisolated static func row(_ id: String, _ title: String, _ load: @escaping @Sendable (Int) async throws -> WishPage) async -> Result<WishRow, WishError> {
@@ -172,11 +180,13 @@ final class WishCenter {
 
     private func loadStates(_ current: Int) async {
         let known = Dictionary(requests.map { ($0.id, $0) }) { first, _ in first }
-        let radarr = radarr, seerr = seerr
+        asked += 1
+        let order = asked, radarr = radarr, seerr = seerr
         async let loading = Self.caught { try await radarr?.queue() }
         async let wished = Self.caught { try await seerr?.requests(known: known) }
         let (now, found) = await (loading, wished)
-        guard current == run, !Task.isCancelled else { return }
+        guard current == run, order >= answered, !Task.isCancelled else { return }
+        answered = order
         if let items = now.0 ?? nil { queue = items }
         if let items = found.0 ?? nil {
             requests = items

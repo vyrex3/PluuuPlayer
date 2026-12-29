@@ -108,6 +108,7 @@ struct WishServer: Sendable {
     }
 
     func send(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> Answer {
+        if let key, key.unicodeScalars.contains(where: { !("!" ... "~").contains($0) }) { throw WishError("Im Schlüssel steht ein Zeichen, das dort nicht hingehört. Kopiere ihn noch einmal.") }
         var base = address.absoluteString
         while base.hasSuffix("/") { base.removeLast() }
         guard let url = URL(string: base + path) else { throw WishError("Das ist keine gültige Adresse.") }

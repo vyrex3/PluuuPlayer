@@ -59,6 +59,26 @@ final class WishTests: XCTestCase {
 
     private let nas = URL(string: "http://nas")!
 
+    /// Beim Kopieren rutscht leicht ein fremdes Zeichen mit. In einer Anfrage ist es verboten.
+    func testRefusesOddKeys() async {
+        let session = session { _, _ in Fake.Reply() }
+        for key in ["schlüssel", "abc\ndef", "„abc“"] {
+            let text = await problem { try await SeerrClient(address: nas, key: key, session: session).account() }
+            XCTAssertTrue(text.contains("Zeichen"), "\(key): \(text)")
+        }
+        XCTAssertTrue(Fake.asked.isEmpty)
+    }
+
+    func testSurvivesOddAnswers() async throws {
+        func client(_ text: String) -> SeerrClient { SeerrClient(address: nas, key: "k", session: session { _, _ in Fake.Reply(text: text) }) }
+        let requests = try await client(#"{"results":[1,null,"x",{"media":3},{"media":{"tmdbId":"a"}}]}"#).requests()
+        XCTAssertTrue(requests.isEmpty)
+        let page = try await client(#"{"results":[1,[],{"id":"x"}]}"#).trending()
+        XCTAssertTrue(page.items.isEmpty)
+        let state = try await client("[1]").request(WishItem(tmdbId: 1, isMovie: true, title: "A"))
+        XCTAssertEqual(state, .none)
+    }
+
     func testTriesUsualAddresses() {
         func first(_ input: String, _ port: Int) -> String? { WishServer.candidates(input, port: port).first?.absoluteString }
         XCTAssertEqual(first("192.168.1.5", 5055), "http://192.168.1.5:5055")
