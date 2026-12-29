@@ -86,6 +86,8 @@ public sealed class MainWindow : Window
         foreach (Avalonia.Interactivity.RoutedEvent input in new Avalonia.Interactivity.RoutedEvent[] { PointerMovedEvent, PointerPressedEvent, PointerWheelChangedEvent, KeyDownEvent })
             AddHandler(input, (EventHandler<Avalonia.Interactivity.RoutedEventArgs>)((_, _) => Touch()), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, HandleKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        // Bei offenem Player zuerst hier: Ein verdecktes Textfeld darunter würde sonst die Pfeiltasten verschlucken.
+        AddHandler(KeyDownEvent, (_, e) => { if (_player is not null) e.Handled = _player.HandleKey(e); }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             // Die Daumentaste der Maus geht zurück, wie im Browser.
@@ -264,11 +266,7 @@ public sealed class MainWindow : Window
 
     private void HandleKey(object? sender, KeyEventArgs e)
     {
-        if (_player is not null)
-        {
-            e.Handled = _player.HandleKey(e);
-            return;
-        }
+        if (_player is not null) return;
         var isTyping = e.Source is TextBox;
         e.Handled = (e.Key, e.KeyModifiers) switch
         {
