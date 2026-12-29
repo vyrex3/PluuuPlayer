@@ -1,6 +1,6 @@
 # Pluuu Player für Windows
 
-Jellyfin-Player für Windows 10 und 11 (64 Bit). Aussehen, Texte und Logik stammen aus der iPhone-App 0.6.0, der Code ist eigenständig
+Jellyfin-Player für Windows 10 und 11 (64 Bit). Aussehen, Texte und Logik sind dieselben wie in der iPhone-App, der Code ist eigenständig
 in C# geschrieben, denn SwiftUI und AetherEngine laufen nicht unter Windows.
 
 ## Aufbau
@@ -46,6 +46,10 @@ Die Skripte dazu liegen in `Scripts/cloud/`. `live-test.ps1` prüft Live-TV, Qua
 Tonausgang, deshalb setzt es `PLUUU_TON=null`. Der Beispielserver hat dafür schwierige Sender: „Sport Direkt“ lässt sich nie öffnen, „Kinderwelle“ schweigt, und
 es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` zeigt, welche belegt sind.
 
+`zusammen-test.ps1` holt dagegen einen **echten Jellyfin**. `echter_server.py` richtet ihn ein (Filme, Serie, drei Sender mit Programm) und spielt daneben zwei Geräte:
+„Theos Handy“ für die Watch Party und „Wohnzimmer TV“ zum Steuern. Befehle nimmt es unter `http://127.0.0.1:8099` an. Dieselbe Datei benutzen die Prüfungen von
+Android (`zusammen-test.py`) und Apple (`Scripts/zusammen/`). Der Arbeitsordner darf nicht unter `%TEMP%` liegen: Dort ist der Pfad abgekürzt, und Jellyfin findet nichts.
+
 ## Erkunden
 
 - Eigener Bereich mit den Katalogen von Trakt, Simkl, WeTrakr und AniList. Oben wechselt man den Dienst. Ohne Anmeldung gibt es die öffentlichen Listen,
@@ -68,6 +72,37 @@ es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` z
 - Reihenfolge der Wege: Playlisten direkt, sonst über den Server. Jeder Weg hat 15 Sekunden, umgewandelt 40. Klappt keiner, wandelt der Server in H.264 und AAC um
   (`ForcesTranscode`). Die Adresse `/LiveTv/LiveStreamFiles/` ist nur auf dem Server selbst zu erreichen.
 
+- **Weit vorausschauen:** Für jeden Tag bis `GuideInfo.EndDate`, höchstens 14, gibt es einen Knopf. Bilder der Sendungen kommen aus der Programmliste.
+- **Umschalten:** Pfeil runter oder CH+ schaltet einen Sender weiter, Pfeil hoch oder CH- einen zurück (`LiveModel.Neighbor`). Am Ende geht es von vorn los.
+
+## Aufnahmen
+
+- Aufnehmen erledigt der Server (`LiveTv/Timers`, ganze Serien `SeriesTimers`), auch wenn die App aus ist. Die Vorlage dafür kommt immer von
+  `Timers/Defaults`, dann gelten Vor- und Nachlauf aus Jellyfin. Ohne Programmdaten sind es zwei Stunden ab jetzt.
+- Darf der Benutzer das nicht (Antwort 403), schreibt der PC den laufenden Sender selbst mit, nach `Downloads\Aufnahmen`. Das gibt es nur unter Windows.
+
+## Verbinden: andere Geräte steuern
+
+- Läuft ganz über den eigenen Server, nicht über das Heimnetz: `ServerSocket` hält eine Leitung (`/socket`) offen und meldet mit `Capabilities/Full`, dass sich die App
+  steuern lässt. `/Sessions` nennt die Geräte desselben Benutzers. Es gehen deshalb auch andere Jellyfin-Apps, die sich steuern lassen.
+- Die Stelle auf dem anderen Gerät meldet Jellyfin nur alle paar Sekunden. Dazwischen zählt die App selbst weiter (`ConnectCenter.Position`).
+- Abschalten lässt es sich unter „Verbinden“ in den Einstellungen.
+
+## Watch Party
+
+- Benutzt „SyncPlay“ von Jellyfin. Die Gruppe heißt `Pluuu` und dahinter der Code aus fünf Zeichen, daran finden sich alle. Zeichen, die man leicht verwechselt, fehlen
+  darin. Alle müssen am selben Server angemeldet sein, und ihr Benutzer muss SyncPlay dürfen.
+- `PartyClock` gleicht die Uhr mit dem Server ab, `PartyStep` entscheidet: unter 0,12 Sekunden Abweichung nichts, sonst bis zu 8 Prozent schneller oder langsamer, ab
+  2,5 Sekunden ein Sprung.
+- Reißt die Leitung ab oder ist man allein und schließt die App, löscht der Server die Gruppe. Dann entsteht sie mit demselben Code neu.
+
+## Charaktere
+
+- Figuren kommen ohne Anmeldung von AniList, gefunden über die Kennung oder den genauen Titel. Passt nichts sicher, zeigt die App nichts.
+- `CharacterText` liest aus dem Text, was die Figur kann: Angaben wie „Technique“ und Sätze mit passenden Wörtern. Spoiler lässt es weg, und es erfindet nichts.
+- Übersetzt wird mit [MyMemory](https://mymemory.translated.net). Dorthin geht nur der öffentliche Text der Figur. 5000 Zeichen am Tag sind frei, 3000 davon nutzt die App
+  von selbst für die Hauptfiguren. Jede Übersetzung bleibt gemerkt.
+
 ## Weiterschauen, Qualität und Liederkennung
 
 - **Weiterschauen:** Je Dienst einschaltbar (Trakt, Simkl, WeTrakr). `ResumeCenter` holt die angefangenen Titel, sucht sie auf dem Server und nimmt immer den
@@ -82,6 +117,7 @@ es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` z
 - Einstellungen, „Discord“: Aus (Vorgabe), nur der Name der App oder Titel mit Folge, Zeitleiste und Poster.
 - Die App spricht direkt mit dem Discord-Programm auf demselben PC (`TrackerKit/Discord.cs`, Leitung `discord-ipc-0` bis `-9`), ohne Bibliothek und ohne
   Anmeldung. Auf dem iPhone und Apple TV gibt es diesen Weg nicht.
+- Nennt der Server keine öffentliche Adresse, sucht `PosterFinder` das Poster über Titel oder Kennung bei AniList, Trakt, TVmaze und metahub.space.
 - Das Poster lädt Discord selbst. Weitergegeben wird deshalb nie die Adresse des eigenen Servers, sondern die der Filmdatenbank, die der Server nennt
   (`JellyfinClient.PublicPoster`, nur bekannte Datenbanken).
 - Nötig ist die Application ID einer App im [Discord Developer Portal](https://discord.com/developers/applications). Ihr Name und Symbol stehen in Discord.
@@ -93,7 +129,8 @@ es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` z
 | --- | --- |
 | HDR10, HLG | Ja, wenn HDR in Windows eingeschaltet ist. Sonst Umrechnung auf SDR |
 | Dolby Vision 5, 7, 8 | Umrechnung auf HDR10 oder SDR. Kein echtes Dolby-Vision-Signal, bei Profil 7 nur die Grundebene |
-| Dolby Atmos, TrueHD, DTS-HD, DTS:X | Mit „Ton an Receiver durchreichen“ unverändert über HDMI. Sonst decodiert, ohne Höhenkanäle |
+| Dolby Atmos | Meldet Windows, dass Receiver oder Soundbar es verstehen, geht die Tonspur von selbst unverändert hinaus (`AudioOutput`). Sonst decodiert, ohne Höhenkanäle |
+| TrueHD, DTS-HD, DTS:X | Mit „Ton an Receiver durchreichen“ unverändert über HDMI. Sonst decodiert, ohne Höhenkanäle |
 | DTS für Geräte, die es nicht verstehen | Wahl „DTS umwandeln in“: PCM oder Dolby Digital 5.1 (640 kbit/s, rechnet der PC) |
 | Untertitel | SRT, ASS mit freier Position und Animation, PGS, DVD, WebVTT |
 | Hochskalierung | Nur SDR und nur, wenn das Video kleiner als der Bildschirm ist: Lanczos oder Anime4K |
