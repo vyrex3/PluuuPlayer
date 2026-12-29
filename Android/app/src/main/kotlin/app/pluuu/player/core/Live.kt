@@ -92,12 +92,14 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
         }
     }
 
-    /** Wartet auf die Senderliste. Beim Umschalten kurz nach dem Start ist sie oft noch nicht da. */
-    suspend fun whenOpen(): List<JellyfinItem> {
+    fun knows(channelId: String) = channels.orEmpty().any { it.id == channelId }
+
+    /** Wartet, bis dieser Sender in der Liste steht. Beim Umschalten kurz nach dem Start ist sie oft noch nicht da. */
+    suspend fun waitFor(channelId: String): Boolean {
         // Nach einem Fehler hilft vielleicht ein zweiter Versuch, eine bekannte Liste reicht.
-        if (channels.isNullOrEmpty()) open(isForced = !isLoading)
-        while (channels.isNullOrEmpty() && opening?.isActive == true) delay(50)
-        return channels.orEmpty()
+        if (!knows(channelId)) open(isForced = true)
+        while (!knows(channelId) && opening?.isActive == true) delay(50)
+        return knows(channelId)
     }
 
     /** Der Sender eins weiter unten oder oben in der Liste. Nach dem letzten kommt der erste. Schaut man gerade Lieblingssender, bleibt es dabei. */
