@@ -122,6 +122,8 @@ Offen: Untertitel fehlen im Bild-in-Bild, Punkte unter „Vor TestFlight und App
 - Alles läuft über den Jellyfin-Server des Nutzers, kein eigener Dienst. Watch Party ist „SyncPlay“, Aufnahmen macht der DVR von Jellyfin. Gründe in `Windows/README.md`.
 - Der Benutzer braucht dafür Rechte in Jellyfin: „SyncPlay“ für die Party, „Live-TV-Aufnahmen verwalten“ fürs Aufnehmen. Fehlen sie, sagt die App das.
 - CH+ und Pfeil runter schalten in allen drei Fassungen einen Sender **weiter**.
+- Wünsche des Nutzers dazu (29.12.2026): Charaktere in **kleinen** Karten mit echtem Bild, und in der Fernbedienung Filme direkt auswählen und sofort abspielen.
+- Bilder mit echten Figuren macht der Beispielserver mit `--echter-anime` (Frieren). Mit erfundenen Titeln sieht man nur Farbflächen, das hat den Nutzer irritiert.
 - Neue Dienste ohne Anmeldung: AniList (Charaktere), MyMemory (Übersetzung), für das Cover in Discord außerdem Trakt, TVmaze und metahub.space.
 - Neue Stile an die Reihenfolge Cartoon, Dark, Ultra Dark, Rest halten. Dark und Ultra Dark haben kein eigenes Kostüm (die Figur trägt „Modern“) und keine Bewegung.
 

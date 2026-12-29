@@ -60,6 +60,7 @@ Android (`zusammen-test.py`) und Apple (`Scripts/zusammen/`). Der Arbeitsordner 
 - Vorgaben der Dienste: Trakt und TMDB müssen genannt werden, mit dem Hinweis, dass sie die App nicht prüfen. Reihen von Simkl tragen „Simkl“ und „Trending“
   oder „Popular“ im Titel. AniList erlaubt 30 Anfragen in der Minute, deshalb holt eine Anfrage alle Reihen. Trakt gibt Bilder nur mit `User-Agent` heraus.
 - Trakt nimmt ein Erneuerungstoken nur einmal an. Tokens deshalb immer über `TrackerCenter.Token` holen, nie selbst erneuern.
+- **Omniphile** hat keine Schnittstelle für andere Apps, gleicht sich aber mit Trakt ab. Unter „Tracker“ erklärt eine Seite diesen Weg.
 - Zum Prüfen spielt `Scripts/demo_tracker.py` alle vier Dienste nach, samt Anmeldung. Mit eigenem Datenordner leitet `PLUUU_TRACKER=http://127.0.0.1:8097/tracker`
   die App dorthin um. `Scripts/cloud/erkunden-test.ps1` klickt alles durch.
 
@@ -86,6 +87,8 @@ Android (`zusammen-test.py`) und Apple (`Scripts/zusammen/`). Der Arbeitsordner 
 - Läuft ganz über den eigenen Server, nicht über das Heimnetz: `ServerSocket` hält eine Leitung (`/socket`) offen und meldet mit `Capabilities/Full`, dass sich die App
   steuern lässt. `/Sessions` nennt die Geräte desselben Benutzers. Es gehen deshalb auch andere Jellyfin-Apps, die sich steuern lassen.
 - Die Stelle auf dem anderen Gerät meldet Jellyfin nur alle paar Sekunden. Dazwischen zählt die App selbst weiter (`ConnectCenter.Position`).
+- In der Fernbedienung lässt sich direkt etwas auswählen (`RemotePicker`): Suche, Angefangenes und Neues. Ein Klick spielt es sofort auf dem anderen Gerät ab, bei einer
+  Serie die nächste offene Folge (`EpisodeToPlay`).
 - Abschalten lässt es sich unter „Verbinden“ in den Einstellungen.
 
 ## Watch Party
