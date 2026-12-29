@@ -54,7 +54,7 @@ struct CharacterSection: View {
             } else if let characters {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionTitle("Charaktere · \(characters.count)")
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.showsFocusRing ? 560 : 320), spacing: 14 * Metrics.gapScale)], spacing: 14 * Metrics.gapScale) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.showsFocusRing ? 460 : 260), spacing: 10 * Metrics.gapScale)], spacing: 10 * Metrics.gapScale) {
                         ForEach(characters) { CharacterCard(character: $0) }
                     }
                     Text("Quelle: AniList. Die deutschen Texte übersetzt MyMemory automatisch.").font(.caption.weight(.semibold)).opacity(0.7)
@@ -85,24 +85,28 @@ private struct CharacterCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
 
+    private var kind: String {
+        if character.powers != nil { return "Kräfte" }
+        return character.about == nil ? "noch keine Beschreibung" : "kurz vorgestellt"
+    }
+
     var body: some View {
         let text = character.powers ?? character.about
         Button { app.character = character } label: {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 10) {
                 RemoteImage(url: character.image)
-                    .frame(width: 92 * Metrics.controlScale, height: 132 * Metrics.controlScale)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(character.name).font(.system(.headline, weight: .black)).lineLimit(1)
-                    Text(character.isMain ? "Hauptfigur" : "Nebenfigur").font(.caption.bold()).opacity(0.7)
-                    Text(text == nil ? "Noch keine Beschreibung" : character.powers == nil ? "Kurz vorgestellt" : "Kräfte").font(.caption.weight(.heavy)).padding(.top, 4)
-                    if let text { Text(app.characters.text(text)).font(.caption).opacity(0.9).lineLimit(4) }
+                    .frame(width: 55 * Metrics.controlScale, height: 78 * Metrics.controlScale)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(character.name).font(.system(.subheadline, weight: .black)).lineLimit(1)
+                    Text("\(character.isMain ? "Hauptfigur" : "Nebenfigur") · \(kind)").font(.caption2.bold()).opacity(0.7).lineLimit(1)
+                    if let text { Text(app.characters.text(text)).font(.caption).opacity(0.9).lineLimit(2) }
                     Spacer(minLength: 0)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(12)
+            .padding(8)
             .foregroundStyle(theme.palette.surface.text)
             .background(theme.palette.surface.color)
             .themedFrame(cornerRadius: 14)
@@ -125,10 +129,10 @@ struct CharacterSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top, spacing: 18) {
                     RemoteImage(url: character.image)
-                        .frame(width: 130 * Metrics.controlScale, height: 190 * Metrics.controlScale)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .frame(width: 92 * Metrics.controlScale, height: 132 * Metrics.controlScale)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(character.name).font(.system(.title, weight: .black)).minimumScaleFactor(0.7)
+                        Text(character.name).font(.system(.title2, weight: .black)).minimumScaleFactor(0.7)
                         if let native = character.nativeName { Text(native).font(.callout.bold()).opacity(0.75) }
                         Sticker(character.isMain ? "Hauptfigur" : "Nebenfigur")
                     }

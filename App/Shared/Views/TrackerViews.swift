@@ -14,6 +14,16 @@ struct TrackersView: View {
                 ForEach(TrackerService.allCases) { service in
                     NavigationLink { TrackerView(service: service) } label: { row(service) }
                 }
+                NavigationLink { OmniphileView() } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text("Omniphile").font(.headline)
+                            Spacer()
+                            if app.trackers.isConnected(.trakt) { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Verbunden") }
+                        }
+                        Text("Über Trakt").font(.caption.weight(.semibold)).opacity(0.75)
+                    }
+                }
             } footer: {
                 ListNote("Was du hier schaust, landet automatisch in deinem Verlauf. Als gesehen zählt es ab 80 %.")
             }
@@ -33,6 +43,34 @@ struct TrackersView: View {
             Text(app.trackers.messages[service] ?? (TrackerCenter.clientID(service) == nil ? "Noch nicht freigeschaltet" : service.tracksOnlyAnime ? "Nur Anime" : "Filme, Serien und Anime"))
                 .font(.caption.weight(.semibold)).opacity(0.75)
         }
+    }
+}
+
+/// Omniphile nimmt nichts direkt von anderen Apps an. Der Weg dorthin führt über Trakt, das sich mit Omniphile in beide Richtungen abgleicht.
+struct OmniphileView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Omniphile hat keine eigene Schnittstelle für andere Apps, gleicht sich aber kostenlos mit Trakt ab. So kommt alles, was du hier schaust, auch dort an.")
+                if app.trackers.isConnected(.trakt) {
+                    Label("1. Trakt ist hier angemeldet", systemImage: "checkmark.circle.fill")
+                } else {
+                    NavigationLink { TrackerView(service: .trakt) } label: { Label("1. Bei Trakt anmelden", systemImage: "person.crop.circle.badge.checkmark") }
+                }
+                Text("2. Verbinde dann in der App Omniphile in den Einstellungen dasselbe Trakt-Konto.")
+                Text("Deine Liste „For Later“ aus Omniphile ist die Merkliste von Trakt. Du findest sie hier unter „Erkunden“.")
+                #if os(iOS)
+                Link(destination: URL(string: "https://apps.apple.com/app/id6758212570")!) { Label("Omniphile im App Store", systemImage: "arrow.up.right.square") }
+                #endif
+            } footer: {
+                ListNote("Ein kostenloses Trakt-Konto lässt seit Juli 2026 wohl nur eine verbundene App zu. Für Pluuu Player und Omniphile zugleich brauchst du dann Trakt VIP.")
+            }
+            .themedRows()
+        }
+        .themedPage()
+        .navigationTitle("Omniphile")
     }
 }
 

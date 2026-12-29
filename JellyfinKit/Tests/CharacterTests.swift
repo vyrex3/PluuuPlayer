@@ -30,6 +30,7 @@ final class CharacterTests: XCTestCase {
     func testNeverInventsPowers() {
         let text = CharacterText.read("A cheerful student. She works in a bakery with Mr. Tanaka.")
         XCTAssertNil(text.powers)
+        XCTAssertEqual(CharacterText.read("Fern is the young mage apprentice of Frieren. She is an orphan.").powers, "Fern is the young mage apprentice of Frieren.")
         XCTAssertEqual(text.about, "A cheerful student. She works in a bakery with Mr. Tanaka.")
         for empty in [nil, "", "  "] { XCTAssertEqual(CharacterText.read(empty), CharacterText.Reading()) }
     }

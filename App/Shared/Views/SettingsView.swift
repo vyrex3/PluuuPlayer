@@ -129,7 +129,7 @@ struct SettingsView: View {
                     Label("Tracker", systemImage: "list.bullet.clipboard.fill").font(.headline)
                 }
             } footer: {
-                ListNote("Bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList anmelden.")
+                ListNote("Bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList anmelden. Omniphile läuft über Trakt.")
             }
             .themedRows()
 
