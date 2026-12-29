@@ -1,0 +1,39 @@
+name: DTS-Messreihe
+on:
+  push:
+    branches: ["probe/**"]
+permissions:
+  contents: read
+jobs:
+  dts:
+    name: ${{ matrix.stand }} ${{ matrix.lauf }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        stand: [neu, alt]
+        lauf: [1, 2, 3, 4]
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - if: matrix.stand == 'alt'
+        run: git checkout origin/chatgpt/windows -- Windows/App Windows/JellyfinKit Windows/TrackerKit
+      - run: (Get-Content Windows\App\Player\PlaybackController.cs -Raw -Encoding UTF8).Replace('("media-controls", "yes"),', '("media-controls", "yes"), ("log-file", Environment.GetEnvironmentVariable("PLUUU_MPV") ?? ""),') | Set-Content Windows\App\Player\PlaybackController.cs -Encoding UTF8
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+      - run: Windows\Scripts\get-libmpv.ps1
+      - run: Windows\Scripts\cloud\videos.ps1 -Folder $env:RUNNER_TEMP\videos
+      - run: dotnet build Windows\App -c Release; exit $LASTEXITCODE
+      - run: Windows\Scripts\cloud\dts-reihe.ps1 -Output $env:RUNNER_TEMP\ergebnis -Videos $env:RUNNER_TEMP\videos; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dts-${{ matrix.stand }}-${{ matrix.lauf }}
+          path: ${{ runner.temp }}/ergebnis
+          retention-days: 3
