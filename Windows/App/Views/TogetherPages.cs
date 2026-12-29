@@ -135,7 +135,8 @@ internal sealed class PartyCard(JellyfinClient client) : View
             Ui.Flow(8, party.Members.Select(name => new Sticker(name))),
             Ui.Text(party.CanReturn ? "Die anderen schauen gerade." : "Such dir jetzt einen Film oder eine Folge aus. Sobald du auf Abspielen drückst, startet sie bei allen.", 15),
             Ui.Flow(12, party.CanReturn ? new ThemedButton("Wieder einsteigen", true, party.Return, Symbols.Play) : null, copy,
-                new ThemedButton("Party verlassen", false, () => _ = party.Leave(), Symbols.Logout)));
+                new ThemedButton("Party verlassen", false, () => _ = party.Leave(), Symbols.Logout)),
+            party.Failure is { } failure ? Form.Message(Symbols.Warning, failure) : null);
     }
 }
 

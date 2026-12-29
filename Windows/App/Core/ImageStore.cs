@@ -59,6 +59,7 @@ public static class ImageStore
     /// <param name="width">Breite in Bildpunkten, die gebraucht wird. Manche Server liefern trotzdem das Original, das entpackt die App kleiner.</param>
     public static async Task<Picture?> Take(string url, int width)
     {
+        if (url.Contains("://") && (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))) return null;
         while (true)
         {
             if (TakeKnown(url) is { } known) return known;
@@ -93,8 +94,10 @@ public static class ImageStore
 
     private static async Task<Picture?> Load(string url, int width)
     {
-        var image = await Task.Run(() => Fetch(url, width));
-        Running.Remove(url);
+        Bitmap? image;
+        try { image = await Task.Run(() => Fetch(url, width)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or UriFormatException) { return null; }
+        finally { Running.Remove(url); }
         if (image is null) return null;
         var picture = new Picture(url, image) { Users = 1 };
         Known[url] = picture;

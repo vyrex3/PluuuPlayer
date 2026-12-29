@@ -122,7 +122,7 @@ public sealed class LiveModel(JellyfinClient client)
         _isFetching = true;
         // Beim schnellen Scrollen sammelt sich so eine Anfrage an statt zwanzig.
         await Task.Delay(120);
-        while (_wanted.Count > 0)
+        while (_wanted.Count > 0 && DateTime.UtcNow >= _pausedUntil)
         {
             var part = _wanted.TakeLast(ChannelsPerRequest).ToList();
             foreach (var (id, _) in part) _wanted.Remove(id);

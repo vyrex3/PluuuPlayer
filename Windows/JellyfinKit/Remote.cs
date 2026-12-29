@@ -60,7 +60,7 @@ public abstract record RemoteOrder
                 _ => null,
             };
         }
-        catch (Exception error) when (error is InvalidOperationException or FormatException) { return null; }
+        catch (Exception error) when (error is InvalidOperationException or FormatException or ArgumentException) { return null; }
 
         static List<string> Texts(JsonNode? list) => (list as JsonArray ?? []).Select(entry => entry?.GetValue<string?>()).OfType<string>().ToList();
         static double? Seconds(JsonNode? node, string name) => node?[name]?.GetValue<long?>() is { } ticks ? Ticks.Seconds(ticks) : null;
