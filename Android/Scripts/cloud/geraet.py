@@ -155,6 +155,9 @@ class Device:
     def dauertest(self):
         """Echte Spielzeit, Bildwechsel und Tonausgabe auf demselben Gerät prüfen."""
         start = time.monotonic()
+        def uptime():
+            return float(shell("cat /proc/uptime").split()[0])
+        base = uptime()
         first = last = self.player()[1]
         problems = []
         samples = int(os.environ["PLUUU_PROBEN"])
@@ -165,7 +168,7 @@ class Device:
             playing, at = self.player()
             sound = self.has_sound()
             elapsed = time.monotonic() - start
-            print(f"Dauertest {n}/{samples} nach {elapsed:.1f} s, Stelle {at:.1f} s, läuft {playing}, Ton {sound}", flush=True)
+            print(f"Dauertest {n}/{samples} nach {elapsed:.1f} s, Stelle {at:.1f} s, läuft {playing}, Ton {sound}, Gerätezeit {uptime()-base:.1f} s", flush=True)
             if not playing or at <= last or not sound:
                 problems.append((n, playing, at, sound))
             if n in (1, 10, 21, samples):
@@ -175,6 +178,7 @@ class Device:
                 except AssertionError:
                     problems.append((n, "Bild oder Ton fehlt"))
             last = at
+        print(f"Tonvergleich AC3, {last-first:.2f} s Film in {elapsed:.2f} s, Zeitstempelfehler bis hier {adb('logcat', '-d', '-v', 'time', check=False).count('Unexpected audio track timestamp discontinuity')}", flush=True)
         assert last - first >= 600, f"Nur {last - first:.1f} Sekunden weitergelaufen."
         assert not problems, f"Auffällige Messungen im Dauertest: {problems}"
         print(f"Dauertest bestanden, {last - first:.1f} Sekunden Film", flush=True)

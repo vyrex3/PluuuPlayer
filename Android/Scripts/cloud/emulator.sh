@@ -14,11 +14,8 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 isReal=; [[ "${6:-}" == Zusammen* ]] && isReal=1
 
 # Je ein Dauertest auf dem Handy und den drei Fernsehern. Die übrigen Prüfungen behalten ihre kurzen Filme.
-# Schnellere Emulatoren spielen etwas länger, damit sich die Zeiträume überlappen.
-if [[ "$test" == fernseher-alt-test.py ]]; then export PLUUU_PROBEN=30
-elif [[ "$test" == fernseher-test.py ]]; then export PLUUU_PROBEN=25
-elif [[ "${6:-}" == Player ]]; then export PLUUU_PROBEN=27
-fi
+# Vergleich mit durchgängiger AC-3-Spur. Gleiche Messdauer auf allen Geräten.
+if [[ "$test" == fernseher*-test.py || "${6:-}" == Player ]]; then export PLUUU_PROBEN=22; fi
 if [[ -n "${PLUUU_PROBEN:-}" ]]; then export PLUUU_DAUER=$((PLUUU_PROBEN * 30 + 100)); fi
 
 films() {
@@ -47,14 +44,17 @@ films() {
   ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.thd" "${rest[@]}" -c:a copy "$films/hdr.mkv" &
   wait
   if [[ -n "${PLUUU_DAUER:-}" ]]; then
-    # Den fertig codierten Testfilm verlängern, die Tonspur bleibt unverändert.
-    local names=(film)
-    if [[ "$test" == fernseher-alt-test.py ]]; then names+=(hdr klein); fi
-    for name in "${names[@]}"; do
-      if [[ "$test" == handy-test.py ]]; then ln "$films/$name.mkv" "$films/$name-kurz.mkv"; fi
-      ffmpeg -y -loglevel error -stream_loop 11 -i "$films/$name.mkv" -t "$PLUUU_DAUER" -map 0 -c copy "$films/$name-lang.mkv"
-      mv "$films/$name-lang.mkv" "$films/$name.mkv"
-    done
+    mv "$films/film.mkv" "$films/film-kurz.mkv"
+    ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=220" "${rest[@]}" -t "$PLUUU_DAUER" -threads:v 2 -flags:v +bitexact -flags:a +bitexact -fflags +bitexact -c:a ac3 -ac 6 "$films/film.mkv"
+    sha256sum "$films/film.mkv" | cut -d' ' -f1 | sed 's/^/Referenz AC3 /'
+    if [[ "$test" == fernseher-alt-test.py ]]; then
+      # Ton der bisherigen Testdatei vor dem Austausch separat prüfen.
+      python3 "$here/tonprobe.py" "$films/hdr.mkv" "$films/film.mkv"
+      for name in hdr klein; do
+        mv "$films/$name.mkv" "$films/$name-kurz.mkv"
+        ln "$films/film.mkv" "$films/$name.mkv"
+      done
+    fi
   fi
 }
 films & filming=$!
