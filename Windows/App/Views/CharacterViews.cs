@@ -59,10 +59,10 @@ internal sealed class CharacterSection(JellyfinItem item) : View
 {
     private sealed class Grid(Action<AnimeCharacter> open) : TileGrid<AnimeCharacter>((character, _) => new CharacterCard(character, () => open(character)), character => character.Id)
     {
-        protected override double Smallest => 360;
+        protected override double Smallest => 250;
         protected override int FewestColumns => 1;
-        protected override double Gap => 16;
-        protected override double HeightFor(double width) => CharacterCard.PictureHeight + 24;
+        protected override double Gap => 12;
+        protected override double HeightFor(double width) => CharacterCard.PictureHeight + 16;
         protected override double SlotFor(double width) => HeightFor(width);
     }
 
@@ -102,7 +102,7 @@ internal sealed class CharacterSection(JellyfinItem item) : View
 
 internal sealed class CharacterCard(AnimeCharacter character, Action open) : View
 {
-    public const double PictureHeight = 156;
+    public const double PictureHeight = 84;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -118,16 +118,15 @@ internal sealed class CharacterCard(AnimeCharacter character, Action open) : Vie
 
     protected override Control Build()
     {
-        var picture = new Border { Width = 110, Height = PictureHeight, CornerRadius = new CornerRadius(10), ClipToBounds = true, Child = new RemoteImage(character.Image, 230) { LoadsAhead = true } };
+        var picture = new Border { Width = 60, Height = PictureHeight, CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = new RemoteImage(character.Image, 160) { LoadsAhead = true } };
         var text = character.Powers ?? character.About;
         var box = new Border
         {
-            Background = Colors.Surface.Brush, Padding = new Thickness(12, 12, 14, 12),
-            Child = Ui.Columns("Auto,*", 14, picture, Ui.Column(4,
-                Ui.Text(character.Name, 17, FontWeight.Black, lines: 1),
-                Ui.Text(character.IsMain ? "Hauptfigur" : "Nebenfigur", 12, FontWeight.Bold, 0.7, lines: 1),
-                Ui.Text(text is null ? "Noch keine Beschreibung" : character.Powers is null ? "Kurz vorgestellt" : "Kräfte", 12.5, FontWeight.ExtraBold, 0.9, lines: 1).Margin(0, 4, 0, 0),
-                text is null ? null : Ui.Text(AppModel.Shared.Characters.Text(text), 13, opacity: 0.9, lines: 5)).Align(vertical: VerticalAlignment.Top)),
+            Background = Colors.Surface.Brush, Padding = new Thickness(8, 8, 10, 8),
+            Child = Ui.Columns("Auto,*", 10, picture, Ui.Column(1,
+                Ui.Text(character.Name, 14.5, FontWeight.Black, lines: 1),
+                Ui.Text($"{(character.IsMain ? "Hauptfigur" : "Nebenfigur")} · {(text is null ? "noch keine Beschreibung" : character.Powers is null ? "kurz vorgestellt" : "Kräfte")}", 11.5, FontWeight.Bold, 0.7, lines: 1),
+                text is null ? null : Ui.Text(AppModel.Shared.Characters.Text(text), 12, opacity: 0.9, lines: 3).Margin(0, 2, 0, 0)).Align(vertical: VerticalAlignment.Top)),
         };
         TextElement.SetForeground(box, Colors.Surface.Text.Brush());
         return new SquishButton(new ThemedFrame(box), open, 1.01) { HorizontalContentAlignment = HorizontalAlignment.Stretch }.Named(character.Name, showsTip: false);
@@ -145,7 +144,7 @@ internal sealed class CharacterSheet : View
     {
         (_character, _close) = (character, close);
         this.Center();
-        MaxWidth = 780;
+        MaxWidth = 600;
         Margin = new Thickness(24, MainWindow.TitleBar + 8, 24, 24);
     }
 
@@ -165,11 +164,11 @@ internal sealed class CharacterSheet : View
 
     protected override Control Build()
     {
-        Control? Part(string title, string? text) => text is null ? null : Ui.Column(4, Ui.Text(title, 16, FontWeight.Black), Ui.Text(Center.Text(text), 15));
-        var picture = new Border { CornerRadius = new CornerRadius(14), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, Child = new RemoteImage(_character.Image, 460) }.Sized(220, 320);
+        Control? Part(string title, string? text) => text is null ? null : Ui.Column(4, Ui.Text(title, 14.5, FontWeight.Black), Ui.Text(Center.Text(text), 13.5));
+        var picture = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, Child = new RemoteImage(_character.Image, 300) }.Sized(130, 186);
         var facts = _character.Facts.Select(fact => $"{fact.Label}: {fact.Value}").Append(_character.Voice is { } voice ? $"Stimme: {voice}" : null).OfType<string>();
         var side = Ui.Column(14,
-            Ui.Column(2, Ui.Text(_character.Name, 28, FontWeight.Black, lines: 2), _character.NativeName is { Length: > 0 } native ? Ui.Text(native, 15, FontWeight.Bold, 0.75) : null),
+            Ui.Column(2, Ui.Text(_character.Name, 22, FontWeight.Black, lines: 2), _character.NativeName is { Length: > 0 } native ? Ui.Text(native, 15, FontWeight.Bold, 0.75) : null),
             Ui.Flow(8, new Sticker(_character.IsMain ? "Hauptfigur" : "Nebenfigur")),
             Part("Kräfte", _character.Powers), Part("Über die Figur", _character.About),
             _character.Powers is null ? Ui.Text(_character.About is null ? "AniList hat zu dieser Figur noch keinen Text." : "Zu Kräften steht bei AniList nichts.", 13.5, FontWeight.SemiBold, 0.75) : null,

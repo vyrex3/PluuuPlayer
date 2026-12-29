@@ -30,6 +30,7 @@ public class CharacterTests
     public void NeverInventsPowers()
     {
         var (_, powers, about) = CharacterText.Read("A cheerful student. She works in a bakery with Mr. Tanaka.");
+        Assert.Equal("Fern is the young mage apprentice of Frieren.", CharacterText.Read("Fern is the young mage apprentice of Frieren. She is an orphan.").Powers);
         Assert.Null(powers);
         Assert.Equal("A cheerful student. She works in a bakery with Mr. Tanaka.", about);
         Assert.Equal((0, null, null), (CharacterText.Read(null).Facts.Count, CharacterText.Read("").Powers, CharacterText.Read("  ").About));

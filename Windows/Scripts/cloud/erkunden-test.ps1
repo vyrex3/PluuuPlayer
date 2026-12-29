@@ -19,7 +19,7 @@ function Start-App {
     Start-Sleep -Milliseconds 1500
 }
 
-$server = Start-Process python -ArgumentList '-I', "`"$windows\Scripts\demo_server.py`"" -WindowStyle Hidden -PassThru
+$server = Start-Process python -ArgumentList '-I', "`"$windows\Scripts\demo_server.py`"", '--echter-anime' -WindowStyle Hidden -PassThru
 $env:PLUUU_DATEN = $data
 $env:PLUUU_TRACKER = 'http://127.0.0.1:8097/tracker'
 try {
@@ -72,17 +72,19 @@ catch {
 }
 try {
     Use-App 'click:Anime' 'wait:2000' 'click:Klingen im Nebel, 2025' 'wait:1800' 'click:Charaktere' 'wait:3500' "shot:$Output\c1 Charaktere.png"
-    Test-Shown 'Der Anime zeigt seine Charaktere' 'Charaktere · 4', 'Mika Sato', 'Ren Kuroda', 'Hauptfigur', 'Nebenfigur', 'Kräfte'
+    Test-Shown 'Der Anime zeigt seine Charaktere' 'Charaktere · 4', 'Mika Sato', 'Ren Kuroda', 'Hauptfigur · Kräfte'
     $names = Get-Names
     Test-That 'Die Kräfte der Hauptfiguren stehen auf Deutsch da' (@($names -match '^Auf Deutsch: Technique: Mist Blade\. She can turn fog into blades').Count -eq 1)
     Test-That 'Wendungen der Geschichte verrät die App nicht' (-not ($names -match 'princess'))
-    Test-That 'Ohne Angaben erfindet sie nichts' ($names -contains 'Kurz vorgestellt' -and $names -contains 'Noch keine Beschreibung')
+    Test-That 'Ohne Angaben erfindet sie nichts' ($names -contains 'Nebenfigur · kurz vorgestellt' -and $names -contains 'Nebenfigur · noch keine Beschreibung')
     Use-App 'click:Mika Sato' 'wait:2500' "shot:$Output\c2 Figur.png"
     Test-Shown 'Die Karte zeigt alles zu einer Figur' '佐藤ミカ', 'Kräfte', 'Über die Figur', 'Stimme: Akane Mori', 'Rang: Captain'
     Use-App 'click:Schließen' 'wait:800' 'click:Folgen' 'wait:1200'
     Test-Shown 'Zurück zu den Folgen' 'Folgen', 'Charaktere'
     # Die beiden dunklen Designs, je mit Startseite und einer Titelseite
-    Use-App 'click:Einstellungen' 'wait:1200' 'click:Aussehen' 'wait:1200'
+    Use-App 'click:Einstellungen' 'wait:1200' 'click:Tracker' 'wait:900' "shot:$Output\o1 Tracker.png" 'click:Omniphile' 'wait:1200' "shot:$Output\o2 Omniphile.png"
+    Test-Shown 'Omniphile erklärt den Weg über Trakt' 'Omniphile', '1. Trakt ist hier angemeldet'
+    Use-App 'click:Zurück' 'wait:700' 'click:Zurück' 'wait:900' 'click:Aussehen' 'wait:1200'
     # Der Bereich merkt sich seine Seite, nach dem Wechsel steht „Aussehen“ noch offen.
     foreach ($style in 'Dark', 'Ultra Dark') {
         Use-App "click:$style" 'wait:1500' "shot:$Output\s1 $style Aussehen.png" 'click:Start' 'wait:2500' "shot:$Output\s2 $style Start.png" 'click:Anime' 'wait:1500' "shot:$Output\s3 $style Anime.png" 'click:Einstellungen' 'wait:1000'
@@ -109,6 +111,8 @@ try {
     Show-Memory 'Speicher bei Trakt'
     Use-App 'scroll:22' 'wait:2500' "shot:$Output\echt Trakt weiter.png"
     foreach ($service in 'Simkl', 'WeTrakr', 'AniList') { Use-App "click:$service" 'wait:7000' "shot:$Output\echt $service.png"; Show-Memory "Speicher bei $service" }
+    # Ein echter Anime: Bilder und Texte kommen von AniList, die Übersetzung von MyMemory.
+    Use-App 'click:Anime' 'wait:2500' 'click:Frieren: Nach dem Ende der Reise, 2023' 'wait:2500' 'click:Charaktere' 'wait:12000' "shot:$Output\echt Charaktere.png" 'click:Frieren' 'wait:4000' "shot:$Output\echt Figur.png" 'click:Schließen' 'wait:700' 'click:Erkunden' 'wait:1500'
     foreach ($percent in 1..12) { Use-App "scroll:$($percent * 8)" 'wait:400' }
     Show-Memory 'Speicher nach dem Durchblättern'
     Use-App 'click:Start' 'wait:20000'

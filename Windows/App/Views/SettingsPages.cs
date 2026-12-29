@@ -55,7 +55,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
                 Form.Link(Symbols.Folder, "Speicherort", ChooseFolder, note: settings.Downloads)),
             Form.Section("Liederkennung", null, Form.Link(Symbols.Music, "Welches Lied läuft?", () => Open(new SongPage(Client)))),
-            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
+            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden (Omniphile läuft über Trakt) oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
                 Form.Toggle("Andere Geräte dürfen diese App steuern", settings.AllowsControl, value => Change(known => known with { AllowsControl = value })),
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
@@ -390,7 +390,39 @@ public sealed class TrackersPage(JellyfinClient client) : Page(client)
         TrackerServices.All.Select(service => Form.Link(null, service.ToString(), () => Open(new TrackerPage(Client, service)),
             note: App.Trackers.Messages.GetValueOrDefault(service) ?? (!TrackerCenter.IsAvailable(service) ? "Noch nicht freigeschaltet"
                 : service.TracksOnlyAnime() ? "Nur Anime" : "Filme, Serien und Anime"),
-            isChecked: App.Trackers.IsConnected(service))))));
+            isChecked: App.Trackers.IsConnected(service)))
+            .Append(Form.Link(null, "Omniphile", () => Open(new OmniphilePage(Client)), note: "Über Trakt", isChecked: App.Trackers.IsConnected(TrackerService.Trakt))))));
+}
+
+/// <summary>Omniphile nimmt nichts direkt von anderen Apps an. Der Weg dorthin führt über Trakt, das sich mit Omniphile in beide Richtungen abgleicht.</summary>
+public sealed class OmniphilePage(JellyfinClient client) : Page(client)
+{
+    public override string Title => "Omniphile";
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        App.Trackers.Changed += Refresh;
+        Refresh();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        App.Trackers.Changed -= Refresh;
+    }
+
+    protected override Control Build()
+    {
+        var isConnected = App.Trackers.IsConnected(TrackerService.Trakt);
+        return Ui.Scroll(Form.Page(
+            Form.Section(null, "Ein kostenloses Trakt-Konto lässt seit Juli 2026 wohl nur eine verbundene App zu. Für Pluuu Player und Omniphile zugleich brauchst du dann Trakt VIP.",
+                Ui.Text("Omniphile hat keine eigene Schnittstelle für andere Apps, gleicht sich aber kostenlos mit Trakt ab. So kommt alles, was du hier schaust, auch dort an."),
+                isConnected ? Form.Message(Symbols.CheckCircle, "1. Trakt ist hier angemeldet") : new ThemedButton("1. Bei Trakt anmelden", true, () => Open(new TrackerPage(Client, TrackerService.Trakt)), Symbols.PersonCheck).Align(HorizontalAlignment.Left).Margin(0, 6, 0, 8),
+                Ui.Text("2. Verbinde dann in der App Omniphile in den Einstellungen dasselbe Trakt-Konto."),
+                Ui.Text("Deine Liste „For Later“ aus Omniphile ist die Merkliste von Trakt. Du findest sie hier unter „Erkunden“."),
+                Form.Link(Symbols.OpenOutside, "Omniphile im Browser ansehen", async () => { if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher) await launcher.LaunchUriAsync(new Uri("https://www.omniphile.app/")); }))));
+    }
 }
 
 /// <summary>Anmelden bei einem Dienst: Die Seite des Dienstes öffnet sich im Browser, die App wartet auf die Bestätigung.</summary>
