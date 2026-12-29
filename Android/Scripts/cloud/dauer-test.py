@@ -18,7 +18,7 @@ for port in (8097, 5055, 7878):
 if not isTv:
     shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS", check=False)
 width, height = d.size()
-MINUTES = 9 if isTv else 8
+MINUTES = 8
 values = []
 
 
@@ -52,6 +52,21 @@ def measure(name):
     shell(f"dumpsys gfxinfo {PACKAGE} reset", check=False)
     values.append((total, threads))
     print(f"    {name}: {total} MB, {threads} Fäden, {screens and screens[1]} Fenster, zu späte Bilder {late and late[1]} %", flush=True)
+
+
+def rest():
+    """Nach einer Minute Ruhe darf nur noch da sein, was die App wirklich braucht. Was dann noch liegt, ist ein Leck."""
+    home()
+    time.sleep(70)
+    process = shell(f"pidof {PACKAGE}", check=False).strip()
+    shell(f"am send-trim-memory {process} RUNNING_CRITICAL", check=False)
+    time.sleep(6)
+    measure("Nach einer Minute Ruhe")
+    names = shell(f"ps -T -p {process} -o CMD | sort | uniq -c | sort -rn | head -14", check=False)
+    print("    Fäden: " + ", ".join(" ".join(line.split()) for line in names.splitlines()), flush=True)
+    (total, threads), _ = values[-1], values.pop()
+    assert total < values[0][0] * 1.5 + 30, f"Nach der Ruhe bleiben {total} MB belegt, am Anfang waren es {values[0][0]} MB."
+    assert threads < values[0][1] + 15, f"Nach der Ruhe laufen {threads} Fäden, am Anfang waren es {values[0][1]}."
 
 
 def login():
@@ -218,5 +233,6 @@ if isTv:
 else:
     rounds()
 d.check("Speicher und Fäden bleiben gleich", steady)
+d.check("Nach einer Minute Ruhe ist alles frei", rest)
 d.check("Android tippt wild herum", monkey)
 d.finish()
