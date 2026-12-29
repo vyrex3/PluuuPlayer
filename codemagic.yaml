@@ -61,3 +61,41 @@ workflows:
         ANILIST_CLIENT_ID: "61885"
         SYSTEM: tvOS
         GERAET: appletvos
+  # Nur Bilder aus dem Simulator, keine App zum Installieren. Der gewöhnliche Weg dafür ist GitHub (Scripts/screenshots.sh).
+  bilder-iphone: &bilder
+    name: iPhone-Bilder
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 27.2
+      vars:
+        SYSTEM: iOS
+        # Der Mac hier ist kleiner als der bei GitHub, die Ansichten brauchen etwas länger.
+        WARTEN: "8"
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+    triggering:
+      events: []
+    scripts:
+      - name: Xcode-Projekt erzeugen
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Ansichten fotografieren
+        script: |
+          # Auch nach einem Fehler einpacken, was schon da ist.
+          fehler=0
+          bash Scripts/screenshots.sh "$SYSTEM" || fehler=$?
+          mkdir -p screenshots
+          zip -qr "Bilder-$SYSTEM.zip" screenshots screenshots.log
+          exit $fehler
+    artifacts:
+      - Bilder-*.zip
+  bilder-appletv:
+    <<: *bilder
+    name: Apple-TV-Bilder
+    environment:
+      xcode: 27.2
+      vars:
+        SYSTEM: tvOS
+        WARTEN: "8"
+        HOMEBREW_NO_AUTO_UPDATE: "1"

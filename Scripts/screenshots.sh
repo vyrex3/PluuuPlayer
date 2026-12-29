@@ -22,6 +22,12 @@ for style in "${styles[@]}"; do all+=("home:$style" "detail:$style"); done
 all+=(discover:cartoon movies:cartoon series2:modern anime:anime live:modern live:cartoon guide:cartoon guide:modern folders:glass downloads:space downloads:cartoon search:cartoon
   series:candy settings:modern sources:cartoon sources:cyber player:space controls:cartoon menu:cartoon design:cartoon trackers:cartoon login:cartoon figure:cartoon figure:space)
 
+# Die Geräte stehen schon vor dem langen Bauen fest, damit ein fehlendes sofort auffällt.
+find_device() { xcrun simctl list devices available | grep -E "$1" | head -1 | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}"; }
+for device in "${devices[@]}"; do
+  find_device "${device#*:}" >/dev/null || { echo "Kein Simulator für ${device%%:*}:"; xcrun simctl list devices available; exit 1; }
+done
+
 say() { echo "$(date +%T) $*"; }
 # limit SEKUNDEN BEFEHL...: bricht hängende Simulator-Befehle ab, macOS hat kein `timeout`.
 limit() { perl -e 'alarm shift; exec @ARGV or die "$!"' "$@"; }
@@ -46,7 +52,7 @@ mkdir -p screenshots
 
 for device in "${devices[@]}"; do
   name=${device%%:*}
-  udid=$(xcrun simctl list devices available | grep -E "${device#*:}" | head -1 | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
+  udid=$(find_device "${device#*:}")
   say "$name startet ($udid)"
   limit 300 xcrun simctl bootstatus "$udid" -b | tail -1
   limit 120 xcrun simctl install "$udid" "$app"
@@ -60,7 +66,7 @@ for device in "${devices[@]}"; do
     sleep 2
     limit 60 xcrun simctl launch "$udid" "$bundle" -demo "$screen" -style "$style" >/dev/null \
       || { say "$name $shot: Start fehlgeschlagen"; continue; }
-    sleep 5
+    sleep "${WARTEN:-5}"
     xcrun simctl spawn "$udid" launchctl list | grep "$bundle" >/dev/null || say "$name $shot: ABGESTÜRZT"
     limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-$screen-$style.png" >/dev/null 2>&1 \
       && say "$name $shot" || say "$name $shot: kein Bild"
