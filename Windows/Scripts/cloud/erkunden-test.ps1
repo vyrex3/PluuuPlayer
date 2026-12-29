@@ -12,6 +12,7 @@ function Test-That([string]$what, [bool]$isTrue) { if ($isTrue) { "OK      $what
 function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] }) }
 function Get-Lists { Invoke-RestMethod http://127.0.0.1:8097/merkliste }
 function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
+function Show-Memory([string]$when) { "        $when`: $([int]((Get-Process -Id $player.Id).PrivateMemorySize64 / 1MB)) MB" }
 function Start-App {
     $script:player = Start-Process "$windows\App\bin\Release\net10.0-windows\win-x64\PluuuPlayer.exe" -PassThru
     for ($i = 0; $i -lt 60 -and -not (Get-Process -Id $player.Id).MainWindowTitle; $i++) { Start-Sleep -Milliseconds 500 }
@@ -103,8 +104,15 @@ try {
     Remove-Item "$data\tracker.geheim" -ErrorAction SilentlyContinue
     Start-Sleep 1
     Start-App
-    Use-App 'click:Erkunden' 'wait:7000' "shot:$Output\echt Trakt.png" 'scroll:22' 'wait:2500' "shot:$Output\echt Trakt weiter.png"
-    foreach ($service in 'Simkl', 'WeTrakr', 'AniList') { Use-App "click:$service" 'wait:7000' "shot:$Output\echt $service.png" }
+    Show-Memory 'Speicher auf der Startseite'
+    Use-App 'click:Erkunden' 'wait:7000' "shot:$Output\echt Trakt.png"
+    Show-Memory 'Speicher bei Trakt'
+    Use-App 'scroll:22' 'wait:2500' "shot:$Output\echt Trakt weiter.png"
+    foreach ($service in 'Simkl', 'WeTrakr', 'AniList') { Use-App "click:$service" 'wait:7000' "shot:$Output\echt $service.png"; Show-Memory "Speicher bei $service" }
+    foreach ($percent in 1..12) { Use-App "scroll:$($percent * 8)" 'wait:400' }
+    Show-Memory 'Speicher nach dem Durchblättern'
+    Use-App 'click:Start' 'wait:20000'
+    Show-Memory 'Speicher zurück auf der Startseite'
 }
 catch { "HINWEIS $_" }
 finally {

@@ -11,6 +11,8 @@ $failures = @()
 function Use-App { & "$PSScriptRoot\bedienen.ps1" @args }
 function Test-That([string]$what, [bool]$isTrue) { if ($isTrue) { "OK      $what" } else { "FEHLER  $what"; $script:failures += $what } }
 function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] }) }
+# Der Code ist der einzige Text aus fünf solchen Zeichen.
+function Get-Code { @((Get-Names) -cmatch '^[2-9A-HJ-NP-Z]{5}$' | Where-Object { $_ -cne 'LIVE' })[0] }
 function Ask([string]$path) { $answer = Invoke-RestMethod "http://127.0.0.1:8099/$path" -TimeoutSec 60; if ($answer.PSObject.Properties['Fehler'] -and $answer.Fehler) { throw "$path`: $($answer.Fehler)" }; $answer }
 function Get-Log([string]$who) { @(Ask "protokoll/$who" | ForEach-Object { $_ }) }
 function Wait-Until([scriptblock]$check, [int]$seconds) { for ($i = 0; $i -lt $seconds * 2; $i++) { if (& $check) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
@@ -81,8 +83,8 @@ try {
     $code = ''
     Test-Part 'Watch Party eröffnen' {
         Use-App 'click:Verbinden' 'wait:1500' 'click:Watch Party eröffnen'
-        Test-That 'Der Code erscheint' (Wait-Until { (Get-Names) -match '^Code ([A-Z0-9] ){4}[A-Z0-9]$' } 12)
-        $script:code = ((Get-Names) -match '^Code ([A-Z0-9] ){4}[A-Z0-9]$')[0] -replace '^Code | ', ''
+        Test-That 'Der Code erscheint' (Wait-Until { [bool](Get-Code) } 12)
+        $script:code = Get-Code
         Ask "party/beitreten?code=$code" | Out-Null
         Test-That 'Theo erscheint in der Liste' (Wait-Until { (Get-Names) -contains 'theo' } 8)
         Use-App "shot:$Output\p1 Party.png" 'click:Filme' 'wait:2500' 'click:Salzwind, 2024' 'wait:2500' "shot:$Output\p2 Film für alle.png"
@@ -123,7 +125,7 @@ try {
         Use-App 'set:Code der Watch Party=ZZZZZ' 'click:Beitreten' 'wait:2500'
         Test-That 'Ein falscher Code sagt, woran es liegt' (@((Get-Names) -match '^Zu diesem Code gibt es keine').Count -eq 1)
         Use-App 'set:Code der Watch Party=k7m 2p' 'click:Beitreten' 'wait:2500' "shot:$Output\p5 Beigetreten.png"
-        Test-That 'Der Code geht auch klein geschrieben und mit Lücke' ((Get-Names) -contains 'Code K 7 M 2 P')
+        Test-That 'Der Code geht auch klein geschrieben und mit Lücke' ((Get-Code) -ceq 'K7M2P')
     }
 
     Test-Part 'Theo sucht aus' {
