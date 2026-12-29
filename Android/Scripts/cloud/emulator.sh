@@ -18,7 +18,7 @@ films() {
   if [ $isReal ]; then
     local films="$RUNNER_TEMP/videos" picture=(-y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=220" -t 120 -preset ultrafast -pix_fmt yuv420p -g 48)
     ffmpeg "${picture[@]}" -c:v libx264 -c:a aac "$films/film.mkv" &
-    ffmpeg "${picture[@]}" -c:v libx264 -c:a aac -f mpegts "$films/sender.ts" &
+    ffmpeg "${picture[@]}" -c:v libx264 -b:v 1500k -maxrate 1500k -bufsize 3000k -c:a aac -f mpegts "$films/sender.ts" &
     wait
     return
   fi

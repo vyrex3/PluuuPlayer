@@ -29,6 +29,7 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
     private var missing = 0
     private var knownSeconds = 0.0
     private var knownAt = 0L
+    private var failedAt = 0L
 
     /** Tasten, die ein anderes Gerät drückt. Die Activity reicht sie weiter wie die einer Fernbedienung. */
     val keys = MutableSharedFlow<Int>(extraBufferCapacity = 16)
@@ -124,7 +125,8 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
         try {
             val found = client.devices()
             devices = found
-            failure = null
+            // Warum ein Befehl nicht ankam, soll man auch lesen können.
+            if (System.currentTimeMillis() - failedAt > 6000) failure = null
             val target = target ?: return
             // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
             val fresh = found.firstOrNull { it.id == target.id } ?: found.firstOrNull { it.deviceId == target.deviceId }
@@ -178,6 +180,7 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 failure = Formats.errorText(error)
+                failedAt = System.currentTimeMillis()
             }
             // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
             delay(500)

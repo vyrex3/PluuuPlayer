@@ -118,7 +118,8 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
                 )
                 groupId = group.groupId
                 if (!isNew) client.joinParty(group.groupId)
-                begin(group)
+                // Meist war die Meldung vom Server schon da. Sie kennt auch dieses Gerät, die Liste von vorhin noch nicht.
+                if (phase != PartyPhase.Active) begin(group)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 end(Formats.errorText(error))

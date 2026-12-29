@@ -334,7 +334,9 @@ class Control(BaseHTTPRequestHandler):
         sent, started, size = 0, time.time() - 4, 188 * 200
         try:
             while True:
-                self.wfile.write((film * 2)[sent % len(film):][:size])
+                place = sent % len(film)
+                part = film[place:place + size]
+                self.wfile.write(part if len(part) == size else part + film[:size - len(part)])
                 sent += size
                 ahead = sent / rate - (time.time() - started)
                 if ahead > 0:

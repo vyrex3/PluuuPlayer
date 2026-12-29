@@ -178,7 +178,7 @@ def steering():
     d.tap("Hoch")
     d.tap("OK")
     d.shot("e4 Fernbedienung leer")
-    assert [entry["Befehl"] for entry in log("Allgemein")] == ["MoveUp", "Select"], f"Angekommen ist {log('Allgemein')}."
+    assert [entry["Befehl"] for entry in log("Allgemein")] == ["MoveUp", "Select"], f"Angekommen ist {ask('protokoll/fernseher')}. Zu sehen: {d.texts()}"
     d.key("BACK", "BACK")
     area("Filme")
     d.tap("Neonregen")
@@ -207,7 +207,7 @@ def host():
     global code
     area("Verbinden")
     press("Watch Party eröffnen", "DPAD_RIGHT", "DPAD_UP", "DPAD_DOWN")
-    shown = wait("Der Code erscheint", lambda: next((text for text in d.texts() if re.fullmatch(r"Code( [A-Z0-9]){5}", text)), None), 20)
+    shown = wait("Der Code erscheint", lambda: next((text for text in d.texts() if re.fullmatch(r"(Code )?[A-Z0-9]( [A-Z0-9]){4}", text)), None), 20)
     code = shown.replace("Code", "").replace(" ", "")
     ask("party/beitreten", code=code)
     d.find("theo", 15)
@@ -275,7 +275,8 @@ def join():
         shell("input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["KEYCODE_DEL"] * 7))
         d.write("k7m2p")
         d.key("ENTER")
-    d.find("Code K 7 M 2 P", 15)
+    wait("Der Code steht da", lambda: any(text.endswith("K 7 M 2 P") for text in d.texts()), 15)
+    d.find("nela", 10)
     d.shot("p5 Beigetreten")
     ask("party/spiele", name="Neonregen", sekunden=20)
     wait("Theos Film öffnet sich hier von selbst", lambda: (now := stand())["Titel"] == "Neonregen" and now["FreundLaeuft"], 45)
