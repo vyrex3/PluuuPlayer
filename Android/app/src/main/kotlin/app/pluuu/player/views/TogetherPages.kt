@@ -235,13 +235,16 @@ fun RemotePage() {
                     Tool(if (target.playState?.isMuted == true) Symbols.Muted else Symbols.Volume, "Stumm") { connect.press("ToggleMute") }
                     Track(wantedVolume ?: ((target.playState?.volumeLevel ?: 50) / 100f), { wantedVolume = it }, Modifier.weight(1f), "Lautstärke")
                 }
-                if (!isLive) ThemedButton("Hier weiterschauen", {
-                    // Holt den Film vom anderen Gerät hierher, an derselben Stelle.
-                    val position = connect.position()
-                    connect.steer("Stop")
-                    connect.release()
-                    app.playHere(item, position)
-                }, symbol = Symbols.Phone)
+                if (!isLive) Flow(10.dp) {
+                    ThemedButton("Andere Quelle", { app.changeSource(target) }, symbol = Symbols.List)
+                    ThemedButton("Hier weiterschauen", {
+                        // Holt den Film vom anderen Gerät hierher, an derselben Stelle und mit derselben Quelle.
+                        val (position, version) = connect.position() to target.playState?.mediaSourceId
+                        connect.steer("Stop")
+                        connect.release()
+                        app.playHere(item, position, version)
+                    }, symbol = Symbols.Phone)
+                }
             }
         }
         connect.failure?.let { Words(it, inner, weight = FontWeight.Bold) }
@@ -306,8 +309,8 @@ private fun RemotePicker(name: String) {
             val title = (if (item.kind == ItemKind.Series) attempt { client.episodeToPlay(item.id) } else item)?.let(app.resume::apply)
             if (title == null) state = "Zu „${item.title}“ gibt es noch keine Folgen."
             else {
-                state = "„${title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title}“ startet auf „$name“ …"
-                app.connect.play(title, title.resumeSeconds)
+                val label = title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title
+                app.connect.target?.let { app.playOn(it, title) { state = "„$label“ startet auf „$name“ …" } }
             }
         }
     }

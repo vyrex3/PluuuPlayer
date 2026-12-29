@@ -121,7 +121,7 @@ fun SourcePicker(request: SourceRequest) {
         try {
             val found = request.versions.await()
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
-            if (found.size < 2 && (request.isDownload || app.settings.sourceChoice != SourceChoice.Always)) app.choose(found.firstOrNull(), request) else versions = found
+            if (found.size < 2 && !request.isRunning && (request.isDownload || app.settings.sourceChoice != SourceChoice.Always)) app.choose(found.firstOrNull(), request) else versions = found
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             failure = Formats.errorText(error)
@@ -130,7 +130,7 @@ fun SourcePicker(request: SourceRequest) {
     Sheet({ app.sourceRequest = null }, 640.dp) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
             Words(if (request.isDownload) "Was herunterladen?" else "Quelle wählen", size = 21.sp, weight = FontWeight.Black)
-            Words(request.item.title, weight = FontWeight.Bold, opacity = 0.8f, lines = 1)
+            Words(request.item.title + request.device?.let { " · auf ${it.name}" }.orEmpty(), weight = FontWeight.Bold, opacity = 0.8f, lines = 1)
             failure?.let { Words(it) }
             val known = versions?.map { it to VersionInfo(it) }
             if (known == null && failure == null) Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
@@ -145,7 +145,10 @@ fun SourcePicker(request: SourceRequest) {
             known.orEmpty().filter { filter == null || it.second.resolution == filter }.forEachIndexed { index, (source, info) ->
                 Pressable({ app.choose(source, request) }, Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(focus) else Modifier), label = info.title, shape = rounded(12f), focusScale = 1.01f) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), Arrangement.spacedBy(6.dp)) {
-                        Words(info.title, weight = FontWeight.ExtraBold, lines = 2)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (source.id != null && source.id == request.playing) Icon(Symbols.Check, 20.dp)
+                            Words(info.title, weight = FontWeight.ExtraBold, lines = 2)
+                        }
                         info.details.take(3).forEach { Words(it, size = 12.5.sp, opacity = 0.75f, lines = 1) }
                         Flow(6.dp) {
                             (info.badges + listOfNotNull(info.codec, info.sizeInGigabytes?.let { "%.1f GB".format(java.util.Locale.GERMANY, it) })).forEach { Sticker(it) }

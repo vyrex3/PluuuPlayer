@@ -188,7 +188,7 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
         }
     }
 
-    fun play(item: JellyfinItem, startSeconds: Double) = act { client, device -> client.playOn(device, item.id, startSeconds) }
+    fun play(item: JellyfinItem, startSeconds: Double, version: String? = null) = act { client, device -> client.playOn(device, item.id, startSeconds, version) }
     fun steer(command: String) = act { client, device -> client.steer(device, command) }
     fun press(command: String, vararg arguments: Pair<String, String>) = act { client, device -> client.command(device, command, *arguments) }
 

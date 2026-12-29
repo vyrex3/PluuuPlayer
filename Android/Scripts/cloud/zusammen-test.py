@@ -207,8 +207,26 @@ def steering():
             break
         up()
     d.shot("e4 Auswahl")
+    # Der Film hat zwei Fassungen. Auch für ein anderes Gerät lässt sich die Quelle wählen.
     d.tap("Das Uhrwerk, 2021, sofort abspielen")
-    wait("Ein Film aus der Auswahl startet sofort", lambda: len(log("Play")) == 1, 10)
+    d.find("Quelle wählen", 15)
+    second = wait("Zwei Quellen zur Wahl", lambda: next((text for text in d.texts() if "Zweite Fassung" in text), None), 15)
+    d.shot("e4 Quelle wählen")
+    assert not log("Play"), "Der Film startete, bevor die Quelle gewählt war."
+    d.tap(second)
+    wait("Der Film startet auf dem Fernseher", lambda: len(log("Play")) == 1, 10)
+    first = log("Play")[-1]
+    assert first["Quelle"] and first["Quelle"] != first["Titel"][0], f"Bestellt war {first}."
+    time.sleep(4)
+    for _ in range(3):
+        d.swipe(d.size()[0] // 2, d.size()[1] // 4, d.size()[0] // 2, d.size()[1] * 3 // 4)
+    d.tap("Andere Quelle", 15)
+    other = wait("Die andere Quelle", lambda: next((text for text in d.texts() if "Uhrwerk (2021)" in text and "Zweite" not in text), None), 15)
+    d.shot("e4 Andere Quelle")
+    d.tap(other)
+    wait("Die Quelle wechselt, während der Film läuft", lambda: len(log("Play")) == 2, 10)
+    last = log("Play")[-1]
+    assert last["Quelle"] != first["Quelle"] and last["Sekunden"] >= 3, f"Erst {first}, dann {last}."
     ask("fernseher/stopp")
     time.sleep(3)
     for _ in range(3):
@@ -218,7 +236,7 @@ def steering():
     d.find("Hafenviertel, 2025, sofort abspielen", 15)
     d.shot("e4 Suche")
     d.tap("Hafenviertel, 2025, sofort abspielen")
-    wait("Eine Serie aus der Suche startet mit einer Folge", lambda: len(log("Play")) == 2, 10)
+    wait("Eine Serie aus der Suche startet mit einer Folge", lambda: len(log("Play")) == 3, 10)
     ask("fernseher/stopp")
     time.sleep(3)
     # Unter der Auswahl liegen die Tasten für den Fernseher.
@@ -236,7 +254,7 @@ def steering():
     d.find("Abspielen auf Wohnzimmer TV", 20)
     d.shot("e5 Film mit Ziel")
     d.tap("Abspielen auf Wohnzimmer TV")
-    wait("Der Film startet auf dem Fernseher", lambda: len(log("Play")) == 3, 10)
+    wait("Der Film startet auf dem Fernseher", lambda: len(log("Play")) == 4, 10)
     assert not stand()["Titel"], "Der Film läuft auch hier."
     # Die Leiste unten steuert auch, ohne dass man die Fernbedienung öffnet.
     d.tap("Pause", 15)

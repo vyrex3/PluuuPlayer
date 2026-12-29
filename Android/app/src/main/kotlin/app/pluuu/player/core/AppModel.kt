@@ -16,6 +16,7 @@ import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinMediaSource
 import app.pluuu.kit.LiveProgram
+import app.pluuu.kit.RemoteDevice
 import app.pluuu.kit.Ticks
 import app.pluuu.kit.UserData
 import app.pluuu.kit.playbackPlan
@@ -38,7 +39,18 @@ import kotlinx.serialization.Serializable
 data class PlayRequest(val item: JellyfinItem, val fromBeginning: Boolean, val versionId: String? = null)
 
 /** Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon. */
-class SourceRequest(val item: JellyfinItem, val fromBeginning: Boolean, val isDownload: Boolean, val versions: Deferred<List<JellyfinMediaSource>>)
+class SourceRequest(
+    val item: JellyfinItem, val fromBeginning: Boolean, val isDownload: Boolean, val versions: Deferred<List<JellyfinMediaSource>>,
+    /** Der Titel soll auf diesem Gerät laufen statt hier. */
+    val device: RemoteDevice? = null,
+    /** Er läuft dort schon, und nur die Quelle wechselt. */
+    val isRunning: Boolean = false,
+    /** Sobald der Auftrag an das Gerät hinausgeht. */
+    val started: () -> Unit = {},
+) {
+    /** Fassung, die dort gerade läuft. */
+    val playing: String? get() = if (isRunning) device?.playState?.mediaSourceId else null
+}
 
 /** Zustand der ganzen App: Anmeldung, Einstellungen und der eine Player. */
 class AppModel(context: Context) {
@@ -164,12 +176,25 @@ class AppModel(context: Context) {
         val item = resume.apply(title)
         // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
         val start = if (fromBeginning) 0.0 else item.resumeSeconds
-        if (connect.target != null) return connect.play(item, start)
+        connect.target?.let { return playOn(it, item, fromBeginning) }
         if (party.isActive && item.kind != ItemKind.Channel) return party.play(item, start)
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         val asks = settings.sourceChoice != SourceChoice.Never && item.kind != ItemKind.Channel && !downloads.isFinished(item.id)
         if (asks) findVersions(item, fromBeginning, isDownload = false, isAlways = settings.sourceChoice == SourceChoice.Always)
         else playRequest = PlayRequest(item, fromBeginning)
+    }
+
+    /** Spielt auf dem verbundenen Gerät ab. Gibt es mehrere Quellen, lässt sich vorher eine auswählen, genau wie hier. */
+    fun playOn(device: RemoteDevice, item: JellyfinItem, fromBeginning: Boolean = false, started: () -> Unit = {}) {
+        if (settings.sourceChoice != SourceChoice.Never && item.kind != ItemKind.Channel)
+            return findVersions(item, fromBeginning, isDownload = false, isAlways = settings.sourceChoice == SourceChoice.Always, device, started = started)
+        connect.play(item, if (fromBeginning) 0.0 else item.resumeSeconds)
+        started()
+    }
+
+    /** Andere Quelle für das, was auf dem verbundenen Gerät gerade läuft. Es geht dort an derselben Stelle weiter. */
+    fun changeSource(device: RemoteDevice) {
+        device.nowPlayingItem?.let { findVersions(it, false, isDownload = false, isAlways = true, device, isRunning = true) }
     }
 
     /** Spielt hier ab, ohne zu fragen, zum Beispiel weil ein anderes Gerät es so möchte. */
@@ -231,11 +256,13 @@ class AppModel(context: Context) {
     }
 
     /** Holt die Fassungen und fragt nur nach, wenn es etwas zu wählen gibt. */
-    private fun findVersions(item: JellyfinItem, fromBeginning: Boolean, isDownload: Boolean, isAlways: Boolean) {
+    private fun findVersions(
+        item: JellyfinItem, fromBeginning: Boolean, isDownload: Boolean, isAlways: Boolean, device: RemoteDevice? = null, isRunning: Boolean = false, started: () -> Unit = {},
+    ) {
         val client = client ?: return
         if (isPreparing) return
         isPreparing = true
-        val request = SourceRequest(item, fromBeginning, isDownload, scope.async { client.playbackPlan(item.id, codecs.profile).versions })
+        val request = SourceRequest(item, fromBeginning, isDownload, scope.async { client.playbackPlan(item.id, codecs.profile).versions }, device, isRunning, started)
         scope.launch {
             // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
             val versions = withTimeoutOrNull(700) { runCatching { request.versions.await() }.getOrNull() }
@@ -246,6 +273,14 @@ class AppModel(context: Context) {
 
     fun choose(version: JellyfinMediaSource?, request: SourceRequest) {
         sourceRequest = null
+        if (request.device != null) {
+            // Wer inzwischen ein anderes Gerät gewählt oder die Verbindung getrennt hat, meint diesen Auftrag nicht mehr.
+            if (connect.target?.isSame(request.device) != true) return
+            // Läuft diese Quelle dort schon, soll der Film nicht neu beginnen.
+            if (request.isRunning && (version == null || version.id == request.playing)) return
+            connect.play(request.item, if (request.isRunning) connect.position() else if (request.fromBeginning) 0.0 else request.item.resumeSeconds, version?.id)
+            return request.started()
+        }
         if (request.isDownload) downloads.add(request.item, version) else playRequest = PlayRequest(request.item, request.fromBeginning, version?.id)
     }
 

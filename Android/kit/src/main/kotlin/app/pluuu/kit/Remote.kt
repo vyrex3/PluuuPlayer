@@ -35,12 +35,19 @@ data class RemoteDevice(
     val supportedCommands: List<String>? = null, val nowPlayingItem: JellyfinItem? = null, val playState: State? = null,
 ) {
     @Serializable
-    data class State(val positionTicks: Long? = null, val isPaused: Boolean? = null, val isMuted: Boolean? = null, val canSeek: Boolean? = null, val volumeLevel: Int? = null)
+    data class State(
+        val positionTicks: Long? = null, val isPaused: Boolean? = null, val isMuted: Boolean? = null, val canSeek: Boolean? = null, val volumeLevel: Int? = null,
+        /** Welche Fassung des Titels dort läuft. */
+        val mediaSourceId: String? = null,
+    )
 
     val name: String get() = deviceName?.takeIf { it.isNotEmpty() } ?: client ?: "Gerät"
     val isPaused: Boolean get() = playState?.isPaused == true
     val seconds: Double get() = Ticks.seconds(playState?.positionTicks ?: 0)
     fun can(command: String) = supportedCommands?.contains(command) == true
+
+    /** Startet die App dort neu, ändert sich ihre Sitzung. An der Gerätekennung ist sie trotzdem zu erkennen. */
+    fun isSame(other: RemoteDevice) = id.isNotEmpty() && id == other.id || !deviceId.isNullOrEmpty() && deviceId == other.deviceId
 }
 
 /** Was ein anderes Gerät von dieser App möchte. */

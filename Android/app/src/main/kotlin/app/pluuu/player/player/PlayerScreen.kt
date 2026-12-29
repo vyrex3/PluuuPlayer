@@ -334,10 +334,11 @@ private fun CastButton(app: AppModel, playback: PlaybackController) {
             if (devices?.isEmpty() == true) Words("Kein anderes Gerät gefunden. Öffne die App dort und melde dich mit demselben Benutzer an.")
             for (device in devices.orEmpty()) ThemedButton(device.name, {
                 val (item, position) = (playback.item ?: return@ThemedButton) to playback.position
+                val version = playback.plan?.source?.id
                 isOpen = false
                 app.playRequest = null
                 app.connect.choose(device)
-                app.connect.play(item, position)
+                app.connect.play(item, position, version)
             }, symbol = Symbols.Cast)
         }
     }
