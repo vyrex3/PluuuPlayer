@@ -45,12 +45,56 @@ import kotlinx.serialization.json.JsonElement
 
 enum class PartyPhase { None, Joining, Active }
 
+/** Was die Watch Party vom Player braucht. In Prüfungen steht hier ein nachgespielter. */
+interface PartyPlayer {
+    val itemId: String?
+    val isOpen: Boolean
+    val position: Double
+    val isPaused: Boolean
+    val hasPicture: Boolean
+    val isBuffering: Boolean
+    val isFinished: Boolean
+    val hasFailed: Boolean
+    var startsPaused: Boolean
+    var wishes: ((PlayerWish) -> Boolean)?
+
+    fun refresh()
+    fun applyPause(isPaused: Boolean)
+    fun applySeek(seconds: Double)
+    fun applySpeed(speed: Float)
+    fun open(item: JellyfinItem, startSeconds: Double)
+    fun say(text: String)
+}
+
+/** Der Player der App. */
+internal class AppPartyPlayer(private val app: AppModel) : PartyPlayer {
+    private val playback: PlaybackController get() = app.playback
+    override val itemId get() = playback.item?.id
+    override val isOpen get() = app.playRequest != null
+    override val position get() = playback.position
+    override val isPaused get() = playback.isPaused
+    override val hasPicture get() = playback.hasPicture
+    override val isBuffering get() = playback.isBuffering
+    override val isFinished get() = playback.isFinished
+    override val hasFailed get() = playback.failure != null
+    override var startsPaused by playback::startsPaused
+    override var wishes by playback::wishes
+
+    override fun refresh() = playback.refresh()
+    override fun applyPause(isPaused: Boolean) = playback.applyPause(isPaused)
+    override fun applySeek(seconds: Double) = playback.applySeek(seconds)
+    override fun applySpeed(speed: Float) = playback.applySpeed(speed)
+    override fun open(item: JellyfinItem, startSeconds: Double) {
+        app.playRequest = PlayRequest(item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = Ticks.from(startSeconds))), fromBeginning = startSeconds < 1)
+    }
+    override fun say(text: String) = app.say(text)
+}
+
 /**
  * Watch Party: Mehrere Geräte am selben Server schauen gemeinsam. Einer eröffnet sie, die anderen treten mit dem Code bei. Pause, Weiter und Spulen gelten für alle.
  * Aufbau wie in der Windows-App (Party.cs). Läuft auf dem Thread der Oberfläche.
  */
-class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) {
-    private val playback: PlaybackController get() = app.playback
+class PartyCenter(private val playback: PartyPlayer, private val scope: CoroutineScope) {
     private val clock = PartyClock()
     private var client: JellyfinClient? = null
     private var groupId: String? = null
@@ -90,8 +134,8 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
     val isActive: Boolean get() = phase == PartyPhase.Active
 
     /** Die Gruppe schaut etwas, aber der Player ist hier zu. */
-    val canReturn: Boolean get() = isActive && entry != null && app.playRequest == null
-    private val isFollowing: Boolean get() = isActive && entry != null && playback.item?.id?.let(::plainId) == entry?.itemId
+    val canReturn: Boolean get() = isActive && entry != null && !playback.isOpen
+    private val isFollowing: Boolean get() = isActive && entry != null && playback.itemId?.let(::plainId) == entry?.itemId
 
     // Beitreten und gehen
 
@@ -208,12 +252,12 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
                 client.setPartyQueue(listOf(item.id) + following, startSeconds)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                app.say(Formats.errorText(error))
+                playback.say(Formats.errorText(error))
                 return@launch
             }
             // Der Server lehnt still ab, wenn jemand in der Gruppe den Titel nicht sehen darf.
             delay(6000)
-            if (isActive && queue === before) app.say("Das ging nicht. Vielleicht darf jemand in der Party diesen Titel auf dem Server nicht sehen.")
+            if (isActive && queue === before) playback.say("Das ging nicht. Vielleicht darf jemand in der Party diesen Titel auf dem Server nicht sehen.")
         }
     }
 
@@ -256,16 +300,16 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
             }
             is PartyNews.UserJoined -> {
                 members = (members + news.name).distinct()
-                app.say("${news.name} ist dabei")
+                playback.say("${news.name} ist dabei")
             }
             is PartyNews.UserLeft -> {
-                app.say("${news.name} ist gegangen")
+                playback.say("${news.name} ist gegangen")
                 // Derselbe Benutzer kann mit zwei Geräten dabei sein. Wer noch da ist, weiß nur der Server.
                 send { client -> client.parties().firstOrNull { it.groupId == groupId }?.participants?.let { members = it } }
             }
             is PartyNews.StateChanged -> isWaiting = news.state == "Waiting"
             is PartyNews.QueueChanged -> open(news.queue)
-            is PartyNews.Gone -> if (news.endsParty) end(news.reason) else app.say(news.reason)
+            is PartyNews.Gone -> if (news.endsParty) end(news.reason) else playback.say(news.reason)
             PartyNews.Left -> if (isActive) comeBack()
         }
     }
@@ -276,7 +320,7 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
         this.queue = queue
         val entry = queue.current ?: return
         // Umsortieren und Anhängen ändert nichts an dem, was gerade läuft.
-        val isSame = entry == this.entry && app.playRequest != null && playback.item != null
+        val isSame = entry == this.entry && playback.isOpen && playback.itemId != null
         if (isSame && queue.reason !in setOf("NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem")) return
         order++
         this.entry = entry
@@ -294,7 +338,7 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
             val item = client.item(entry.itemId)
             if (this.entry != entry) return@send
             playback.startsPaused = true
-            app.playRequest = PlayRequest(item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = Ticks.from(queue.startSeconds))), fromBeginning = queue.startSeconds < 1)
+            playback.open(item, queue.startSeconds)
         }
     }
 
@@ -356,7 +400,7 @@ class PartyCenter(private val app: AppModel, private val scope: CoroutineScope) 
         val entry = entry ?: return
         if (!isFollowing) return
         playback.refresh()
-        val isSet = playback.hasPicture && !playback.isBuffering && playback.failure == null
+        val isSet = playback.hasPicture && !playback.isBuffering && !playback.hasFailed
         if (owesReady) {
             if (!isSet || now < readyAfter) return
             owesReady = false

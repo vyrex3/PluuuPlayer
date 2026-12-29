@@ -304,7 +304,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             if (this@PlaybackController.item?.id == item.id) details = found
         }
         val local = if (version == null) app.downloads.plan(item) else null
-        val resume = (if (local != null) app.downloads[item.id]?.position else null) ?: item.resumeSeconds
+        val resume = (if (local != null) app.downloads.offline.position(item.id) else null) ?: item.resumeSeconds
         open(version, previous, TranscodeSelection(), if (fromBeginning) 0.0 else resume, local)
     }
 
@@ -795,10 +795,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
         hasReportedStart = false
         val at = if (isFinished) duration else position
         val isLocal = active.method == StreamMethod.Local
-        item?.let { if (isLocal) app.downloads.remember(at, duration, it) }
+        val revision = item?.takeIf { isLocal }?.let { app.downloads.offline.remember(at, duration, it, client) }
         released = app.scope.launch {
             val isKnown = attempt { client.reportStop(plan, active.method, at) } != null
-            if (isKnown && isLocal) app.downloads.markSynced(plan.itemId)
+            if (isKnown && isLocal) app.downloads.offline.markSynced(plan.itemId, client, revision)
             if (!plan.source.isLive) app.libraryChanged()
         }
     }

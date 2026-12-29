@@ -211,7 +211,7 @@ internal fun PageHeader(picture: Any?, title: String, above: @Composable () -> U
 private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
     val (app, client) = LocalApp.current to LocalClient.current
     val focus = remember { FocusRequester() }
-    val resume = app.downloads[item.id]?.position ?: item.resumeSeconds
+    val resume = app.downloads.offline.position(item.id) ?: item.resumeSeconds
     var choosesQuality by remember { mutableStateOf(false) }
     Flow(12.dp, modifier) {
         ThemedButton(

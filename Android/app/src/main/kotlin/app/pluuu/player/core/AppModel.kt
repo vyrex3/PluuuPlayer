@@ -89,7 +89,7 @@ class AppModel(context: Context) {
     val downloads = DownloadCenter(context, this)
     val playback = PlaybackController(context, this)
     val characters = CharacterCenter(trackers)
-    val party = PartyCenter(this, scope)
+    val party = PartyCenter(AppPartyPlayer(this), scope)
     val connect = ConnectCenter(this, scope)
     val wishes = WishCenter(scope) { client }
 
