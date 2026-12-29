@@ -10,6 +10,50 @@ using PluuuPlayer.Trackers;
 
 namespace PluuuPlayer.Views;
 
+/// <summary>
+/// Folgen und Charaktere einer Serie, oben wechselt man dazwischen. Beide bleiben dabei an ihrem Platz und werden nur aus- und eingeblendet. Nähme man sie heraus,
+/// fände ein Vorleseprogramm die Seite danach nicht mehr.
+/// </summary>
+internal sealed class AnimeSections : StackPanel
+{
+    private readonly Control _episodes;
+    private readonly JellyfinItem _item;
+    private readonly Tabs _tabs;
+    private CharacterSection? _characters;
+
+    public AnimeSections(Control episodes, JellyfinItem item)
+    {
+        (_episodes, _item) = (episodes, item);
+        Spacing = 20;
+        (episodes.Parent as Panel)?.Children.Remove(episodes);
+        _tabs = new Tabs(Show);
+        Children.AddRange([_tabs, episodes]);
+    }
+
+    private void Show(bool showsCharacters)
+    {
+        if (showsCharacters && _characters is null) Children.Add(_characters = new CharacterSection(_item));
+        _episodes.IsVisible = !showsCharacters;
+        if (_characters is not null) _characters.IsVisible = showsCharacters;
+    }
+
+    private sealed class Tabs(Action<bool> choose) : View
+    {
+        private bool _showsCharacters;
+
+        protected override Control Build() => Ui.Flow(12, new ThemedButton("Folgen", !_showsCharacters, () => Choose(false), Symbols.Television),
+            new ThemedButton("Charaktere", _showsCharacters, () => Choose(true), Symbols.Sparkles));
+
+        private void Choose(bool showsCharacters)
+        {
+            if (_showsCharacters == showsCharacters) return;
+            _showsCharacters = showsCharacters;
+            choose(showsCharacters);
+            Refresh();
+        }
+    }
+}
+
 /// <summary>Die Figuren eines Anime mit Bild, Namen und dem, was sie können.</summary>
 internal sealed class CharacterSection(JellyfinItem item) : View
 {

@@ -186,7 +186,8 @@ def set_up():
     kinds = {"Filme": ("movies", ["Movie"]), "Serien": ("tvshows", ["Series", "Season", "Episode"])}
     for name, (kind, types) in kinds.items():
         admin.ask("POST", "/Library/VirtualFolders", {"LibraryOptions": {"EnableRealtimeMonitor": False, "TypeOptions": [{"Type": entry, "MetadataFetchers": [], "ImageFetchers": []} for entry in types],
-                  "PathInfos": [{"Path": os.path.join(options.medien, name)}]}}, name=name, collectionType=kind, refreshLibrary="true")
+                  "PathInfos": [{"Path": os.path.join(options.medien, name)}]}}, name=name, collectionType=kind, refreshLibrary="false")
+    admin.ask("POST", "/Library/Refresh")
     settings = admin.ask("GET", "/System/Configuration/livetv")
     settings["RecordingPath"] = os.path.join(options.medien, "Aufnahmen")
     admin.ask("POST", "/System/Configuration/livetv", settings)
@@ -196,10 +197,23 @@ def set_up():
     task = next(entry for entry in admin.ask("GET", "/ScheduledTasks") if entry["Key"] == "RefreshGuide")
     until(lambda: next(entry for entry in admin.ask("GET", "/ScheduledTasks") if entry["Key"] == "RefreshGuide")["State"] == "Idle", 60, "Programm frei")
     admin.ask("POST", f"/ScheduledTasks/Running/{task['Id']}")
-    until(lambda: len(admin.ask("GET", "/Items", recursive="true", includeItemTypes="Movie,Episode")["Items"]) >= 6, 120, "Mediathek")
+    for attempt in range(6):
+        try:
+            until(lambda: len(titles(admin)) >= 6, 20, "Mediathek")
+            break
+        except RuntimeError:
+            print("Noch nicht alles da:", [(entry["Type"], entry["Name"]) for entry in titles(admin)], [(entry["Name"], entry["Locations"], entry.get("RefreshStatus")) for entry in admin.ask("GET", "/Library/VirtualFolders")],
+                  [os.path.join(folder, file) for folder, _, files in os.walk(options.medien) for file in files], flush=True)
+            admin.ask("POST", "/Library/Refresh")
+    else:
+        raise RuntimeError("Die Mediathek bleibt unvollständig")
     until(lambda: admin.ask("GET", "/LiveTv/Channels")["TotalRecordCount"] >= 3, 90, "Sender")
     until(lambda: admin.ask("GET", "/LiveTv/Programs", limit=5)["Items"], 90, "Programm")
     return admin
+
+
+def titles(admin):
+    return admin.ask("GET", "/Items", userId=admin.user_id, recursive="true", includeItemTypes="Movie,Episode")["Items"]
 
 
 class Friend(Device):
@@ -347,7 +361,7 @@ class Control(BaseHTTPRequestHandler):
 
 
 def find(name):
-    return next(item for item in admin.ask("GET", "/Items", recursive="true", includeItemTypes="Movie,Episode", fields="SortName")["Items"] if item["Name"].startswith(name))
+    return next(item for item in titles(admin) if item["Name"].startswith(name))
 
 
 def app():

@@ -81,12 +81,14 @@ try {
     Use-App 'click:Schließen' 'wait:800' 'click:Folgen' 'wait:1200'
     Test-Shown 'Zurück zu den Folgen' 'Folgen', 'Charaktere'
     # Die beiden dunklen Designs, je mit Startseite und einer Titelseite
+    Use-App 'click:Einstellungen' 'wait:1200' 'click:Aussehen' 'wait:1200'
+    # Der Bereich merkt sich seine Seite, nach dem Wechsel steht „Aussehen“ noch offen.
     foreach ($style in 'Dark', 'Ultra Dark') {
-        Use-App 'click:Einstellungen' 'wait:1200' 'click:Aussehen' 'wait:1200' "click:$style" 'wait:1500' "shot:$Output\s1 $style Aussehen.png" 'click:Start' 'wait:2500' "shot:$Output\s2 $style Start.png" 'click:Anime' 'wait:1500' "shot:$Output\s3 $style Anime.png"
+        Use-App "click:$style" 'wait:1500' "shot:$Output\s1 $style Aussehen.png" 'click:Start' 'wait:2500' "shot:$Output\s2 $style Start.png" 'click:Anime' 'wait:1500' "shot:$Output\s3 $style Anime.png" 'click:Einstellungen' 'wait:1000'
     }
     $colors = (Get-Content (Get-ChildItem $data -Recurse -Filter 'aussehen.json').FullName -Raw | ConvertFrom-Json)
     Test-That 'Ultra Dark ist ganz schwarz' ($colors.Colors.Background.Hex -eq 0)
-    Use-App 'click:Einstellungen' 'wait:1000' 'click:Aussehen' 'wait:1000' 'click:Cartoon' 'wait:800'
+    Use-App 'click:Einstellungen' 'wait:1000' 'click:Cartoon' 'wait:800'
 }
 catch {
     $failures += "$_"; "FEHLER  $_"

@@ -28,6 +28,7 @@ public sealed class PartyCenter
     private bool _owesReady;
     private DateTime _readyAfter, _stuckSince, _jumpedAt, _measuredAt;
     private bool _isPaced;
+    private bool _isReturning;
     private int _order;
     private int _run;
 
@@ -85,7 +86,7 @@ public sealed class PartyCenter
             if (!allowed.Parties || isNew && !allowed.StartsParties) throw new JellyfinException("Dein Benutzer darf auf diesem Server keine Watch Party machen. Der Verwalter kann es in Jellyfin bei deinem Benutzer unter „SyncPlay“ freischalten.");
             await client.Measure(_clock);
             if (isNew) await client.StartParty(code);
-            var group = PartyCode.Find(await client.Parties(), code) ?? throw new JellyfinException("Zu diesem Code gibt es keine Watch Party. Prüfe, ob alle am selben Server angemeldet sind.");
+            var group = PartyCode.Find(await client.Parties(), code) ?? throw new JellyfinException("Zu diesem Code gibt es keine Watch Party. Prüfe den Code, und ob die App bei dem, der eingeladen hat, offen und am selben Server angemeldet ist.");
             if (run != _run) return;
             _groupId = group.GroupId;
             if (!isNew) await client.JoinParty(group.GroupId);
@@ -130,15 +131,26 @@ public sealed class PartyCenter
         Changed?.Invoke();
     }
 
-    /// <summary>Steigt nach dem Schließen des Players oder einem Abriss der Leitung wieder ein.</summary>
+    /// <summary>
+    /// Steigt nach dem Schließen des Players oder einem Abriss der Leitung wieder ein. War man allein, hat der Server die Gruppe inzwischen gelöscht. Dann
+    /// entsteht sie mit demselben Code neu, denn vielleicht hat ihn gerade jemand bekommen.
+    /// </summary>
     public void Return()
     {
-        if (_groupId is not { } id || !IsActive) return;
+        if (Code is not { } code || !IsActive || _isReturning) return;
         _entry = null;
+        _isReturning = true;
         Send(async client =>
         {
-            await client.JoinParty(id);
-            await client.PartyIgnoresMe(false);
+            try
+            {
+                var group = PartyCode.Find(await client.Parties(), code);
+                if (group is null) await client.StartParty(code);
+                else await client.JoinParty(group.GroupId);
+                if ((group ?? PartyCode.Find(await client.Parties(), code)) is { } found) _groupId = found.GroupId;
+                await client.PartyIgnoresMe(false);
+            }
+            finally { _isReturning = false; }
         });
     }
 
@@ -205,7 +217,8 @@ public sealed class PartyCenter
         {
             case PartyNews.Joined joined:
                 if (Phase == PartyPhase.Joining && Code is not null && PartyCode.Of(joined.Group) == Code) _groupId = joined.Group.GroupId;
-                if (joined.Group.GroupId == _groupId) Begin(joined.Group);
+                // Nach dem Wiedereinstieg kann die Gruppe eine neue Kennung haben, der Code bleibt.
+                if (joined.Group.GroupId == _groupId || Code is not null && PartyCode.Of(joined.Group) == Code) Begin(joined.Group);
                 break;
             case PartyNews.UserJoined user:
                 Members = [.. Members.Append(user.Name).Distinct()];
