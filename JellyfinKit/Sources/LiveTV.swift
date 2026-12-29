@@ -102,7 +102,7 @@ extension JellyfinClient {
     private struct ProgramPage: Decodable { let items: [LiveProgram]? }
 
     /// Was auf einem Sender läuft und danach kommt, mit Beschreibung.
-    public func programs(on channelId: String, from now: Date = .now, limit: Int = 40) async throws -> [LiveProgram] {
+    public func programs(on channelId: String, from now: Date = .now, limit: Int = 600) async throws -> [LiveProgram] {
         let page: ProgramPage = try await send("GET", "/LiveTv/Programs", query: userQuery + [
             URLQueryItem(name: "channelIds", value: channelId),
             URLQueryItem(name: "minEndDate", value: Self.moment(now)),
@@ -122,7 +122,9 @@ extension JellyfinClient {
             URLQueryItem(name: "maxStartDate", value: Self.moment(to)),
             URLQueryItem(name: "sortBy", value: "StartDate"),
             URLQueryItem(name: "enableTotalRecordCount", value: "false"),
-            URLQueryItem(name: "enableImages", value: "false"),
+            URLQueryItem(name: "enableImageTypes", value: "Primary"),
+            URLQueryItem(name: "enableImageTypes", value: "Thumb"),
+            URLQueryItem(name: "imageTypeLimit", value: "1"),
             URLQueryItem(name: "enableUserData", value: "false"),
         ], timeout: 60)
         return page.items ?? []

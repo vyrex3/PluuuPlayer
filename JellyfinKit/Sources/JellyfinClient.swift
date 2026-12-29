@@ -398,6 +398,17 @@ public struct JellyfinClient: Sendable {
         return page.items.first { $0.id != item.id }
     }
 
+    /// Die Folgen nach dieser, der Reihe nach.
+    public func episodes(after item: JellyfinItem, limit: Int) async throws -> [JellyfinItem] {
+        guard let seriesId = item.seriesId else { return [] }
+        let page: ItemsPage = try await send("GET", "/Shows/\(seriesId)/Episodes", query: userQuery + [
+            URLQueryItem(name: "startItemId", value: item.id),
+            URLQueryItem(name: "limit", value: String(limit + 1)),
+            URLQueryItem(name: "isMissing", value: "false"),
+        ])
+        return page.items.filter { $0.id != item.id }
+    }
+
     /// Was schon gesehen oder angefangen ist. Höchstens hundert Titel je Anfrage, denn die Kennungen stehen in der Adresse.
     public func states(of ids: [String]) async throws -> [String: JellyfinItem.UserData] {
         var states: [String: JellyfinItem.UserData] = [:]
@@ -444,6 +455,14 @@ public struct JellyfinClient: Sendable {
 
     public func imageURL(for person: JellyfinPerson, width: Int) -> URL? {
         person.primaryImageTag.map { imageURL(itemId: person.id, type: "Primary", tag: $0, width: width) }
+    }
+
+    /// Bild einer Sendung aus der Programmliste, falls der Anbieter eins mitschickt.
+    public func imageURL(for program: LiveProgram, width: Int) -> URL? {
+        for type in ["Primary", "Thumb"] {
+            if let tag = program.imageTag(type) { return imageURL(itemId: program.id, type: type, tag: tag, width: width) }
+        }
+        return nil
     }
 
     public func backdropURL(for item: JellyfinItem, width: Int) -> URL? {
@@ -553,6 +572,19 @@ public struct JellyfinClient: Sendable {
     func sendWithoutResult<Body: Encodable>(_ method: String, _ path: String, body: Body) async throws {
         _ = try await perform(request(method, path), body: body)
     }
+
+    /// Antwort, wie sie kommt.
+    func data(_ method: String, _ path: String, query: [URLQueryItem] = []) async throws -> Data { try await perform(request(method, path, query: query)) }
+
+    func post(_ path: String, json: Data) async throws {
+        var request = request("POST", path)
+        request.httpBody = json
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        _ = try await perform(request)
+    }
+
+    /// Schlüssel genau so, wie sie hier stehen.
+    func post(_ path: String, _ body: [String: Any]) async throws { try await post(path, json: JSONSerialization.data(withJSONObject: body)) }
 
     private func perform<Body: Encodable>(_ request: URLRequest, body: Body) async throws -> Data {
         var request = request

@@ -1,0 +1,231 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Eine Figur aus einem Anime.
+public struct AnimeCharacter: Codable, Hashable, Identifiable, Sendable {
+    public struct Fact: Codable, Hashable, Sendable {
+        public let label: String
+        public let value: String
+    }
+
+    public let id: Int
+    public let name: String
+    public let nativeName: String?
+    public let image: URL?
+    public let isMain: Bool
+    public let voice: String?
+    public let facts: [Fact]
+    /// Was die Figur kann, auf Englisch. nil, wenn der Text nichts dazu sagt.
+    public let powers: String?
+    /// Wer die Figur ist, auf Englisch und ohne verratene Wendungen.
+    public let about: String?
+}
+
+/// Liest aus dem Text einer Figur, was sie kann. AniList schreibt vorn Angaben wie „__Cursed Technique:__ Limitless" und danach Sätze.
+enum CharacterText {
+    struct Reading: Equatable {
+        var facts: [AnimeCharacter.Fact] = []
+        var powers: String?
+        var about: String?
+    }
+
+    /// Längster Text auf einer Karte. Mehr liest dort niemand.
+    static let longest = 320
+
+    private static let field = "^\\s*(?:__|\\*\\*)\\s*([^:_*]{2,40}?)\\s*:?\\s*(?:__|\\*\\*)\\s*:?\\s*(.+?)\\s*$"
+    /// Angaben, die eine Kraft nennen.
+    private static let powerField = "technique|abilit|power|quirk|devil fruit|magic|nen\\b|haki|stand\\b|breathing|element|weapon|jutsu|kekkei|zanpakut|bankai|shikai|skill|spell|alchem|titan|"
+        + "noble phantasm|class\\b|sacred gear|geass|curse|semblance|vision|affinity|talent|specialt|fighting style|ki\\b"
+    private static let powerWord = "\\b(abilit(y|ies)|powers?|powerful|quirk|devil fruit|techniques?|magic(al)?|spells?|nen|haki|jutsu|sharingan|chakra|cursed energy|cursed techniques?|domain expansion|"
+        + "breathing|zanpakut\\w*|bankai|alchem\\w+|titan|superhuman|strength|strongest|swords?(man|manship|woman)?|speed|reflexes|telepath\\w*|telekine\\w*|teleport\\w*|regenerat\\w*|immortal\\w*|"
+        + "transform\\w*|summon\\w*|manipulat\\w+|control(s|led)? (over|the)|skilled|skills?|martial arts?|fighter|fighting|combat|sniper|marksman\\w*|genius|intellect|prodigy|weapons?|blades?|aura|"
+        + "energy|elemental|flames?|lightning|psychic|geass|wield(s|ing)?)\\b"
+
+    private static let labels = [
+        "species": "Art", "race": "Art", "occupation": "Beruf", "occupations": "Beruf", "affiliation": "Zugehörigkeit", "affiliations": "Zugehörigkeit", "grade": "Grad", "rank": "Rang",
+        "cursed technique": "Fluchtechnik", "cursed techniques": "Fluchtechnik", "quirk": "Macke", "devil fruit": "Teufelsfrucht", "ability": "Fähigkeit", "abilities": "Fähigkeiten",
+        "power": "Kraft", "powers": "Kräfte", "weapon": "Waffe", "weapons": "Waffen", "magic": "Magie", "element": "Element", "bounty": "Kopfgeld", "class": "Klasse", "position": "Position",
+        "height": "Größe", "breathing style": "Atemtechnik", "nen type": "Nen-Art", "skill": "Können", "skills": "Können", "team": "Team", "clan": "Clan", "status": "Status", "stand": "Stand",
+        "haki": "Haki", "titan": "Titan",
+    ]
+
+    static func read(_ description: String?) -> Reading {
+        guard let description, !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return Reading() }
+        var text = replaced(TrackerClient.plainText(description), "(?s)~!.*?(!~|$)", "")
+        text = replaced(text, "\\[([^\\]]*)\\]\\([^)]*\\)", "$1")
+        var facts: [AnimeCharacter.Fact] = [], powers: [AnimeCharacter.Fact] = [], sentences: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            guard let parts = groups(line, field) else {
+                sentences += self.sentences(clean(line))
+                continue
+            }
+            let label = parts[0].trimmingCharacters(in: .whitespaces), value = clean(parts[1])
+            guard !value.isEmpty, value.count <= 160 else { continue }
+            let fact = AnimeCharacter.Fact(label: labels[label.lowercased()] ?? label, value: value)
+            if matches(label, powerField) { powers.append(fact) } else { facts.append(fact) }
+        }
+        let able = sentences.filter { matches($0, powerWord) }, about = sentences.filter { !matches($0, powerWord) }
+        // Ohne einen Satz über Kräfte steht dort nichts. Erfinden darf die App nichts.
+        let said = joined(powers.map { "\($0.label): \($0.value)" + (".!?".contains($0.value.last ?? " ") ? "" : ".") } + able)
+        return Reading(facts: Array(facts.prefix(4)), powers: said, about: joined(about.isEmpty ? able : about))
+    }
+
+    private static func clean(_ text: String) -> String {
+        replaced(replaced(text, "__|\\*\\*|~~~|(?<!\\w)[_*](?=\\w)|(?<=\\w)[_*](?!\\w)", ""), "\\s+", " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func sentences(_ line: String) -> [String] {
+        let start = "(?=[\"“‘(]?[A-Z0-9])"
+        let marked = replaced(line, "(?<=[.!?…])\\s+\(start)|(?<=[.!?…][\"”’)])\\s+\(start)", "\u{1}")
+        var found: [String] = [], waiting = ""
+        for part in marked.components(separatedBy: "\u{1}") {
+            waiting = waiting.isEmpty ? part : "\(waiting) \(part)"
+            if matches(waiting, "\\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|No|vs)\\.$") { continue }
+            if !waiting.isEmpty { found.append(waiting) }
+            waiting = ""
+        }
+        return waiting.isEmpty ? found : found + [waiting]
+    }
+
+    /// So viele ganze Sätze, wie auf die Karte passen.
+    private static func joined(_ sentences: [String]) -> String? {
+        var text = ""
+        for sentence in sentences {
+            if !text.isEmpty, text.count + sentence.count + 1 > longest { break }
+            text += (text.isEmpty ? "" : " ") + sentence
+        }
+        if text.isEmpty { return nil }
+        return text.count <= longest ? text : text.prefix(longest - 1).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    private static func replaced(_ text: String, _ pattern: String, _ replacement: String) -> String {
+        text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+    }
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static func groups(_ text: String, _ pattern: String) -> [String]? {
+        guard let expression = try? NSRegularExpression(pattern: pattern),
+              let match = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return (1 ..< match.numberOfRanges).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } ?? "" }
+    }
+}
+
+/// Holt die Figuren eines Anime bei AniList. Das geht ohne Anmeldung.
+public struct CharacterService: Sendable {
+    private let client: TrackerClient
+
+    public init(appVersion: String, session: URLSession = .shared) {
+        client = TrackerClient(service: .anilist, clientID: "", appVersion: appVersion, session: session)
+    }
+
+    private static let fields = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } "
+        + "description(asHtml:false) } voiceActors(language:JAPANESE,sort:[RELEVANCE,ID]) { name { full } } } }"
+
+    /// - Parameter ids: Kennungen des Servers, Schlüssel klein geschrieben. „anilist" und „mal" führen sicher zum richtigen Anime.
+    /// - Returns: Leer, wenn der Anime nicht sicher zu finden ist.
+    public func load(title: String, otherTitle: String?, year: Int?, isMovie: Bool, ids: [String: String]) async throws -> [AnimeCharacter] {
+        var id = ids["anilist"].flatMap(Int.init)
+        let mal = (ids["mal"] ?? ids["myanimelist"]).flatMap(Int.init)
+        if id == nil, mal == nil {
+            for name in [title, otherTitle].compactMap({ $0 }) where !name.isEmpty && id == nil { id = try await find(name, year: year, isMovie: isMovie) }
+        }
+        guard let number = id ?? mal else { return [] }
+        var found: [AnimeCharacter] = []
+        for page in 1 ... 2 {
+            let query = "query($m:Int,$p:Int){ Media(\(id != nil ? "id" : "idMal"):$m,type:ANIME){ \(Self.fields) } }"
+            guard let data = try await client.graphQLData(query, ["m": .int(number), "p": .int(page)]) else { break }
+            let characters = try JSONNode(data: data)["data"]["Media"]["characters"]
+            for character in Self.characters(characters) where !found.contains(where: { $0.id == character.id }) { found.append(character) }
+            if characters["pageInfo"]["hasNextPage"].isTrue == false { break }
+        }
+        return found
+    }
+
+    private func find(_ title: String, year: Int?, isMovie: Bool) async throws -> Int? {
+        let query = "query($t:String){ Page(perPage:10){ media(search:$t,type:ANIME){ id format seasonYear startDate { year } title { romaji english native } synonyms } } }"
+        guard let data = try await client.graphQLData(query, ["t": .string(title)]) else { return nil }
+        return Self.best(title, year: year, isMovie: isMovie, in: try JSONNode(data: data)["data"]["Page"]["media"].list)
+    }
+
+    /// Der Anime mit genau diesem Namen. Bei mehreren zählt das Jahr, sonst der älteste, denn der stellt die Figuren vor.
+    static func best(_ title: String, year: Int?, isMovie: Bool, in media: [JSONNode]) -> Int? {
+        let wanted = AnimeMatcher.normalized(title)
+        func year(of entry: JSONNode) -> Int? { entry["seasonYear"].int ?? entry["startDate"]["year"].int }
+        func rank(_ entry: JSONNode) -> (Int, Int, Int) {
+            let own = year(of: entry)
+            let distance = year.flatMap { wanted in own.map { abs(wanted - $0) } } ?? 50
+            return ((entry["format"].text == "MOVIE") == isMovie ? 0 : 1, distance, own ?? 9999)
+        }
+        return media.filter { entry in
+            let names = ["romaji", "english", "native"].compactMap { entry["title"][$0].text } + entry["synonyms"].list.compactMap(\.text)
+            return names.contains { AnimeMatcher.normalized($0) == wanted }
+        }.min { rank($0) < rank($1) }?["id"].int
+    }
+
+    static func characters(_ characters: JSONNode) -> [AnimeCharacter] {
+        characters["edges"].list.compactMap { edge in
+            let node = edge["node"]
+            guard let id = node["id"].int, let name = node["name"]["full"].text else { return nil }
+            let text = CharacterText.read(node["description"].text)
+            // „default.jpg" ist bei AniList ein graues Fragezeichen.
+            let image = (node["image"]["large"].text ?? node["image"]["medium"].text).flatMap { $0.hasSuffix("default.jpg") ? nil : URL(string: $0) }
+            return AnimeCharacter(
+                id: id, name: name.trimmingCharacters(in: .whitespaces), nativeName: node["name"]["native"].text, image: image, isMain: edge["role"].text == "MAIN",
+                voice: edge["voiceActors"].list.first?["name"]["full"].text, facts: text.facts, powers: text.powers, about: text.about
+            )
+        }
+    }
+}
+
+/// Übersetzt den kurzen Text einer Figur ins Deutsche, über den freien Dienst MyMemory. Er bekommt nur diesen öffentlichen Text zu sehen.
+/// Ohne Anmeldung sind am Tag 5000 Zeichen frei, deshalb nur auf Wunsch und nie zweimal.
+public struct Translator: Sendable {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) { self.session = session }
+
+    /// - Returns: nil, wenn der Dienst gerade nicht kann. Dann bleibt es beim Englischen.
+    public func german(_ text: String) async -> String? {
+        var parts: [String] = []
+        // Der Dienst nimmt höchstens 500 Bytes auf einmal.
+        for part in Self.parts(text, most: 450) {
+            guard let german = await ask(part) else { return nil }
+            parts.append(german)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    private func ask(_ text: String) async -> String? {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let term = text.addingPercentEncoding(withAllowedCharacters: allowed),
+              let url = URL(string: "https://api.mymemory.translated.net/get?q=\(term)&langpair=en%7Cde") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return Self.read(data)
+    }
+
+    static func parts(_ text: String, most: Int) -> [String] {
+        var parts: [String] = [], part = ""
+        for word in text.split(separator: " ") {
+            if !part.isEmpty, part.utf8.count + word.utf8.count + 1 > most {
+                parts.append(part)
+                part = ""
+            }
+            part += (part.isEmpty ? "" : " ") + word
+        }
+        return part.isEmpty ? parts : parts + [part]
+    }
+
+    static func read(_ data: Data) -> String? {
+        // Ist das Tageskontingent verbraucht, steht die Warnung dort, wo sonst die Übersetzung steht.
+        guard let answer = try? JSONNode(data: data), !answer["quotaFinished"].isTrue,
+              let german = answer["responseData"]["translatedText"].text, !german.uppercased().hasPrefix("MYMEMORY WARNING") else { return nil }
+        return TrackerClient.plainText(german)
+    }
+}

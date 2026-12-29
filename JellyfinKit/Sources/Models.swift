@@ -65,6 +65,8 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public let name: String?
     public let type: String?
     public let collectionType: String?
+    /// Titel in der Sprache des Landes, aus dem der Film kommt.
+    public let originalTitle: String?
     public let overview: String?
     public let genres: [String]?
     public let tags: [String]?
@@ -156,6 +158,10 @@ public struct LiveProgram: Codable, Hashable, Identifiable, Sendable {
     public let startDate: String?
     public let endDate: String?
     public let channelId: String?
+    public let imageTags: [String: String]?
+    public let isSeries: Bool?
+
+    func imageTag(_ name: String) -> String? { imageTags?[name] ?? imageTags?[name.prefix(1).lowercased() + name.dropFirst()] }
 
     public var title: String { name ?? "Ohne Titel" }
     public var start: Date? { startDate.flatMap(Self.date) }
