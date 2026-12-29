@@ -73,7 +73,11 @@ public sealed class MainWindow : Window
         _app.SessionChanged += ShowSession;
         _app.PlayRequested += OpenPlayer;
         _app.Connect.Ordered += Obey;
-        _app.Party.Said += text => { if (_player is not null) _app.Playback.Say(text); };
+        _app.Party.Said += text =>
+        {
+            if (_player is not null) _app.Playback.Say(text);
+            else _shell?.Say(text);
+        };
         _app.SourceRequested += request => ShowSheet(new SourcePicker(_app.Client!, request, CloseSheet));
 
         Activated += (_, _) => UpdateBackdrop();
@@ -227,7 +231,7 @@ public sealed class MainWindow : Window
                     case "ChannelDown": _player?.Zap(-1); break;
                     case "DisplayMessage" when general.Arguments.TryGetValue("Text", out var message): playback.Say(message); break;
                     case "Back" when _player is not null: ClosePlayer(); break;
-                    case "Back": GoBack(); break;
+                    case "Back": _remotePlayOrder++; GoBack(); break;
                     case "GoHome": ClosePlayer(); _shell?.Open(Area.Home); break;
                     case "GoToSearch": ClosePlayer(); _shell?.Open(Area.Search); break;
                     case "GoToSettings": ClosePlayer(); _shell?.Open(Area.Settings); break;

@@ -36,9 +36,25 @@ public sealed class LiveModel(JellyfinClient client)
     private DateTime _pausedUntil;
     private bool _isFetching;
 
-    public async Task Open(bool isForced = false)
+    public Task Open(bool isForced = false)
     {
-        if (IsLoading || !isForced && DateTime.UtcNow - _loadedAt < Fresh) return;
+        if (IsLoading || !isForced && DateTime.UtcNow - _loadedAt < Fresh) return Task.CompletedTask;
+        return Load();
+    }
+
+    public bool Knows(string channelId) => Channels?.Exists(channel => channel.Id == channelId) == true;
+
+    /// <summary>Wartet, bis dieser Sender in der Liste steht. Beim Umschalten kurz nach dem Start ist sie oft noch nicht da.</summary>
+    public async Task<bool> WaitFor(string channelId)
+    {
+        // Nach einem Fehler hilft vielleicht ein zweiter Versuch, eine bekannte Liste reicht.
+        if (!Knows(channelId)) _ = Open(isForced: true);
+        while (!Knows(channelId) && IsLoading) await Task.Delay(50);
+        return Knows(channelId);
+    }
+
+    private async Task Load()
+    {
         (IsLoading, Failure) = (true, null);
         var key = client.CacheKey("sender");
         if (Channels is null && await DiskCache.Load<List<JellyfinItem>>(key) is { Count: > 0 } saved) Channels = saved;
