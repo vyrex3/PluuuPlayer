@@ -73,7 +73,14 @@ public static class ImageStore
         if (--picture.Users > 0) return;
         Idle.AddFirst(picture);
         _idleBytes += picture.Bytes;
-        while (_idleBytes > MemoryLimit && Idle.Last is { } oldest)
+        Shrink(MemoryLimit);
+    }
+
+    /// <summary>Gibt die ältesten Bilder frei, die gerade niemand zeigt.</summary>
+    /// <param name="limit">So viel darf liegen bleiben.</param>
+    public static void Shrink(long limit = 24L * 1024 * 1024)
+    {
+        while (_idleBytes > limit && Idle.Last is { } oldest)
         {
             Idle.RemoveLast();
             Known.Remove(oldest.Value.Url);

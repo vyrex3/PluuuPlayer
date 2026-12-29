@@ -87,7 +87,8 @@ try {
         $script:code = Get-Code
         Ask "party/beitreten?code=$code" | Out-Null
         Test-That 'Theo erscheint in der Liste' (Wait-Until { (Get-Names) -contains 'theo' } 8)
-        Use-App "shot:$Output\p1 Party.png" 'click:Filme' 'wait:2500' 'click:Salzwind, 2024' 'wait:2500' "shot:$Output\p2 Film für alle.png"
+        # Der Bereich merkt sich seine Seite. Noch einmal gedrückt, führt er an den Anfang.
+        Use-App "shot:$Output\p1 Party.png" 'click:Filme' 'wait:900' 'click:Filme' 'wait:2000' 'click:Salzwind, 2024' 'wait:2500' "shot:$Output\p2 Film für alle.png"
         $button = (Get-Names) -match 'für alle$' | Select-Object -First 1
         Use-App "click:$button"
         Test-That 'Der Film startet bei beiden' (Wait-Until { $now = Ask 'stand'; $now.Titel -eq 'Salzwind' -and $now.FreundLaeuft } 30)
@@ -145,7 +146,7 @@ try {
         Test-That 'Das Programm vom echten Server ist da' (@($names -match '^Nordfunk 1, \d\d:\d\d: ').Count -ge 1)
         Test-That 'Es gibt Knöpfe für die nächsten Tage' (@($names -match '^(Mo|Di|Mi|Do|Fr|Sa|So) \d+\.\d+\.').Count -ge 3)
         Use-App 'click:Morgen' 'wait:3000' "shot:$Output\t3 Morgen.png"
-        $show = @((Get-Names) -match '^Kanal Blau, \d\d:\d\d: ')[1]
+        $show = @((Get-Names) -match '^Kanal Blau, \d\d:\d\d: ')[-1]
         Test-That 'Auch morgen stehen Sendungen da' ([bool]$show)
         Use-App "click:$show" 'wait:2000' "shot:$Output\t4 Sendung.png" 'click:Aufnehmen' 'wait:2500' "shot:$Output\t5 Vorgemerkt.png"
         Test-That 'Der Server hat die Aufnahme vorgemerkt' (@((Ask 'aufnahmen').Geplant).Count -eq 1)

@@ -36,6 +36,7 @@ public sealed class RemoteImage : Control
     private Picture? _picture;
     private bool _isMissing;
     private bool _isWanted;
+    private bool _rests;
 
     /// <param name="pixels">Breite in Bildpunkten, die das Bild höchstens braucht.</param>
     /// <param name="fits">Zeigt das Bild ganz und ohne Hintergrund, etwa bei Senderlogos.</param>
@@ -60,9 +61,18 @@ public sealed class RemoteImage : Control
         else EffectiveViewportChanged += ViewportChanged;
     }
 
+    /// <summary>Gibt das Bild frei, solange die Seite verdeckt ist.</summary>
+    public void Rest(bool rests)
+    {
+        if (rests == _rests || rests && !_isWanted) return;
+        _rests = rests;
+        Want(!rests);
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _rests = false;
         EffectiveViewportChanged -= ViewportChanged;
         Want(false);
     }

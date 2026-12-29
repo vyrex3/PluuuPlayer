@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PluuuPlayer.Core;
 using PluuuPlayer.Design;
 using PluuuPlayer.JellyfinKit;
@@ -38,6 +40,7 @@ public sealed class Shell : Grid
     private readonly JellyfinClient _client;
     private readonly Dictionary<Area, List<Page>> _stacks = [];
     private readonly Panel _content = new();
+    private readonly DispatcherTimer _tidy = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly Sidebar _sidebar;
     private readonly PageHeader _header;
     private readonly MascotCorner _figure;
@@ -59,6 +62,8 @@ public sealed class Shell : Grid
         stage.Children.Add(new TogetherBar(client, this));
         Children.AddRange([_sidebar, stage, _figure, _overlay]);
         SizeChanged += (_, e) => Arrange(e.NewSize);
+        _tidy.Tick += (_, _) => Tidy();
+        DetachedFromVisualTree += (_, _) => _tidy.Stop();
         Show(default);
         // Was ohne Verbindung geschaut wurde, erfährt der Server gleich beim Start.
         _ = AppModel.Shared.Downloads.SyncPositions();
@@ -144,6 +149,20 @@ public sealed class Shell : Grid
         return true;
     }
 
+    /// <summary>
+    /// Kurz nach dem Wechsel einer Seite: Bilder auf verdeckten Seiten freigeben und den Speicher aufräumen. Beim Zurückgehen liegen sie auf der Festplatte
+    /// und sind gleich wieder da.
+    /// </summary>
+    private void Tidy()
+    {
+        _tidy.Stop();
+        foreach (var hidden in _content.Children.Where(child => !child.IsVisible))
+            foreach (var picture in hidden.GetVisualDescendants().OfType<RemoteImage>()) picture.Rest(true);
+        ImageStore.Shrink();
+        // Gelesene Listen hinterlassen viel Abfall, den .NET sonst lange liegen lässt.
+        _ = Task.Run(() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
+    }
+
     private void Show(Vector from)
     {
         var page = Stack[^1];
@@ -153,6 +172,9 @@ public sealed class Shell : Grid
         foreach (var old in _content.Children.OfType<Page>().Where(old => !open.Contains(old)).ToList()) _content.Children.Remove(old);
         if (!_content.Children.Contains(page)) _content.Children.Add(page);
         foreach (var child in _content.Children) child.IsVisible = child == page;
+        foreach (var picture in page.GetVisualDescendants().OfType<RemoteImage>()) picture.Rest(false);
+        _tidy.Stop();
+        _tidy.Start();
         _header.Set(page.BleedsToTop ? "" : page.Title, Stack.Count > 1, page.BleedsToTop);
         Animate.Enter(page, 0, from.X, from.Y, 340);
         Animate.Slide(_header, from.X * 0.6, 0, 340);
