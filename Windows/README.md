@@ -53,7 +53,11 @@ Android (`zusammen-test.py`) und Apple (`Scripts/zusammen/`). Der Arbeitsordner 
 `player-test.ps1` prüft das Fenster im Player und die Wünsche. Seerr und Radarr spielt dabei `demo_wishes.py` nach (`demo_server.py --wuensche`, Schlüssel `demo-key`).
 Der Job „Wünsche an ein echtes Seerr und Radarr“ richtet beide wirklich ein und prüft die Logik auf Linux dagegen (`Scripts/cloud/wuensche/`).
 
-Zwei Messungen laufen nur auf eigenen Branches: `dauer/…` benutzt die App zehn Minuten ohne Pause (`dauer-test.ps1`), `tempo/…` misst Start und Seitenwechsel (`tempo-test.ps1`).
+Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und Seitenwechsel (`tempo-test.ps1`). `dauer/…` startet drei:
+- `dauer-test.ps1` benutzt die App zehn Minuten ohne Pause, mit `[kurz]` im Titel des Commits nur vier.
+- `tasten-test.ps1` prüft die Tasten im Player. `tasten.log` zeigt, wo jede Taste ankam. Avalonia hat eigene Fensterknöpfe: Springt die Auswahl dorthin, erreicht keine Taste mehr die App.
+  Deshalb setzt `Ui.TakeKeys` sie beim Öffnen und Schließen des Players selbst.
+- `leck-test.ps1` lässt die App alles selbst öffnen und schließen (`PLUUU_LECKS=selbst`) und liest aus einem Speicherabbild, wer eine geschlossene Ansicht noch festhält.
 
 ## Fenster im Player
 
