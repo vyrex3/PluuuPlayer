@@ -329,6 +329,11 @@ private fun Shell(askForNotifications: () -> Unit) {
 private fun PageView(route: Route, navigator: Navigator, home: HomeModel, isWide: Boolean) {
     val (metrics, isTv) = metrics to LocalIsTv.current
     val isRoot = route is Route.Root
+    if (route == Route.Remote) {
+        // Ohne verbundenes Gerät wäre die Fernbedienung leer, zum Beispiel nach „Hier weiterschauen“.
+        val isGone = LocalApp.current.connect.target == null
+        LaunchedEffect(isGone) { if (isGone && navigator.stack.last() == Route.Remote) navigator.back() }
+    }
     val back = @Composable { modifier: Modifier ->
         val theme = LocalTheme.current
         Pressable({ navigator.back() }, modifier, label = "Zurück", shape = Capsule) {
