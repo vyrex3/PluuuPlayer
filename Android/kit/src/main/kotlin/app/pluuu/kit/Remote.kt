@@ -47,7 +47,14 @@ data class RemoteDevice(
     fun can(command: String) = supportedCommands?.contains(command) == true
 
     /** Startet die App dort neu, ändert sich ihre Sitzung. An der Gerätekennung ist sie trotzdem zu erkennen. */
-    fun isSame(other: RemoteDevice) = id.isNotEmpty() && id == other.id || !deviceId.isNullOrEmpty() && deviceId == other.deviceId
+    fun isSame(other: RemoteDevice) = findIn(listOf(other)) != null
+
+    /** Befehl zum Umschalten, falls das Gerät ihn versteht. 1: eins weiter runter in der Senderliste, -1: eins hoch. */
+    fun zap(step: Int): String? = (if (step > 0) "ChannelUp" else "ChannelDown").takeIf(::can)
+
+    /** Dieses Gerät in einer neuen Liste. Nach einem Neustart hat es eine andere Sitzung, dann zählt die Gerätekennung, aber nur, wenn sie eindeutig ist. */
+    fun findIn(devices: List<RemoteDevice>): RemoteDevice? =
+        devices.firstOrNull { id.isNotEmpty() && it.id == id } ?: deviceId?.takeIf { it.isNotBlank() }?.let { own -> devices.filter { it.deviceId == own }.singleOrNull() }
 }
 
 /** Was ein anderes Gerät von dieser App möchte. */
@@ -66,7 +73,9 @@ sealed interface RemoteOrder {
                     ?.let { Play(it, seconds("StartPositionTicks"), value("MediaSourceId")?.contentOrNull, value("StartIndex")?.intOrNull ?: 0) }
                 "Playstate" -> value("Command")?.contentOrNull?.let { Playstate(it, seconds("SeekPositionTicks")) }
                 "GeneralCommand" -> value("Name")?.contentOrNull?.let { name ->
-                    General(name, ((data as? JsonObject)?.get("Arguments") as? JsonObject).orEmpty().mapNotNull { (key, entry) -> (entry as? JsonPrimitive)?.contentOrNull?.let { key.lowercase() to it } }.toMap())
+                    val arguments = ((data as? JsonObject)?.get("Arguments") as? JsonObject).orEmpty().mapNotNull { (key, entry) -> (entry as? JsonPrimitive)?.contentOrNull?.let { key.lowercase() to it } }
+                    // „Volume“ und „volume“ zugleich: Niemand weiß, was gemeint ist.
+                    if (arguments.distinctBy { it.first }.size < arguments.size) null else General(name, arguments.toMap())
                 }
                 else -> null
             }

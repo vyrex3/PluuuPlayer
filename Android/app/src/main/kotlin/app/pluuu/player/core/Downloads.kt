@@ -73,9 +73,10 @@ data class Download(
     val expected: Long = 0,
     /** Prüfsumme des Servers zur Datei. Hat sie sich geändert, beginnt der Download von vorn. */
     val tag: String? = null,
-    /** Zuletzt geschaute Stelle, solange der Server sie noch nicht kennt. */
+    /** Was der Server noch nicht kennt, getrennt nach Konto. */
+    val marks: Map<String, OfflineMark> = emptyMap(),
+    /** Aus Fassungen vor 0.11, ohne Angabe, welchem Konto es gehört. Wird nicht mehr gesendet. */
     val position: Double? = null,
-    /** Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht. */
     val isWatched: Boolean = false,
 ) {
     @Serializable

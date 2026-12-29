@@ -154,7 +154,7 @@ class AppModel(context: Context) {
     fun signOut() {
         val old = client
         party.leave()
-        connect.release()
+        connect.forget()
         connect.close()
         Vault.delete("anmeldung")
         DiskCache.clear()
@@ -215,9 +215,19 @@ class AppModel(context: Context) {
         if (party.isActive) party.play(item, item.resumeSeconds) else playback.start(item)
     }
 
+    private var zaps = 0
+
     /** Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch. */
     fun zap(step: Int) {
         val (model, channel) = (client?.let(::live) ?: return) to (playback.item?.takeIf { it.kind == ItemKind.Channel } ?: return)
+        val wish = ++zaps
+        if (model.channels.isNullOrEmpty()) {
+            // Ein anderes Gerät kann einen Sender öffnen, bevor hier je eine Liste geladen wurde. Der Tastendruck gilt dann, sobald sie da ist, falls noch derselbe Sender läuft.
+            scope.launch {
+                if (model.whenOpen().isNotEmpty() && wish == zaps && playRequest != null && playback.item?.id == channel.id) zap(step)
+            }
+            return
+        }
         val next = model.neighbor(channel.id, step) ?: return
         val now = Instant.now()
         model.need(listOf(next.id), now, now.plusSeconds(10_800))

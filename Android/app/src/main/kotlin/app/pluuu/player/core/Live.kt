@@ -16,6 +16,7 @@ import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,13 +53,14 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
     private var loadedAt = 0L
     private var pausedUntil = 0L
     private var isFetching = false
+    private var opening: Job? = null
 
     /** Lädt weiter, auch wenn die Seite inzwischen zu ist. Beim nächsten Öffnen steht dann alles da. */
     fun open(isForced: Boolean = false) {
         if (isLoading || !isForced && System.currentTimeMillis() - loadedAt < 600_000) return
         isLoading = true
         failure = null
-        scope.launch {
+        opening = scope.launch {
             val key = client.cacheKey("sender")
             if (channels == null) channels = DiskCache.load<List<JellyfinItem>>(key)?.takeIf { it.isNotEmpty() }
             // Beim ersten Mal erscheint jede Seite sofort. Steht schon eine Liste da, bleibt sie bis zum Schluss stehen, damit nichts springt.
@@ -88,6 +90,14 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
             }
             attempt { client.guideEnd() }?.let { end = it.coerceIn(Instant.now().plusSeconds(DAY), Instant.now().plusSeconds(14 * DAY)) }
         }
+    }
+
+    /** Wartet auf die Senderliste. Beim Umschalten kurz nach dem Start ist sie oft noch nicht da. */
+    suspend fun whenOpen(): List<JellyfinItem> {
+        // Nach einem Fehler hilft vielleicht ein zweiter Versuch, eine bekannte Liste reicht.
+        if (channels.isNullOrEmpty()) open(isForced = !isLoading)
+        while (channels.isNullOrEmpty() && opening?.isActive == true) delay(50)
+        return channels.orEmpty()
     }
 
     /** Der Sender eins weiter unten oder oben in der Liste. Nach dem letzten kommt der erste. Schaut man gerade Lieblingssender, bleibt es dabei. */

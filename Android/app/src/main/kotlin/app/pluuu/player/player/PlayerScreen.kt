@@ -151,7 +151,9 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         val focus = remember { FocusRequester() }
         Box(
             Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || playback.failure != null) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Bei einer Fehlermeldung gehören die Tasten ihren Knöpfen. Nur auf einen anderen Sender kommt man auch von dort.
+                if (playback.failure != null && !(playback.isLive && event.key in setOf(Key.ChannelUp, Key.ChannelDown, Key.PageUp, Key.PageDown))) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.MediaPlayPause, Key.Spacebar -> playback.togglePause()
                     Key.MediaPlay -> playback.switchPause(false)
@@ -306,10 +308,7 @@ private fun RecordButton(app: AppModel, playback: PlaybackController) {
     val running = center.running(item.id)
     Pressable(
         {
-            app.scope.launch {
-                val failure = if (running != null) center.cancel(running) else center.record(app.live(client).withProgram(item))
-                playback.say(failure ?: if (running != null) "Aufnahme beendet. Du findest sie unter Live-TV, „Aufnahmen“." else "Der Server nimmt auf.")
-            }
+            app.scope.launch { center.toggle(app.live(client).withProgram(item))?.let(playback::say) }
         },
         label = if (running != null) "Aufnahme beenden" else "Aufnehmen", shape = Capsule, place = "aufnehmen",
     ) {
