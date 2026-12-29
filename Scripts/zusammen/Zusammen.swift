@@ -165,6 +165,25 @@ struct Zusammen {
         _ = player.wishes?(.pause(false))
         check("Weiter von hier gilt für beide", try await wait(8) { try await friend().isRunning && !player.isPaused })
 
+        // Die Uhr ersetzt den Player. Jellyfin und die Verbindung laufen über zehn Minuten.
+        print("\n== Dauertest mit der Watch Party")
+        let begin = Date.now
+        for n in 1...31 {
+            try await Task.sleep(for: .seconds(30))
+            let other = try await friend()
+            let delta = abs(player.position - other.seconds)
+            check("Dauertest \(n)/31 nach \(Int(-begin.timeIntervalSinceNow)) s, Unterschied \(Int(delta * 1000)) ms",
+                  party.isActive && other.isRunning && !player.isPaused && delta < 1)
+            // Der Testfilm ist zwei Minuten lang. Ein echter Befehl überprüft dabei die Leitung.
+            if n % 2 == 1 {
+                _ = try await ask("party/springe?sekunden=10")
+                check("Sprung vom anderen Gerät kommt an", await wait(6) { abs(player.position - 10) < 3 })
+                _ = try await ask("party/weiter")
+                check("Beide laufen weiter", try await wait(10) { try await friend().isRunning && !player.isPaused })
+            }
+        }
+        check("Mindestens zehn Minuten verbunden", -begin.timeIntervalSinceNow >= 600)
+
         print("\n== Schließen und wieder einsteigen")
         player.item = nil
         party.playerClosed()
