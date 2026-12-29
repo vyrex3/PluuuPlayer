@@ -158,7 +158,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     Key.MediaPause -> playback.switchPause(true)
                     Key.MediaFastForward -> playback.skip(look.skipSeconds.toDouble())
                     Key.MediaRewind -> playback.skip(-look.skipSeconds.toDouble())
-                    Key.MediaNext -> if (playback.isLive) app.zap(1) else playback.skipChapter(1)
+                    // Bei einer Serie heißt „Weiter“ die nächste Folge, bei einem Film das nächste Kapitel.
+                    Key.MediaNext -> if (playback.isLive) app.zap(1) else if (playback.item?.kind == ItemKind.Episode) app.playNext() else playback.skipChapter(1)
                     Key.MediaPrevious -> if (playback.isLive) app.zap(-1) else playback.skipChapter(-1)
                     // Beim Fernsehen schaltet eins runter zum nächsten Sender, solange keine Knöpfe zu sehen sind.
                     Key.ChannelUp, Key.PageUp -> if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(1) } else return@onPreviewKeyEvent false
