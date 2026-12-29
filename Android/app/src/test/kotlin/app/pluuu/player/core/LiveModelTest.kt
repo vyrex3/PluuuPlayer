@@ -2,7 +2,7 @@ package app.pluuu.player.core
 
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -22,7 +22,7 @@ class LiveModelTest {
         val gate = server.hold("GET /LiveTv/Channels")
         assertEquals(null, model.neighbor("c0", 1))
         var found: String? = null
-        val waiting = scope.launchTest { model.whenOpen(); found = model.neighbor("c0", 1)?.id }
+        val waiting = scope.launchTest { model.waitFor("c0"); found = model.neighbor("c0", 1)?.id }
         until("Die Liste lädt") { server.count("GET /LiveTv/Channels") == 1 }
         settle()
         assertEquals(null, found)
@@ -35,8 +35,8 @@ class LiveModelTest {
     @Test
     fun givesUpOnAnEmptyOrBrokenList() = onSurface { scope ->
         server.answers["GET /LiveTv/Channels"] = FakeServer.Answer("""{"Items":[],"TotalRecordCount":0}""")
-        assertTrue(LiveModel(server.client(), scope).whenOpen().isEmpty())
+        assertFalse(LiveModel(server.client(), scope).waitFor("c0"))
         server.answers["GET /LiveTv/Channels"] = FakeServer.Answer("", 503)
-        assertTrue(LiveModel(server.client(), scope).whenOpen().isEmpty())
+        assertFalse(LiveModel(server.client(), scope).waitFor("c0"))
     }
 }
