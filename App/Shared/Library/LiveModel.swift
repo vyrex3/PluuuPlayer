@@ -62,6 +62,8 @@ final class LiveModel {
         while isLoading { try? await Task.sleep(for: .milliseconds(200)) }
     }
 
+    func waitForList(with _: String) async { open() }
+
     private func load() async {
         if channels == nil, let saved: [JellyfinItem] = await DiskCache.load(cacheKey), !saved.isEmpty { channels = saved }
         // Beim ersten Mal erscheint jede Seite sofort. Steht schon eine Liste da, bleibt sie bis zum Schluss stehen, damit nichts springt.

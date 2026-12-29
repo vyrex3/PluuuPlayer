@@ -125,6 +125,13 @@ final class ConnectCenter {
         }
     }
 
+    func pick(_ find: @escaping @MainActor () async throws -> JellyfinItem?, done: @escaping @MainActor (Result<JellyfinItem?, Error>) -> Void) {
+        Task {
+            let title = try? await find()
+            if let title { play(title, from: title.resumeSeconds) }
+            done(.success(title))
+        }
+    }
     func play(_ item: JellyfinItem, from seconds: Double) { act { try await $0.play(item.id, on: $1, from: seconds) } }
     func steer(_ command: String) { act { try await $0.steer($1, command) } }
     func press(_ command: String, _ arguments: [String: String] = [:]) { act { try await $0.command($1, command, arguments) } }

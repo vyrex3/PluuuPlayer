@@ -26,6 +26,7 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
     public var isPaused: Bool { playState?.isPaused == true }
     public var seconds: Double { Ticks.seconds(playState?.positionTicks ?? 0) }
     public func can(_ command: String) -> Bool { supportedCommands?.contains(command) == true }
+    public func find(in devices: [RemoteDevice]) -> RemoteDevice? { devices.first { $0.id == id } ?? devices.first { $0.deviceId == deviceId } }
 }
 
 /// Was ein anderes Gerät von dieser App möchte.
@@ -106,7 +107,9 @@ public final class ServerSocket {
     private let connected: @MainActor () async -> Void
     private let received: @MainActor (String, RawJSON) -> Void
     private var running: Task<Void, Never>?
-    private var socket: URLSessionWebSocketTask?
+    private(set) var socket: URLSessionWebSocketTask?
+    private(set) var starts = 0
+    var isAlive = ServerSocket.answers
 
     /// - Parameter connected: Die Leitung steht, auch nach einem Abriss wieder.
     public init(client: JellyfinClient, connected: @escaping @MainActor () async -> Void, received: @escaping @MainActor (String, RawJSON) -> Void) {
@@ -117,6 +120,7 @@ public final class ServerSocket {
     }
 
     private func start() {
+        starts += 1
         running?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
@@ -142,13 +146,13 @@ public final class ServerSocket {
     public func check() {
         guard let socket else { return start() }
         Task {
-            let isAlive = await Self.answers(socket)
+            let stands = await isAlive(socket)
             // Vielleicht steht inzwischen schon eine neue.
-            if !isAlive, self.socket === socket || self.socket == nil { start() }
+            if !stands, self.socket === socket || self.socket == nil { start() }
         }
     }
 
-    private nonisolated static func answers(_ socket: URLSessionWebSocketTask) async -> Bool {
+    nonisolated static func answers(_ socket: URLSessionWebSocketTask) async -> Bool {
         await withTaskGroup(of: Bool.self) { group in
             group.addTask { (try? await socket.send(.string(#"{"MessageType":"KeepAlive"}"#))) != nil }
             group.addTask {

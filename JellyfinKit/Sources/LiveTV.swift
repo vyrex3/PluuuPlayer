@@ -71,6 +71,8 @@ public enum Guide {
         return calendar.date(byAdding: .day, value: 1, to: today) ?? today
     }
 
+    public static func dayEnd(_ day: Date, calendar _: Calendar = .current) -> Date { day.addingTimeInterval(29 * 3600) }
+
     /// Sender, deren Name, Nummer oder laufende Sendung zur Suche passt.
     public static func matches(_ channel: JellyfinItem, current: LiveProgram?, term: String) -> Bool {
         let wanted = plain(term.trimmingCharacters(in: .whitespacesAndNewlines))

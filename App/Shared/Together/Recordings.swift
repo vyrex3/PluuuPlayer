@@ -50,6 +50,10 @@ final class RecordingCenter {
     func cancelSeries(_ id: String) async -> String? { await perform { try await $0.cancelSeries(id) } }
     func delete(_ recording: JellyfinItem) async -> String? { await perform { try await $0.deleteRecording(recording.id) } }
 
+    func toggle(_ channel: JellyfinItem) async -> String? {
+        if let timer = running(on: channel.id) { return await cancel(timer) }
+        return await record(channel)
+    }
     private func perform(_ action: (JellyfinClient) async throws -> Void) async -> String? {
         do {
             try await action(client)
