@@ -44,6 +44,13 @@ final class ClockPlayer: PartyPlayer {
     }
 }
 
+extension Optional {
+    func asyncMap<Result>(_ change: (Wrapped) async throws -> Result) async rethrows -> Result? {
+        guard let self else { return nil }
+        return try await change(self)
+    }
+}
+
 @main
 struct Zusammen {
     @MainActor private static var failures: [String] = []
@@ -114,6 +121,18 @@ struct Zusammen {
             connect.press("SetVolume", ["Volume": "20"])
             check("Lautstärke wirkt dort", await wait(8) { connect.target?.playState?.volumeLevel == 20 })
             connect.steer("Stop")
+            // Aus der Auswahl in der Fernbedienung: Bei einer Serie startet die nächste offene Folge.
+            let newest = try await client.titles(TitleQuery(types: ["Movie"], sort: .newest), limit: 20)
+            check("Die Auswahl zeigt die neuen Filme", newest.count == 3)
+            let hits = try await client.items(types: ["Movie", "Series"], searchTerm: "hafen", limit: 24).items
+            check("Die Suche findet die Serie", hits.first?.kind == .series)
+            let episode = try await hits.first.asyncMap { try await client.episodeToPlay(of: $0.id) } ?? nil
+            check("Dazu gibt es die erste Folge", episode?.kind == .episode && episode?.indexNumber == 1)
+            if let episode {
+                connect.play(episode, from: 0)
+                check("Sie läuft auf dem Fernseher", await wait(12) { connect.target?.nowPlayingItem?.id == episode.id })
+                connect.steer("Stop")
+            }
             connect.release()
         }
 

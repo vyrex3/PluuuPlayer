@@ -398,6 +398,18 @@ public struct JellyfinClient: Sendable {
         return page.items.first { $0.id != item.id }
     }
 
+    /// Was „Abspielen“ bei einer ganzen Serie meint: die nächste offene Folge, sonst die erste.
+    public func episodeToPlay(of seriesId: String) async throws -> JellyfinItem? {
+        let page: ItemsPage = try await send("GET", "/Shows/NextUp", query: userQuery + [
+            URLQueryItem(name: "seriesId", value: seriesId),
+            URLQueryItem(name: "limit", value: "1"),
+            URLQueryItem(name: "enableTotalRecordCount", value: "false"),
+        ])
+        if let next = page.items.first { return next }
+        let all = try await allEpisodes(of: seriesId)
+        return all.first { ($0.parentIndexNumber ?? 0) > 0 } ?? all.first
+    }
+
     /// Die Folgen nach dieser, der Reihe nach.
     public func episodes(after item: JellyfinItem, limit: Int) async throws -> [JellyfinItem] {
         guard let seriesId = item.seriesId else { return [] }

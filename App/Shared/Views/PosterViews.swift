@@ -48,26 +48,44 @@ struct ItemCard: View {
     var width: CGFloat?
     /// Der wievielte in der Reihe. Spätere Kacheln treten etwas später auf.
     var order = 0
+    /// Was ein Tipp tut, zum Beispiel sofort abspielen. nil: Er öffnet die Seite des Titels.
+    var choose: ((JellyfinItem) -> Void)?
 
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            NavigationLink(value: item) {
-                RemoteImage(url: client.imageURL(for: item, shape: shape, width: imageWidth))
-                    .aspectRatio(aspectRatio, contentMode: .fit)
-                    .overlay(alignment: .bottom) { progress }
-                    .overlay(alignment: .topTrailing) { playedMark }
-                    .themedFrame()
-                    .contentShape(Rectangle())
+            Group {
+                if let choose {
+                    Button { choose(item) } label: { picture.overlay(alignment: .topLeading) { playMark } }
+                } else {
+                    NavigationLink(value: item) { picture }
+                }
             }
             .cardButtonStyle()
-            .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([title, subtitle, choose == nil ? nil : "sofort abspielen"].compactMap { $0 }.joined(separator: ", "))
 
             CardCaption(title: title, subtitle: subtitle)
         }
         .frame(width: width)
         .entering(order)
+    }
+
+    private var picture: some View {
+        RemoteImage(url: client.imageURL(for: item, shape: shape, width: imageWidth))
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay(alignment: .bottom) { progress }
+            .overlay(alignment: .topTrailing) { playedMark }
+            .themedFrame()
+            .contentShape(Rectangle())
+    }
+
+    private var playMark: some View {
+        Image(systemName: "play.fill").font(.footnote.weight(.black)).foregroundStyle(theme.palette.accent.text)
+            .padding(8 * Metrics.controlScale)
+            .background(theme.palette.accent.color, in: Circle())
+            .overlay { Circle().stroke(theme.outline, lineWidth: 2) }
+            .padding(7)
     }
 
     private var aspectRatio: CGFloat { shape == .poster ? 2.0 / 3.0 : 16.0 / 9.0 }
@@ -151,6 +169,7 @@ struct ItemRow: View {
     let title: String
     let items: [JellyfinItem]
     var shape = JellyfinClient.ImageShape.poster
+    var choose: ((JellyfinItem) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -160,7 +179,7 @@ struct ItemRow: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         ItemCard(
                             client: client, item: item, shape: shape,
-                            width: shape == .poster ? Metrics.posterWidth : Metrics.landscapeWidth, order: index
+                            width: shape == .poster ? Metrics.posterWidth : Metrics.landscapeWidth, order: index, choose: choose
                         )
                     }
                 }

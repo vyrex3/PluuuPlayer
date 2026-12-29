@@ -187,18 +187,25 @@ struct RemoteView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let target = connect.target {
-                    Group {
-                        if let item = target.nowPlayingItem { playing(item, on: target) } else { idle(target) }
+                    VStack(alignment: .leading, spacing: 20) {
+                        Group {
+                            if let item = target.nowPlayingItem { playing(item, on: target) } else { idle(target) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .themedPanel()
+                        if let failure = connect.failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .themedPanel()
-                    // Nur Android und Fire TV lassen sich mit Tasten wie auf einer Fernbedienung steuern.
-                    if target.can("MoveUp") { pad.frame(maxWidth: .infinity).themedPanel() }
-                    if let failure = connect.failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
-                    Button {
-                        connect.release()
-                        dismiss()
-                    } label: { Label("Trennen", systemImage: "xmark.circle") }.buttonStyle(.themed)
+                    .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
+                    RemotePicker(client: client, name: target.name)
+                    VStack(alignment: .leading, spacing: 20) {
+                        // Nur Android und Fire TV lassen sich mit Tasten wie auf einer Fernbedienung steuern.
+                        if target.can("MoveUp") { pad.frame(maxWidth: .infinity).themedPanel() }
+                        Button {
+                            connect.release()
+                            dismiss()
+                        } label: { Label("Trennen", systemImage: "xmark.circle") }.buttonStyle(.themed)
+                    }
+                    .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
                 } else {
                     MascotMessage(title: "Nicht mehr verbunden", message: "Das Gerät ist gerade nicht erreichbar.") {
                         Button("Geräte zeigen") { dismiss() }.buttonStyle(.themedProminent)
@@ -206,8 +213,7 @@ struct RemoteView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(maxWidth: 760 * Metrics.controlScale)
-            .padding()
+            .padding(.vertical)
             .frame(maxWidth: .infinity)
         }
         .themedPage()
@@ -218,8 +224,7 @@ struct RemoteView: View {
     private func idle(_ target: RemoteDevice) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Auf diesem Gerät läuft gerade nichts.").font(.headline)
-            Text("Such dir einen Film oder eine Folge aus und drück auf Abspielen. Sie startet dann auf „\(target.name)“.")
-            Button { app.area = .home } label: { Label("Etwas aussuchen", systemImage: "house.fill") }.buttonStyle(.themedProminent)
+            Text("Wähl unten einen Film oder eine Serie aus. Ein Tipp, und es läuft auf „\(target.name)“.")
         }
     }
 
@@ -326,6 +331,99 @@ struct RemoteView: View {
         Button(action: action) { Image(systemName: symbol).font(isBig ? .title.weight(.black) : .title3.weight(.bold)).frame(minWidth: isBig ? 40 : 22, minHeight: isBig ? 34 : 22) }
             .buttonStyle(ThemedButtonStyle(isProminent: isBig))
             .accessibilityLabel(label)
+    }
+}
+
+/// Filme und Serien zum sofortigen Abspielen auf dem anderen Gerät: Suche, Angefangenes und Neues.
+private struct RemotePicker: View {
+    let client: JellyfinClient
+    let name: String
+
+    private struct Row: Identifiable {
+        let title: String
+        let items: [JellyfinItem]
+        let shape: JellyfinClient.ImageShape
+        var id: String { title }
+    }
+
+    @Environment(AppModel.self) private var app
+    @State private var rows: [Row]?
+    @State private var term = ""
+    @State private var hits: [JellyfinItem]?
+    @State private var status: String?
+
+    private var query: String { term.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Etwas abspielen")
+                TextField("Film oder Serie suchen", text: $term)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    #endif
+                    .frame(maxWidth: 460 * Metrics.controlScale)
+                if let status { Text(status).font(.callout.bold()) }
+            }
+            .padding(.horizontal)
+            if !query.isEmpty {
+                if let hits, hits.isEmpty {
+                    Text("Zu „\(query)“ gibt es auf dem Server nichts.").padding(.horizontal)
+                } else if let hits {
+                    ItemRow(client: client, title: "Treffer", items: hits, choose: play)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                }
+            } else if let rows {
+                ForEach(rows) { ItemRow(client: client, title: $0.title, items: $0.items, shape: $0.shape, choose: play) }
+            } else {
+                ProgressView().frame(maxWidth: .infinity).padding()
+            }
+        }
+        .task { if rows == nil { await load() } }
+        .task(id: query) { await search() }
+        .task(id: status) {
+            guard status != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            status = nil
+        }
+    }
+
+    /// Fällt eine Reihe aus, stehen die anderen trotzdem da.
+    private func load() async {
+        async let resume = try? client.resumeItems(limit: 12)
+        async let next = try? client.nextUp(limit: 12)
+        async let movies = try? client.titles(TitleQuery(types: ["Movie"], sort: .newest), limit: 20)
+        async let series = try? client.titles(TitleQuery(types: ["Series"], sort: .newest), limit: 20)
+        let found = await [
+            Row(title: "Weiterschauen", items: resume ?? [], shape: .landscape), Row(title: "Nächste Folgen", items: next ?? [], shape: .landscape),
+            Row(title: "Neue Filme", items: movies ?? [], shape: .poster), Row(title: "Neue Serien", items: series ?? [], shape: .poster),
+        ]
+        if !Task.isCancelled { rows = found.filter { !$0.items.isEmpty } }
+    }
+
+    private func search() async {
+        hits = nil
+        // Erst wenn man kurz innehält, fragt die App. Sonst wäre es bei jedem Buchstaben eine Anfrage.
+        guard !query.isEmpty, (try? await Task.sleep(for: .milliseconds(320))) != nil else { return }
+        let found = try? await client.items(types: ["Movie", "Series"], searchTerm: query, limit: 24).items
+        if !Task.isCancelled { hits = found ?? [] }
+    }
+
+    private func play(_ item: JellyfinItem) {
+        Task {
+            // Bei einer Serie die nächste offene Folge
+            var found: JellyfinItem? = item
+            if item.kind == .series { found = try? await client.episodeToPlay(of: item.id) }
+            guard let found else {
+                status = "Zu „\(item.title)“ gibt es noch keine Folgen."
+                return
+            }
+            let title = app.resume.apply(to: found)
+            let label = title.seriesName.map { "\($0), \(title.episodeLabel ?? "")" } ?? title.title
+            status = "„\(label)“ startet auf „\(name)“ …"
+            app.connect.play(title, from: title.resumeSeconds)
+        }
     }
 }
 
