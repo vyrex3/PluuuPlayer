@@ -78,7 +78,7 @@ suspend fun JellyfinClient.channels(startIndex: Int, limit: Int = CHANNEL_PAGE):
 )
 
 /** Was auf einem Sender läuft und danach kommt, mit Beschreibung. */
-suspend fun JellyfinClient.programs(channelId: String, from: Instant = Instant.now(), limit: Int = 40): List<LiveProgram> = send<ProgramPage>(
+suspend fun JellyfinClient.programs(channelId: String, from: Instant = Instant.now(), limit: Int = 600): List<LiveProgram> = send<ProgramPage>(
     "GET", "/LiveTv/Programs",
     userQuery + listOf("channelIds" to channelId, "minEndDate" to moment(from), "sortBy" to "StartDate", "enableTotalRecordCount" to "false", "fields" to "Overview", "limit" to "$limit"),
 ).items
@@ -88,7 +88,7 @@ suspend fun JellyfinClient.programs(channelIds: List<String>, from: Instant, to:
     "GET", "/LiveTv/Programs",
     userQuery + listOf(
         "channelIds" to channelIds.joinToString(","), "minEndDate" to moment(from), "maxStartDate" to moment(to), "sortBy" to "StartDate", "enableTotalRecordCount" to "false",
-        "enableImages" to "false", "enableUserData" to "false",
+        "enableImageTypes" to "Primary", "enableImageTypes" to "Thumb", "imageTypeLimit" to "1", "enableUserData" to "false",
     ),
     timeout = 60,
 ).items

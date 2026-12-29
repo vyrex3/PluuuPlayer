@@ -1,6 +1,7 @@
 package app.pluuu.player.core
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.getValue
@@ -15,6 +16,8 @@ import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinMediaSource
 import app.pluuu.kit.LiveProgram
+import app.pluuu.kit.Ticks
+import app.pluuu.kit.UserData
 import app.pluuu.kit.playbackPlan
 import app.pluuu.player.BuildConfig
 import app.pluuu.player.design.AppTheme
@@ -27,6 +30,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -72,9 +76,22 @@ class AppModel(context: Context) {
     val codecs = DeviceCodecs(context)
     val downloads = DownloadCenter(context, this)
     val playback = PlaybackController(context, this)
+    val characters = CharacterCenter(trackers)
+    val party = PartyCenter(this, scope)
+    val connect = ConnectCenter(this, scope)
+
+    /** Kurze Meldung, zum Beispiel „Theo ist dabei". Verschwindet von selbst. */
+    var message by mutableStateOf<String?>(null)
+        private set
+
+    /** Der Sender, auf den gerade umgeschaltet wurde. Der Player zeigt ihn kurz groß an. */
+    var zapped by mutableStateOf<JellyfinItem?>(null)
+        private set
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val categories = mutableMapOf<Category, CategoryModel>()
     private var liveModel: LiveModel? = null
+    private var recordingCenter: RecordingCenter? = null
     private var isPreparing = false
 
     init {
@@ -90,6 +107,11 @@ class AppModel(context: Context) {
     // Kategorien
 
     fun model(category: Category, client: JellyfinClient) = categories.getOrPut(category) { CategoryModel(category, client, scope) }
+    fun recordings(client: JellyfinClient) = recordingCenter ?: RecordingCenter(client).also { recordingCenter = it }
+
+    /** Am Titel selbst zu erkennen, oder weil er in einer Mediathek für Anime steht. */
+    fun isAnime(item: JellyfinItem) = item.isAnime || categories[Category.Anime]?.knows(item.id) == true
+
     fun live(client: JellyfinClient) = liveModel ?: LiveModel(client, scope).also { liveModel = it }
 
     /** Was auf einem Sender gerade läuft. Während des Schauens wechselt die Sendung. */
@@ -99,6 +121,7 @@ class AppModel(context: Context) {
         resume.forget()
         categories.clear()
         liveModel = null
+        recordingCenter = null
         titles.close()
     }
 
@@ -112,10 +135,14 @@ class AppModel(context: Context) {
         this.serverName = serverName
         this.client = client
         downloads.sessionChanged()
+        connect.reopen()
     }
 
     fun signOut() {
         val old = client
+        party.leave()
+        connect.release()
+        connect.close()
         Vault.delete("anmeldung")
         DiskCache.clear()
         forgetLibrary()
@@ -133,10 +160,61 @@ class AppModel(context: Context) {
 
     fun play(title: JellyfinItem, fromBeginning: Boolean = false) {
         val item = resume.apply(title)
+        // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
+        val start = if (fromBeginning) 0.0 else item.resumeSeconds
+        if (connect.target != null) return connect.play(item, start)
+        if (party.isActive && item.kind != ItemKind.Channel) return party.play(item, start)
         // Sender haben nur eine Quelle, und Geladenes braucht keine.
         val asks = settings.sourceChoice != SourceChoice.Never && item.kind != ItemKind.Channel && !downloads.isFinished(item.id)
         if (asks) findVersions(item, fromBeginning, isDownload = false, isAlways = settings.sourceChoice == SourceChoice.Always)
         else playRequest = PlayRequest(item, fromBeginning)
+    }
+
+    /** Spielt hier ab, ohne zu fragen, zum Beispiel weil ein anderes Gerät es so möchte. */
+    fun playHere(item: JellyfinItem, startSeconds: Double?, version: String? = null) {
+        val start = startSeconds ?: 0.0
+        playRequest = PlayRequest(item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = Ticks.from(start))), fromBeginning = start < 1, versionId = version)
+    }
+
+    fun playNext() {
+        if (party.next()) return
+        scope.launch { playback.nextEpisode()?.let { playback.start(resume.apply(it)) } }
+    }
+
+    /** Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch. */
+    fun zap(step: Int) {
+        val (model, channel) = (client?.let(::live) ?: return) to (playback.item?.takeIf { it.kind == ItemKind.Channel } ?: return)
+        val next = model.neighbor(channel.id, step) ?: return
+        val now = Instant.now()
+        model.need(listOf(next.id), now, now.plusSeconds(10_800))
+        zapped = next
+        playRequest = PlayRequest(model.withProgram(next), fromBeginning = true)
+        scope.launch {
+            delay(5000)
+            if (zapped == next) zapped = null
+        }
+    }
+
+    /** Lautstärke des Geräts von 0 bis 100. */
+    var volume: Int
+        get() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        set(value) {
+            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(value.coerceIn(0, 100) * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 100f), 0) }
+            playback.reportSoon()
+        }
+    var isMuted: Boolean
+        get() = audio.isStreamMute(AudioManager.STREAM_MUSIC)
+        set(value) {
+            runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (value) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0) }
+            playback.reportSoon()
+        }
+
+    fun say(text: String) {
+        message = text
+        scope.launch {
+            delay(5000)
+            if (message == text) message = null
+        }
     }
 
     fun download(item: JellyfinItem) {

@@ -75,7 +75,7 @@ data class MascotLook(
     val shownName: String get() = name.trim().ifEmpty { DEFAULT_NAME }
 
     fun dress(style: AppStyle): Outfit {
-        val base = costumes.getValue(costume ?: style)
+        val base = costumes[costume ?: style] ?: costumes.getValue(AppStyle.Modern)
         val outfit = base.copy(head = head ?: base.head, glasses = glasses ?: base.glasses, extra = extra ?: base.extra, eyes = eyes ?: base.eyes, skin = skin ?: base.skin)
         if (!usesOwnColors) return outfit
         return outfit.copy(

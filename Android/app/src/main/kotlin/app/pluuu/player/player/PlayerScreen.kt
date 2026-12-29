@@ -73,6 +73,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinStream
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.StreamQuality
@@ -100,7 +101,10 @@ import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.rounded
+import app.pluuu.player.views.ChannelLogo
+import app.pluuu.player.views.LocalClient
 import app.pluuu.player.views.RemoteImage
+import app.pluuu.player.views.recordingRed
 import java.time.Instant
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -132,6 +136,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     }
     LaunchedEffect(playback.isFinished) {
         if (!playback.isFinished) return@LaunchedEffect
+        // In der Watch Party geht es für alle zugleich weiter.
+        if (app.party.next()) return@LaunchedEffect
         val next = if (app.settings.playsNextEpisode) playback.nextEpisode() else null
         // Wurde inzwischen zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!playback.isFinished) return@LaunchedEffect
@@ -150,10 +156,14 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     Key.MediaPause -> playback.switchPause(true)
                     Key.MediaFastForward -> playback.skip(look.skipSeconds.toDouble())
                     Key.MediaRewind -> playback.skip(-look.skipSeconds.toDouble())
+                    // Beim Fernsehen schaltet eins runter zum nächsten Sender, solange keine Knöpfe zu sehen sind.
+                    Key.ChannelUp, Key.PageUp -> if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(1) } else return@onPreviewKeyEvent false
+                    Key.ChannelDown, Key.PageDown -> if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(-1) } else return@onPreviewKeyEvent false
                     // Ist die Bedienung ausgeblendet, springen links und rechts direkt. Alles andere blendet sie ein.
                     Key.DirectionLeft, Key.DirectionRight -> if (isShown) return@onPreviewKeyEvent false.also { touches++ }
                     else playback.skip(look.skipSeconds * if (event.key == Key.DirectionLeft) -1.0 else 1.0)
                     Key.DirectionUp, Key.DirectionDown -> if (isShown) return@onPreviewKeyEvent false.also { touches++ }
+                    else if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(if (event.key == Key.DirectionDown) 1 else -1) }
                     Key.DirectionCenter, Key.Enter -> if (isShown) return@onPreviewKeyEvent false.also { touches++ } else playback.togglePause()
                     else -> return@onPreviewKeyEvent false
                 }
@@ -175,7 +185,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     },
                 )
                 AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, ::touch, onClose) }
-                playback.notice?.let {
+                app.zapped?.let { ChannelBanner(app, it, Modifier.align(Alignment.BottomStart)) }
+                (playback.notice ?: app.message)?.let {
                     Words(it, Modifier.align(Alignment.Center).padding(top = 180.dp).background(Color.Black.copy(alpha = 0.7f), rounded(12f)).padding(16.dp, 10.dp), color = Color.White, weight = FontWeight.Bold)
                 }
                 app.songs.state?.let { SongCard(app, playback, it, Modifier.align(Alignment.TopEnd)) }
@@ -194,6 +205,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         onDispose {
             app.songs.close()
             playback.stop()
+            // Wer den Player schließt, bleibt in der Watch Party, hält die anderen aber nicht auf.
+            app.party.stepAside()
         }
     }
 }
@@ -233,7 +246,11 @@ private fun Controls(
                 val program = if (playback.isLive && item != null) app.programOn(item)?.title else null
                 val detail = listOfNotNull(item?.episodeLabel, if (item?.seriesName != null) item.title else null, program).joinToString(" · ")
                 if (detail.isNotEmpty()) Words(detail, size = 14.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1)
-                if (look.showsFormats) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { playback.formatLabels.forEach { Sticker(it) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (look.showsFormats) playback.formatLabels.forEach { Sticker(it) }
+                    if (app.party.isActive) Sticker("Watch Party ${app.party.code} · ${app.party.members.size} dabei")
+                    if (app.party.isWaiting) Sticker("Warte auf die anderen …")
+                }
             }
         }
         TransportButtons(
@@ -250,7 +267,12 @@ private fun Controls(
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
                 Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
                 Round(Symbols.Subtitles, "Untertitel") { onMenu(Menu.Subtitles) }
-                if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge") { app.scope.launch { playback.nextEpisode()?.let { playback.start(app.resume.apply(it)) } } }
+                if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge", app::playNext)
+                if (playback.isLive) {
+                    Round(Symbols.ChevronUp, "Voriger Sender") { app.zap(-1) }
+                    Round(Symbols.ChevronDown, "Nächster Sender") { app.zap(1) }
+                    RecordButton(app, playback)
+                } else if (!isTv) CastButton(app, playback)
                 Round(if (fills) Symbols.Fit else Symbols.Fill, if (fills) "Ganzes Bild" else "Bildschirm füllen", onFill)
                 Round(Symbols.Music, "Welches Lied läuft?") { app.songs.listen(playback) }
                 Round(Symbols.Sliders, "Mehr") { onMenu(Menu.More) }
@@ -259,6 +281,72 @@ private fun Controls(
         }
     }
     LaunchedEffect(Unit) { if (isTv) runCatching { focus.requestFocus() } }
+}
+
+/** Lässt den Server den laufenden Sender aufnehmen. */
+@Composable
+private fun RecordButton(app: AppModel, playback: PlaybackController) {
+    val client = app.client ?: return
+    val center = remember(client) { app.recordings(client) }
+    val item = playback.item ?: return
+    LaunchedEffect(item.id) { center.open() }
+    val running = center.running(item.id)
+    Pressable(
+        {
+            app.scope.launch {
+                val failure = if (running != null) center.cancel(running) else center.record(app.live(client).withProgram(item))
+                playback.say(failure ?: if (running != null) "Aufnahme beendet. Du findest sie unter Live-TV, „Aufnahmen“." else "Der Server nimmt auf.")
+            }
+        },
+        label = if (running != null) "Aufnahme beenden" else "Aufnehmen", shape = Capsule, place = "aufnehmen",
+    ) {
+        Box(Modifier.size(46.dp).background(Color.Black.copy(alpha = 0.35f), Capsule), Alignment.Center) {
+            Icon(if (running != null) Symbols.RecordStop else Symbols.Record, 24.dp, if (running != null) recordingRed else LocalInk.current)
+        }
+    }
+}
+
+/** Gibt den Film an der jetzigen Stelle an ein anderes Gerät weiter. */
+@Composable
+private fun CastButton(app: AppModel, playback: PlaybackController) {
+    var isOpen by remember { mutableStateOf(false) }
+    Round(Symbols.Cast, "Auf einem anderen Gerät weiterschauen") { isOpen = true }
+    if (!isOpen) return
+    LaunchedEffect(Unit) { app.connect.look() }
+    val devices = app.connect.devices
+    Sheet({ isOpen = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Words("Wo soll es weitergehen?", size = 19.sp, weight = FontWeight.Black)
+            if (devices == null) BusyRing()
+            if (devices?.isEmpty() == true) Words("Kein anderes Gerät gefunden. Öffne die App dort und melde dich mit demselben Benutzer an.")
+            for (device in devices.orEmpty()) ThemedButton(device.name, {
+                val (item, position) = (playback.item ?: return@ThemedButton) to playback.position
+                isOpen = false
+                app.playRequest = null
+                app.connect.choose(device)
+                app.connect.play(item, position)
+            }, symbol = Symbols.Cast)
+        }
+    }
+}
+
+/** Nach dem Umschalten: Nummer, Name und Sendung des neuen Senders. */
+@Composable
+private fun ChannelBanner(app: AppModel, channel: JellyfinItem, modifier: Modifier) {
+    val client = app.client ?: return
+    val model = app.live(client)
+    val (program, next) = model.current(channel.id) to model.next(channel.id)
+    Row(
+        modifier.safeDrawingPadding().padding(if (LocalIsTv.current) 40.dp else 14.dp).background(Color.Black.copy(alpha = 0.78f), rounded(18f)).padding(18.dp, 14.dp).widthIn(max = 560.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalClient provides client) { ChannelLogo(channel, Modifier.size(84.dp, 60.dp)) }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Words(listOfNotNull(channel.channelNumber, channel.title).joinToString("  "), size = 20.sp, weight = FontWeight.Black, color = Color.White, lines = 1)
+            if (program != null) Words("${program.title} · bis ${Formats.clock(program.end)}", weight = FontWeight.Bold, color = Color.White, lines = 1)
+            if (next != null) Words("${Formats.clock(next.start)}  ${next.title}", size = 13.sp, weight = FontWeight.SemiBold, color = Color.White, opacity = 0.8f, lines = 1)
+        }
+    }
 }
 
 /** Statt der Zeitleiste bei Sendern: was läuft, wie lange noch und was danach kommt. */

@@ -208,6 +208,19 @@ object Formats {
         }
     }
 
+    private val weekday = DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.GERMANY)
+
+    /** „Heute", „Morgen" oder „Mi., 31. Dez.". */
+    fun day(time: Instant?): String {
+        val date = time?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: return "–"
+        return when (date.toEpochDay() - java.time.LocalDate.now().toEpochDay()) {
+            0L -> "Heute"
+            1L -> "Morgen"
+            -1L -> "Gestern"
+            else -> date.format(weekday)
+        }
+    }
+
     fun trackerError(error: Exception?): String = if (error is TrackerException) error.message.orEmpty() else "Keine Verbindung zum Dienst."
 
     /** "Deutsch" für "de" oder "ger". */

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -55,6 +57,7 @@ import app.pluuu.kit.GuideCell
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.LiveProgram
+import app.pluuu.kit.imageUrl
 import app.pluuu.kit.programs
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.LiveChoice
@@ -109,6 +112,8 @@ private object LiveView {
 fun LiveTvPage() {
     val (app, client) = LocalApp.current to LocalClient.current
     val model = remember(client) { app.live(client) }
+    val open = LocalOpen.current
+    LaunchedEffect(client) { app.recordings(client).open() }
     val choice = LiveView.choice
     val term = rememberTextFieldState()
     var now by remember { mutableStateOf(Instant.now()) }
@@ -140,6 +145,7 @@ fun LiveTvPage() {
             Flow(10.dp) {
                 ThemedButton("Jetzt", { show(false) }, isProminent = !choice.showsGuide, symbol = Symbols.Broadcast)
                 ThemedButton("Programm", { show(true) }, isProminent = choice.showsGuide, symbol = Symbols.Calendar)
+                ThemedButton("Aufnahmen", { open(Route.Recordings) }, symbol = Symbols.Record)
                 if (hasFavorites || choice.onlyFavorites) ThemedButton("Lieblingssender", { LiveView.change(choice.copy(onlyFavorites = !choice.onlyFavorites)) }, isProminent = choice.onlyFavorites, symbol = Symbols.Star)
             }
             Field(term, "Sender suchen", Modifier.widthIn(max = 420.dp).fillMaxWidth(), symbol = Symbols.Search, hasClear = true)
@@ -174,6 +180,8 @@ private fun ChannelRow(model: LiveModel, channel: JellyfinItem, now: Instant, or
     val (app, open) = LocalApp.current to LocalOpen.current
     val (program, next) = model.current(channel.id, now) to model.next(channel.id, now)
     val progress = program?.progress(now)
+    val client = LocalClient.current
+    val isRecording = remember(client) { app.recordings(client) }.running(channel.id) != null
     // Der Rand lässt Platz für den Rahmen, der am Fernseher die Auswahl zeigt.
     ThemedPanel(Modifier.fillMaxWidth().entering(order % 8), 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,7 +190,10 @@ private fun ChannelRow(model: LiveModel, channel: JellyfinItem, now: Instant, or
                     ChannelLogo(channel, Modifier.size(76.dp, 56.dp))
                     // Alle Kästen sind gleich hoch, auch ohne Programm. Sonst springt die Liste, während es lädt.
                     Column(Modifier.weight(1f).height(if (LocalIsTv.current) 92.dp else 82.dp), Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
-                        Words(listOfNotNull(channel.channelNumber, channel.title).joinToString(" · "), size = 12.sp, weight = FontWeight.Bold, opacity = 0.75f, lines = 1)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (isRecording) Icon(Symbols.Record, 13.dp, recordingRed)
+                            Words(listOfNotNull(channel.channelNumber, channel.title).joinToString(" · "), size = 12.sp, weight = FontWeight.Bold, opacity = 0.75f, lines = 1)
+                        }
                         Words(program?.title ?: if (model.programs(channel.id) == null) "Programm lädt …" else "Keine Programmdaten", weight = FontWeight.ExtraBold, lines = 1)
                         if (progress != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ProgressLine(progress.toFloat(), Modifier.weight(1f), 5.dp)
@@ -190,6 +201,7 @@ private fun ChannelRow(model: LiveModel, channel: JellyfinItem, now: Instant, or
                         }
                         if (next != null) Words("${Formats.clock(next.start)}  ${next.title}", size = 12.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 1)
                     }
+                    program?.let { client.imageUrl(it, 200) }?.let { RemoteImage(it, Modifier.size(54.dp, 78.dp).clip(rounded(7f))) }
                 }
             }
             Pressable({ open(Route.Channel(channel)) }, label = "Programm von ${channel.title}") { Icon(Symbols.Info, 24.dp, modifier = Modifier.padding(8.dp)) }
@@ -244,11 +256,40 @@ private fun GuideList(model: LiveModel, channels: List<JellyfinItem>, now: Insta
                     ThemedButton(null, { move(from.plus(step)) }, symbol = Symbols.ChevronRight, label = "Später")
                     Words(day(from), Modifier.padding(top = 11.dp), 16.sp, FontWeight.ExtraBold)
                 }
+                // Ein Knopf für jeden Tag, den der Server schon kennt. Die Uhrzeit bleibt beim Wechsel gleich.
+                DayRow(days(Instant.now(), model.end), from.atZone(ZoneId.systemDefault()).toLocalDate()) { date ->
+                    if (date == LocalDate.now()) move(Guide.halfHour(Instant.now()), true)
+                    else move(date.atTime(from.atZone(ZoneId.systemDefault()).toLocalTime()).atZone(ZoneId.systemDefault()).toInstant())
+                }
                 if (isTv) Words("Die Spultasten der Fernbedienung blättern durch die Zeit.", size = 12.5.sp, opacity = 0.75f)
             }
         }
         stickyHeader("zeiten") { TimeRuler(from, span, halfHours, now, nameWidth) }
         items(channels, { it.id }) { channel -> GuideRow(model, channel, from, span, now, nameWidth, isNarrow) }
+    }
+}
+
+private fun days(from: Instant, to: Instant): List<LocalDate> {
+    val (first, last) = from.atZone(ZoneId.systemDefault()).toLocalDate() to to.atZone(ZoneId.systemDefault()).toLocalDate()
+    return (0..(last.toEpochDay() - first.toEpochDay()).coerceIn(0, 14)).map { first.plusDays(it) }
+}
+
+private val shortDay = DateTimeFormatter.ofPattern("EEE d.M.", Locale.GERMANY)
+
+/** Tage zur Auswahl. */
+@Composable
+private fun DayRow(days: List<LocalDate>, selected: LocalDate, onChoose: (LocalDate) -> Unit) {
+    if (days.size < 2) return
+    val today = LocalDate.now()
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+        items(days) { date ->
+            val name = when (date.toEpochDay() - today.toEpochDay()) {
+                0L -> "Heute"
+                1L -> "Morgen"
+                else -> date.format(shortDay)
+            }
+            ThemedButton(name, { onChoose(date) }, isProminent = date == selected, place = "tag-$date")
+        }
     }
 }
 
@@ -334,9 +375,13 @@ private fun Cell(model: LiveModel, channel: JellyfinItem, cell: GuideCell, isLoa
     val isRunning = program != null && program.start!! <= now && program.end!! > now
     val text = program?.title ?: if (isLoading) "Programm lädt …" else "Keine Angaben"
     val colors = if (isRunning) theme.colors.accent else theme.colors.surface
-    // Was läuft, schaltet ein Druck ein. Alles andere führt zum Programm des Senders mit den Beschreibungen.
+    var isOpen by remember { mutableStateOf(false) }
+    val client = LocalClient.current
+    val isPlanned = program != null && remember(client) { app.recordings(client) }.of(program) != null
+    // Was läuft, schaltet ein Druck ein. Alles andere zeigt die Sendung mit Beschreibung, dort lässt sie sich aufnehmen. Lange drücken zeigt sie immer.
     Pressable(
-        { if (isRunning) app.play(model.withProgram(channel)) else open(Route.Channel(channel)) }, Modifier.fillMaxSize().padding(end = 4.dp), { open(Route.Channel(channel)) },
+        { if (isRunning) app.play(model.withProgram(channel)) else if (program != null) isOpen = true else open(Route.Channel(channel)) }, Modifier.fillMaxSize().padding(end = 4.dp),
+        { if (program != null) isOpen = true else open(Route.Channel(channel)) },
         if (program == null) "${channel.title}: $text" else "${channel.title}, ${Formats.clock(program.start)}: $text", rounded(9f), focusScale = 1.03f, place = "${channel.id}#${program?.id}",
     ) {
         CompositionLocalProvider(LocalInk provides colors.text) {
@@ -348,17 +393,23 @@ private fun Cell(model: LiveModel, channel: JellyfinItem, cell: GuideCell, isLoa
                 Words(text, size = 12.5.sp, weight = FontWeight.ExtraBold, lines = if (program == null) 1 else 2, hyphenates = true)
                 // In schmalen Feldern steht nur der Anfang, denn das Ende wäre abgeschnitten.
                 val time = if (cell.width > if (isNarrow) 0.35 else 0.2) "${Formats.clock(program?.start)} – ${Formats.clock(program?.end)}" else Formats.clock(program?.start)
-                if (program != null && cell.width > if (isNarrow) 0.14 else 0.07) Words(time, size = 10.5.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 1)
+                if (program != null && cell.width > if (isNarrow) 0.14 else 0.07) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isPlanned) Icon(Symbols.Record, 11.dp, recordingRed)
+                    Words(time, size = 10.5.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 1)
+                }
             }
         }
     }
+    if (isOpen && program != null) ProgramSheet(channel, program) { isOpen = false }
 }
 
 /** Senderlogos sind verschieden breit und oft durchsichtig. Ein heller Grund macht jedes davon sichtbar. */
 @Composable
-private fun ChannelLogo(channel: JellyfinItem, modifier: Modifier) = Box(modifier.background(Color(0xFFEDEDED), rounded(8f)).padding(6.dp), Alignment.Center) {
+internal fun ChannelLogo(channel: JellyfinItem, modifier: Modifier) = Box(modifier.background(Color(0xFFEDEDED), rounded(8f)).padding(6.dp), Alignment.Center) {
     val url = LocalClient.current.imageUrl(channel, ImageShape.Poster, 240)
-    if (url == null) Words(channel.title.take(3).uppercase(), size = 16.sp, weight = FontWeight.Black, color = Color.Black, opacity = 0.7f, lines = 1) else RemoteImage(url, Modifier.fillMaxSize(), fits = true)
+    // Mancher Anbieter nennt Logos, die es nicht mehr gibt. Dann bleibt der Name des Senders.
+    var isMissing by remember(url) { mutableStateOf(url == null) }
+    if (isMissing) Words(channel.title.take(3).uppercase(), size = 16.sp, weight = FontWeight.Black, color = Color.Black, opacity = 0.7f, lines = 1) else RemoteImage(url, Modifier.fillMaxSize(), fits = true) { isMissing = true }
 }
 
 /** Programm eines Senders: jetzt und danach. */
@@ -368,6 +419,19 @@ fun ChannelPage(channel: JellyfinItem) {
     var programs by remember { mutableStateOf<List<LiveProgram>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    var shownDay by remember { mutableStateOf(LocalDate.now()) }
+    var opened by remember { mutableStateOf<LiveProgram?>(null) }
+    val center = remember(client) { app.recordings(client) }
+    LaunchedEffect(client) { center.open() }
+    val zone = ZoneId.systemDefault()
+    val days = remember(programs) { programs.orEmpty().mapNotNull { it.start?.atZone(zone)?.toLocalDate() }.filter { it >= LocalDate.now() }.distinct().sorted() }
+    // Das ganze Programm auf einmal wären über tausend Zeilen. Die Nacht gehört noch zum Abend davor.
+    val list = remember(programs, shownDay) {
+        programs.orEmpty().filter { program ->
+            val start = program.start?.atZone(zone)?.toLocalDateTime() ?: return@filter false
+            start < shownDay.plusDays(1).atTime(5, 0) && (shownDay == LocalDate.now() || start >= shownDay.atStartOfDay())
+        }
+    }
     LaunchedEffect(channel.id, attempt) {
         failure = null
         try {
@@ -385,19 +449,23 @@ fun ChannelPage(channel: JellyfinItem) {
                 ThemedButton("Einschalten", ::play, isProminent = true, symbol = Symbols.Play)
             }
         }
-        items(programs.orEmpty()) { program ->
+        item { DayRow(days, shownDay) { shownDay = it } }
+        items(list, { it.id }) { program ->
             val progress = program.progress(Instant.now()) ?: 0.0
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Beginnt mit dieser Sendung ein neuer Tag, steht er darüber.
-                val list = programs.orEmpty()
                 val before = list.getOrNull(list.indexOf(program) - 1)?.start
                 val start = program.start
                 if (start != null && before != null && day(start) != day(before)) SectionTitle(day(start))
-                // Auswählbar, damit man mit der Fernbedienung durch das Programm scrollen kann.
-                Pressable(::play, shape = rounded(18f), focusScale = 1.01f) {
+                // Ein Druck zeigt die Sendung groß. Dort lässt sie sich einschalten oder aufnehmen.
+                Pressable({ opened = program }, label = "${Formats.clock(start)}: ${program.title}", shape = rounded(18f), focusScale = 1.01f) {
                     ThemedPanel(Modifier.fillMaxWidth()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Words(Formats.clock(start), size = 16.sp, weight = FontWeight.Black)
+                            Column(Modifier.width(52.dp), Arrangement.spacedBy(4.dp)) {
+                                Words(Formats.clock(start), size = 16.sp, weight = FontWeight.Black)
+                                if (center.of(program) != null) Icon(Symbols.Record, 18.dp, recordingRed)
+                            }
+                            client.imageUrl(program, 200)?.let { RemoteImage(it, Modifier.size(62.dp, 90.dp).clip(rounded(8f))) }
                             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                                 Words(program.title, size = 16.sp, weight = FontWeight.ExtraBold)
                                 program.episodeTitle?.let { Words(it, size = 13.sp, weight = FontWeight.SemiBold, opacity = 0.8f) }
@@ -420,4 +488,5 @@ fun ChannelPage(channel: JellyfinItem) {
             }
         }
     }
+    opened?.let { ProgramSheet(channel, it) { opened = null } }
 }

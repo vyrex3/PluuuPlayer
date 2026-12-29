@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** Grundstil der App. Was ihn ausmacht, steht vollständig in seiner [StyleSpec]. */
 @Serializable
-enum class AppStyle { Cartoon, Anime, Manga, Modern, Glass, Retro, Cyber, Space, Cinema, Spooky, Candy, Sketch }
+enum class AppStyle { Cartoon, Anime, Manga, Modern, Glass, Retro, Cyber, Space, Cinema, Spooky, Candy, Sketch, Dark, UltraDark }
 
 enum class FrameKind { Comic, Cut, Soft, Pixel, Gold, Manga, Orbit, Drip, Bubble, Glass, Sketch, Circuit }
 enum class HeadingKind { Sticker, Ribbon, Plain, Terminal, Rule, Caption, Orbit, Glow, Candy, Glass, Marker, Hazard }
@@ -28,9 +28,24 @@ class StyleSpec(
     val title: String, val font: FontDesign, val frame: FrameKind, val heading: HeadingKind, val lettering: LetteringKind, val sticker: StickerKind, val disc: DiscKind,
     val bar: BarStyle, val areas: AreaSymbols, val words: StyleWords, val palette: String, val buttonShape: ButtonShape, val buttonLook: ButtonLook, val pattern: Pattern,
     val isItalic: Boolean = false, val hasThickOutlines: Boolean = false,
+    /** Dunkel und ruhig: Von selbst bewegt sich nichts, und Konturen bleiben unauffällig. */
+    val isQuiet: Boolean = false,
 )
 
 val AppStyle.spec: StyleSpec get() = specs.getValue(this)
+
+/** Reihenfolge in der Auswahl. Die beiden dunklen stehen vorn, damit man sie nicht suchen muss. */
+val orderedStyles: List<AppStyle> = listOf(AppStyle.Cartoon, AppStyle.Dark, AppStyle.UltraDark).let { first -> first + (AppStyle.entries - first.toSet()) }
+
+/** Die dunklen Stile haben kein eigenes Kostüm. */
+val costumeStyles: List<AppStyle> = AppStyle.entries - setOf(AppStyle.Dark, AppStyle.UltraDark)
+
+private fun calm(title: String, palette: String) = StyleSpec(
+    title, FontDesign.Default, FrameKind.Soft, HeadingKind.Plain, LetteringKind.Soft, StickerKind.Soft, DiscKind.Frosted, BarStyle.Line,
+    AreaSymbols(Symbols.HomeLine, Symbols.Layers, Symbols.Search, Symbols.GearLine),
+    StyleWords("Weiterschauen", "Als Nächstes", "Neu in {0}", "Besetzung", "Ähnliche Titel", "Nichts vorhanden", "Etwas ging schief", "Zuletzt gesucht", "Vorschläge"),
+    palette, ButtonShape.Rounded, ButtonLook.Flat, Pattern.None, isQuiet = true,
+)
 
 private val specs: Map<AppStyle, StyleSpec> = mapOf(
     AppStyle.Cartoon to StyleSpec(
@@ -105,4 +120,7 @@ private val specs: Map<AppStyle, StyleSpec> = mapOf(
         StyleWords("Weiterkritzeln", "Nächste Seite", "Neu im Heft: {0}", "Die Figuren", "Ähnliche Skizzen", "Leeres Blatt", "Verzeichnet!", "Notizen", "Ideenblatt"),
         "Skizzenblock", ButtonShape.Wobbly, ButtonLook.Outline, Pattern.Paper,
     ),
+    AppStyle.Dark to calm("Dark", "Dunkel"),
+    // Reines Schwarz: Auf OLED-Bildschirmen bleiben diese Punkte ganz aus.
+    AppStyle.UltraDark to calm("Ultra Dark", "Tiefschwarz"),
 )

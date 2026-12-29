@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,8 +18,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.views.RootView
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel get() = (application as PluuuApp).model
@@ -31,6 +36,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         open(intent)
         setContent { RootView(model, isStill, isInPicture, ::askForNotifications) }
+        // Drückt jemand auf seinem Handy die Pfeile, wirkt das hier wie die eigene Fernbedienung.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.connect.keys.collect { key ->
+                    dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                    dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -51,10 +65,26 @@ class MainActivity : ComponentActivity() {
         model.downloads.pump()
     }
 
+    override fun onStart() {
+        super.onStart()
+        model.connect.open()
+        // Zurück in der App: Läuft in der Watch Party noch etwas, geht es an der Stelle der anderen weiter.
+        if (hasLeftParty) model.party.comeBack()
+        hasLeftParty = false
+    }
+
+    private var hasLeftParty = false
+
     override fun onStop() {
         super.onStop()
         isStill = true
-        if (!isInPicture) model.playback.switchPause(true)
+        if (isInPicture) return
+        // Nur hier anhalten. Die anderen in der Watch Party schauen weiter.
+        model.playback.applyPause(true)
+        if (model.party.isActive) {
+            hasLeftParty = true
+            model.party.stepAside()
+        } else model.connect.close()
     }
 
     private fun askForNotifications() {

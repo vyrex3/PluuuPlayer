@@ -216,18 +216,19 @@ private fun JellyfinClient.externalSubtitle(stream: JellyfinStream): ExternalSub
 
 // Fortschritt melden
 
-private fun JsonObjectBuilder.state(itemId: String, sourceId: String?, method: StreamMethod, seconds: Double, isPaused: Boolean) {
+private fun JsonObjectBuilder.state(itemId: String, sourceId: String?, method: StreamMethod, seconds: Double, isPaused: Boolean, volume: Int? = null, isMuted: Boolean = false) {
     put("ItemId", itemId)
     put("MediaSourceId", sourceId)
     put("PlayMethod", if (method == StreamMethod.Transcode) "Transcode" else "DirectPlay")
     put("PositionTicks", Ticks.from(seconds))
     put("IsPaused", isPaused)
-    put("IsMuted", false)
+    put("IsMuted", isMuted)
+    put("VolumeLevel", volume)
     put("CanSeek", true)
 }
 
-private fun report(plan: PlaybackPlan, method: StreamMethod, seconds: Double, isPaused: Boolean): String = buildJsonObject {
-    state(plan.itemId, plan.source.id, method, seconds, isPaused)
+private fun report(plan: PlaybackPlan, method: StreamMethod, seconds: Double, isPaused: Boolean, volume: Int? = null, isMuted: Boolean = false): String = buildJsonObject {
+    state(plan.itemId, plan.source.id, method, seconds, isPaused, volume, isMuted)
     put("PlaySessionId", plan.playSessionId)
     put("LiveStreamId", plan.source.liveStreamId)
 }.toString()
@@ -235,8 +236,8 @@ private fun report(plan: PlaybackPlan, method: StreamMethod, seconds: Double, is
 suspend fun JellyfinClient.reportStart(plan: PlaybackPlan, method: StreamMethod, seconds: Double) =
     sendWithoutResult("POST", "/Sessions/Playing", body = report(plan, method, seconds, isPaused = false))
 
-suspend fun JellyfinClient.reportProgress(plan: PlaybackPlan, method: StreamMethod, seconds: Double, isPaused: Boolean) =
-    sendWithoutResult("POST", "/Sessions/Playing/Progress", body = report(plan, method, seconds, isPaused))
+suspend fun JellyfinClient.reportProgress(plan: PlaybackPlan, method: StreamMethod, seconds: Double, isPaused: Boolean, volume: Int? = null, isMuted: Boolean = false) =
+    sendWithoutResult("POST", "/Sessions/Playing/Progress", body = report(plan, method, seconds, isPaused, volume, isMuted))
 
 suspend fun JellyfinClient.reportStop(plan: PlaybackPlan, method: StreamMethod, seconds: Double) =
     sendWithoutResult("POST", "/Sessions/Playing/Stopped", body = report(plan, method, seconds, isPaused = true))

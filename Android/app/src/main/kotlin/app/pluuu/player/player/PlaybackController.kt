@@ -123,6 +123,13 @@ class PlayerTrack(internal val group: Tracks.Group, private val index: Int) {
         }
 }
 
+/** Was jemand am Player bedient. Bei einer Watch Party gilt das für alle und geht deshalb erst an die Gruppe. */
+sealed interface PlayerWish {
+    data class Pause(val isPaused: Boolean) : PlayerWish
+    data class Seek(val seconds: Double) : PlayerWish
+    data object Speed : PlayerWish
+}
+
 /** Verbindet Jellyfin mit dem Player: startet Titel, meldet den Fortschritt und räumt auf. Läuft auf dem Thread der Oberfläche. */
 @OptIn(UnstableApi::class)
 class PlaybackController(private val context: Context, private val app: AppModel) {
@@ -168,6 +175,12 @@ class PlaybackController(private val context: Context, private val app: AppModel
         private set
     private var engineDuration by mutableDoubleStateOf(0.0)
     private var audioEncoding by mutableStateOf(C.ENCODING_INVALID)
+
+    /** true: Die Watch Party kümmert sich darum, der Player macht selbst nichts. */
+    var wishes: ((PlayerWish) -> Boolean)? = null
+
+    /** Der nächste Titel bleibt am Anfang stehen, bis alle so weit sind. */
+    var startsPaused = false
 
     private var client: JellyfinClient? = null
     private var session: MediaSession? = null
@@ -412,7 +425,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
     }
 
     /** Kurzer Hinweis über dem Bild, der von selbst verschwindet. */
-    private fun say(text: String) {
+    fun say(text: String) {
         notice = text
         app.scope.launch {
             delay(5000)
@@ -456,7 +469,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         player.setPlaybackSpeed(1f)
         // Eine umgewandelte Fassung beginnt an der gewünschten Stelle, denn der Server erzeugt sie erst beim Abrufen.
         player.setMediaItem(media.build(), if (position > 5 && !plan.source.isLive) (position * 1000).toLong() else C.TIME_UNSET)
-        player.playWhenReady = true
+        player.playWhenReady = !startsPaused
         player.prepare()
         return waiting.await()
     }
@@ -514,6 +527,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             isPaused = !playWhenReady
             if (active != null && !isFinished) track(if (playWhenReady) TrackingEvent.Start else TrackingEvent.Pause)
+            reportSoon()
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
@@ -524,8 +538,14 @@ class PlaybackController(private val context: Context, private val app: AppModel
             cues = cueGroup
         }
 
-        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) = read()
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            read()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) reportSoon()
+        }
     }
+
+    /** Liest die Stelle sofort neu. Sonst ist sie bis zu eine Viertelsekunde alt, und so genau kommt es nur in der Watch Party an. */
+    fun refresh() = read()
 
     private fun read() {
         val player = player ?: return
@@ -584,9 +604,14 @@ class PlaybackController(private val context: Context, private val app: AppModel
     fun togglePause() = switchPause(!isPaused)
 
     fun switchPause(isPaused: Boolean) {
+        if (wishes?.invoke(PlayerWish.Pause(isPaused)) != true) applyPause(isPaused)
+    }
+
+    /** Hält an oder spielt weiter, ohne die Watch Party zu fragen. */
+    fun applyPause(isPaused: Boolean) {
         val player = player ?: return
         // Am Ende stehen geblieben: noch einmal von vorn.
-        if (!isPaused && isFinished) seekTo(0.0)
+        if (!isPaused && isFinished) applySeek(0.0)
         player.playWhenReady = !isPaused
     }
 
@@ -598,6 +623,12 @@ class PlaybackController(private val context: Context, private val app: AppModel
             say("Diese Quelle erlaubt kein Spulen. Versuch es im Menü mit einer anderen Version.")
             return
         }
+        if (wishes?.invoke(PlayerWish.Seek(seconds.coerceAtLeast(0.0))) != true) applySeek(seconds)
+    }
+
+    /** Springt, ohne die Watch Party zu fragen. */
+    fun applySeek(seconds: Double) {
+        val player = player ?: return
         val target = if (duration > 0 && !isLive) seconds.coerceIn(0.0, duration) else seconds.coerceAtLeast(0.0)
         isFinished = false
         position = target
@@ -607,8 +638,22 @@ class PlaybackController(private val context: Context, private val app: AppModel
     fun seekToLive() = player?.seekToDefaultPosition()
 
     fun changeSpeed(speed: Float) {
+        if (wishes?.invoke(PlayerWish.Speed) == true) return say("In der Watch Party läuft es bei allen gleich schnell.")
         this.speed = speed
+        applySpeed(speed)
+    }
+
+    fun applySpeed(speed: Float) {
         player?.setPlaybackSpeed(speed)
+    }
+
+    /** Spur nach ihrer Nummer beim Server, so wie andere Geräte sie nennen. */
+    fun selectStream(index: Int, isAudio: Boolean) {
+        if (isTranscoding) return select(if (isAudio) selection.copy(audioIndex = index) else selection.copy(subtitleIndex = index.takeIf { it >= 0 }))
+        if (!isAudio && index < 0) return turnOffSubtitles()
+        val streams = if (isAudio) plan?.source?.audioStreams else plan?.source?.subtitleStreams
+        val place = streams.orEmpty().indexOfFirst { it.index == index }
+        (if (isAudio) audioTracks else subtitleTracks).getOrNull(place)?.let(::select)
     }
 
     fun select(track: PlayerTrack) {
@@ -675,8 +720,21 @@ class PlaybackController(private val context: Context, private val app: AppModel
             attempt { client.reportStart(plan, method, position) }
             while (true) {
                 delay(10_000)
-                attempt { client.reportProgress(plan, method, position, isPaused) }
+                attempt { client.reportProgress(plan, method, position, isPaused, app.volume, app.isMuted) }
             }
+        }
+    }
+
+    private var soon: Job? = null
+
+    /** Meldet den Stand gleich. So sieht ein anderes Gerät, das diese App steuert, sofort, was geschehen ist. */
+    fun reportSoon() {
+        if (!hasReportedStart) return
+        soon?.cancel()
+        soon = app.scope.launch {
+            delay(350)
+            val (plan, client, active) = Triple(plan ?: return@launch, client ?: return@launch, active ?: return@launch)
+            if (hasReportedStart) attempt { client.reportProgress(plan, active.method, position, isPaused, app.volume, app.isMuted) }
         }
     }
 

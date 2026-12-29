@@ -79,7 +79,7 @@ data class AppTheme(
     val spec: StyleSpec get() = style.spec
 
     val activeMotion: Motion
-        get() = if (motion != Motion.Auto) motion else when (pattern) {
+        get() = if (motion != Motion.Auto) motion else if (spec.isQuiet) Motion.Off else when (pattern) {
             Pattern.Dots -> Motion.Bubbles
             Pattern.Stripes -> Motion.Stripes
             Pattern.Petals -> Motion.Petals
@@ -95,7 +95,7 @@ data class AppTheme(
         }
 
     /** Dunkle Tinte für Konturen. Auf fast schwarzem Grund wäre sie unsichtbar, dort leuchtet die Akzentfarbe. */
-    val outline: Color get() = if (colors.background.luminance < 0.02f) colors.accent.color else Rgb.Ink
+    val outline: Color get() = if (spec.isQuiet) colors.background.text.copy(alpha = 0.28f) else if (colors.background.luminance < 0.02f) colors.accent.color else Rgb.Ink
     val outlineWidth: Float get() = if (hasThickOutlines) 3f else 1f
     /** Versatz des harten Schattens. */
     val depth: Float get() = if (hasThickOutlines) 4f else 2f
@@ -140,4 +140,6 @@ val presets = listOf(
     preset("Minze", 0xD4F5E4, 0xFFFFFF, 0x0B7F57, 0xFF9BB3),
     preset("Lavendel", 0x3A2E5F, 0x51437F, 0xC9A7FF, 0xFFD6F2),
     preset("Abendrot", 0x4A1942, 0x6B2A5B, 0xFFA04D, 0xFF8FA8),
+    preset("Dunkel", 0x15161A, 0x23252B, 0xF1F2F4, 0xA9AFBA),
+    preset("Tiefschwarz", 0x000000, 0x0C0C0F, 0xD5D8DE, 0x858B96),
 )

@@ -166,6 +166,12 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         return page("/Shows/$seriesId/Episodes", listOf("startItemId" to item.id, "limit" to "2", "isMissing" to "false")).items.firstOrNull { it.id != item.id }
     }
 
+    /** Die Folgen nach dieser, der Reihe nach. */
+    suspend fun episodesAfter(item: JellyfinItem, limit: Int): List<JellyfinItem> {
+        val seriesId = item.seriesId ?: return emptyList()
+        return page("/Shows/$seriesId/Episodes", listOf("startItemId" to item.id, "limit" to "${limit + 1}", "isMissing" to "false")).items.filter { it.id != item.id }
+    }
+
     /** Was schon gesehen oder angefangen ist. Höchstens hundert Titel je Anfrage, denn die Kennungen stehen in der Adresse. */
     suspend fun states(ids: List<String>): Map<String, UserData?> = ids.chunked(100).flatMap { part ->
         page("/Items", listOf("ids" to part.joinToString(","), "enableTotalRecordCount" to "false", "enableImages" to "false")).items

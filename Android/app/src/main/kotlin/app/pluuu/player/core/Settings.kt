@@ -57,6 +57,8 @@ data class PlayerSettings(
     val playsNextEpisode: Boolean = true,
     val downloadQuality: DownloadQuality = DownloadQuality.Ask,
     val downloadsOnlyOnWifi: Boolean = true,
+    /** Andere Geräte mit demselben Benutzer dürfen diese App steuern. */
+    val allowsControl: Boolean = true,
 )
 
 @Serializable

@@ -62,6 +62,8 @@ data class JellyfinItem(
     val name: String? = null,
     val type: String? = null,
     val collectionType: String? = null,
+    /** Titel in der Sprache des Landes, aus dem der Film kommt. */
+    val originalTitle: String? = null,
     val overview: String? = null,
     val genres: List<String>? = null,
     val tags: List<String>? = null,
@@ -132,7 +134,7 @@ data class JellyfinPerson(val id: String, val name: String? = null, val role: St
 @Serializable
 data class LiveProgram(
     val id: String = "", val name: String? = null, val episodeTitle: String? = null, val overview: String? = null, val startDate: String? = null, val endDate: String? = null,
-    val channelId: String? = null,
+    val channelId: String? = null, val imageTags: Map<String, String>? = null, val isSeries: Boolean? = null,
 ) {
     val title: String get() = name ?: "Ohne Titel"
     val start: Instant? get() = serverTime(startDate)

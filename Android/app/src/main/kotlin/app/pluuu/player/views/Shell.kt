@@ -111,6 +111,8 @@ sealed interface Route {
     data class Genre(val name: String) : Route { override val title get() = name }
     data class Person(val person: JellyfinPerson) : Route { override val title get() = person.name ?: "Person" }
     data class Settings(val page: SettingsPage) : Route { override val title get() = page.title }
+    data object Remote : Route { override val title = "Fernbedienung" }
+    data object Recordings : Route { override val title = "Aufnahmen" }
     data class DiscoverList(val service: TrackerService, val row: DiscoverRow?, val term: String = "") : Route { override val title get() = row?.title ?: "„$term“ bei $service" }
     data class DiscoverDetail(val item: DiscoverItem) : Route {
         override val title get() = item.title
@@ -128,7 +130,7 @@ sealed interface Route {
 
 enum class Area(val title: String, val category: Category? = null) {
     Home("Start"), Movies("Filme", Category.Movies), Series("Serien", Category.Series), Anime("Anime", Category.Anime), Live("Live-TV", Category.Live), Folders("Ordner"),
-    Library("Mediathek"), Discover("Erkunden"), Downloads("Downloads"), Search("Suche"), Settings("Einstellungen")
+    Library("Mediathek"), Discover("Erkunden"), Together("Verbinden"), Downloads("Downloads"), Search("Suche"), Settings("Einstellungen")
 }
 
 /** Merkt sich für jeden Bereich, wo man war. */
@@ -142,6 +144,7 @@ class Navigator {
 
     /** Bereich, aus dem man in die Einstellungen kam. Dorthin führt „Zurück“. */
     private var before = Area.Home
+    private val aside = setOf(Area.Settings, Area.Together)
 
     private val memories = mutableMapOf<String, FocusMemory>()
     fun memory(route: Route) = memories.getOrPut("$area-$route") { FocusMemory() }
@@ -157,7 +160,7 @@ class Navigator {
             return
         }
         direction = if (area > this.area) 2 else -2
-        if (this.area != Area.Settings) before = this.area
+        if (this.area !in aside) before = this.area
         this.area = area
     }
 
@@ -171,7 +174,7 @@ class Navigator {
             direction = -1
             stack.removeAt(stack.lastIndex)
             memory(stack.last()).recall()
-        } else if (area != Area.Home) open(if (area == Area.Settings) before else Area.Home)
+        } else if (area != Area.Home) open(if (area in aside) before else Area.Home)
     }
 }
 
@@ -197,6 +200,9 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
                 app.sourceRequest?.let { SourcePicker(it) }
             }
             if (request != null) CompositionLocalProvider(LocalIsStill provides isStill) { PlayerScreen(app, request, isInPicture) { app.playRequest = null } }
+            else app.message?.let {
+                Words(it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp, 96.dp).background(Color.Black.copy(alpha = 0.86f), Capsule).padding(20.dp, 12.dp), color = Color.White, weight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -209,6 +215,14 @@ private fun Shell(askForNotifications: () -> Unit) {
     val holder = rememberSaveableStateHolder()
     val home = remember { HomeModel(requireNotNull(app.client)) }
     LaunchedEffect(Unit) { app.downloads.syncPositions() }
+    LaunchedEffect(Unit) {
+        app.connect.places.collect { place -> navigator.open(if (place == "GoToSearch") Area.Search else if (place == "GoToSettings") Area.Settings else Area.Home) }
+    }
+    val openRemote = {
+        navigator.open(Area.Together)
+        if (navigator.stack.last() != Route.Remote) navigator.push(Route.Remote)
+    }
+    val openParty = { navigator.open(Area.Together) }
     LaunchedEffect(app.downloads.activeCount > 0) { if (app.downloads.activeCount > 0) askForNotifications() }
     BackHandler(navigator.canGoBack) { navigator.back() }
     // Zählt Tastendrücke. So unterscheidet sich, ob jemand selbst in die Leiste ging oder Android die Auswahl nur dort abgelegt hat.
@@ -292,11 +306,19 @@ private fun Shell(askForNotifications: () -> Unit) {
             // Aufgeklappt liegt die Leiste über der Seite. Schöbe sie die Seite beiseite, müsste ein Fire TV Stick alles ständig neu anordnen.
             content(Modifier.fillMaxSize().padding(start = 72.dp))
             Sidebar(navigator) { isInMenu = it }
+            // Am Fernseher nur zum Lesen, sonst käme die Fernbedienung ihr in die Quere.
+            if (app.party.isActive) Row(Modifier.align(Alignment.TopEnd).padding(24.dp, 18.dp).background(LocalTheme.current.colors.surface.color, Capsule).padding(16.dp, 7.dp)) {
+                Words("Watch Party ${app.party.code} · ${app.party.members.size} dabei", size = 13.sp, weight = FontWeight.Black, color = LocalTheme.current.colors.surface.text)
+            }
         } else if (isWide) Row {
             Sidebar(navigator) {}
-            content(Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                content(Modifier.weight(1f).fillMaxWidth())
+                TogetherBar(openRemote, openParty, Modifier.align(Alignment.CenterHorizontally))
+            }
         } else Column {
             content(Modifier.weight(1f).fillMaxWidth())
+            TogetherBar(openRemote, openParty, Modifier.align(Alignment.CenterHorizontally))
             BottomBar(navigator)
         }
     }
@@ -323,6 +345,9 @@ private fun PageView(route: Route, navigator: Navigator, home: HomeModel, isWide
         Row(Modifier.padding(metrics.edge, 8.dp, metrics.edge, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             if (!isRoot && !isTv) back(Modifier)
             Words(route.title, Modifier.weight(1f), if (isRoot) 31.sp else 25.sp, FontWeight.Black, lines = 1)
+            if (isRoot && !isWide && navigator.area != Area.Together) Pressable({ navigator.open(Area.Together) }, label = Area.Together.title, shape = Capsule) {
+                Icon(Symbols.Cast, 26.dp, modifier = Modifier.padding(8.dp))
+            }
             if (isRoot && !isWide && navigator.area != Area.Settings) Pressable({ navigator.open(Area.Settings) }, label = Area.Settings.title, shape = Capsule) {
                 Icon(symbol(Area.Settings), 26.dp, modifier = Modifier.padding(8.dp))
             }
@@ -344,6 +369,7 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
             Area.Library -> LibraryHub()
             Area.Folders -> FoldersPage()
             Area.Discover -> DiscoverScreen()
+            Area.Together -> TogetherPage()
             Area.Downloads -> DownloadsPage()
             Area.Search -> SearchPage()
             Area.Settings -> SettingsRoot()
@@ -355,6 +381,8 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
         is Route.Genre -> GenrePage(route.name)
         is Route.Person -> PersonPage(route.person)
         is Route.Settings -> SettingsContent(route.page)
+        Route.Remote -> RemotePage()
+        Route.Recordings -> RecordingsPage()
         is Route.DiscoverList -> DiscoverListPage(route)
         is Route.DiscoverDetail -> DiscoverDetailPage(route.item)
     }
@@ -372,6 +400,7 @@ private fun symbol(area: Area): String {
         Area.Home -> symbols.home
         Area.Folders, Area.Library -> symbols.libraries
         Area.Discover -> Symbols.Compass
+        Area.Together -> Symbols.Cast
         Area.Downloads -> Symbols.Download
         Area.Search -> symbols.search
         Area.Settings -> symbols.settings
@@ -379,7 +408,7 @@ private fun symbol(area: Area): String {
     }
 }
 
-private val wideAreas = listOf(Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Downloads, Area.Search, Area.Settings)
+private val wideAreas = listOf(Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Together, Area.Downloads, Area.Search, Area.Settings)
 /** Unten ist auf dem Handy nur für fünf Platz. Die Einstellungen öffnet dort das Zahnrad oben rechts. */
 private val narrowAreas = listOf(Area.Home, Area.Library, Area.Discover, Area.Downloads, Area.Search)
 
@@ -394,7 +423,7 @@ private fun Sidebar(navigator: Navigator, onFocus: (Boolean) -> Unit) {
     val selected = remember { FocusRequester() }
     val index = wideAreas.indexOf(navigator.area).coerceAtLeast(0)
     // Alle Einträge müssen am Fernseher ohne Scrollen zu sehen sein.
-    val tall = if (isTv) 40.dp else 46.dp
+    val tall = if (isTv) 37.dp else 46.dp
     val top by animateDpAsState((tall + 4.dp) * index, spring(0.65f, Spring.StiffnessMediumLow), label = "Markierung")
     Column(
         Modifier.width(width).fillMaxHeight().background(theme.colors.surface.color.copy(alpha = if (isTv && hasFocus) 0.97f else 0.82f)).statusBarsPadding().navigationBarsPadding()

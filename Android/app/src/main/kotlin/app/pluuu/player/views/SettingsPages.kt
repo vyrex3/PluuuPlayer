@@ -106,6 +106,8 @@ import app.pluuu.player.design.ThemedPanel
 import app.pluuu.player.design.ToggleRow
 import app.pluuu.player.design.ValueRow
 import app.pluuu.player.design.Words
+import app.pluuu.player.design.costumeStyles
+import app.pluuu.player.design.orderedStyles
 import app.pluuu.player.design.presets
 import app.pluuu.player.design.rememberMascotCue
 import app.pluuu.player.design.rounded
@@ -197,6 +199,12 @@ fun SettingsRoot() {
             ToggleRow("Nur im WLAN laden", settings.downloadsOnlyOnWifi) { value -> change { it.copy(downloadsOnlyOnWifi = value) } }
         }
         Section("Liederkennung") { LinkRow(Symbols.Music, "Welches Lied läuft?") { open(Route.Settings(SettingsPage.Songs)) } }
+        Section("Verbinden", "Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.") {
+            ToggleRow("Andere Geräte dürfen diese App steuern", settings.allowsControl) { value ->
+                change { it.copy(allowsControl = value) }
+                app.connect.reopen()
+            }
+        }
         Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden.") { LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) } }
         Section("Konto") {
             ValueRow("Server", app.serverName)
@@ -317,7 +325,7 @@ private fun Tile(name: String, isSelected: Boolean, onClick: () -> Unit, picture
 @Composable
 private fun StylePicker(selection: AppStyle?, includesAppStyle: Boolean, onChoose: (AppStyle?) -> Unit) {
     val current = LocalApp.current.theme
-    val choices: List<AppStyle?> = (if (includesAppStyle) listOf<AppStyle?>(null) else emptyList()) + AppStyle.entries
+    val choices: List<AppStyle?> = (if (includesAppStyle) listOf<AppStyle?>(null) else emptyList()) + orderedStyles
     LazyRow(contentPadding = PaddingValues(16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         items(choices) { style ->
             val theme = style?.let(AppTheme::standard) ?: current
@@ -359,7 +367,7 @@ private fun FigurePage() {
         LaunchedEffect(name) { snapshotFlow { name.text.toString() }.collect { value -> if (value != app.mascot.name) change { it.copy(name = value) } } }
         Section("Name") { Box(Modifier.padding(12.dp, 6.dp)) { Field(name, "Name der Figur", Modifier.fillMaxWidth(), limit = InputTransformation.maxLength(16)) } }
         Section("Kostüm", "„Passend zum Stil“ zieht die Figur um, sobald du der App einen anderen Stil gibst.") {
-            Parts("Passend zum Stil", AppStyle.entries, look.costume, { it.spec.title }, { known, value -> known.copy(costume = value) }) { change(Reaction.Nod, it) }
+            Parts("Passend zum Stil", costumeStyles, look.costume, { it.spec.title }, { known, value -> known.copy(costume = value) }) { change(Reaction.Nod, it) }
         }
         Section("Kopf") { Parts("Vom Kostüm", Headwear.entries, look.head, { it.title }, { known, value -> known.copy(head = value) }) { change(Reaction.Nod, it) } }
         Section("Brille") { Parts("Vom Kostüm", Eyewear.entries, look.glasses, { it.title }, { known, value -> known.copy(glasses = value) }) { change(Reaction.Nod, it) } }

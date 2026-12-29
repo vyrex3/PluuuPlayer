@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pluuu.kit.AnimeCharacter
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
@@ -94,6 +96,8 @@ fun DetailPage(item: JellyfinItem) {
     var similar by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
     var failure by remember { mutableStateOf<String?>(null) }
     val series = remember { if (item.kind == ItemKind.Series) SeriesModel(client, item) else null }
+    var showsCharacters by rememberSaveable { mutableStateOf(false) }
+    var character by remember { mutableStateOf<AnimeCharacter?>(null) }
     LaunchedEffect(app.libraryVersion) {
         failure = null
         // Zu einer einzelnen Folge gibt es nichts Ähnliches, wohl aber zu ihrer Serie.
@@ -113,6 +117,12 @@ fun DetailPage(item: JellyfinItem) {
     val edge = Modifier.padding(horizontal = metrics.edge)
     val list = rememberLazyListState()
     val isTv = LocalIsTv.current
+    // Nur Anime hat Charaktere bei AniList. Ein Film hat keine Folgen, dort stehen sie gleich mit auf der Seite.
+    val hasCharacters = app.isAnime(shown) && (item.kind == ItemKind.Series || item.kind == ItemKind.Movie)
+    val figures = remember(hasCharacters, details != null) { if (hasCharacters) CharacterModel(app.characters, shown) else null }
+    val listsCharacters = hasCharacters && (showsCharacters || item.kind == ItemKind.Movie)
+    if (listsCharacters && figures != null) LaunchedEffect(figures, figures.attempt) { figures.load() }
+    val columns = ((LocalWindowInfo.current.containerDpSize.width - (if (isTv) 72.dp else 0.dp)) / 370.dp).toInt().coerceIn(1, 4)
     val content = @Composable {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item("kopf") { Header(shown) { scope.launch { shown.seriesId?.let { id -> attempt { client.item(id) } }?.let { open(Route.Detail(it)) } } } }
@@ -127,7 +137,14 @@ fun DetailPage(item: JellyfinItem) {
             }
             if (!shown.overview.isNullOrEmpty()) item("inhalt") { ThemedPanel(edge.widthIn(max = 860.dp).entering(5)) { Words(shown.overview!!) } }
             failure?.let { text -> item("fehler") { ThemedPanel(edge) { Words(text) } } }
-            series?.let { episodes(it, app.scope) }
+            if (series != null && hasCharacters) item("bereiche") {
+                Flow(12.dp, edge) {
+                    ThemedButton("Folgen", { showsCharacters = false }, isProminent = !showsCharacters, symbol = Symbols.Television)
+                    ThemedButton("Charaktere", { showsCharacters = true }, isProminent = showsCharacters, symbol = Symbols.Sparkles)
+                }
+            }
+            if (series != null && !listsCharacters) episodes(series, app.scope)
+            if (listsCharacters && figures != null) characters(figures, columns) { character = it }
             val people = shown.people.orEmpty()
             val cast = people.filter { it.isActor }.ifEmpty { people }.take(30)
             if (cast.isNotEmpty()) item("schauspieler") { CastRow(cast) }
@@ -136,6 +153,7 @@ fun DetailPage(item: JellyfinItem) {
     }
     // Am Fernseher rückt Android die Auswahl sonst immer ins obere Drittel und schiebt damit das große Bild weg.
     if (isTv) CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenHidden) { content() } else content()
+    character?.let { CharacterSheet(it) { character = null } }
 }
 
 /** Scrollt nur, wenn das Ausgewählte sonst nicht ganz zu sehen wäre. */
@@ -197,7 +215,8 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
     var choosesQuality by remember { mutableStateOf(false) }
     Flow(12.dp, modifier) {
         ThemedButton(
-            if (resume > 5) "Weiter ab ${Formats.playbackTime(resume)}" else "Abspielen", { app.play(item) }, Modifier.focusRequester(focus), isProminent = true, symbol = Symbols.Play, place = "abspielen",
+            (if (resume > 5) "Weiter ab ${Formats.playbackTime(resume)}" else "Abspielen") + (app.connect.target?.let { " auf ${it.name}" } ?: if (app.party.isActive) " für alle" else ""), { app.play(item) },
+            Modifier.focusRequester(focus), isProminent = true, symbol = if (app.connect.target != null) Symbols.Cast else if (app.party.isActive) Symbols.People else Symbols.Play, place = "abspielen",
         )
         if (resume > 5) ThemedButton("Von vorn", { app.play(item, fromBeginning = true) })
         ThemedButton(app.settings.quality.title, { choosesQuality = true }, symbol = Symbols.Sliders, label = "Qualität beim Schauen: ${app.settings.quality.title}", place = "qualität")

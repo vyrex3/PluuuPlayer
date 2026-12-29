@@ -161,6 +161,9 @@ class CategoryModel(val category: Category, private val client: JellyfinClient, 
         }
     }
 
+    /** Ob ein Titel in dieser Kategorie steht, soweit sie schon geladen ist. */
+    fun knows(id: String) = items.any { it.id == id } || shelves.any { shelf -> shelf.items.any { it.id == id } }
+
     fun show(genre: String?, sort: TitleSort) {
         if (genre == this.genre && sort == this.sort) return
         this.genre = genre

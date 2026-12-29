@@ -75,12 +75,15 @@ val metrics: Metrics @Composable get() = if (LocalIsTv.current) sofa else hand
 
 /** Bild vom Server, das den angebotenen Platz füllt. Fehlt es, zeigt sich die Figur. */
 @Composable
-fun RemoteImage(url: Any?, modifier: Modifier = Modifier, fits: Boolean = false) {
+fun RemoteImage(url: Any?, modifier: Modifier = Modifier, fits: Boolean = false, onMissing: () -> Unit = {}) {
     var isMissing by remember(url) { mutableStateOf(url == null) }
     Box(modifier.then(if (fits) Modifier else Modifier.background(LocalTheme.current.colors.surface.color)), Alignment.Center) {
         if (isMissing) {
             if (!fits) Mascot(64.dp, isAlive = false)
-        } else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = if (fits) ContentScale.Fit else ContentScale.Crop, onError = { isMissing = true })
+        } else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = if (fits) ContentScale.Fit else ContentScale.Crop, onError = {
+            isMissing = true
+            onMissing()
+        })
     }
 }
 

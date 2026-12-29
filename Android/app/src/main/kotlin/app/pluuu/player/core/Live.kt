@@ -10,6 +10,7 @@ import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.LiveProgram
 import app.pluuu.kit.channels
+import app.pluuu.kit.guideEnd
 import app.pluuu.kit.programs
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -40,6 +41,10 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
 
     /** Warum es gerade kein Programm gibt. Die Sender gehen trotzdem. */
     var programFailure by mutableStateOf<String?>(null)
+        private set
+
+    /** So weit reicht das Programm, höchstens zwei Wochen. Bis der Server es sagt, gilt eine Woche. */
+    var end by mutableStateOf<Instant>(Instant.now().plusSeconds(7 * DAY))
         private set
 
     private val known = mutableStateMapOf<String, Known>()
@@ -81,7 +86,17 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
             } finally {
                 isLoading = false
             }
+            attempt { client.guideEnd() }?.let { end = it.coerceIn(Instant.now().plusSeconds(DAY), Instant.now().plusSeconds(14 * DAY)) }
         }
+    }
+
+    /** Der Sender eins weiter unten oder oben in der Liste. Nach dem letzten kommt der erste. Schaut man gerade Lieblingssender, bleibt es dabei. */
+    fun neighbor(channelId: String, step: Int): JellyfinItem? {
+        val all = channels.orEmpty()
+        val favorites = all.filter { it.userData?.isFavorite == true }
+        val list = if (Preferences.load<LiveChoice>("livetv")?.onlyFavorites == true && favorites.any { it.id == channelId }) favorites else all
+        val index = list.indexOfFirst { it.id == channelId }
+        return if (list.size < 2 || index < 0) null else list[(index + step).mod(list.size)]
     }
 
     private fun sorted(channels: Collection<JellyfinItem>) = channels.sortedBy { it.channelNumber?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY }
@@ -150,6 +165,7 @@ class LiveModel(private val client: JellyfinClient, private val scope: Coroutine
 
     private companion object {
         const val MOST = 20_000
+        const val DAY = 86_400L
         const val PER_REQUEST = 40
     }
 }
