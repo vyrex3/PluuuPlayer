@@ -29,6 +29,9 @@ public sealed class MainWindow : Window
     private PlayerView? _player;
     private Shell? _shell;
     private int _remotePlayOrder;
+    /// <summary>So lange nach der letzten Eingabe bewegt sich noch etwas. Danach sieht niemand hin, und der PC spart Strom.</summary>
+    private static readonly TimeSpan Attention = TimeSpan.FromMinutes(3);
+    private DateTime _touched = DateTime.UtcNow;
 
     public MainWindow()
     {
@@ -80,6 +83,8 @@ public sealed class MainWindow : Window
         Deactivated += (_, _) => UpdateBackdrop();
         _power = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => UpdateBackdrop());
         _power.Start();
+        foreach (Avalonia.Interactivity.RoutedEvent input in new Avalonia.Interactivity.RoutedEvent[] { PointerMovedEvent, PointerPressedEvent, PointerWheelChangedEvent, KeyDownEvent })
+            AddHandler(input, (EventHandler<Avalonia.Interactivity.RoutedEventArgs>)((_, _) => Touch()), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, HandleKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
         AddHandler(PointerPressedEvent, (_, e) =>
         {
@@ -103,10 +108,17 @@ public sealed class MainWindow : Window
         Background = _app.Theme.Colors.Background.Brush;
     }
 
+    private void Touch()
+    {
+        var wasAway = DateTime.UtcNow - _touched > Attention;
+        _touched = DateTime.UtcNow;
+        if (wasAway) UpdateBackdrop();
+    }
+
     private void UpdateBackdrop()
     {
         Animate.IsReduced = SystemState.SavesPower || SystemState.ReducesMotion;
-        var isStill = _player is not null || !IsActive || WindowState == WindowState.Minimized || Animate.IsReduced;
+        var isStill = _player is not null || !IsActive || WindowState == WindowState.Minimized || Animate.IsReduced || DateTime.UtcNow - _touched > Attention;
         _backdrop.IsStill = isStill;
         _library.SetValue(Look.IsStillProperty, isStill);
     }
