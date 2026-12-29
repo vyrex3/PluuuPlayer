@@ -63,6 +63,7 @@ internal sealed class App : Application
             LogReaderErrors();
             LogStalls();
             LogKeys();
+            Leaks.Start();
         }
         Program.Mark("Stile");
         ApplyDesign();

@@ -56,6 +56,7 @@ public sealed class PlayerView : Panel
     public PlayerView(MainWindow window, JellyfinClient client, PlayRequest request, Action close)
     {
         (_window, _client, _close) = (window, client, close);
+        Leaks.Watch(this);
         Background = Brushes.Black;
         // Oberhalb des Videos bleibt die Titelleiste mit den Fensterknöpfen frei.
         var grip = new Border { Height = MainWindow.TitleBar, Background = Brushes.Black, VerticalAlignment = VerticalAlignment.Top, Child = _title.Center() };

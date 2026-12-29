@@ -64,6 +64,8 @@ public abstract class View : Decorator
 
     private AppTheme? _built;
 
+    protected View() => Core.Leaks.Watch(this);
+
     protected new AppTheme Theme => Look.GetTheme(this);
     protected ThemeColors Colors => Theme.Colors;
     protected bool IsShown => this.IsAttachedToVisualTree();

@@ -48,6 +48,9 @@ public static class ImageStore
     private static readonly Dictionary<string, Task<Picture?>> Running = [];
     private static readonly SemaphoreSlim Decoders = new(2);
 
+    /// <summary>Für Prüfungen: wie viel gerade im Speicher liegt.</summary>
+    internal static string Summary { get { try { return $"{Known.Count} Bilder mit {Known.Values.Sum(picture => picture.Bytes) / 1048576} MB, davon {_idleBytes / 1048576} MB ungenutzt"; } catch (InvalidOperationException) { return "Bilder ?"; } } }
+
     /// <summary>Holt ein Bild, das schon im Speicher liegt.</summary>
     public static Picture? TakeKnown(string url)
     {

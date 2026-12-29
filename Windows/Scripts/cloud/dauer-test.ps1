@@ -25,7 +25,7 @@ function Test-Part([string]$name, [scriptblock]$part) {
 }
 
 $server = Start-Process python -ArgumentList '-I', "`"$windows\Scripts\demo_server.py`"", '--sender', '450', '--reihen', '30', '--videos', "`"$Videos`"" -WindowStyle Hidden -PassThru
-$env:PLUUU_DATEN = $data; $env:PLUUU_TON = 'null'; $env:PLUUU_TRACKER = 'http://127.0.0.1:8097/tracker'
+$env:PLUUU_DATEN = $data; $env:PLUUU_LECKS = '1'; $env:PLUUU_TON = 'null'; $env:PLUUU_TRACKER = 'http://127.0.0.1:8097/tracker'
 $player = Start-Process "$windows\App\bin\Release\net10.0-windows\win-x64\PluuuPlayer.exe" -PassThru
 $round = 0
 $styles = 'Dark', 'Ultra Dark', 'Anime', 'Modern', 'Cartoon'
@@ -72,6 +72,7 @@ try {
         $now = [pscustomobject]@{ Runde = $round; Sekunden = [int]$clock.Elapsed.TotalSeconds; MB = [int]($process.PrivateMemorySize64 / 1MB); Griffe = $process.HandleCount; Faeden = $process.Threads.Count; Last = [math]::Round(($process.CPU - $before) / 5 * 100) }
         $rounds += $now
         'Runde {0,2}: {1,3} s, {2,4} MB, {3,5} Griffe, {4,3} Fäden, in Ruhe {5,3} % eines Kerns' -f $now.Runde, $now.Sekunden, $now.MB, $now.Griffe, $now.Faeden, $now.Last
+        "    $(Get-Content "$data\speicher.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 1)"
     }
     Use-App "shot:$Output\Am Ende.png"
     # Die erste Runde lädt alles zum ersten Mal, verglichen wird deshalb ab der zweiten.
@@ -88,6 +89,7 @@ catch { $failures += "$_"; "FEHLER  $_"; try { Use-App "shot:$Output\Fehler Daue
 finally {
     if ($player.HasExited) { $failures += "Die App ist abgestürzt (Code $($player.ExitCode))"; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message } }
     $player, $server | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path "$data\speicher.log") { Copy-Item "$data\speicher.log" "$Output\speicher.log" }
     if (Test-Path "$data\tasten.log") { Copy-Item "$data\tasten.log" "$Output\tasten.log" }
     if (Test-Path "$data\fehler.log") { Copy-Item "$data\fehler.log" "$Output\fehler-dauer.log"; $failures += 'Die App hat einen Fehler gemeldet'; Get-Content "$data\fehler.log" -Encoding UTF8 }
 }
