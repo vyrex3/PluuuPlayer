@@ -8,5 +8,6 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <ProjectReference Include="..\JellyfinKit\JellyfinKit.csproj" />
     <ProjectReference Include="..\TrackerKit\TrackerKit.csproj" />
+    <ProjectReference Include="..\App\PluuuPlayer.csproj" />
   </ItemGroup>
 </Project>

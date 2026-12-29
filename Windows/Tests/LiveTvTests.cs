@@ -116,6 +116,16 @@ public class LiveTvTests
         Assert.Equal(new DateTimeOffset(2026, 12, 29, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 23, 0, 0, zone)));
     }
 
+    [Fact]
+    public void GuideUsesTheOffsetOfTheRequestedDay()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var before = new DateTimeOffset(2027, 3, 27, 23, 0, 0, TimeSpan.FromHours(1));
+        Assert.Equal(new DateTimeOffset(2027, 3, 28, 20, 15, 0, TimeSpan.FromHours(2)), Guide.Evening(before, zone));
+        Assert.Equal(new DateTimeOffset(2027, 3, 28, 3, 0, 0, TimeSpan.FromHours(2)), Guide.AtLocal(new DateTime(2027, 3, 28, 2, 30, 0), zone));
+        Assert.Equal(new DateTimeOffset(2027, 10, 31, 20, 15, 0, TimeSpan.FromHours(1)), Guide.Evening(new DateTimeOffset(2027, 10, 30, 23, 0, 0, TimeSpan.FromHours(2)), zone));
+    }
+
     [Theory]
     [InlineData("", true)]
     [InlineData("kuste", true)]

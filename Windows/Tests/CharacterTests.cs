@@ -81,5 +81,9 @@ public class CharacterTests
         Assert.Null(Translator.Read("""{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY."}}"""));
         Assert.Null(Translator.Read("<html>"));
         Assert.Equal(["aa bb", "cc"], Translator.Parts("aa bb cc", 5));
+        var longWord = string.Concat(Enumerable.Repeat("😀", 200));
+        var parts = Translator.Parts(longWord, 450).ToList();
+        Assert.Equal(longWord, string.Concat(parts));
+        Assert.All(parts, part => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(part), 1, 450));
     }
 }

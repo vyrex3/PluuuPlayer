@@ -94,10 +94,21 @@ public static class Guide
     public static DateTimeOffset HalfHour(DateTimeOffset time) => new(time.Ticks - time.Ticks % TimeSpan.FromMinutes(30).Ticks, time.Offset);
 
     /// <summary>20:15 Uhr heute. Spät in der Nacht, wenn der Hauptfilm vorbei ist, der von morgen.</summary>
-    public static DateTimeOffset Evening(DateTimeOffset now)
+    public static DateTimeOffset Evening(DateTimeOffset now, TimeZoneInfo? zone = null)
     {
-        var today = new DateTimeOffset(now.Year, now.Month, now.Day, 20, 15, 0, now.Offset);
-        return now - today > TimeSpan.FromHours(2) ? today.AddDays(1) : today;
+        zone ??= TimeZoneInfo.CreateCustomTimeZone("Fester Versatz", now.Offset, "Fester Versatz", "Fester Versatz");
+        now = TimeZoneInfo.ConvertTime(now, zone);
+        var evening = now.Date.AddHours(20).AddMinutes(15);
+        var today = AtLocal(evening, zone);
+        return now - today > TimeSpan.FromHours(2) ? AtLocal(evening.AddDays(1), zone) : today;
+    }
+
+    /// <summary>Eine Ortszeit mit dem Versatz ihres eigenen Tages. Ausgefallene Minuten überspringen.</summary>
+    public static DateTimeOffset AtLocal(DateTime time, TimeZoneInfo zone)
+    {
+        time = DateTime.SpecifyKind(time, DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(time)) time = time.AddMinutes(1);
+        return new DateTimeOffset(time, zone.GetUtcOffset(time));
     }
 
     /// <summary>Sender, deren Name, Nummer oder laufende Sendung zur Suche passt.</summary>
