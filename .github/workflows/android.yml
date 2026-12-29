@@ -104,9 +104,11 @@ jobs:
           - { name: Handy Seiten, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Seiten }
           - { name: Handy Player, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Player }
           - { name: Handy Neues, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Neues }
+          - { name: Handy Folgen, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Folgen }
           - { name: Handy zusammen, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: zusammen-test.py, part: Zusammen Handy }
           - { name: Fernseher zusammen, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: zusammen-test.py, part: Zusammen Fernseher }
           - { name: Fernseher, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: fernseher-test.py }
+          - { name: Fernseher Folgen, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: fernseher-test.py, part: Folgen }
           - { name: Fernseher alt, image: "system-images;android-28;android-tv;x86", device: tv_1080p, test: fernseher-alt-test.py }
           - { name: Fernseher sehr alt, image: "system-images;android-25;android-tv;x86", device: tv_1080p, test: fernseher-alt-test.py }
     steps:

@@ -1,11 +1,14 @@
 """Geht die App im Fernseher-Emulator nur mit den Tasten der Fernbedienung durch. Erwartet den Beispielserver auf Port 8097."""
+import json
 import sys
 import time
+import urllib.request
 
 from geraet import Device, adb
 
 d = Device(sys.argv[1])
-adb("reverse", "tcp:8097", "tcp:8097")
+for port in (8097, 5055, 7878):
+    adb("reverse", f"tcp:{port}", f"tcp:{port}")
 MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
 
 
@@ -197,7 +200,138 @@ def settings():
     d.key("BACK")
 
 
+def requests(port, path):
+    return json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/{path}"))
+
+
+def panel():
+    """Hält an und öffnet mit der Fernbedienung das Fenster an der Seite."""
+    if d.player()[0]:
+        d.key("MEDIA_PLAY_PAUSE")
+        time.sleep(1)
+    if not any("Kapitel" in text for text in d.texts()):
+        d.key("DPAD_CENTER")
+    names = ("Folgen, Kapitel und Info", "Kapitel, Info und Quelle")
+    for key in ("DPAD_DOWN", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT"):
+        if focused() in names:
+            break
+        d.key(key)
+    assert focused() in names, f"Der Knopf ist nicht erreichbar, ausgewählt ist „{focused()}“."
+    d.key("DPAD_CENTER")
+    time.sleep(2)
+
+
+def search(term, title):
+    area("Suche")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_UP", "Eingabefeld", 6)
+    d.write(term)
+    time.sleep(3)
+    walk("DPAD_DOWN", title, 4)
+    d.key("DPAD_CENTER")
+    time.sleep(2)
+
+
+def panel_film():
+    """Kapitel anspringen, Info zu Ende lesen, Quelle wechseln."""
+    area("Start")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_DOWN", "Nordlicht", 6)
+    d.key("DPAD_CENTER")
+    d.find("Weiter ab", 20)
+    time.sleep(1.5)
+    walk("DPAD_RIGHT", "Von vorn", 4)
+    d.key("DPAD_CENTER")
+    d.find("Quelle wählen", 20)
+    walk("DPAD_DOWN", "Full HD", 8)
+    d.key("DPAD_CENTER")
+    d.watch()
+    panel()
+    assert focused() == "Vorspann", f"Die Auswahl steht nicht beim laufenden Kapitel, sondern auf „{focused()}“."
+    d.shot("30 Kapitel")
+    d.key("DPAD_DOWN", "DPAD_CENTER")
+    time.sleep(3)
+    now = d.player()[1]
+    assert 19 <= now <= 27, f"Nach dem Kapitel steht der Film bei {now}."
+    walk("DPAD_UP", "Kapitel", 6)
+    d.key("DPAD_RIGHT", "DPAD_CENTER")
+    d.find("FSK-12", 10)
+    d.shot("31 Info")
+    for _ in range(6):
+        d.key("DPAD_DOWN")
+    d.shot("32 Info unten")
+    d.key("BACK")
+    time.sleep(1)
+    assert "Zeitleiste" in str(d.texts()) or d.player()[1] > 0, "„Zurück“ hat den Player geschlossen."
+    d.key("BACK", "BACK")
+    time.sleep(2)
+
+
+def panel_series():
+    search("hafen", "Hafenviertel")
+    d.find("Staffel 1", 20)
+    walk("DPAD_DOWN", "1. Flut abspielen", 8)
+    d.key("DPAD_CENTER")
+    d.watch()
+    panel()
+    assert focused() == "1. Flut", f"Die Auswahl steht nicht bei der laufenden Folge, sondern auf „{focused()}“."
+    d.shot("33 Folgen")
+    d.key("DPAD_DOWN", "DPAD_CENTER")
+    d.watch()
+    ran = [entry["ItemId"] for entry in requests(8097, "berichte") if entry["Pfad"] == "Sessions/Playing"]
+    assert ran[-1] == "x2", f"Es läuft {ran[-1]}, nicht die gewählte Folge."
+    d.shot("34 Andere Folge")
+    d.key("BACK", "BACK", "BACK")
+    time.sleep(2)
+
+
+def wishes():
+    """Seerr ohne Passwort verbinden und einen Film wünschen, nur mit der Fernbedienung."""
+    area("Erkunden")
+    d.find("Angesagte Filme", 30)
+    d.key("DPAD_RIGHT")
+    for _ in range(6):
+        if focused() in ("Trakt", "Simkl", "WeTrakr", "AniList", "Wünsche"):
+            break
+        d.key("DPAD_UP")
+    walk("DPAD_RIGHT", "Wünsche", 6)
+    d.key("DPAD_CENTER")
+    d.find("Seerr oder Radarr verbinden", 15)
+    walk("DPAD_DOWN", "Seerr oder Radarr verbinden", 3)
+    d.key("DPAD_CENTER")
+    time.sleep(2)
+    walk("DPAD_DOWN", "Eingabefeld", 4)
+    d.write("127.0.0.1")
+    walk("DPAD_DOWN", "Mit Jellyfin verbinden", 3)
+    d.shot("35 Verbinden")
+    d.key("DPAD_CENTER")
+    d.find("Verbunden als Demo", 25)
+    d.key("BACK")
+    d.find("Gerade angesagt", 25)
+    time.sleep(2)
+    d.shot("36 Wünsche")
+    walk("DPAD_UP", "Eingabefeld", 8)
+    d.write("berg")
+    d.key("ENTER")
+    d.find("Der gläserne Berg", 20)
+    time.sleep(1)
+    walk("DPAD_DOWN", "Der gläserne Berg", 4)
+    d.key("DPAD_CENTER")
+    d.find("Wünschen", 15)
+    time.sleep(1.5)
+    d.shot("37 Titel")
+    walk("DPAD_DOWN", "Wünschen", 4)
+    d.key("DPAD_CENTER")
+    d.find("Ist gewünscht.", 15)
+    assert requests(5055, "anfragen")[-1]["mediaId"] == 1004, "Seerr hat etwas anderes bekommen."
+
+
 d.check("Anmelden mit Quick Connect", login, is_needed=True)
+if sys.argv[2:] == ["Folgen"]:
+    d.check("Seitenfenster beim Film", panel_film)
+    d.check("Seitenfenster bei der Serie", panel_series)
+    d.check("Wünsche", wishes)
+    d.finish()
 d.check("Startseite und Leiste", home)
 d.check("Filme und Filmseite", film)
 d.check("Suchen und abspielen", play)

@@ -102,13 +102,15 @@ fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel
         CompositionLocalProvider(LocalFocusMemory provides null, LocalInk provides theme.colors.background.text) {
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, enabled = !isTv, onClick = onClose), Alignment.CenterEnd) {
                 Column(
-                    Modifier.fillMaxHeight().width(if (isTv) 430.dp else 380.dp).background(theme.colors.background.color.copy(alpha = 0.96f)).clickable(remember { MutableInteractionSource() }, null, enabled = !isTv) {}
+                    Modifier.fillMaxHeight().width(if (isTv) 430.dp else 400.dp).background(theme.colors.background.color.copy(alpha = 0.96f)).clickable(remember { MutableInteractionSource() }, null, enabled = !isTv) {}
                         .safeDrawingPadding().padding(top = if (isTv) 22.dp else 8.dp),
                     Arrangement.spacedBy(6.dp),
                 ) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(tabs) { entry -> ThemedButton(entry.title, { chosen = entry }, isProminent = entry == tab) }
-                        if (!isTv) item { ThemedButton(null, onClose, symbol = Symbols.Close, label = "Fertig") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(tabs) { entry -> ThemedButton(entry.title, { chosen = entry }, isProminent = entry == tab) }
+                        }
+                        if (!isTv) Box(Modifier.padding(end = 14.dp)) { ThemedButton(null, onClose, symbol = Symbols.Close, label = "Fertig") }
                     }
                     Box(Modifier.weight(1f)) {
                         when (tab) {

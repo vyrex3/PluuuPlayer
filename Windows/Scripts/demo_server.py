@@ -19,13 +19,19 @@ parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede
 parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
 parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
 parser.add_argument("--echter-anime", action="store_true", help="dazu ein echter Anime, für Bilder mit den wirklichen Figuren von AniList")
+parser.add_argument("--wuensche", action="store_true", help="dazu ein nachgespieltes Seerr auf 5055 und Radarr auf 7878, Schlüssel \"demo-key\"")
 parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
 TICKS = 10_000_000
 # Die nachgespielten Tracker liegen in der Datei daneben.
-spec = importlib.util.spec_from_file_location("demo_tracker", os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_tracker.py"))
-tracker = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(tracker)
+def beside(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+tracker, wishes = beside("demo_tracker"), beside("demo_wishes")
 
 
 def title(id, name, year, type="Movie", images=True, **extra):
@@ -53,7 +59,8 @@ MOVIES = [
     title("m1", "Nordlicht", 2025, **known("Movie", 1), RunTimeTicks=7920 * TICKS, OfficialRating="FSK-12", CommunityRating=8.1, People=PEOPLE,
           Overview="Eine Funkerin auf einer abgelegenen Polarstation empfängt ein Signal, das es nicht geben dürfte. "
                    "Während der Winter die Station einschließt, muss sie entscheiden, wem sie davon erzählt.",
-          UserData={"PlaybackPositionTicks": 2520 * TICKS, "PlayedPercentage": 32}, MediaSources=[{"Id": "s1", "MediaStreams": STREAMS}]),
+          UserData={"PlaybackPositionTicks": 2520 * TICKS, "PlayedPercentage": 32}, MediaSources=[{"Id": "s1", "MediaStreams": STREAMS}],
+          Chapters=[{"StartPositionTicks": start * TICKS, "Name": name, "ImageTag": "1"} for start, name in ((0, "Vorspann"), (20, "Das Signal"), (45, "Kapitel 3"), (70, "Morgengrauen"))]),
     title("m2", "Der letzte Zug", 2024, RunTimeTicks=90 * TICKS),
     title("m3", "Salzwind", 2023, UserData={"Played": True}, **known("Movie", 2)),
     title("m4", "Neonregen", 2026, **known("Movie", 3), RunTimeTicks=100 * TICKS), title("m5", "Stille Wasser", 2022), title("m6", "Kometenjahr", 2025),
@@ -70,6 +77,7 @@ ANIME = [title(f"a{n + 1}", name, year, "Series", Genres=["Anime"]) for n, (name
     ("Klingen im Nebel", 2025), ("Sternenpostamt", 2024), ("Mecha Garten", 2026), ("Die letzte Teezeremonie", 2023), ("Fuchsfeuer", 2025), ("Turbo Ramen", 2022)])]
 if options.echter_anime:
     ANIME.append(title("a9", "Frieren: Nach dem Ende der Reise", 2023, "Series", Genres=["Anime"], ProviderIds={"AniList": "154587"}))
+ANIME_EPISODES = [title(f"z{n + 1}", name, 2025, "Episode", SeriesName="Klingen im Nebel", SeriesId="a1", ParentIndexNumber=1, IndexNumber=n + 1, RunTimeTicks=90 * TICKS) for n, name in enumerate(["Nebelklinge", "Das Nordtor"])]
 MANY = [title(f"v{n}", f"{word} {n // 24 + 1}", 1980 + n % 45) for n, word in enumerate(
     ["Aurora", "Bernstein", "Chronik", "Dämmerung", "Echo", "Flutlicht", "Gezeiten", "Horizont", "Inselnacht", "Jahrhundert", "Kaleidoskop", "Leuchtfeuer",
      "Mondfahrt", "Nebelhorn", "Ozean", "Polarstern", "Quelle", "Rückkehr", "Sturmflut", "Taucher", "Uferlos", "Vulkan", "Wanderer", "Zenit"] * 40)]
@@ -81,7 +89,8 @@ def episode(number, name, played=0, seen=False):
                  RunTimeTicks=90 * TICKS, UserData=data, Overview="Eine Lieferung verschwindet, und plötzlich will niemand etwas gesehen haben.")
 
 
-EPISODES = [episode(n + 1, name, 61 if n == 3 else 0, n < 3) for n, name in enumerate(["Flut", "Strandgut", "Lotsen", "Ebbe", "Springtide", "Anker"])]
+EPISODES = [episode(n + 1, name, 61 if n == 3 else 0, n < 3) | {"SeasonId": "s1"} for n, name in enumerate(["Flut", "Strandgut", "Lotsen", "Ebbe", "Springtide", "Anker"])]
+SECOND = [episode(n + 1, name) | {"Id": f"y{n + 1}", "SeasonId": "s2", "ParentIndexNumber": 2} for n, name in enumerate(["Nebelhorn", "Trockendock", "Heimathafen"])]
 LIBRARIES = [
     title("l1", "Filme", 2025, "CollectionFolder", CollectionType="movies"), title("l2", "Serien", 2025, "CollectionFolder", CollectionType="tvshows"),
     title("l3", "Beliebte Filme", 2025, "CollectionFolder", images=False), title("l4", "Neue Serien", 2025, "CollectionFolder", images=False),
@@ -276,6 +285,9 @@ class Server(BaseHTTPRequestHandler):
                       "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080, "VideoRangeType": "SDR"},
                                        {"Index": 1, "Type": "Audio", "Codec": "ac3", "Channels": 6, "Language": "ger"}, subtitle]}
             return self.reply({"PlaySessionId": "p", "MediaSources": [source]})
+        if path == "QuickConnect/Authorize":
+            wishes.APPROVED.add(parse_qs(url.query).get("code", [""])[0])
+            return self.reply(True)
         if path.startswith("Sessions/"):
             REPORTS.append({"Pfad": path, "Zeit": round(time.time(), 1), **data})
             if path.endswith("Stopped"):
@@ -319,8 +331,8 @@ class Server(BaseHTTPRequestHandler):
             # Plakate der Kataloge sind so groß wie echte. Acht verschiedene reichen, sonst käme der Server nicht hinterher.
             if parts[1].startswith("k"):
                 return self.reply(picture(f"k{int(parts[1].split('-')[1]) % 8}", 332, 472), kind="image/png")
-            isPoster = parts[-1] == "Primary" and not parts[1].startswith("x")
-            return self.reply(picture(parts[1], *((240, 360) if isPoster else (640, 360))), kind="image/png")
+            isPoster = parts[-1] == "Primary" and not parts[1].startswith(("x", "y"))
+            return self.reply(picture(parts[1] + (parts[-1] if "Chapter" in parts else ""), *((240, 360) if isPoster else (640, 360))), kind="image/png")
         if path == "System/Info/Public":
             return self.reply({"Id": "demo", "ServerName": "Wohnzimmer", "Version": "10.11.0", "ProductName": "Jellyfin Server"})
         if path == "QuickConnect/Enabled":
@@ -354,7 +366,7 @@ class Server(BaseHTTPRequestHandler):
                 return self.channel("sender.ts")
         if parts[0] == "Videos":
             return self.video({"dts": "dts.mkv", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
-        everything = MOVIES + SERIES + ANIME + EPISODES
+        everything = MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES
         if path == "UserViews":
             return self.page(LIBRARIES)
         if path == "UserItems/Resume":
@@ -388,7 +400,7 @@ class Server(BaseHTTPRequestHandler):
             if "startItemId" in query:
                 index = next((n for n, item in enumerate(EPISODES) if item["Id"] == query["startItemId"][0]), 99)
                 return self.page(EPISODES[index:index + 2])
-            return self.page(EPISODES)
+            return self.page(SECOND if query.get("seasonId") == ["s2"] else EPISODES)
         if path.endswith("/Seasons"):
             return self.page([])
         if path.endswith("/Similar"):
@@ -417,11 +429,13 @@ class Server(BaseHTTPRequestHandler):
             if parent == "l4" or types == ["Series"]:
                 return self.page(SERIES + ANIME if not parent else SERIES, query)
             if types == ["Episode"]:
-                return self.page([])
+                return self.page(ANIME_EPISODES if parent == "a1" else [])
             return self.page(MOVIES + (MANY if not parent or parent == "l1" else []), query)
         self.reply({}, 404)
 
 
 if __name__ == "__main__":
+    if options.wuensche:
+        wishes.start(tracker)
     print(f"Beispielserver: http://127.0.0.1:{options.port}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", options.port), Server).serve_forever()

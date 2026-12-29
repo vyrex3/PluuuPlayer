@@ -8,7 +8,9 @@ import urllib.request
 from geraet import PACKAGE, Device, adb, shell
 
 d = Device(sys.argv[1])
-adb("reverse", "tcp:8097", "tcp:8097")
+# Dazu Seerr und Radarr, beide nachgespielt.
+for port in (8097, 5055, 7878):
+    adb("reverse", f"tcp:{port}", f"tcp:{port}")
 shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS", check=False)
 width, height = d.size()
 
@@ -525,8 +527,189 @@ def downloads():
     assert playing[0], "Die geladene Datei läuft nicht."
 
 
+def wishes_of(port):
+    return json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/anfragen"))
+
+
+def panel(name=None):
+    """Öffnet im angehaltenen Player das Fenster an der Seite. Läuft der Film, liest Android die Seite nicht zuverlässig aus."""
+    if d.player()[0]:
+        d.key("MEDIA_PAUSE")
+    if not any(text in ("Folgen, Kapitel und Info", "Kapitel, Info und Quelle") for text in d.texts()):
+        shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+        time.sleep(1)
+    d.tap(next((text for text in d.texts() if text in ("Folgen, Kapitel und Info", "Kapitel, Info und Quelle")), "Folgen, Kapitel und Info"))
+    d.find("Info", 10)
+    if name:
+        tab(name)
+
+
+def tab(name):
+    """Wechselt den Reiter. Nicht alle passen nebeneinander, die letzten muss man heranwischen."""
+    texts = d.texts()
+    if name not in texts:
+        node = next(node for node in d.nodes() if node["text"] in ("Kapitel", "Info", "Charaktere"))
+        d.swipe(node["x"] + 200, node["y"], node["x"] - 350, node["y"])
+    d.tap(name)
+
+
+def jumped(low, high):
+    now = wait(f"Sprung auf {low} bis {high} Sekunden", lambda: low <= d.player()[1] <= high and d.player()[1], 12)
+    print(f"    steht bei {now:.1f} s", flush=True)
+
+
+def panel_film():
+    """Kapitel vom Server, Info, Rollen und andere Quelle."""
+    d.tap("Start")
+    d.tap("Nordlicht")
+    d.tap("Von vorn", 20)
+    d.tap("4K Fassung", 20)
+    d.watch()
+    panel()
+    texts = d.texts()
+    assert "Folgen" not in texts, "Ein Film hat keine Folgen."
+    assert {"Vorspann", "Das Signal", "Kapitel 3"} <= set(texts), f"Kapitel fehlen: {texts}"
+    d.shot("60 Kapitel")
+    d.tap("Das Signal")
+    jumped(19, 27)
+    tab("Info")
+    d.find("FSK-12", 10)
+    d.shot("61 Info")
+    tab("Charaktere")
+    d.find("Signe", 15)
+    d.shot("62 Rollen")
+    tab("Quelle")
+    d.find("Full HD", 10)
+    d.shot("63 Quelle")
+    d.tap("Full HD")
+    wait("Die andere Quelle läuft an derselben Stelle weiter", lambda: any(entry.get("MediaSourceId") == "c" and entry["PositionTicks"] >= 190_000_000 for entry in playing("m1")), 25)
+    time.sleep(2)
+    d.key("BACK")
+    d.shot("64 Zeitleiste mit Kapiteln")
+    d.key("BACK")
+
+
+def panel_series():
+    """Folgen und Staffeln im Player, Kapitel aus der Datei."""
+    d.tap("Suche", last=True)
+    d.type(0, "hafen")
+    d.find("Hafenviertel", 20)
+    time.sleep(2)
+    d.key("BACK")
+    d.tap("Hafenviertel")
+    d.find("Staffel 1", 20)
+    up()
+    d.tap("1. Flut abspielen", 20)
+    d.watch()
+    panel()
+    d.find("1. Flut", 15)
+    assert {"2. Strandgut", "Staffel 1", "Staffel 2"} <= set(d.texts()), f"Folgen fehlen: {d.texts()}"
+    d.shot("65 Folgen")
+    d.tap("Staffel 2")
+    d.find("2. Trockendock", 15)
+    d.shot("66 Staffel 2")
+    d.tap("2. Trockendock")
+    wait("Die gewählte Folge läuft", lambda: playing("y2"), 25)
+    d.watch()
+    panel("Kapitel")
+    d.find("Abspann", 15)
+    assert "Kapitel 2" in d.texts(), f"Aus „Chapter 02“ wird nicht „Kapitel 2“: {d.texts()}"
+    d.shot("67 Kapitel aus der Datei")
+    d.tap("Abspann")
+    jumped(74, 90)
+    d.key("BACK", "BACK")
+
+
+def panel_anime():
+    d.tap("Suche", last=True)
+    d.type(0, "klingen")
+    time.sleep(3)
+    d.key("BACK")
+    d.tap("Klingen im Nebel")
+    d.find("Folgen", 20)
+    up()
+    d.tap("1. Nebelklinge abspielen", 20)
+    d.watch()
+    panel("Charaktere")
+    d.find("Mika Sato", 20)
+    time.sleep(3)
+    d.shot("68 Figuren")
+    d.tap("Mika Sato")
+    d.find("Über die Figur", 15)
+    d.shot("69 Figur")
+    d.key("BACK", "BACK")
+
+
+def connect_wishes():
+    """Radarr mit Schlüssel, Seerr ganz ohne Passwort über Jellyfin."""
+    d.tap("Erkunden")
+    d.tap("Wünsche", 30)
+    d.find("Wünsch dir was!", 10)
+    d.shot("70 Noch nicht verbunden")
+    d.tap("Seerr oder Radarr verbinden")
+    d.type(0, "127.0.0.1")
+    d.key("BACK")
+    d.shot("71 Verbinden")
+    d.tap("Mit Jellyfin verbinden")
+    d.find("Verbunden als Demo", 25)
+    up()
+    d.type(0, "127.0.0.1")
+    d.type(1, "falsch")
+    d.key("BACK")
+    d.tap("Radarr verbinden", last=True)
+    d.find("Der Schlüssel stimmt nicht", 15)
+    d.type(1, "demo-key")
+    d.key("BACK")
+    d.tap("Radarr verbinden", last=True)
+    d.find("Ordner", 20)
+    d.shot("72 Verbunden")
+    saved = shell(f"run-as {PACKAGE} grep -rlE 'demo-key|connect.sid' . 2>/dev/null", check=False).strip()
+    assert not saved or "not debuggable" in saved or "run-as" in saved, f"Schlüssel oder Sitzung stehen lesbar in {saved}."
+    d.key("BACK")
+
+
+def wish():
+    if "Lädt gerade" not in d.texts():
+        d.tap("Erkunden")
+        d.tap("Wünsche", 20)
+    d.find("Lädt gerade", 20)
+    wait("Fortschritt beim Laden", lambda: any(re.match(r"Die leise Maschine, 2026, Lädt · \d+ %", text) for text in d.texts()), 15)
+    time.sleep(1.5)
+    d.shot("73 Wünsche")
+    d.type(0, "berg")
+    d.key("ENTER")
+    d.tap("Der gläserne Berg", 20)
+    d.find("Wünschen", 15)
+    time.sleep(1.5)
+    d.shot("74 Titel")
+    d.tap("Wünschen")
+    d.find("Ist gewünscht.", 15)
+    last = wishes_of(5055)[-1]
+    assert last["mediaType"] == "movie" and last["mediaId"] == 1004, f"Bei Seerr kam an: {last}"
+    assert "Wünschen" not in d.texts(), "Der Titel lässt sich zweimal wünschen."
+    d.key("BACK", "BACK")
+    d.type(0, "hafen")
+    d.key("ENTER")
+    d.tap("Hafenviertel", 20)
+    d.tap("Staffel 3 · 8 Folgen", 20)
+    d.tap("Staffel 3 wünschen")
+    d.find("Ist gewünscht.", 15)
+    d.shot("75 Staffel")
+    last = wishes_of(5055)[-1]
+    assert last["mediaId"] == 2001 and last["seasons"] == [3], f"Bei Seerr kam an: {last}"
+    d.key("BACK", "BACK")
+    d.type(0, "papier")
+    d.key("ENTER")
+    d.tap("Papierdrachen", 20)
+    d.tap("Direkt zu Radarr", 20)
+    d.find("Radarr sucht den Film jetzt.", 15)
+    last = wishes_of(7878)[-1]
+    assert last["tmdbId"] == 1006 and last["addOptions"]["searchForMovie"], f"Bei Radarr kam an: {last}"
+    d.shot("76 Radarr")
+
+
 d.check("Anmelden", login, is_needed=True)
-# Drei Teile, die unabhängig voneinander auf drei Rechnern laufen.
+# Vier Teile, die unabhängig voneinander auf eigenen Rechnern laufen.
 if sys.argv[2] == "Seiten":
     d.check("Startseite", home)
     d.check("Mediathek", library)
@@ -540,6 +723,12 @@ if sys.argv[2] == "Seiten":
     d.check("Dunkle Stile", dark)
     d.check("Tracker", trackers)
     d.check("Erkunden", discover)
+elif sys.argv[2] == "Folgen":
+    d.check("Seitenfenster beim Film", panel_film)
+    d.check("Seitenfenster bei der Serie", panel_series)
+    d.check("Figuren im Player", panel_anime)
+    d.check("Seerr und Radarr verbinden", connect_wishes)
+    d.check("Wünschen", wish)
 elif sys.argv[2] == "Neues":
     d.check("Programmübersicht", guide)
     d.check("Sender und Notwege", channel)

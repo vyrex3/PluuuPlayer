@@ -13,7 +13,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /** Seerr und Radarr. Dieselben Prüfungen gibt es in C# und Swift. */
@@ -30,14 +29,10 @@ class WishesTest {
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(found.status).message("-").body(found.text.toResponseBody()).apply { found.header?.let { header(it.first, it.second) } }.build()
     }.build()
 
-    private suspend fun problem(action: suspend () -> Any?): String {
-        try {
-            action()
-        } catch (error: WishException) {
-            return error.message!!
-        }
-        fail("Kein Fehler")
-        return ""
+    private suspend fun problem(action: suspend () -> Any?): String = try {
+        error("Kein Fehler: ${action()}")
+    } catch (error: WishException) {
+        error.message!!
     }
 
     @Test

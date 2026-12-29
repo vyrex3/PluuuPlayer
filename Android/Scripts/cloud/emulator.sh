@@ -31,7 +31,9 @@ films() {
   # Drei Tonarten, die Android selbst nicht kann. So zeigt sich, ob der eigene Decoder arbeitet.
   local picture=(-y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24")
   local rest=(-map 0:v -map 1:a -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48)
-  ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=220" "${rest[@]}" -c:a ac3 -ac 6 "$films/film.mkv" &
+  # Kapitel stehen hier nur in der Datei, nicht auf dem Server.
+  { echo ";FFMETADATA1"; for chapter in "0 Prolog" "30 Chapter 02" "75 Abspann"; do printf '[CHAPTER]\nTIMEBASE=1/1\nSTART=%s\nEND=%s\ntitle=%s\n' "${chapter%% *}" "$((${chapter%% *} + 15))" "${chapter#* }"; done; } > "$RUNNER_TEMP/kapitel.txt"
+  ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=220" -i "$RUNNER_TEMP/kapitel.txt" "${rest[@]}" -map_metadata 2 -c:a ac3 -ac 6 "$films/film.mkv" &
   ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.dts" "${rest[@]}" -c:a copy "$films/klein.mkv" &
   # Ein Sender, der in Echtzeit läuft, und die umgewandelte Fassung in Stücken
   ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=330" "${rest[@]}" -t 120 -c:a aac -f mpegts "$films/sender.ts" &
@@ -62,7 +64,7 @@ if [ $isReal ]; then
   for _ in $(seq 240); do curl -s http://127.0.0.1:8099/bereit | grep -qE '"Bereit": true|"Fehler": "' && break; sleep 1; done
   curl -s http://127.0.0.1:8099/bereit
 else
-  python3 -u "$scripts/demo_server.py" --echter-anime --sender 450 --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+  python3 -u "$scripts/demo_server.py" --echter-anime --wuensche --sender 450 --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
 fi
 echo "Emulator bereit nach $SECONDS s"
 timeout 180 adb install -r "$apk"
