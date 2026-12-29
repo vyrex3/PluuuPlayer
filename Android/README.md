@@ -74,6 +74,14 @@ Fire OS 6 (Android 7.1) kennt `java.time` nicht. Deshalb ist Core Library Desuga
 Aufbau und Gründe stehen ebenfalls in `Windows/README.md`. Hier liegen sie in `kit/…/Remote.kt`, `Party.kt`, `Recordings.kt` und `Characters.kt`, dazu je eine Datei
 gleichen Namens in `core/`. Vom anderen Gerät kommen am Fernseher auch Pfeile und OK an: `MainActivity` macht daraus echte Tastendrücke.
 
+## Fenster im Player und Wünsche
+
+Folgen, Kapitel, Info, Charaktere und Quelle liegen in `player/PlayerPanel.kt`, die Wünsche an Seerr und Radarr in `kit/…/Wishes.kt`, `core/Wishes.kt` und `views/WishPages.kt`.
+Aufbau und Gründe stehen in `Windows/README.md`. Am Fernseher steht die Auswahl gleich bei der laufenden Folge oder dem laufenden Kapitel.
+
+`app/src/main/baselineProfiles/pluuu.txt` nennt Android den Code, den es vorab übersetzen soll. Das wirkt, sobald das Gerät einmal in Ruhe am Strom hing.
+Pushes auf `dauer/…` und `tempo/…` starten den Zehn-Minuten-Test und die Startmessung mit der APK aus dem Lauf, der als `[Test 123]` im Titel steht.
+
 ## Erkunden
 
 Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen in `Windows/README.md`.

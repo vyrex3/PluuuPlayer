@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.PathParser
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -45,8 +46,11 @@ internal fun rememberClock(isRunning: Boolean, framesPerSecond: Int): () -> Doub
     var now by remember { mutableLongStateOf(System.nanoTime()) }
     LaunchedEffect(isRunning, framesPerSecond) {
         if (!isRunning) return@LaunchedEffect
-        val pause = 1_000_000_000L / framesPerSecond - 4_000_000
-        while (true) withFrameNanos { if (it - now >= pause) now = it }
+        // Dazwischen schlafen, statt bei jedem Bild des Geräts nachzusehen. Sonst arbeitet Android 60-mal in der Sekunde für nichts.
+        while (true) {
+            withFrameNanos { now = it }
+            delay(1000L / framesPerSecond - 5)
+        }
     }
     return remember { { now / 1e9 } }
 }
