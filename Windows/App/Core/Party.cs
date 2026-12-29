@@ -171,13 +171,15 @@ public sealed class PartyCenter
             if (run != _run) return;
             if (group is { } found) _groupId = found.GroupId;
             await client.PartyIgnoresMe(false);
+            if (run == _run) { Failure = null; Changed?.Invoke(); }
         }
         catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException)
         {
             if (run == _run)
             {
                 _entry ??= before;
-                Said?.Invoke(Formats.ErrorText(error));
+                Failure = Formats.ErrorText(error);
+                Said?.Invoke(Failure);
                 Changed?.Invoke();
             }
         }

@@ -110,10 +110,11 @@ public class LiveTvTests
     public void WindowTimes()
     {
         var zone = TimeSpan.FromHours(1);
+        var fixedZone = TimeZoneInfo.CreateCustomTimeZone("Test", zone, "Test", "Test");
         Assert.Equal(new DateTimeOffset(2026, 12, 28, 19, 30, 0, zone), Guide.HalfHour(new DateTimeOffset(2026, 12, 28, 19, 59, 59, zone)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 8, 0, 0, zone)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 21, 0, 0, zone)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 29, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 23, 0, 0, zone)));
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 8, 0, 0, zone), fixedZone));
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 21, 0, 0, zone), fixedZone));
+        Assert.Equal(new DateTimeOffset(2026, 12, 29, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 23, 0, 0, zone), fixedZone));
     }
 
     [Fact]

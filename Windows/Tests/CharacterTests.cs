@@ -73,6 +73,19 @@ public class CharacterTests
         Assert.Null(CharacterService.Best("Etwas anderes", null, false, media));
     }
 
+    private sealed class WrongAnswer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"data":[]}"""), RequestMessage = request });
+    }
+
+    [Fact]
+    public async Task WrongAniListShapeIsReportedAsInvalidResponse()
+    {
+        using var http = new HttpClient(new WrongAnswer());
+        await Assert.ThrowsAsync<TrackerException>(() => new CharacterService("1", http).Load("Probe", null, null, false, new Dictionary<string, string> { ["anilist"] = "1" }, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public void ReadsTranslations()
     {

@@ -11,9 +11,9 @@ public interface IOfflineLibrary
 {
     PlaybackPlan? Plan(JellyfinItem item);
     /// <summary>Stelle, die der Server noch nicht kennt.</summary>
-    double? Position(JellyfinItem item);
-    void Remember(double position, double duration, JellyfinItem item);
-    void MarkSynced(string itemId);
+    double? Position(JellyfinItem item, JellyfinClient? client = null);
+    string? Remember(double position, double duration, JellyfinItem item, JellyfinClient? client = null);
+    void MarkSynced(string itemId, JellyfinClient client, string? revision);
     JellyfinItem? EpisodeAfter(JellyfinItem item);
 }
 
@@ -207,7 +207,7 @@ public sealed class PlaybackController
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
         Upscaling = local is null ? await PreferredUpscaling(item, client, settings) : settings.Upscaling;
         if (current != _generation) return;
-        var resume = (local is null ? null : Offline?.Position(item)) ?? item.ResumeSeconds;
+        var resume = (local is null ? null : Offline?.Position(item, client)) ?? item.ResumeSeconds;
         await Open(version, previous, new TranscodeSelection(), fromBeginning ? 0 : resume, local);
     }
 
@@ -976,7 +976,7 @@ public sealed class PlaybackController
         if (!_hasReportedStart || Plan is not { } plan || _client is not { } client || Active is not { } active) return;
         _hasReportedStart = false;
         var position = IsFinished ? Duration : Position;
-        if (active.Method == StreamMethod.Local && Item is { } item) Offline?.Remember(position, Duration, item);
+        var revision = active.Method == StreamMethod.Local && Item is { } item ? Offline?.Remember(position, Duration, item, client) : null;
         Reported = Send();
 
         async Task Send()
@@ -984,7 +984,7 @@ public sealed class PlaybackController
             try
             {
                 await client.ReportStop(plan, active.Method, position);
-                if (active.Method == StreamMethod.Local) Offline?.MarkSynced(plan.ItemId);
+                if (active.Method == StreamMethod.Local) Offline?.MarkSynced(plan.ItemId, client, revision);
             }
             catch (JellyfinException) { }
             if (!plan.Source.IsLive) ProgressSaved?.Invoke();

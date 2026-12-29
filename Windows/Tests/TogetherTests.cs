@@ -95,6 +95,7 @@ public class TogetherTests
         Assert.Empty(Assert.IsType<RemoteOrder.General>(RemoteOrder.Read("GeneralCommand", JsonNode.Parse("""{"Name":"MoveUp"}"""))).Arguments);
         Assert.Null(RemoteOrder.Read("Play", JsonNode.Parse("""{"ItemIds":[]}""")));
         Assert.Null(RemoteOrder.Read("LibraryChanged", JsonNode.Parse("{}")));
+        Assert.Null(RemoteOrder.Read("GeneralCommand", JsonNode.Parse("""{"Name":"SetVolume","Arguments":{"Volume":"30","volume":"35"}}""")));
     }
 
     [Fact]

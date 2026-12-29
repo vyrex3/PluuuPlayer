@@ -96,7 +96,7 @@ public static class Guide
     /// <summary>20:15 Uhr heute. Spät in der Nacht, wenn der Hauptfilm vorbei ist, der von morgen.</summary>
     public static DateTimeOffset Evening(DateTimeOffset now, TimeZoneInfo? zone = null)
     {
-        zone ??= TimeZoneInfo.CreateCustomTimeZone("Fester Versatz", now.Offset, "Fester Versatz", "Fester Versatz");
+        zone ??= TimeZoneInfo.Local;
         now = TimeZoneInfo.ConvertTime(now, zone);
         var evening = now.Date.AddHours(20).AddMinutes(15);
         var today = AtLocal(evening, zone);
