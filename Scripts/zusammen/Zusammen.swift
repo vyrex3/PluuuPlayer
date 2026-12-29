@@ -51,8 +51,103 @@ extension Optional {
     }
 }
 
+/// Unabhängige Proben mit vorbereiteten Antworten und ohne Nutzerdaten.
+final class TestAntwort: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var counts: [String: Int] = [:]
+    static func count(_ path: String, increment: Bool = false) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        if increment { counts[path, default: 0] += 1 }
+        return counts[path] ?? 0
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let n = Self.count(url.path, increment: true)
+        var code = 200
+        var data = "{}"
+        var delay = 0.0
+        switch url.path {
+        case "/SyncPlay/List":
+            if n == 2 { code = 503 }
+            else { data = #"[{"GroupId":"g","GroupName":"Pluuu ABCDE"}]"# }
+        case "/Items/film": data = #"{"Id":"film","Type":"Movie","Name":"Film"}"#
+        case "/Sessions": data = #"[{"Id":"B","SupportsRemoteControl":true}]"#
+        case "/LiveTv/Recordings": data = #"{"Items":[]}"#
+        case "/LiveTv/Timers":
+            delay = n == 1 ? 1.3 : 0
+            data = n == 1 ? #"{"Items":[{"Id":"alt","Status":"New"}]}"# : #"{"Items":[]}"#
+        case "/Shows/serie/Episodes":
+            delay = 1.0
+            data = #"{"Items":[]}"#
+        default: break
+        }
+        let bytes = Data(data.utf8)
+        let reply = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+            client?.urlProtocol(self, didReceive: reply, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
 @main
 struct Zusammen {
+    @MainActor
+    private static func probes(_ base: URL) async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TestAntwort.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let info = ClientInfo(client: "Test", device: "Test", deviceId: "Test", version: "0")
+        let stub = JellyfinClient(baseURL: base, info: info, session: session)
+        let player = ClockPlayer()
+        defer { withExtendedLifetime(player) {} }
+        let party = PartyCenter(player: player)
+        await party.join(stub, "ABCDE")
+        if let message = RawJSON(text: #"{"Type":"PlayQueue","Data":{"PlayingItemIndex":0,"Playlist":[{"ItemId":"film","PlaylistItemId":"s"}]}}"#) {
+            party.receive("SyncPlayGroupUpdate", message)
+        }
+        let before = party.canReturn
+        party.comeBack()
+        try await Task.sleep(for: .milliseconds(500))
+        let lists = TestAntwort.count("/SyncPlay/List")
+        print("PROBE Apple Wiedereinstieg | Listen=\(lists) vorher=\(before) nach503=\(party.canReturn) aktiv=\(party.isActive) Fehlermeldung=\(party.failure != nil)")
+        let episode = try JellyfinItem(demoJSON: #"{"Id":"folge","Type":"Episode","Name":"Folge","SeriesId":"serie"}"#)
+        party.play(episode, from: 0)
+        let started = await wait(2) { TestAntwort.count("/Shows/serie/Episodes") == 1 }
+        await party.leave()
+        let early = TestAntwort.count("/SyncPlay/SetNewQueue")
+        try await Task.sleep(for: .milliseconds(1400))
+        let after = TestAntwort.count("/SyncPlay/SetNewQueue")
+        print("PROBE Apple Folgen | angefragt=\(started) aktiv=\(party.isActive) beimVerlassen=\(early) danach=\(after)")
+
+        let center = RecordingCenter(client: stub)
+        let list = Task { await center.open() }
+        let sent = await wait(2) { TestAntwort.count("/LiveTv/Timers") == 1 }
+        let timer = try JSONDecoder().decode(RecordingTimer.self, from: Data(#"{"id":"alt","status":"New"}"#.utf8))
+        let error = await center.cancel(timer)
+        await list.value
+        await center.open()
+        let old = center.timers?.first?.id == "alt"
+        let loads = TestAntwort.count("/LiveTv/Timers")
+        print("PROBE Apple Aufnahme | angefragt=\(sent) gestrichen=\(error == nil) nochInListe=\(old) Abfragen=\(loads)")
+
+        let control = ConnectCenter(party: party)
+        control.open(stub, allowsControl: false)
+        if let device = try JellyfinClient.demoDevices(#"[{"Id":"A","SupportsRemoteControl":true}]"#).first {
+            control.choose(device)
+            await control.look()
+            let chosen = control.target?.id ?? "keins"
+            print("PROBE Apple Fernbedienung | Ziel vorher=A jetzt=\(chosen)")
+        }
+        control.open(nil, allowsControl: false)
+    }
     @MainActor private static var failures: [String] = []
 
     @MainActor
@@ -217,6 +312,7 @@ struct Zusammen {
 
         if !said.isEmpty { print("\nMeldungen: \(said.joined(separator: " | "))") }
         print(failures.isEmpty ? "\nAlles bestanden" : "\n\(failures.count) Fehler:\n - \(failures.joined(separator: "\n - "))")
+        try await probes(client.baseURL)
         exit(failures.isEmpty ? 0 : 1)
     }
 }
