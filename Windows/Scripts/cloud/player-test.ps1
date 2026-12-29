@@ -11,7 +11,7 @@ function Test-That([string]$what, [bool]$isTrue) { if ($isTrue) { "OK      $what
 function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] }) }
 function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
 # Erst der Umweg über eine Funktion macht aus der Antwort einzelne Einträge.
-function Get-Wishes([int]$port) { Invoke-RestMethod "http://127.0.0.1:$port/anfragen" }
+function Get-Wishes([int]$port) { Invoke-RestMethod "http://127.0.0.1:$port/anfragen" | ForEach-Object { $_ } }
 function Get-Reports { @(Invoke-RestMethod http://127.0.0.1:8097/berichte) }
 # Die App meldet Sprünge nach kurzer Zeit von selbst, darauf warten die Prüfungen.
 function Wait-Report([string]$what, [scriptblock]$isRight) {
