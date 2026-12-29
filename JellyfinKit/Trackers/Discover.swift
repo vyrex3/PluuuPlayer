@@ -777,7 +777,7 @@ extension TrackerClient {
         }
         return [
             "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ", "mdash": "—", "ndash": "–", "hellip": "…", "rsquo": "’", "lsquo": "‘",
-            "rdquo": "”", "ldquo": "“", "eacute": "é", "uuml": "ü", "ouml": "ö", "auml": "ä", "szlig": "ß",
+            "rdquo": "”", "ldquo": "“", "bdquo": "„", "sbquo": "‚", "Uuml": "Ü", "Ouml": "Ö", "Auml": "Ä", "eacute": "é", "uuml": "ü", "ouml": "ö", "auml": "ä", "szlig": "ß",
         ][name]
     }
 
