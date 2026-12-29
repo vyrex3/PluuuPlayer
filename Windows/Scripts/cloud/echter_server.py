@@ -5,7 +5,7 @@ steuern lässt. Nur Standardbibliothek. Läuft bei GitHub, nie gegen den Server 
 
 Danach nimmt http://127.0.0.1:8099 Befehle an, zum Beispiel /stand, /party/beitreten?code=K7M2P, /party/pause, /fern/spiele?name=Salzwind&sekunden=30.
 """
-import argparse, base64, datetime, json, os, shutil, socket, struct, threading, time, traceback, urllib.error, urllib.parse, urllib.request, zlib
+import argparse, base64, datetime, json, os, re, shutil, socket, struct, threading, time, traceback, urllib.error, urllib.parse, urllib.request, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 parser = argparse.ArgumentParser()
@@ -207,6 +207,13 @@ def set_up():
             admin.ask("POST", "/Library/Refresh")
     else:
         raise RuntimeError("Die Mediathek bleibt unvollständig")
+    # Ohne Datenbank im Internet lässt Jellyfin die Jahreszahl aus dem Ordnernamen im Titel stehen.
+    for entry in titles(admin):
+        plain = re.sub(r" \(\d{4}\)$", "", entry["Name"])
+        if plain != entry["Name"]:
+            whole = admin.ask("GET", f"/Items/{entry['Id']}", userId=admin.user_id)
+            admin.ask("POST", f"/Items/{entry['Id']}", {**whole, "Name": plain, "SortName": plain, "ForcedSortName": plain})
+    until(lambda: not any(entry["Name"].endswith(")") for entry in titles(admin)), 30, "Titel ohne Jahr")
     until(lambda: admin.ask("GET", "/LiveTv/Channels")["TotalRecordCount"] >= 3, 90, "Sender")
     until(lambda: admin.ask("GET", "/LiveTv/Programs", limit=5)["Items"], 90, "Programm")
     return admin

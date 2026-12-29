@@ -19,7 +19,7 @@ function Test-Part([string]$name, [scriptblock]$steps) {
     try { & $steps } catch {
         $script:failures += "${name}: $_"; "FEHLER  $_"
         try { Use-App "shot:$Output\Fehler $name.png" list } catch { "$_" }
-        try { Use-App 'click:Schließen' 'wait:1500' } catch { "Kein offener Player" }
+        foreach ($way in 'Schließen', 'Trennen') { try { Use-App "click:$way" 'wait:1500' } catch { "Nichts zu tun: $way" } }
     }
 }
 
