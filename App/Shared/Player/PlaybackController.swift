@@ -461,6 +461,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func setSpeed(_ newValue: Float) {
+        if wishes?(.speed) == true { return say("In der Watch Party läuft es bei allen gleich schnell.") }
         speed = min(newValue, engine.maxSupportedRate)
         engine.setRate(speed)
     }

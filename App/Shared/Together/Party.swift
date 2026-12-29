@@ -20,7 +20,7 @@ protocol PartyPlayer: AnyObject {
     func applySpeed(_ speed: Double)
 }
 
-enum PlayerWish { case pause(Bool), seek(Double) }
+enum PlayerWish { case pause(Bool), seek(Double), speed }
 
 /// Watch Party: Mehrere Geräte am selben Server schauen gemeinsam. Einer eröffnet sie, die anderen treten mit dem Code bei. Pause, Weiter und Spulen gelten für alle.
 @MainActor
@@ -214,6 +214,7 @@ final class PartyCenter {
             switch wish {
             case .pause(let isPaused): try await isPaused ? client.partyPause() : client.partyUnpause()
             case .seek(let seconds): try await client.partySeek(seconds)
+            case .speed: break
             }
         }
         return true
