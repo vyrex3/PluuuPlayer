@@ -133,6 +133,10 @@ def guide():
     time.sleep(2)
     d.shot("42 Abend")
     d.tap("Später")
+    # Weit vorausschauen: Für jeden Tag, den der Server kennt, gibt es einen Knopf.
+    d.tap("Morgen")
+    wait("Sendungen von morgen", lambda: any(re.match(r"Nordfunk 1, \d\d:\d\d: ", text) for text in d.texts()), 20)
+    d.shot("42 Morgen")
     d.tap("Jetzt läuft")
     d.type(0, "550")
     d.find("Programm von Sender 550", 20)
@@ -267,6 +271,48 @@ def series():
     up()
     d.find("4. Ebbe")
     d.shot("12 Serie")
+
+
+def characters():
+    """Im Anime stehen neben den Folgen die Figuren mit Bild, Namen und Kräften."""
+    d.tap("Suche", last=True)
+    d.type(0, "klingen")
+    time.sleep(3)
+    d.key("BACK")
+    d.tap("Klingen im Nebel")
+    d.find("Folgen", 20)
+    d.tap("Charaktere")
+    d.find("Charaktere ·", 20)
+    wait("Deutsche Texte", lambda: any("Auf Deutsch" in text for text in d.texts()) or any("Hauptfigur" in text for text in d.texts()), 15)
+    time.sleep(2)
+    d.shot("35 Charaktere")
+    up()
+    d.shot("36 Charaktere unten")
+    d.swipe(width // 2, height // 4, width // 2, height * 3 // 4)
+    first = next(node for node in d.nodes() if node["text"] == "Kräfte")
+    shell(f"input tap {first['x']} {first['y']}")
+    d.find("Über die Figur", 15)
+    time.sleep(1)
+    d.shot("37 Figur groß")
+    d.key("BACK", "BACK")
+
+
+def dark():
+    """Dark und Ultra Dark: Der Grund ist im zweiten wirklich schwarz."""
+    d.tap("Start")
+    d.tap("Einstellungen")
+    d.tap("Aussehen")
+    for name, picture in (("Dark", "38 Dark"), ("Ultra Dark", "39 Ultra Dark")):
+        d.tap(name)
+        time.sleep(1)
+        d.key("BACK")
+        d.tap("Start") if "Start" in d.texts() else None
+        time.sleep(2)
+        d.shot(picture)
+        d.tap("Einstellungen")
+        d.tap("Aussehen")
+    d.tap("Cartoon")
+    d.key("BACK")
 
 
 def play(title, name):
@@ -463,8 +509,10 @@ if sys.argv[2] == "Seiten":
     d.check("Live-TV", live)
     d.check("Filmseite", details)
     d.check("Suche und Serie", series)
+    d.check("Charaktere", characters)
     d.check("Einstellungen und Figur", settings)
     d.check("Stile", styles)
+    d.check("Dunkle Stile", dark)
     d.check("Tracker", trackers)
     d.check("Erkunden", discover)
 elif sys.argv[2] == "Neues":

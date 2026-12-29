@@ -6,7 +6,7 @@ from geraet import Device, adb
 
 d = Device(sys.argv[1])
 adb("reverse", "tcp:8097", "tcp:8097")
-MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Downloads", "Suche", "Einstellungen"]
+MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
 
 
 def focused():

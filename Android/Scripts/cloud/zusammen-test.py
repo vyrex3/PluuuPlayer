@@ -1,0 +1,354 @@
+"""Prüft Fernsteuerung, Watch Party und Aufnahmen gegen einen echten Jellyfin-Server, am Handy oder am Fernseher. Befehle der anderen Geräte kommen von echter_server.py."""
+import json
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+from geraet import PACKAGE, Device, adb, shell
+
+d = Device(sys.argv[1])
+adb("reverse", "tcp:8096", "tcp:8096")
+shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS", check=False)
+is_tv = "Fernseher" in sys.argv[2]
+code = ""
+
+
+def ask(path, **query):
+    text = urllib.parse.urlencode(query)
+    answer = json.load(urllib.request.urlopen(f"http://127.0.0.1:8099/{path}{'?' + text if text else ''}", timeout=60))
+    assert not (isinstance(answer, dict) and answer.get("Fehler")), f"{path}: {answer['Fehler']}"
+    return answer
+
+
+def stand():
+    return ask("stand")
+
+
+def wait(what, check, seconds=15):
+    end = time.time() + seconds
+    while not (found := check()):
+        assert time.time() < end, f"Nach {seconds} Sekunden immer noch nicht: {what}. Stand: {stand()}"
+        time.sleep(0.5)
+    return found
+
+
+def together(what):
+    """Ob die App und Theo an derselben Stelle stehen."""
+    time.sleep(1)
+    now = stand()
+    assert abs(now["Sekunden"] - now["Freund"]) < 0.7, f"{what}: hier {now['Sekunden']:.2f}, Theo {now['Freund']}"
+    print(f"    {what}: hier {now['Sekunden']:.2f}, Theo {now['Freund']}", flush=True)
+
+
+def focused():
+    node = next((node for node in d.nodes() if node["focused"]), None)
+    return "" if node is None else node["text"] or "Eingabefeld"
+
+
+def walk(key, wanted, most=14):
+    seen = []
+    for _ in range(most + 1):
+        now = focused()
+        if now.startswith(wanted):
+            return
+        seen.append(now)
+        d.key(key)
+    raise AssertionError(f"„{wanted}“ mit {key} nicht erreicht, ausgewählt waren: {seen}")
+
+
+MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
+
+
+def area(name):
+    """Öffnet einen Bereich, am Fernseher über die Leiste links."""
+    if not is_tv:
+        if name in ("Filme", "Live-TV"):
+            d.tap("Mediathek", last=True)
+            return d.tap(name)
+        if name == "Verbinden":
+            d.tap("Start", last=True)
+        return d.tap(name)
+    for _ in range(12):
+        if focused() in MENU:
+            break
+        d.key("DPAD_LEFT")
+    steps = MENU.index(name) - MENU.index(focused())
+    d.key(*["DPAD_DOWN" if steps > 0 else "DPAD_UP"] * abs(steps))
+    assert focused() == name, f"Erwartet „{name}“, ausgewählt ist „{focused()}“."
+    d.key("DPAD_CENTER")
+    time.sleep(2)
+
+
+def press(wanted, *ways):
+    """Drückt einen Knopf. Am Fernseher geht die Auswahl dafür in die angegebenen Richtungen."""
+    if not is_tv:
+        return d.tap(wanted)
+    for way in ways:
+        try:
+            walk(way, wanted, 8)
+            break
+        except AssertionError:
+            if way == ways[-1]:
+                raise
+    d.key("DPAD_CENTER")
+    time.sleep(1.2)
+
+
+def close():
+    d.key("BACK")
+    if is_tv and stand()["Titel"]:
+        d.key("BACK")
+    wait("Der Player ist zu", lambda: not stand()["Titel"])
+    time.sleep(1.5)
+
+
+def login():
+    d.start()
+    d.find("Verbinden", 60)
+    if is_tv:
+        walk("DPAD_DOWN", "Eingabefeld", 4)
+        d.write("127.0.0.1:8096")
+    else:
+        d.type(0, "127.0.0.1:8096")
+    d.key("ENTER")
+    d.find("Benutzername", 30)
+    time.sleep(1)
+    if is_tv:
+        walk("DPAD_DOWN", "Benutzername", 6)
+        d.write("nela")
+        d.key("DPAD_DOWN")
+        d.write("test")
+    else:
+        d.type(0, "nela")
+        d.key("ENTER")
+        d.write("test")
+    d.key("ENTER")
+    d.find("Frisch: Filme", 40)
+    time.sleep(2)
+    d.shot("e1 Start")
+
+
+def controlled():
+    """Ein anderes Gerät spielt hier ab und steuert."""
+    wait("Der Server weiß, dass sich die App steuern lässt", lambda: stand()["Steuerbar"])
+    ask("fern/spiele", name="Salzwind", sekunden=30)
+    wait("Der Film startet", lambda: stand()["Titel"] == "Salzwind", 40)
+    wait("Er beginnt an der gewünschten Stelle", lambda: stand()["Sekunden"] >= 29)
+    d.watch()
+    ask("fern/zustand", befehl="Pause")
+    wait("Pause ist sofort gemeldet", lambda: stand()["Pausiert"], 5)
+    ask("fern/zustand", befehl="Seek", sekunden=70)
+    wait("Springen kommt an", lambda: abs(stand()["Sekunden"] - 70) < 1.5, 8)
+    ask("fern/befehl", name="SetVolume", Volume=40)
+    wait("Die Lautstärke kommt an", lambda: abs((stand()["Laut"] or 0) - 40) < 8, 6)
+    ask("fern/zustand", befehl="Unpause")
+    wait("Weiter kommt an", lambda: stand()["Pausiert"] is False, 6)
+    d.shot("e2 Ferngesteuert")
+    ask("fern/zustand", befehl="Stop")
+    wait("Beenden schließt den Player", lambda: not stand()["Titel"], 10)
+    time.sleep(2)
+
+
+def keys():
+    """Pfeile und OK vom Handy bewegen die Auswahl am Fernseher."""
+    area("Filme")
+    d.find("Sortieren nach", 20)
+    before = focused()
+    for name in ("MoveRight", "MoveDown", "MoveDown"):
+        ask("fern/befehl", name=name)
+        time.sleep(0.7)
+    after = focused()
+    assert before != after, f"Die Auswahl steht immer noch auf „{before}“."
+    ask("fern/befehl", name="GoHome")
+    d.find("Frisch: Filme", 15)
+
+
+def steering():
+    """Diese App steuert den Fernseher."""
+    def log(kind):
+        return [entry for entry in ask("protokoll/fernseher") if entry["Art"] == kind]
+
+    area("Verbinden")
+    d.find("Wohnzimmer TV steuern", 20)
+    d.shot("e3 Verbinden")
+    d.tap("Wohnzimmer TV steuern")
+    d.tap("Hoch")
+    d.tap("OK")
+    d.shot("e4 Fernbedienung leer")
+    assert [entry["Befehl"] for entry in log("Allgemein")] == ["MoveUp", "Select"], f"Angekommen ist {log('Allgemein')}."
+    d.key("BACK", "BACK")
+    area("Filme")
+    d.tap("Neonregen")
+    d.find("Abspielen auf Wohnzimmer TV", 20)
+    d.shot("e5 Film mit Ziel")
+    d.tap("Abspielen auf Wohnzimmer TV")
+    wait("Der Film startet auf dem Fernseher", lambda: log("Play"), 10)
+    assert not stand()["Titel"], "Der Film läuft auch hier."
+    # Die Leiste unten steuert auch, ohne dass man die Fernbedienung öffnet.
+    d.tap("Pause", 15)
+    wait("Pause kommt beim Fernseher an", lambda: log("Playstate") and log("Playstate")[-1]["Befehl"] == "PlayPause", 6)
+    d.tap("Wohnzimmer TV steuern")
+    d.find("Hier weiterschauen", 15)
+    d.shot("e6 Fernbedienung")
+    d.tap("30 Sekunden vor")
+    seek = wait("Springen kommt beim Fernseher an", lambda: [entry for entry in log("Playstate") if entry["Befehl"] == "Seek"], 6)[-1]
+    assert 30 <= seek["Sekunden"] < 60, f"Gesprungen ist er auf {seek['Sekunden']}."
+    d.tap("Hier weiterschauen")
+    wait("Der Film kommt zurück aufs Handy", lambda: stand()["Titel"] == "Neonregen", 30)
+    wait("An derselben Stelle", lambda: stand()["Sekunden"] >= 30, 15)
+    close()
+
+
+def host():
+    """Watch Party eröffnen, Theo tritt bei, und alles gilt für beide."""
+    global code
+    area("Verbinden")
+    press("Watch Party eröffnen", "DPAD_RIGHT", "DPAD_UP", "DPAD_DOWN")
+    shown = wait("Der Code erscheint", lambda: next((text for text in d.texts() if re.fullmatch(r"Code( [A-Z0-9]){5}", text)), None), 20)
+    code = shown.replace("Code", "").replace(" ", "")
+    ask("party/beitreten", code=code)
+    d.find("theo", 15)
+    d.shot("p1 Party")
+    area("Filme")
+    press("Salzwind", "DPAD_RIGHT", "DPAD_DOWN", "DPAD_RIGHT")
+    d.find("Abspielen für alle", 20)
+    time.sleep(1.5)
+    d.shot("p2 Film für alle")
+    press("Abspielen für alle", "DPAD_DOWN", "DPAD_LEFT")
+    wait("Der Film startet bei beiden", lambda: (now := stand())["Titel"] == "Salzwind" and now["FreundLaeuft"], 45)
+    time.sleep(8)
+    d.shot("p3 Gemeinsam")
+    ask("party/pause")
+    wait("Theos Pause hält auch hier an", lambda: stand()["Pausiert"], 6)
+    together("Nach Theos Pause")
+    ask("party/springe", sekunden=60)
+    wait("Theos Sprung gilt auch hier", lambda: abs(stand()["Sekunden"] - 60) < 1, 10)
+    ask("party/weiter")
+    wait("Danach läuft es bei beiden weiter", lambda: (now := stand())["FreundLaeuft"] and not now["Pausiert"], 15)
+    time.sleep(5)
+    d.key("MEDIA_PAUSE")
+    wait("Die Pause von hier hält Theo an", lambda: not stand()["FreundLaeuft"], 6)
+    together("Nach der eigenen Pause")
+    d.key("MEDIA_PLAY")
+    wait("Weiter von hier gilt für beide", lambda: stand()["FreundLaeuft"], 10)
+    time.sleep(3)
+    d.key("MEDIA_REWIND")
+    wait("Ein Sprung von hier gilt für beide", lambda: len([entry for entry in ask("protokoll/freund") if entry.get("Befehl") == "Seek"]) >= 2, 8)
+    wait("Und danach läuft es wieder", lambda: stand()["FreundLaeuft"], 15)
+    close()
+    assert stand()["FreundLaeuft"], "Wer den Player schließt, hält die anderen auf."
+    area("Verbinden")
+    d.shot("p4 Wieder einsteigen")
+    press("Wieder einsteigen", "DPAD_RIGHT", "DPAD_UP", "DPAD_DOWN")
+    wait("Der Film öffnet sich an der Stelle der anderen", lambda: (now := stand())["Titel"] == "Salzwind" and now["FreundLaeuft"] and abs(now["Sekunden"] - now["Freund"]) < 14, 30)
+    close()
+    leave()
+    assert len(ask("party/liste")[0]["Participants"]) == 1, "Nach dem Verlassen ist Theo nicht allein."
+    ask("party/verlassen")
+
+
+def leave():
+    area("Verbinden")
+    press("Party verlassen", "DPAD_RIGHT", "DPAD_UP", "DPAD_DOWN")
+    d.find("Watch Party eröffnen", 10)
+
+
+def join():
+    """Beitreten mit einem Code, danach sucht Theo aus."""
+    ask("party/eroeffnen", code="K7M2P")
+    area("Verbinden")
+    if is_tv:
+        walk("DPAD_RIGHT", "Watch Party eröffnen", 3)
+        walk("DPAD_DOWN", "Code der Watch Party", 3)
+        d.write("k7m2p")
+        d.key("ENTER")
+    else:
+        d.type(0, "zzzzz")
+        d.key("ENTER")
+        d.find("Zu diesem Code gibt es keine Watch Party", 15)
+        field = next(node for node in d.nodes() if node["field"])
+        shell(f"input tap {field['x']} {field['y']}")
+        time.sleep(1)
+        shell("input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["KEYCODE_DEL"] * 7))
+        d.write("k7m2p")
+        d.key("ENTER")
+    d.find("Code K 7 M 2 P", 15)
+    d.shot("p5 Beigetreten")
+    ask("party/spiele", name="Neonregen", sekunden=20)
+    wait("Theos Film öffnet sich hier von selbst", lambda: (now := stand())["Titel"] == "Neonregen" and now["FreundLaeuft"], 45)
+    time.sleep(6)
+    ask("party/pause")
+    time.sleep(1.5)
+    together("Nach Theos Pause")
+    close()
+    leave()
+    ask("party/verlassen")
+
+
+def television():
+    """Umschalten wie am Fernseher, das Programm von morgen und eine Aufnahme."""
+    area("Live-TV")
+    d.find("Nordfunk 1 einschalten", 30)
+    time.sleep(3)
+    d.shot("t1 Jetzt")
+    press("Programm", "DPAD_RIGHT", "DPAD_UP", "DPAD_LEFT", "DPAD_RIGHT")
+    wait("Das Programm vom echten Server ist da", lambda: any(re.match(r"Nordfunk 1, \d\d:\d\d: ", text) for text in d.texts()), 20)
+    d.shot("t2 Programm")
+    press("Morgen", "DPAD_DOWN", "DPAD_RIGHT")
+    time.sleep(3)
+    d.shot("t3 Morgen")
+    if is_tv:
+        walk("DPAD_DOWN", "Programm von Nordfunk 1", 5)
+        d.key("DPAD_RIGHT", "DPAD_CENTER")
+    else:
+        d.tap(next(text for text in d.texts() if re.match(r"Kanal Blau, \d\d:\d\d: ", text)))
+    d.find("Aufnehmen", 15)
+    time.sleep(1)
+    d.shot("t4 Sendung")
+    press("Aufnehmen", "DPAD_DOWN")
+    wait("Der Server hat die Aufnahme vorgemerkt", lambda: len(ask("aufnahmen")["Geplant"]) == 1, 10)
+    d.shot("t5 Vorgemerkt")
+    d.key("BACK")
+    press("Jetzt", "DPAD_UP", "DPAD_LEFT")
+    if is_tv:
+        walk("DPAD_DOWN", "Nordfunk 1 einschalten", 6)
+        d.key("DPAD_CENTER")
+    else:
+        d.tap("Nordfunk 1 einschalten")
+    wait("Der Sender läuft", lambda: stand()["Titel"] == "Nordfunk 1", 60)
+    time.sleep(6)
+    d.shot("t6 Sender")
+    if is_tv:
+        d.key("DPAD_DOWN")
+        wait("Runter schaltet zum nächsten Sender", lambda: stand()["Titel"] == "Kanal Blau", 40)
+        time.sleep(2)
+        d.shot("t7 Umgeschaltet")
+        d.key("DPAD_UP")
+    else:
+        ask("fern/befehl", name="ChannelUp")
+        wait("CH+ schaltet zum nächsten Sender", lambda: stand()["Titel"] == "Kanal Blau", 40)
+        time.sleep(2)
+        ask("fern/befehl", name="ChannelDown")
+    wait("Und zurück", lambda: stand()["Titel"] == "Nordfunk 1", 40)
+    time.sleep(4)
+    close()
+    # Zurück in der Liste steht die geplante Aufnahme bei den Aufnahmen.
+    press("Aufnahmen", "DPAD_UP", "DPAD_RIGHT", "DPAD_LEFT")
+    d.find("Geplant", 15)
+    d.shot("t8 Aufnahmen")
+    press("Streichen", "DPAD_RIGHT", "DPAD_DOWN")
+    wait("Gestrichen ist sie auch beim Server weg", lambda: not ask("aufnahmen")["Geplant"], 10)
+
+
+d.check("Anmelden", login, is_needed=True)
+d.check("Steuern lassen", controlled)
+if is_tv:
+    d.check("Pfeile vom Handy", keys)
+else:
+    d.check("Fernseher steuern", steering)
+d.check("Watch Party eröffnen", host)
+d.check("Watch Party beitreten", join)
+d.check("Live-TV und Aufnahmen", television)
+d.finish()

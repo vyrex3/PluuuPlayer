@@ -10,8 +10,18 @@ mkdir -p "$output" "$ANDROID_AVD_HOME" "$RUNNER_TEMP/videos"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
+# „Zusammen“ prüft gegen einen echten Jellyfin-Server statt gegen den Beispielserver.
+isReal=; [[ "${6:-}" == Zusammen* ]] && isReal=1
+
 films() {
   { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; } > /dev/null
+  if [ $isReal ]; then
+    local films="$RUNNER_TEMP/videos" picture=(-y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=220" -t 120 -preset ultrafast -pix_fmt yuv420p -g 48)
+    ffmpeg "${picture[@]}" -c:v libx264 -c:a aac "$films/film.mkv" &
+    ffmpeg "${picture[@]}" -c:v libx264 -c:a aac -f mpegts "$films/sender.ts" &
+    wait
+    return
+  fi
   # Zwei echte Tonproben aus der Testsammlung von FFmpeg, denn selbst erzeugtes TrueHD entspricht nicht dem von Discs.
   local samples=https://fate-suite.ffmpeg.org films="$RUNNER_TEMP/videos"
   # Der Server dort bricht manchmal mitten im Laden ab.
@@ -30,6 +40,11 @@ films() {
   wait
 }
 films & filming=$!
+if [ $isReal ]; then
+  mkdir -p "$RUNNER_TEMP/jellyfin/config" "$RUNNER_TEMP/jellyfin/cache" "$RUNNER_TEMP/medien"
+  docker run -d --name jellyfin --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/jellyfin/config:/config" -v "$RUNNER_TEMP/jellyfin/cache:/cache" \
+    -v "$RUNNER_TEMP/medien:$RUNNER_TEMP/medien" jellyfin/jellyfin:latest > /dev/null & pulling=$!
+fi
 yes 2> /dev/null | sdkmanager --install emulator "$image" > /dev/null || true
 echo no | avdmanager create avd -n pluuu -k "$image" -d "$profile" --force > /dev/null
 { echo hw.ramSize=3072; echo hw.keyboard=yes; echo disk.dataPartition.size=6G; } >> "$ANDROID_AVD_HOME/pluuu.avd/config.ini"
@@ -40,7 +55,15 @@ timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" =
 timeout 60 adb shell 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82' || true
 wait $filming
 ls -la "$RUNNER_TEMP/videos"
-python3 -u "$here/../../../Windows/Scripts/demo_server.py" --sender 450 --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+scripts="$here/../../../Windows/Scripts"
+if [ $isReal ]; then
+  wait $pulling
+  python3 -u "$scripts/cloud/echter_server.py" --medien "$RUNNER_TEMP/medien" --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+  for _ in $(seq 240); do curl -s http://127.0.0.1:8099/bereit | grep -qE '"Bereit": true|"Fehler": "' && break; sleep 1; done
+  curl -s http://127.0.0.1:8099/bereit
+else
+  python3 -u "$scripts/demo_server.py" --sender 450 --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+fi
 echo "Emulator bereit nach $SECONDS s"
 timeout 180 adb install -r "$apk"
 # Nach dem Start räumt Android noch auf. Vorher lässt sich der Bildschirm nicht zuverlässig auslesen.
@@ -51,6 +74,7 @@ done
 # Auf alten Fassungen stürzt manchmal ein Dienst von Google ab, und seine Meldung liegt dann über der App.
 timeout 60 adb shell 'pm disable-user --user 0 com.google.android.configupdater; am force-stop com.google.android.configupdater; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS' > /dev/null 2>&1 || true
 echo "Prüfung beginnt nach $SECONDS s"
-status=0; timeout 900 python3 -u "$here/$test" "$output" "${6:-}" || status=$?
+status=0; timeout 1100 python3 -u "$here/$test" "$output" "${6:-}" || status=$?
+[ $isReal ] && docker logs jellyfin > "$output/jellyfin.txt" 2>&1
 timeout 20 adb emu kill > /dev/null 2>&1 || true
 exit $status
