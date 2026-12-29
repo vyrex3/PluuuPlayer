@@ -55,6 +55,17 @@ try {
     Test-Keys 'Nach dem Fenster mit den Folgen' 'y3'
     Use-App 'key:Escape' 'wait:700' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:900' 'click:Nordfunk 1 einschalten'
     Test-Keys 'Nach der Serie mit Escape zurück' 'c0' -IsLive
+    # Schnell durchschalten, ohne auf ein Bild zu warten. Im Dauertest nahm der Player danach keine Tasten mehr an.
+    foreach ($round in 1..8) {
+        if ($round % 2) { Use-App 'click:Suche' 'wait:300' 'set:Suche nach=nor' 'wait:500' 'click:Serien' 'wait:300' 'click:Hafenviertel, 2024' 'wait:900' 'key:Escape' 'wait:600' 'key:Escape' 'wait:900' 'click:Live-TV' 'wait:700' }
+        Use-App 'click:Nordfunk 1 einschalten'
+        [void](Wait-Until { (Get-Last).ItemId -eq 'c0' -and (Get-Last).Pfad -notlike '*Stopped' } 20)
+        Use-App 'key:Down' 'wait:250' 'key:Down' 'wait:250' 'key:Up' 'wait:250' 'key:Up' 'wait:3000' 'key:Escape'
+        $isClosed = Wait-Until { (Get-Last).Pfad -like '*Stopped' -and -not (Invoke-RestMethod http://127.0.0.1:8097/sender-offen | ForEach-Object { $_ }) } 7
+        Test-That "Schnelles Umschalten $round`: Escape schließt den Player" $isClosed
+        if (-not $isClosed) { Use-App "shot:$Output\Haenger $round.png"; Get-Content "$data\tasten.log" -Encoding UTF8 | Select-Object -Last 12 | ForEach-Object { "          $_" }; Use-App 'key:Escape' 'wait:1500' 'click:Schließen' }
+        Start-Sleep -Milliseconds 700
+    }
 }
 catch { $failures += "$_"; "FEHLER  $_"; try { Use-App "shot:$Output\Fehler Tasten.png" list } catch { "$_" } }
 finally {
