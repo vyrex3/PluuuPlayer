@@ -138,7 +138,9 @@ await Part("Radarr", async () =>
     Console.WriteLine($"        Radarr {await radarr.Version()}");
     var (profiles, folders) = (await radarr.Profiles(), await radarr.Folders());
     That("Qualitäten und Ordner", profiles.Count >= 3 && folders is [{ Path: "/filme", FreeGigabytes: > 0 }], string.Join(", ", folders));
+    // Seerr gibt den Film erst nach der Antwort weiter.
     var passed = await radarr.Movie(19);
+    for (var i = 0; i < 20 && passed == null; i++) { await Task.Delay(1000); passed = await radarr.Movie(19); }
     That("Seerr hat den Film an Radarr gegeben", passed != null, "nichts");
     var found = (await radarr.Search("Nosferatu")).First(item => item.TmdbId == 653);
     That("Radarr findet Nosferatu von 1922", found is { Year: 1922, Poster: not null }, found);
@@ -146,7 +148,7 @@ await Part("Radarr", async () =>
     var added = await radarr.Movie(found.TmdbId);
     That("Er steht danach in Radarr und wird gesucht", added is { State: WishState.Searching or WishState.Pending }, added?.State);
     That("Die Warteschlange lässt sich lesen", (await radarr.Queue()).Count == 0);
-    try { await RadarrClient.Find("127.0.0.1", "falsch"); That("Ein falscher Schlüssel fällt auf", false, "keine Meldung"); }
+    try { await (await RadarrClient.Find("127.0.0.1", "falsch")).Version(); That("Ein falscher Schlüssel fällt auf", false, "keine Meldung"); }
     catch (WishException error) { That("Ein falscher Schlüssel fällt auf", error.Message.Contains("Schlüssel"), error.Message); }
 });
 Console.WriteLine(failures == 0 ? "\nAlles in Ordnung" : $"\n{failures} Fehler");
