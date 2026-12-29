@@ -55,7 +55,7 @@ internal sealed class SourcePicker : View
         {
             var found = await _request.Versions;
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
-            if (found.Count < 2 && (_request.IsDownload || AppModel.Shared.Settings.SourceChoice != SourceChoice.Always) && IsShown)
+            if (found.Count < 2 && !_request.IsRunning && (_request.IsDownload || AppModel.Shared.Settings.SourceChoice != SourceChoice.Always) && IsShown)
             {
                 Choose(found.FirstOrDefault());
                 return;
@@ -69,8 +69,12 @@ internal sealed class SourcePicker : View
     private void Choose(JellyfinMediaSource? version)
     {
         _close();
+        // Läuft diese Quelle dort schon, soll der Film nicht neu beginnen.
+        if (_request.IsRunning && (version is null || version.Id == Playing)) return;
         AppModel.Shared.Choose(version, _request);
     }
+
+    private string? Playing => _request.IsRunning ? _request.Device?.PlayState?.MediaSourceId : null;
 
     protected override Control Build()
     {
@@ -78,10 +82,10 @@ internal sealed class SourcePicker : View
         var header = Ui.Column(6,
             new Lettering(() => Ui.Text(item.SeriesName ?? item.Title, 32, FontWeight.Black, lines: 2)).Align(HorizontalAlignment.Center),
             item.EpisodeLabel is null ? null : new Lettering(() => Ui.Text($"{item.EpisodeLabel} · {item.Title}", 18, FontWeight.ExtraBold)).Align(HorizontalAlignment.Center),
-            Ui.Text(_request.IsDownload ? "Welche Fassung laden?" : "Quelle wählen", 15, FontWeight.Bold, 0.85).Align(HorizontalAlignment.Center));
+            Ui.Text(_request.IsDownload ? "Welche Fassung laden?" : _request.Device is { } device ? $"Quelle wählen für „{device.Name}“" : "Quelle wählen", 15, FontWeight.Bold, 0.85).Align(HorizontalAlignment.Center));
         Control body;
         if (_failure is not null)
-            body = new FailureView(_failure, () => { if (_request.IsDownload) _close(); else Choose(null); });
+            body = new FailureView(_failure, () => { if (_request.IsDownload || _request.IsRunning) _close(); else Choose(null); });
         else if (_versions is null)
             body = new ThemedPanel(Ui.Row(14, new BusyRing(28), Ui.Text("Quellen werden geladen …", 16, FontWeight.Bold)));
         else
@@ -95,7 +99,7 @@ internal sealed class SourcePicker : View
                     Refresh();
                 }))),
                 Ui.Column(16, shown.Select(version => new SquishButton(new ThemedPanel(Ui.Columns("*,Auto", 14, new VersionRow(version),
-                    Ui.Icon(_request.IsDownload ? Symbols.Download : Symbols.PlayCircleFill, 38, Colors.Accent.Brush))), () => Choose(version), 1.01)
+                    Ui.Icon(_request.IsDownload ? Symbols.Download : version.Id is { } id && id == Playing ? Symbols.Check : _request.Device is null ? Symbols.PlayCircleFill : Symbols.Cast, 38, Colors.Accent.Brush))), () => Choose(version), 1.01)
                     .Named(new VersionInfo(version).Title, showsTip: false))));
         }
         var picture = new RemoteImage(_client.BackdropUrl(item, 1920) ?? _client.ImageUrl(item, ImageShape.Poster, 400), showsFigure: false) { Opacity = 0.25 };

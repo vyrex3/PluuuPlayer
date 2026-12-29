@@ -7,7 +7,15 @@ namespace PluuuPlayer.Core;
 public sealed record PlayRequest(JellyfinItem Item, bool FromBeginning, string? VersionId = null);
 
 /// <summary>Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon.</summary>
-public sealed record SourceRequest(JellyfinItem Item, bool FromBeginning, bool IsDownload, Task<IReadOnlyList<JellyfinMediaSource>> Versions);
+public sealed record SourceRequest(JellyfinItem Item, bool FromBeginning, bool IsDownload, Task<IReadOnlyList<JellyfinMediaSource>> Versions)
+{
+    /// <summary>Der Titel soll auf diesem Gerät laufen statt hier.</summary>
+    public RemoteDevice? Device { get; init; }
+    /// <summary>Er läuft dort schon, und nur die Quelle wechselt.</summary>
+    public bool IsRunning { get; init; }
+    /// <summary>Sobald der Auftrag an das Gerät hinausgeht.</summary>
+    public Action? Started { get; init; }
+}
 
 /// <summary>Zustand der ganzen App: Anmeldung, Einstellungen und der eine Player.</summary>
 public sealed class AppModel
@@ -182,9 +190,9 @@ public sealed class AppModel
     {
         item = Resume.Apply(item);
         // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
-        if (Connect.Target is not null)
+        if (Connect.Target is { } device)
         {
-            Connect.Play(item, fromBeginning ? 0 : item.ResumeSeconds);
+            PlayOn(device, item, fromBeginning);
             return;
         }
         if (Party.IsActive && item.Kind != ItemKind.Channel)
@@ -196,6 +204,24 @@ public sealed class AppModel
         var asks = Settings.SourceChoice != SourceChoice.Never && item.Kind != ItemKind.Channel && !Downloads.IsFinished(item.Id);
         if (asks) FindVersions(item, fromBeginning, isDownload: false, isAlways: Settings.SourceChoice == SourceChoice.Always);
         else PlayRequested?.Invoke(new PlayRequest(item, fromBeginning));
+    }
+
+    /// <summary>Spielt auf dem verbundenen Gerät ab. Gibt es mehrere Quellen, lässt sich vorher eine auswählen, genau wie hier.</summary>
+    public void PlayOn(RemoteDevice device, JellyfinItem item, bool fromBeginning = false, Action? started = null)
+    {
+        if (Settings.SourceChoice != SourceChoice.Never && item.Kind != ItemKind.Channel)
+        {
+            FindVersions(item, fromBeginning, isDownload: false, isAlways: Settings.SourceChoice == SourceChoice.Always, device, started: started);
+            return;
+        }
+        Connect.Play(item, fromBeginning ? 0 : item.ResumeSeconds);
+        started?.Invoke();
+    }
+
+    /// <summary>Andere Quelle für das, was auf dem verbundenen Gerät gerade läuft. Es geht dort an derselben Stelle weiter.</summary>
+    public void ChangeSource(RemoteDevice device)
+    {
+        if (device.NowPlayingItem is { } item) FindVersions(item, false, isDownload: false, isAlways: true, device, isRunning: true);
     }
 
     /// <summary>Spielt hier ab, ohne zu fragen, zum Beispiel weil ein anderes Gerät es so möchte.</summary>
@@ -212,7 +238,7 @@ public sealed class AppModel
     }
 
     /// <summary>Holt die Fassungen und fragt nur nach, wenn es etwas zu wählen gibt.</summary>
-    private async void FindVersions(JellyfinItem item, bool fromBeginning, bool isDownload, bool isAlways)
+    private async void FindVersions(JellyfinItem item, bool fromBeginning, bool isDownload, bool isAlways, RemoteDevice? device = null, bool isRunning = false, Action? started = null)
     {
         if (Client is not { } client || _isPreparing) return;
         _isPreparing = true;
@@ -220,7 +246,7 @@ public sealed class AppModel
         // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
         await Task.WhenAny(versions, Task.Delay(600));
         _isPreparing = false;
-        var request = new SourceRequest(item, fromBeginning, isDownload, versions);
+        var request = new SourceRequest(item, fromBeginning, isDownload, versions) { Device = device, IsRunning = isRunning, Started = started };
         if (versions.IsCompletedSuccessfully && versions.Result.Count < 2 && !isAlways) Choose(versions.Result.FirstOrDefault(), request);
         else SourceRequested?.Invoke(request);
 
@@ -229,7 +255,14 @@ public sealed class AppModel
 
     public void Choose(JellyfinMediaSource? version, SourceRequest request)
     {
-        if (request.IsDownload) Downloads.Add(request.Item, version);
+        if (request.Device is { } device)
+        {
+            // Wer inzwischen ein anderes Gerät gewählt oder die Verbindung getrennt hat, meint diesen Auftrag nicht mehr.
+            if (Connect.Target is not { } target || device.FindIn([target]) is null) return;
+            Connect.Play(request.Item, request.IsRunning ? Connect.Position : request.FromBeginning ? 0 : request.Item.ResumeSeconds, version?.Id);
+            request.Started?.Invoke();
+        }
+        else if (request.IsDownload) Downloads.Add(request.Item, version);
         else PlayRequested?.Invoke(new PlayRequest(request.Item, request.FromBeginning, version?.Id));
     }
 

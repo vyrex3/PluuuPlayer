@@ -16,6 +16,8 @@ public sealed record RemoteDevice
         public bool? IsMuted { get; init; }
         public bool? CanSeek { get; init; }
         public int? VolumeLevel { get; init; }
+        /// <summary>Welche Fassung des Titels dort läuft.</summary>
+        public string? MediaSourceId { get; init; }
     }
 
     public required string Id { get; init; }

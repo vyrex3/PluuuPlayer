@@ -212,10 +212,10 @@ public sealed class PlayerView : Panel
     public void HandOver(RemoteDevice device)
     {
         if (_playback.Item is not { } item) return;
-        var (position, connect) = (_playback.IsLive ? 0 : _playback.Position, AppModel.Shared.Connect);
+        var (position, version, connect) = (_playback.IsLive ? 0 : _playback.Position, _playback.IsLive ? null : _playback.Plan?.Source.Id, AppModel.Shared.Connect);
         _close();
         connect.Choose(device);
-        connect.Play(item, position);
+        connect.Play(item, position, version);
     }
 
     public async void PlayNext()

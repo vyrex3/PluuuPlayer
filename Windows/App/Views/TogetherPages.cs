@@ -296,7 +296,7 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
                     isLive && target.Can("ChannelUp") ? Tool(Symbols.ChevronDown, "Nächster Sender", () => General("ChannelUp")) : null,
                     Tool(Symbols.Close, "Beenden", () => Steer("Stop"))),
                 target.Can("SetVolume") ? Ui.Row(12, Tool(target.PlayState?.IsMuted == true ? Symbols.Muted : Symbols.Volume, "Stumm", () => General("ToggleMute")), _volume.Named("Lautstärke", showsTip: false)) : null,
-                isLive ? null : new ThemedButton("Hier weiterschauen", false, () => Fetch(item), Symbols.Monitor));
+                isLive ? null : Ui.Flow(12, new ThemedButton("Andere Quelle", false, () => { if (connect.Target is { } device) App.ChangeSource(device); }, Symbols.List), new ThemedButton("Hier weiterschauen", false, () => Fetch(item), Symbols.Monitor)));
             now = new ThemedPanel(Bounds.Width is > 0 and < 720 ? Ui.Column(18, picture, controls) : Ui.Columns("Auto,*", 26, picture, controls));
         }
         else now = new ThemedPanel(Ui.Column(8, Ui.Text("Auf diesem Gerät läuft gerade nichts.", 17, FontWeight.Bold),
@@ -319,10 +319,10 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
     /// <summary>Holt den Film vom anderen Gerät hierher, an derselben Stelle.</summary>
     private void Fetch(JellyfinItem item)
     {
-        var position = App.Connect.Position;
+        var (position, version) = (App.Connect.Position, App.Connect.Target?.PlayState?.MediaSourceId);
         App.Connect.Do((client, device) => client.Steer(device, "Stop"));
         App.Connect.Release();
-        App.PlayHere(item, position);
+        App.PlayHere(item, position, version);
     }
 }
 
@@ -400,8 +400,8 @@ internal sealed class RemotePicker : StackPanel
             else
             {
                 title = AppModel.Shared.Resume.Apply(title);
-                Say($"„{(title.SeriesName is { } series ? $"{series}, {title.EpisodeLabel}" : title.Title)}“ startet auf „{target.Name}“ …");
-                Connect.Play(title, title.ResumeSeconds);
+                var name = title.SeriesName is { } series ? $"{series}, {title.EpisodeLabel}" : title.Title;
+                AppModel.Shared.PlayOn(target, title, started: () => Say($"„{name}“ startet auf „{target.Name}“ …"));
             }
         }
         catch (Exception error) when (error is JellyfinException or OperationCanceledException) { Say(Formats.ErrorText(error)); }
