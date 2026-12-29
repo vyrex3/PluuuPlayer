@@ -80,21 +80,21 @@ suspend fun JellyfinClient.channels(startIndex: Int, limit: Int = CHANNEL_PAGE):
 /** So viele Sendungen holt eine Anfrage. Zwei Wochen mit lauter halben Stunden sind 672. */
 const val PROGRAM_PAGE = 600
 
-/** Was auf einem Sender läuft und danach kommt, mit Beschreibung. Alles, was der Server kennt, notfalls in mehreren Teilen. */
-suspend fun JellyfinClient.programs(channelId: String, from: Instant = Instant.now(), limit: Int = PROGRAM_PAGE): List<LiveProgram> {
+/** Was auf einem Sender läuft und danach kommt, mit Beschreibung. Ohne [limit] alles, was der Server kennt, notfalls in mehreren Teilen. */
+suspend fun JellyfinClient.programs(channelId: String, from: Instant = Instant.now(), limit: Int? = null): List<LiveProgram> {
     val all = LinkedHashMap<String, LiveProgram>()
-    while (all.size < 10 * limit) {
+    while (all.size < 10 * PROGRAM_PAGE) {
         val before = all.size
         val page = send<ProgramPage>(
             "GET", "/LiveTv/Programs",
             userQuery + listOf(
-                "channelIds" to channelId, "minEndDate" to moment(from), "sortBy" to "StartDate", "enableTotalRecordCount" to "false", "fields" to "Overview", "limit" to "$limit",
+                "channelIds" to channelId, "minEndDate" to moment(from), "sortBy" to "StartDate", "enableTotalRecordCount" to "false", "fields" to "Overview", "limit" to "${limit ?: PROGRAM_PAGE}",
                 "startIndex" to before.takeIf { it > 0 }?.toString(),
             ),
         ).items
         page.forEach { all.putIfAbsent(it.id, it) }
         // Mancher Server kennt keine Seiten und schickt immer dasselbe.
-        if (page.size < limit || all.size == before) break
+        if (limit != null || page.size < PROGRAM_PAGE || all.size == before) break
     }
     return all.values.toList()
 }

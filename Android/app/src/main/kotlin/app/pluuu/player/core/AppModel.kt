@@ -221,10 +221,10 @@ class AppModel(context: Context) {
     fun zap(step: Int) {
         val (model, channel) = (client?.let(::live) ?: return) to (playback.item?.takeIf { it.kind == ItemKind.Channel } ?: return)
         val wish = ++zaps
-        if (model.channels.isNullOrEmpty()) {
+        if (!model.knows(channel.id) && (model.isLoading || model.channels.isNullOrEmpty())) {
             // Ein anderes Gerät kann einen Sender öffnen, bevor hier je eine Liste geladen wurde. Der Tastendruck gilt dann, sobald sie da ist, falls noch derselbe Sender läuft.
             scope.launch {
-                if (model.whenOpen().isNotEmpty() && wish == zaps && playRequest != null && playback.item?.id == channel.id) zap(step)
+                if (model.waitFor(channel.id) && wish == zaps && playRequest != null && playback.item?.id == channel.id) zap(step)
             }
             return
         }

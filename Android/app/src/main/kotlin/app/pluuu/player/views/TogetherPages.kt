@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.RemoteDevice
 import app.pluuu.kit.TitleQuery
@@ -277,6 +278,7 @@ private fun RemotePicker(name: String) {
     val input = rememberTextFieldState()
     var rows by remember { mutableStateOf<List<Triple<String, List<JellyfinItem>, Boolean>>?>(null) }
     var hits by remember { mutableStateOf<List<JellyfinItem>?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf<String?>(null) }
     val term = input.text.toString().trim()
     LaunchedEffect(client) {
@@ -294,10 +296,15 @@ private fun RemotePicker(name: String) {
     }
     LaunchedEffect(term) {
         hits = null
+        failure = null
         if (term.isEmpty()) return@LaunchedEffect
         // Erst wenn man kurz innehält, fragt die App. Sonst wäre es bei jedem Buchstaben eine Anfrage.
         delay(320)
-        hits = attempt { client.items(types = listOf("Movie", "Series"), searchTerm = term, limit = 24).items }.orEmpty()
+        try {
+            hits = client.items(types = listOf("Movie", "Series"), searchTerm = term, limit = 24).items
+        } catch (error: JellyfinException) {
+            failure = Formats.errorText(error)
+        }
     }
     LaunchedEffect(state) {
         if (state == null) return@LaunchedEffect
@@ -320,7 +327,9 @@ private fun RemotePicker(name: String) {
         state?.let { Words(it, inner, weight = FontWeight.Bold) }
         val found = hits
         if (term.isNotEmpty()) {
-            if (found == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
+            val problem = failure
+            if (problem != null) Words(problem, inner, weight = FontWeight.Bold)
+            else if (found == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
             else if (found.isEmpty()) Words("Zu „$term“ gibt es auf dem Server nichts.", inner)
             else ItemRow("Treffer", found, onChoose = choose)
         } else rows?.forEach { (title, items, isWide) -> if (items.isNotEmpty()) ItemRow(title, items, isWide, choose) } ?: Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }

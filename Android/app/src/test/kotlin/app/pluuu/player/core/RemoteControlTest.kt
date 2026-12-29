@@ -15,7 +15,9 @@ import org.junit.Test
 class RemoteControlTest {
     private val server = FakeServer()
     private var client: JellyfinClient? = server.client()
-    private fun sessions(vararg devices: String) { server.answers["GET /Sessions"] = FakeServer.Answer("[${devices.joinToString(",")}]") }
+    private fun sessions(vararg devices: String) {
+        server.answers["GET /Sessions"] = FakeServer.Answer("[${devices.joinToString(",") { it.dropLast(1) + ",\"SupportsRemoteControl\":true}" }}]")
+    }
     private val film = JellyfinItem(id = "f1", name = "Salzwind", type = "Movie")
 
     @Test

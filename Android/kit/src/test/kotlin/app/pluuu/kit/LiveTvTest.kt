@@ -229,6 +229,9 @@ class LiveTvTest {
             assertEquals(found.size, found.distinctBy { it.id }.size)
             assertTrue("$asked Anfragen für $count", asked <= 2)
         }
+        val one = Recorder(200 to """{"Items":[{"Id":"p0"}]}""")
+        assertEquals(1, JellyfinClient("http://server", ClientInfo("a", "b", "c", "1"), Credentials("u", "u", "t"), one.http).programs("c0", start, 1).size)
+        assertEquals("Wer nur eine Sendung will, fragt einmal", 1, one.requests.size)
     }
 
     /** Punkt 23: 20:15 bleibt 20:15, auch wenn in der Nacht die Uhr umgestellt wird. */
