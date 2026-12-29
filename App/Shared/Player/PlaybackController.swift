@@ -46,6 +46,12 @@ final class PlaybackController: ObservableObject {
 
     @Published private(set) var item: JellyfinItem?
     @Published private(set) var plan: PlaybackPlan?
+    /// Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start.
+    @Published private(set) var details: JellyfinItem?
+    /// Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte.
+    @Published private(set) var chapters: [Chapter] = []
+    @Published private(set) var hasChapters = false
+    private var fileChapters: [(start: Double, name: String?, image: URL?)] = []
     /// Der Weg, über den der Film gerade läuft.
     @Published private(set) var active: StreamCandidate?
     @Published private(set) var selection = TranscodeSelection()
@@ -103,6 +109,16 @@ final class PlaybackController: ObservableObject {
                 if case .rejected(.sourceNotSeekable) = event.outcome { self?.showSeekNotice() }
             }
             .store(in: &subscriptions)
+        // Beide melden sich kurz vor der Änderung, deshalb zählt der mitgelieferte Wert.
+        engine.$mediaChapters
+            .sink { [weak self] found in
+                self?.fileChapters = found.map { ($0.startSeconds, $0.name, nil) }
+                self?.updateChapters()
+            }
+            .store(in: &subscriptions)
+        engine.$hasFirstFrameReadyForDisplay.removeDuplicates()
+            .sink { [weak self] _ in self?.updateChapters() }
+            .store(in: &subscriptions)
         engine.liveSourceReset
             .sink { [weak self] in self?.reviveChannel() }
             .store(in: &subscriptions)
@@ -121,6 +137,7 @@ final class PlaybackController: ObservableObject {
         self.client = client
         self.item = item
         self.settings = settings
+        loadDetails(of: item, client: client)
         audioOutput = settings.audioOutput
         quality = settings.quality
         buffer = settings.buffer
@@ -134,6 +151,38 @@ final class PlaybackController: ObservableObject {
         await open(
             version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : resume, local: local
         )
+    }
+
+    /// Beschreibung, Rollen und Kapitel. Listen liefern das nicht mit, und der Film soll nicht darauf warten.
+    private func loadDetails(of item: JellyfinItem, client: JellyfinClient) {
+        (details, chapters, hasChapters, fileChapters) = (nil, [], false, [])
+        guard item.kind != .channel else { return }
+        Task {
+            guard let found = try? await client.item(item.id), self.item?.id == item.id else { return }
+            details = found
+            updateChapters()
+        }
+    }
+
+    private func updateChapters() {
+        guard item != nil, !isLive else {
+            if !chapters.isEmpty { (chapters, hasChapters) = ([], false) }
+            return
+        }
+        var found = details.flatMap { client?.chapters(of: $0, duration: duration) } ?? []
+        if found.isEmpty { found = Chapters.tidy(fileChapters, duration: duration) }
+        let isReal = !found.isEmpty
+        if !isReal { found = Chapters.sections(duration: duration) }
+        if found != chapters { chapters = found }
+        if isReal != hasChapters { hasChapters = isReal }
+    }
+
+    /// Wo auf der Zeitleiste Kapitel beginnen, von 0 bis 1.
+    var chapterMarks: [Double] { hasChapters && duration > 0 ? chapters.map { $0.start / duration } : [] }
+
+    func chapterTitle(at seconds: Double) -> String? {
+        let number = hasChapters ? Chapters.current(chapters, at: seconds) : -1
+        return chapters.indices.contains(number) ? chapters[number].title : nil
     }
 
     /// Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.
@@ -325,6 +374,7 @@ final class PlaybackController: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         item = nil
         plan = nil
+        (details, chapters, hasChapters, fileChapters) = (nil, [], false, [])
         active = nil
         failure = nil
         notice = nil
@@ -355,6 +405,12 @@ final class PlaybackController: ObservableObject {
     #if DEBUG
     /// Zeigt nur den Titel an, für Screenshots der Bedienung.
     func showDemo(_ item: JellyfinItem) { self.item = item }
+
+    func showDemo(_ item: JellyfinItem, chapters: [Chapter], client: JellyfinClient?) {
+        (self.item, details, self.chapters, hasChapters) = (item, item, chapters, true)
+        guard let client else { return }
+        Task { plan = try? await client.playbackPlan(itemId: "m1") }
+    }
     #endif
 
     func nextEpisode() async -> JellyfinItem? {

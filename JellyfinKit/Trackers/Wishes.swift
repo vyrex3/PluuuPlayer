@@ -77,6 +77,14 @@ public struct WishError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? { message }
 }
 
+extension DiscoverItem {
+    /// Ein Wunsch als Katalogtitel, um ihn auf dem eigenen Server wiederzufinden.
+    public init(tmdbId: Int, isMovie: Bool, title: String, otherTitle: String?, year: Int?) {
+        self.init(service: .trakt, number: "", kind: isMovie ? .movie : .show, title: title)
+        (self.otherTitle, self.year, ids) = (otherTitle, year, ["tmdb": String(tmdbId)])
+    }
+}
+
 /// Findet den Dienst hinter einer eingetippten Adresse und spricht mit ihm.
 struct WishServer: Sendable {
     let address: URL

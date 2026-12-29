@@ -9,13 +9,15 @@ struct PlayerControls: View {
     let look: PlayerLook
     let close: () -> Void
 
-    private enum Field { case picture, back, playPause, forward, record, song, tracks }
+    private enum Field { case picture, back, playPause, forward, record, song, panel, tracks }
 
     @Environment(AppModel.self) private var app
     @State private var showsBar = false
     /// Zeigt nach einem Sprung kurz die Zeitleiste, ohne den Fokus zu verschieben.
     @State private var showsTime = false
     @State private var showsTracks = false
+    @State private var showsPanel = false
+    @State private var book = EpisodeBook()
     @State private var lastInput = Date.now
     @FocusState private var focus: Field?
 
@@ -61,11 +63,14 @@ struct PlayerControls: View {
         }
         .task(id: lastInput) {
             try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, engine.state == .playing, !showsTracks else { return }
+            guard !Task.isCancelled, engine.state == .playing, !showsTracks, !showsPanel else { return }
             hide()
         }
         .sheet(isPresented: $showsTracks, onDismiss: { lastInput = .now }) {
             TrackPicker(playback: playback, engine: engine)
+        }
+        .sheet(isPresented: $showsPanel, onDismiss: { lastInput = .now }) {
+            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book) }
         }
     }
 
@@ -146,6 +151,10 @@ struct PlayerControls: View {
                     }
                     button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
                         .focused($focus, equals: .song)
+                    if !playback.isLive {
+                        button(playback.item?.kind == .episode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", "list.bullet") { showsPanel = true }
+                            .focused($focus, equals: .panel)
+                    }
                     button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
                         .focused($focus, equals: .tracks)
                 }
@@ -192,12 +201,19 @@ private struct TimeBar: View {
     var body: some View {
         let duration = max(playback.duration, 1)
         let time = min(max(clock.currentTime, 0), duration)
-        HStack(spacing: 24) {
-            Text(time.playbackTime)
-            SeekTrack(fraction: time / duration, bar: bar, buffered: clock.bufferedPosition / duration).frame(height: 40)
-            Text("-" + (duration - time).playbackTime)
+        VStack(alignment: .leading, spacing: 8) {
+            if let chapter = playback.chapterTitle(at: time) { Text(chapter).font(.callout.bold()).foregroundStyle(.secondary).lineLimit(1) }
+            line(time, duration)
         }
         .font(.callout.monospacedDigit())
         .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ time: Double, _ duration: Double) -> some View {
+        HStack(spacing: 24) {
+            Text(time.playbackTime)
+            SeekTrack(fraction: time / duration, bar: bar, buffered: clock.bufferedPosition / duration, marks: playback.chapterMarks).frame(height: 40)
+            Text("-" + (duration - time).playbackTime)
+        }
     }
 }

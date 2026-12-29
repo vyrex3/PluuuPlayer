@@ -12,6 +12,8 @@ struct PlayerControls: View {
     @Environment(AppModel.self) private var app
     @State private var isVisible = true
     @State private var showsTracks = false
+    @State private var showsPanel = false
+    @State private var book = EpisodeBook()
     @State private var fillsScreen = false
     /// Jede Bedienung setzt einen neuen Wert und startet damit die Ausblendezeit neu.
     @State private var lastTouch = Date.now
@@ -70,11 +72,14 @@ struct PlayerControls: View {
         .persistentSystemOverlays(.hidden)
         .task(id: lastTouch) {
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, engine.state == .playing, !showsTracks else { return }
+            guard !Task.isCancelled, engine.state == .playing, !showsTracks, !showsPanel else { return }
             withAnimation(.easeInOut(duration: 0.3)) { isVisible = false }
         }
         .sheet(isPresented: $showsTracks, onDismiss: touched) {
             TrackPicker(playback: playback, engine: engine).presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showsPanel, onDismiss: touched) {
+            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book).presentationDetents([.medium, .large]) }
         }
         .onDisappear { engine.videoGravity = .resizeAspect }
         .task { await app.connect.look() }
@@ -139,6 +144,9 @@ struct PlayerControls: View {
                 fillsScreen.toggle()
                 engine.videoGravity = fillsScreen ? .resizeAspectFill : .resizeAspect
             }
+            if !playback.isLive {
+                button(playback.item?.kind == .episode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", "list.bullet") { showsPanel = true }
+            }
             button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
         }
     }
@@ -185,11 +193,12 @@ private struct Scrubber: View {
         VStack(spacing: 2) {
             if isDragging {
                 Text(time.playbackTime).font(.title.weight(.black).monospacedDigit()).themedLettering()
+                if let chapter = playback.chapterTitle(at: time) { Text(chapter).font(.callout.bold()).lineLimit(1).themedLettering() }
             }
             HStack(spacing: 12) {
                 Text(time.playbackTime)
                 GeometryReader { geometry in
-                    SeekTrack(fraction: time / duration, bar: look.bar, isActive: isDragging, buffered: clock.bufferedPosition / duration)
+                    SeekTrack(fraction: time / duration, bar: look.bar, isActive: isDragging, buffered: clock.bufferedPosition / duration, marks: playback.chapterMarks)
                         .contentShape(Rectangle())
                         .gesture(
                             DragGesture(minimumDistance: 0)

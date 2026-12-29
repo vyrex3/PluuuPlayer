@@ -136,7 +136,7 @@ workflows:
       vars:
         WARTEN: "7"
         HOMEBREW_NO_AUTO_UPDATE: "1"
-        NUR: "home:dark characters:anime together:cartoon recordings:cartoon guide:cartoon"
+        NUR: "characters:anime recordings:cartoon panelEpisodes:cartoon panelChapters:cartoon panelInfo:dark panelCharacters:cartoon panelSource:cartoon wishes:cartoon wish:cartoon wishConnect:cartoon"
     scripts:
       - name: Xcode-Projekt erzeugen
         script: |

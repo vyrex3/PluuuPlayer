@@ -134,6 +134,19 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
+                NavigationLink { WishConnectView() } label: {
+                    HStack {
+                        Label("Radarr und Seerr", systemImage: "plus.circle.fill").font(.headline)
+                        Spacer()
+                        if app.wishes.isConnected { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Verbunden") }
+                    }
+                }
+            } footer: {
+                ListNote("Filme und Serien wünschen, die auf deinem Server noch fehlen. Die Wünsche findest du unter „Erkunden“.")
+            }
+            .themedRows()
+
+            Section {
                 NavigationLink { SongSettingsView() } label: {
                     Label("Liederkennung", systemImage: "music.note").font(.headline)
                 }

@@ -66,6 +66,9 @@ struct SearchView: View {
                     if let correction {
                         Button("Meintest du „\(correction)“?") { term = correction }.buttonStyle(.themedProminent)
                     }
+                    if app.wishes.isConnected {
+                        NavigationLink(value: WishList.search(query)) { Label("„\(query)“ wünschen", systemImage: "plus") }.buttonStyle(ThemedButtonStyle(isProminent: correction == nil))
+                    }
                 }
             }
         }

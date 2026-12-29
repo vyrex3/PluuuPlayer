@@ -17,7 +17,7 @@ let package = Package(
 )
 EOF
 for file in Discover Trackers Resume Library/LiveModel Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat \
-  Together/Party Together/Connect Together/Recordings Together/Characters; do
+  Together/Party Together/Connect Together/Recordings Together/Characters Wishes; do
   # Netzwerk liegt auf Linux in einem eigenen Modul, SwiftUI und Apples Frameworks gibt es dort nicht.
   { echo 'import FoundationNetworking'; grep -vE '^import (SwiftUI|UIKit)$' "$root/App/Shared/$file.swift"; } > "$work/Sources/Logik/$(basename "$file").swift"
 done
@@ -31,6 +31,7 @@ extension URL {
 enum Keychain {
     static func load<Value: Decodable>(_: String) -> Value? { nil }
     static func save(_: some Encodable, _: String) {}
+    static func delete(_: String) {}
 }
 struct StyleWords { let resume, nextUp, latest: String }
 extension Error {

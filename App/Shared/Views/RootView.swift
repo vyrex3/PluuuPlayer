@@ -56,6 +56,11 @@ extension RootView {
         case .character: CharacterSheet(character: Demo.characters[0])
         case .remote: NavigationStack { RemoteView(client: client, device: nil) }
         case .recordings: NavigationStack { RecordingsView(client: client) }
+        case .wishes: NavigationStack { WishesView(client: client).navigationDestination(for: WishItem.self) { WishDetailView(client: client, item: $0) } }
+        case .wish: NavigationStack { WishDetailView(client: client, item: Demo.wishes[2]) }
+        case .wishConnect: NavigationStack { WishConnectView() }
+        case .panelEpisodes, .panelChapters, .panelInfo, .panelCharacters, .panelSource:
+            if let playback = app.playback { PlayerPanel(playback: playback, engine: playback.engine, client: client, book: EpisodeBook(), chosen: Demo.panelTab) }
         case .program: ProgramSheet(client: client, request: Demo.program)
         case .together where !Self.isTelevision: NavigationStack { TogetherView(client: client).navigationTitle("Verbinden") }
         case .search: NavigationStack { SearchView(client: client, term: "Ne") }
@@ -222,12 +227,15 @@ struct MainView: View {
                 case .together: TogetherView(client: client).navigationTitle("Verbinden")
                 case .remote(let device): RemoteView(client: client, device: device)
                 case .recordings: RecordingsView(client: client)
+                case .wishes: WishesView(client: client)
                 }
             }
             .navigationDestination(for: JellyfinPerson.self) { PersonView(client: client, person: $0) }
             .navigationDestination(for: GenreLink.self) { GenreView(client: client, genre: $0.name) }
             .navigationDestination(for: DiscoverList.self) { DiscoverListView(client: client, list: $0) }
             .navigationDestination(for: DiscoverItem.self) { DiscoverDetailView(client: client, item: $0) }
+            .navigationDestination(for: WishList.self) { WishListView(client: client, list: $0) }
+            .navigationDestination(for: WishItem.self) { WishDetailView(client: client, item: $0) }
             .safeAreaInset(edge: .bottom, spacing: 0) { if TogetherBar.isNeeded(app, showsDevices: showsBar) { TogetherBar() } }
             .animation(.easeInOut(duration: 0.25), value: TogetherBar.isNeeded(app, showsDevices: showsBar))
         }

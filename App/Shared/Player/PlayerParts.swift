@@ -139,6 +139,8 @@ struct SeekTrack: View {
     var isActive = false
     /// So weit ist der Film schon geladen.
     var buffered = 0.0
+    /// Anfänge der Kapitel, von 0 bis 1. Kleine Lücken zeigen sie.
+    var marks: [Double] = []
 
     @Environment(\.theme) private var theme
 
@@ -155,6 +157,11 @@ struct SeekTrack: View {
                             .overlay { if bar == .candy { CandyStripes().fill(.white.opacity(0.6)) } }
                             .frame(width: position)
                             .clipped()
+                    }
+                    .overlay(alignment: .leading) {
+                        ForEach(marks.filter { $0 > 0.002 && $0 < 0.998 }, id: \.self) { mark in
+                            Rectangle().fill(.black.opacity(0.6)).frame(width: 2.5).offset(x: geometry.size.width * mark - 1.25)
+                        }
                     }
                     .clipShape(barShape)
                     .overlay { if bar == .tube { Capsule().stroke(theme.outline, lineWidth: 2.5) } }

@@ -17,7 +17,6 @@ struct TrackPicker: View {
                 Group {
                     audioTracks
                     subtitleTracks
-                    versions
                     quality
                     audioQuality
                     buffer
@@ -64,25 +63,6 @@ struct TrackPicker: View {
     private var selectedServerAudio: Int? {
         let streams = playback.plan?.source.audioStreams ?? []
         return playback.selection.audioIndex ?? (streams.first { $0.isDefault == true } ?? streams.first)?.index
-    }
-
-    /// Andere Fassungen desselben Titels, etwa in 4K oder von einer anderen Quelle.
-    @ViewBuilder
-    private var versions: some View {
-        let versions = playback.plan?.versions ?? []
-        if versions.count > 1 {
-            Section(title: "Version") {
-                ForEach(versions, id: \.self) { version in
-                    Button { Task { await playback.selectVersion(version.id) } } label: {
-                        HStack {
-                            VersionRow(version: version)
-                            if version.id == playback.plan?.source.id { Image(systemName: "checkmark") }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
     }
 
     /// Original oder kleiner. Gilt wie jede Wahl hier auch für den nächsten Film.

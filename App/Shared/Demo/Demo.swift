@@ -11,6 +11,7 @@ enum Demo {
         case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
         case movies, series2, anime, live, guide, folders, downloads, motion, figure, discover
         case characters, character, together, remote, recordings, program
+        case wishes, wish, wishConnect, panelEpisodes, panelChapters, panelInfo, panelCharacters, panelSource
 
         var area: AppArea {
             switch self {
@@ -86,14 +87,48 @@ enum Demo {
         ),
     ]
 
+    static var episode: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.panelEpisode.json) }
+
+    static let chapters = [
+        Chapter(start: 0, title: "Vorspann", image: DemoServer.picture("k1")), Chapter(start: 1260, title: "Das Signal", image: DemoServer.picture("k2")),
+        Chapter(start: 3480, title: "Kapitel 3", image: DemoServer.picture("k3")), Chapter(start: 6120, title: "Morgengrauen", image: DemoServer.picture("k4")),
+    ]
+
     /// Zustände, die sonst erst durch andere Geräte entstehen.
     @MainActor
     static func prepare(_ app: AppModel) {
         app.characters.showDemo(characters)
+        if screen != .wishConnect { app.wishes.showDemo(wishes) }
+        if panelTab != nil { app.playback?.showDemo(screen == .panelEpisodes ? episode : movie, chapters: chapters, client: app.client) }
         guard screen == .remote || screen == .together, let devices = try? JellyfinClient.demoDevices(DemoServer.devices) else { return }
         app.connect.showDemo(devices, target: screen == .remote ? devices[0] : nil)
         if screen == .together { app.party.showDemo(code: "K7M2P", members: ["Nela", "Theo", "Jonas"]) }
     }
+
+    static var panelTab: PlayerTab? {
+        switch screen {
+        case .panelEpisodes: .episodes
+        case .panelChapters: .chapters
+        case .panelInfo: .info
+        case .panelCharacters: .characters
+        case .panelSource: .source
+        default: nil
+        }
+    }
+
+    /// Wünsche in jedem Zustand.
+    static let wishes: [WishItem] = {
+        func wish(_ id: Int, _ title: String, _ year: Int, _ state: WishState, isMovie: Bool = true, progress: Double? = nil) -> WishItem {
+            var item = WishItem(tmdbId: id, isMovie: isMovie, title: title)
+            (item.year, item.rating, item.state, item.progress, item.minutesLeft) = (year, 8.1, state, progress, progress == nil ? nil : 14)
+            (item.poster, item.backdrop) = (DemoServer.picture("w\(id)"), DemoServer.picture("w\(id)"))
+            item.overview = "Vier Freunde brechen zu einem Gipfel auf, den keine Karte kennt."
+            return item
+        }
+        var series = wish(3, "Hafenviertel", 2024, .partly, isMovie: false)
+        series.seasons = [WishSeason(number: 1, episodes: 8, state: .available), WishSeason(number: 2, episodes: 8, state: .pending), WishSeason(number: 3, episodes: 6, state: .none)]
+        return [wish(1, "Die leise Maschine", 2026, .loading, progress: 0.62), wish(2, "Mitternachtsmarkt", 2024, .pending), series, wish(4, "Der gläserne Berg", 2026, .none), wish(5, "Papierdrachen", 2022, .available)]
+    }()
 
     static var series: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.series[0].json) }
 
@@ -214,6 +249,8 @@ private final class DemoServer: URLProtocol {
      {"Id":"d2","DeviceId":"d2","DeviceName":"Arbeits-PC","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume"]},
      {"Id":"d3","DeviceId":"d3","DeviceName":"Theos Handy","Client":"Pluuu Player","SupportsRemoteControl":true}]
     """
+
+    static let panelEpisode = DemoTitle(id: "x3", name: "Ebbe", year: 2025, type: "Episode", extra: #","SeriesId":"t1","SeriesName":"Hafenviertel","SeasonId":"s1","ParentIndexNumber":1,"IndexNumber":4,"RunTimeTicks":27600000000"#)
 
     static func episode(_ id: String, _ name: String, _ series: String, _ number: Int, played: Int) -> DemoTitle {
         DemoTitle(id: id, name: name, year: 2025, type: "Episode", extra: """
@@ -350,5 +387,9 @@ private final class DemoServer: URLProtocol {
 
 extension CharacterCenter {
     func showDemo(_ characters: [AnimeCharacter]) { remember(characters, for: Demo.anime) }
+}
+extension WishCenter {
+    /// Beispielwünsche für Screenshots.
+    func showDemo(_ items: [WishItem]) { showDemo(queue: [items[0]], requests: Array(items[0 ... 2]), row: WishRow(id: "angesagt", title: "Gerade angesagt", items: Array(items[1...])) { _ in WishPage(items: items, hasMore: false) }) }
 }
 #endif

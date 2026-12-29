@@ -84,6 +84,7 @@ struct DiscoverView: View {
             ForEach(DiscoverCenter.services) { service in
                 chip(service.title, isOn: service == model.service) { center.choice.service = service }
             }
+            NavigationLink(value: AppRoute.wishes) { Label("Wünsche", systemImage: "plus") }.buttonStyle(.themed)
         }
     }
 
@@ -487,6 +488,8 @@ struct DiscoverDetailView: View {
         FlowLayout(spacing: 12 * Metrics.gapScale) {
             if let found {
                 NavigationLink(value: found) { Label("Auf deinem Server öffnen", systemImage: "play.fill") }.buttonStyle(.themedProminent)
+            } else if !isSearching, app.wishes.isConnected {
+                wishLink
             } else {
                 Label(isSearching ? "Suche auf deinem Server …" : "Nicht auf deinem Server", systemImage: isSearching ? "magnifyingglass" : "info.circle")
                     .font(.callout.weight(.bold)).padding(.vertical, 12)
@@ -517,6 +520,21 @@ struct DiscoverDetailView: View {
             }
             #endif
         }
+    }
+
+    /// Kennt der Dienst die Nummer bei TMDB, geht es direkt zum Titel. Sonst muss die Suche helfen, etwa bei Anime.
+    @ViewBuilder
+    private var wishLink: some View {
+        let label = Label("Wünschen", systemImage: "plus")
+        if let wish { NavigationLink(value: wish) { label }.buttonStyle(.themedProminent) } else { NavigationLink(value: WishList.search(shown.title)) { label }.buttonStyle(.themedProminent) }
+    }
+
+    private var wish: WishItem? {
+        guard let id = shown.ids["tmdb"].flatMap(Int.init) else { return nil }
+        var wish = WishItem(tmdbId: id, isMovie: shown.isMovie, title: shown.title)
+        (wish.otherTitle, wish.year, wish.overview, wish.rating) = (shown.otherTitle, shown.year, shown.overview, shown.rating)
+        (wish.poster, wish.backdrop) = (shown.poster.flatMap(URL.init(string:)), shown.backdrop.flatMap(URL.init(string:)))
+        return wish
     }
 
     private var ratingBar: some View {

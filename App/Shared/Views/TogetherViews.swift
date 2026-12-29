@@ -2,7 +2,7 @@ import JellyfinKit
 import SwiftUI
 
 /// Seiten, die sich von überall öffnen lassen.
-enum AppRoute: Hashable { case together, remote(RemoteDevice?), recordings }
+enum AppRoute: Hashable { case together, remote(RemoteDevice?), recordings, wishes }
 
 extension RemoteDevice {
     var symbol: String {

@@ -74,6 +74,7 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var resume = ResumeCenter(trackers: trackers, discover: discover)
     let songs = SongCenter()
     let characters: CharacterCenter
+    let wishes = WishCenter()
     let party: PartyCenter
     let connect: ConnectCenter
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
@@ -94,6 +95,7 @@ final class AppModel {
             client = JellyfinClient(baseURL: saved.baseURL, info: clientInfo, credentials: saved.credentials)
             serverName = saved.serverName
         }
+        wishes.client = { [weak self] in self?.client }
         playback?.onProgressSaved = { [weak self] in self?.libraryChanged() }
         playback?.onTracking = { [trackers] event, item, progress, client in
             trackers.report(event, item: item, progress: progress, client: client)
@@ -230,6 +232,13 @@ final class AppModel {
         Task { if let next = await playback?.nextEpisode() { present(PlayRequest(item: resume.apply(to: next), fromBeginning: false)) } }
     }
 
+    /// Wechselt im Player zu einer Folge, in der Watch Party für alle.
+    func playEpisode(_ episode: JellyfinItem) {
+        guard episode.id != playback?.item?.id else { return }
+        let item = resume.apply(to: episode)
+        if party.isActive { party.play(item, from: item.resumeSeconds) } else { present(PlayRequest(item: item, fromBeginning: false)) }
+    }
+
     /// Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch.
     func zap(_ step: Int) {
         guard let client, let channel = playback?.item, channel.kind == .channel else { return }
@@ -323,6 +332,7 @@ final class AppModel {
         SessionStore.delete()
         DiskCache.clear()
         forgetLibrary()
+        wishes.forget()
         client = nil
         serverName = ""
         openConnection()
