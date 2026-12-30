@@ -243,7 +243,7 @@ private fun ChannelList(app: AppModel, client: JellyfinClient, playing: Jellyfin
                 { CompositionLocalProvider(LocalClient provides client) { ChannelLogo(channel, Modifier.size(64.dp, 46.dp)) } },
                 { if (channel.id != playing.id) app.tune(channel) },
             ) {
-                now?.progress(Instant.now())?.let { ProgressLine(it.toFloat(), Modifier.fillMaxWidth().padding(vertical = 3.dp), 4.dp) }
+                now?.progress(Instant.now())?.let { ProgressLine(it.toFloat(), Modifier.fillMaxWidth().padding(vertical = 3.dp), 4.dp, channel.id == playing.id) }
                 if (next != null) Words("${Formats.clock(next.start)}  ${next.title}", size = 12.sp, opacity = 0.8f, lines = 1)
             }
         }

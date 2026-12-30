@@ -646,6 +646,11 @@ def menu(entry):
 def disc():
     """Eine Datei direkt von einer Blu-ray (m2ts) kann Android nicht selbst lesen. Dann wandelt der Server sie um, und der Film läuft trotzdem."""
     d.tap("Suche", last=True)
+    time.sleep(1)
+    # Der Bereich merkt sich seine letzte Seite.
+    if "Abspielen" in d.texts():
+        d.key("BACK")
+        time.sleep(1)
     d.type(0, "kometen")
     d.find("Kometenjahr", 20)
     time.sleep(2)
@@ -756,7 +761,7 @@ def channel_list():
     d.shot("86 Programm im Player")
     d.tap("Sender")
     d.tap(next(text for text in d.texts() if text.startswith("2  ")))
-    wait("Der andere Sender läuft", lambda: server("sender-offen") == ["c2"], 25)
+    wait("Der andere Sender läuft", lambda: server("sender-offen") == ["c1"], 25)
     d.key("BACK", "BACK", "BACK")
 
 

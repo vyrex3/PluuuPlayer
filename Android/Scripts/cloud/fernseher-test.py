@@ -309,6 +309,10 @@ def keyboard():
     time.sleep(1)
     area("Suche")
     d.key("DPAD_RIGHT")
+    # Der Bereich merkt sich seine letzte Seite, zum Beispiel einen Film.
+    if not any(node["field"] for node in d.nodes()):
+        d.key("BACK")
+        time.sleep(1.5)
     walk("DPAD_UP", "Eingabefeld", 6)
     d.key("DPAD_CENTER")
     d.find("Leerzeichen", 10)

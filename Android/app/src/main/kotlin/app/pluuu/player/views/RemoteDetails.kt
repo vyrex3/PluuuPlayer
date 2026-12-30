@@ -289,7 +289,7 @@ internal fun RemoteChannels(playing: JellyfinItem) {
                                 }
                                 ThemedButton(null, { opened = if (opened == channel.id) null else channel.id }, symbol = if (opened == channel.id) Symbols.ChevronUp else Symbols.ChevronDown, label = "Programm von ${channel.title}")
                             }
-                            model.current(channel.id)?.progress(now)?.let { ProgressLine(it.toFloat(), Modifier.fillMaxWidth(), 4.dp) }
+                            model.current(channel.id)?.progress(now)?.let { ProgressLine(it.toFloat(), Modifier.fillMaxWidth(), 4.dp, isPlaying) }
                             if (opened == channel.id) for (program in model.programs(channel.id).orEmpty().filter { it.end?.isAfter(now) == true }.take(12))
                                 Words("${Formats.clock(program.start)}  ${program.title}", size = 12.5.sp, weight = FontWeight.SemiBold, lines = 1)
                         }

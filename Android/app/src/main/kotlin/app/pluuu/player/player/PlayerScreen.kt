@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -289,7 +290,7 @@ private fun Controls(
     app: AppModel, playback: PlaybackController, look: PlayerLook, fills: Boolean, onFill: () -> Unit, onMenu: (Menu) -> Unit, onPanel: () -> Unit, onTouch: () -> Unit, onClose: () -> Unit,
 ) {
     val isTv = LocalIsTv.current
-    val focus = remember { FocusRequester() }
+    val (focus, first) = remember { FocusRequester() to FocusRequester() }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = look.dimming)).safeDrawingPadding().padding(if (isTv) 40.dp else 14.dp)) {
         Row(Modifier.align(Alignment.TopStart), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             if (!isTv) Round(Symbols.Close, "Schließen", onClose)
@@ -307,7 +308,9 @@ private fun Controls(
             }
         }
         TransportButtons(
-            look, !playback.isPaused, playback.isBusy, Modifier.align(Alignment.Center), Modifier.focusRequester(focus),
+            look, !playback.isPaused, playback.isBusy, Modifier.align(Alignment.Center),
+            // Von der Mitte führt „runter“ gleich zu den Folgen, oder erst zum Überspringen.
+            Modifier.focusRequester(focus).focusProperties { if (playback.skippable == null) down = first },
             onSkip = {
                 playback.skip(it.toDouble())
                 onTouch()
@@ -321,7 +324,7 @@ private fun Controls(
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
                 // Mit Text, damit man die Folgen gleich findet.
                 val (short, long) = if (playback.isLive) "Sender" to "Sender und Programm" else if (playback.item?.kind == ItemKind.Episode) "Folgen" to "Folgen, Kapitel und Info" else "Kapitel" to "Kapitel, Info und Quelle"
-                Pressable(onPanel, label = long, shape = Capsule) {
+                Pressable(onPanel, Modifier.focusRequester(first), label = long, shape = Capsule) {
                     Row(Modifier.height(46.dp).background(Color.Black.copy(alpha = 0.35f), Capsule).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         Icon(Symbols.List, 24.dp)
                         Words(short, size = 14.sp, weight = FontWeight.ExtraBold, color = Color.White, lines = 1)

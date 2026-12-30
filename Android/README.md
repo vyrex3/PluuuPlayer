@@ -55,6 +55,9 @@ Prüfsumme im Text anpassen:
 | Dolby Vision, HDR10, HDR10+, HLG | Wenn Gerät und Bildschirm es können |
 | Dolby Digital (Plus), Atmos, DTS, TrueHD | Unverändert an Fernseher oder Receiver, wenn die Verbindung es erlaubt. Sonst rechnet FFmpeg den Ton um |
 | DTS für Geräte, die es nicht verstehen | Wahl „DTS umwandeln in“: PCM (rechnet das Gerät) oder Dolby Digital (rechnet der Server) |
+| Lautsprecher und Klang | 2.0, 5.1, 7.1, Upmix, Stimmen und Nachtmodus rechnet `player/ShapingProcessor.kt` |
+| Blu-ray-Remux | MKV mit TrueHD, DTS-HD und PGS läuft direkt. Dateien direkt von der Disc (m2ts) kann Media3 nicht lesen, die wandelt der Server um |
+| Hochskalierung | Bis 1080p in SDR mit Lanczos, wenn eingeschaltet. Eine NVIDIA SHIELD rechnet mit ihrer KI selbst hoch |
 | Untertitel | SRT, ASS/SSA (vereinfacht), PGS, WebVTT |
 
 ## Nur Bibliotheken ohne GPL
@@ -92,7 +95,10 @@ Dienste nach: Heißt der Benutzer „demo“ und läuft der Server auf 127.0.0.1
 
 - Neben jedem Code steht ein QR-Code (`design/QrCode.kt`, ZXing). Beim Server führt er zu `/web/#/quickconnect?code=…`, dort steht der Code schon im Feld. Trakt nimmt ihn am Ende
   der Adresse an, Simkl und WeTrakr liefern die Adresse fertig (`DeviceCode.scanUrl`).
-- AniList braucht einen Browser. Deshalb öffnet der QR-Code Pluuu Player auf dem Handy (`pluuuplayer://tv?…`), dort meldet man sich an, und die App schickt das Token über den
+- AniList kennt keinen Code zum Eintippen. Deshalb bietet der Fernseher selbst eine kleine Seite im Heimnetz an (`kit/…/SignInPage.kt`, Anschluss 8765), der QR-Code führt dorthin, geschützt mit
+  einem vierstelligen Code. Mit einer zweiten Kennung bei AniList (`ANILIST_PAGE_ID`, Rückadresse `https://anilist.co/api/v2/oauth/pin`) geht es dort ganz ohne App: anmelden, Text kopieren, einsetzen.
+  Fehlt sie, bleibt der Weg über Pluuu Player auf dem Handy:
+- Die Seite öffnet Pluuu Player auf dem Handy (`pluuuplayer://tv?…`), dort meldet man sich an, und die App schickt das Token über den
   Jellyfin-Server als `DisplayMessage` an den Fernseher. Es ist mit einem Schlüssel verschlüsselt, der nur im QR-Code steht (`kit/…/Handover.kt`, AES-256-GCM).
   Die Apple-Fassung benutzt dasselbe Format, ein festes Beispiel in den Tests beider Fassungen hält es gleich.
 - Der Fernseher muss sich dafür steuern lassen dürfen, sonst bietet die Seite an, das einzuschalten.
@@ -103,4 +109,4 @@ Dienste nach: Heißt der Benutzer „demo“ und läuft der Server auf 127.0.0.1
   Tempo der bewegten Hintergründe auf älteren Fire TV Sticks (lassen sich unter „Aussehen“ abschalten)
 - Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende, auch mit dem QR-Code
 - Live-TV mit einem echten Anbieter
-- Lossless-Schalter, Hochskalierung und Discord gibt es hier nicht
+- Lossless-Schalter und Discord gibt es hier nicht

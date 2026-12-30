@@ -490,9 +490,9 @@ fun BusyRing(size: Dp = 36.dp, modifier: Modifier = Modifier, color: Color = Loc
 
 /** Balken, der zeigt, wie weit ein Titel geschaut ist. */
 @Composable
-fun ProgressLine(value: Float, modifier: Modifier = Modifier, height: Dp = 9.dp) {
+fun ProgressLine(value: Float, modifier: Modifier = Modifier, height: Dp = 9.dp, isOnAccent: Boolean = false) {
     val theme = LocalTheme.current
-    Box(modifier.fillMaxWidth().height(height).clip(Capsule).background(if (theme.spec.isQuiet) Color.Black.copy(alpha = 0.65f) else Color.White).drawBehind { drawRect(theme.colors.accent.color, size = Size(size.width * value.coerceIn(0f, 1f), size.height)) }
+    Box(modifier.fillMaxWidth().height(height).clip(Capsule).background(if (theme.spec.isQuiet) Color.Black.copy(alpha = 0.65f) else Color.White).drawBehind { drawRect(if (isOnAccent) theme.colors.accent.text else theme.colors.accent.color, size = Size(size.width * value.coerceIn(0f, 1f), size.height)) }
         .then(if (height >= 8.dp) Modifier.border(2.dp, theme.outline, Capsule) else Modifier))
 }
 
