@@ -11,7 +11,7 @@ links, Zurück verlässt dort die Einstellungen nicht mehr, Dolby Atmos wird auc
 | --- | --- | --- | --- |
 | Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.12.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
 | Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.12.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.11.2 läuft beim Nutzer am Apple TV. 0.12.0 ist geschrieben und auf Linux geprüft, aber noch von keinem Xcode übersetzt (wartet auf Freigabe für Codemagic) |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.11.2 läuft beim Nutzer am Apple TV. 0.12.0 im Apple-TV-Simulator mit der Fernbedienung geprüft |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -22,7 +22,9 @@ Antworten nach. `ReportLine` schickt Meldungen über die Wiedergabe der Reihe na
 **Quellen:** Alle Quellen eines Titels nennt nur `GET /Items/{id}`. `PlaybackInfo` nennt bei Folgen von Online-Quellen oft nur eine. Dass das beim Nutzer die Ursache war, ist aus dem
 Quelltext eines verbreiteten Plugins (Gelato) erschlossen, aber noch nicht mit seinem Server bestätigt.
 
-**Apple TV mit der Fernbedienung prüfen:** `Bedienung/RemoteTests.swift` drückt im Simulator die Tasten (Leiste, Zurück, Quelle, QR-Codes). Läuft am Ende von `Scripts/screenshots.sh tvOS`.
+**Apple TV mit der Fernbedienung prüfen:** `Bedienung/RemoteTests.swift` drückt im Simulator die Tasten (Leiste, Zurück, Quelle, QR-Codes). Läuft am Ende von `Scripts/screenshots.sh tvOS`,
+bei Codemagic im Ablauf „Apple-TV-Bilder“ (`bilder-appletv`, knapp 10 Minuten). Nach dem Start steht die Auswahl in der offenen Leiste, „Zurück“ verlässt von dort die App, wie bei jeder
+Apple-TV-App. Fenster (`.sheet`) sind am Apple TV winzig (620 × 700), `presentationSizing` ändert daran nichts. Offen: dort `fullScreenCover` nehmen.
 
 Aktuell ist nur diese `CLAUDE.md`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
 Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
