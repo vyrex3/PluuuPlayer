@@ -197,13 +197,19 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     Words(it, Modifier.align(Alignment.Center).padding(top = 180.dp).background(Color.Black.copy(alpha = 0.7f), rounded(12f)).padding(16.dp, 10.dp), color = Color.White, weight = FontWeight.Bold)
                 }
                 app.songs.state?.let { SongCard(app, playback, it, Modifier.align(Alignment.TopEnd)) }
+                val retry = remember { FocusRequester() }
                 playback.failure?.let { message ->
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), Alignment.Center) {
-                        CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message, retry = playback::retry) }
+                        CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message, button = Modifier.focusRequester(retry), retry = playback::retry) }
                     }
                 }
-                // Ohne sichtbare Knöpfe braucht die Fernbedienung trotzdem ein Ziel.
-                LaunchedEffect(isShown) { if (!isShown) runCatching { focus.requestFocus() } }
+                // Ohne sichtbare Knöpfe braucht die Fernbedienung trotzdem ein Ziel. Geht etwas nicht, ist es „Erneut versuchen“, von selbst führt kein Pfeil dorthin.
+                LaunchedEffect(isShown, playback.failure) {
+                    if (app.codecs.isTv && playback.failure != null) {
+                        isShown = false
+                        runCatching { retry.requestFocus() }
+                    } else if (!isShown) runCatching { focus.requestFocus() }
+                }
             }
         }
         menu?.let { TrackMenu(app, playback, it) { menu = null } }
