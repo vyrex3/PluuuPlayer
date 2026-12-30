@@ -1025,15 +1025,19 @@ public sealed class PlaybackController
 
     private DispatcherTimer? _soon;
 
-    /// <summary>Beim Ziehen am Lautstärkeregler reicht eine Meldung zum Schluss.</summary>
-    private void ReportSoon()
+    /// <summary>
+    /// Beim Ziehen am Lautstärkeregler reicht eine Meldung zum Schluss. Eine Pause meldet die App kurz danach noch einmal: Jellyfin zählt selbst jede Sekunde
+    /// weiter, und trifft das genau auf die Pause, steht dort bis zur nächsten Meldung wieder „läuft“.
+    /// </summary>
+    private void ReportSoon(bool isRepeat = false)
     {
         if (!_hasReportedStart) return;
         _soon?.Stop();
-        _soon = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
+        _soon = new DispatcherTimer(TimeSpan.FromMilliseconds(isRepeat ? 1500 : 400), DispatcherPriority.Background, (_, _) =>
         {
             _soon?.Stop();
             ReportNow();
+            if (IsPaused && !isRepeat) ReportSoon(isRepeat: true);
         });
         _soon.Start();
     }

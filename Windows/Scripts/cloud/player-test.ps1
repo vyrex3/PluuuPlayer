@@ -71,9 +71,9 @@ try {
         Test-Shown 'Auch bei Anime lässt sich die Quelle wählen' 'Nebel WEB', 'Nebel UHD', 'Nebel OmU'
         Use-App 'click:Nebel UHD'
         Wait-Report 'Die gewählte Quelle läuft' { param($last) $last.ItemId -eq 'z1' -and $last.MediaSourceId -eq 'z1b' }
-        Use-App 'wait:3000' 'click:Quelle' 'wait:900' "shot:$Output\a0 Quelle im Player.png"
+        Use-App 'wait:3000' 'key:I' 'wait:600' 'click:Quelle' 'wait:900' "shot:$Output\a0 Quelle im Player.png"
         Test-Shown 'Im Player stehen danach alle drei' 'Nebel WEB', 'Nebel UHD', 'Nebel OmU'
-        Use-App 'key:I' 'wait:600' 'click:Charaktere' 'wait:4500' "shot:$Output\a1 Charaktere.png"
+        Use-App 'click:Charaktere' 'wait:4500' "shot:$Output\a1 Charaktere.png"
         Test-Shown 'Im Player stehen die Figuren des Anime' 'Mika Sato', 'Hauptfigur · Kräfte', 'Ren Kuroda'
         Use-App 'click:Mika Sato' 'wait:2500' "shot:$Output\a2 Figur.png"
         Test-Shown 'Eine Figur klappt auf' 'Kräfte', 'Über die Figur', 'Stimme: Akane Mori'

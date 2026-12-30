@@ -3,8 +3,16 @@ namespace PluuuPlayer.JellyfinKit;
 /// <summary>Kurze Qualitätsangaben für die Detailseite, zum Beispiel ["4K", "Dolby Vision", "TrueHD Atmos", "7.1"].</summary>
 public static class MediaBadges
 {
-    public static List<string> For(JellyfinMediaSource source) =>
-        [.. source.VideoStream is { } video ? Video(video) : [], .. source.MainAudio is { } audio ? Audio(audio) : []];
+    public static List<string> For(JellyfinMediaSource source)
+    {
+        // Kennt der Server die Datei noch nicht, steht das Wichtigste meistens in ihrem Namen.
+        if (source.MediaStreams?.Any(stream => stream.Type != "Subtitle") != true)
+        {
+            var info = new VersionInfo(source);
+            return [.. Compact(info.Resolution), .. info.DynamicRange, .. info.Audio];
+        }
+        return [.. source.VideoStream is { } video ? Video(video) : [], .. source.MainAudio is { } audio ? Audio(audio) : []];
+    }
 
     private static IEnumerable<string> Video(JellyfinStream stream) =>
         Compact(Resolution(stream.Width ?? 0, stream.Height ?? 0)).Concat(DynamicRange(stream.VideoRangeType ?? ""));

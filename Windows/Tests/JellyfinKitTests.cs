@@ -280,6 +280,11 @@ public class JellyfinKitTests
     public void Badges(string video, string audio, params string[] expected) => Assert.Equal(
         expected, MediaBadges.For(Decode<JellyfinMediaSource>($$"""{"MediaStreams":[{"Type":"Video",{{video}}},{"Type":"Audio",{{audio}}}]}""")));
 
+    /// <summary>Online-Quellen kennt der Server vor dem Abspielen oft nicht genau. Dann hilft ihr Name.</summary>
+    [Fact]
+    public void BadgesFromTheName() => Assert.Equal(
+        ["4K", "HDR10", "Dolby Atmos"], MediaBadges.For(Decode<JellyfinMediaSource>("""{"Id":"b","Name":"4K kompakt\nNordlicht.2025.2160p.HDR10.HEVC.Atmos"}""")).Take(3));
+
     [Theory]
     [InlineData("truehd", null, true)]
     [InlineData("dts", "DTS-HD MA + DTS:X", true)]
