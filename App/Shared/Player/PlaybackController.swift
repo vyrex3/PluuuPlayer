@@ -664,13 +664,16 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    /// Meldet Pause, Sprung und Lautstärke gleich. Sonst sähe man auf der Fernbedienung am anderen Gerät bis zu zehn Sekunden den alten Stand.
+    /// Meldet Pause, Sprung und Lautstärke gleich. Sonst sähe man auf der Fernbedienung am anderen Gerät bis zu zehn Sekunden den alten Stand. Eine Pause kommt
+    /// kurz danach noch einmal: Jellyfin zählt selbst jede Sekunde weiter, und trifft das genau auf die Pause, steht dort bis zur nächsten Meldung wieder „läuft“.
     private func reportSoon() {
         guard hasReportedStart else { return }
         soon?.cancel()
         soon = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { self?.reportProgress() }
+            try? await Task.sleep(for: .milliseconds(1500))
+            if !Task.isCancelled, let self, engine.state == .paused { reportProgress() }
         }
     }
 
