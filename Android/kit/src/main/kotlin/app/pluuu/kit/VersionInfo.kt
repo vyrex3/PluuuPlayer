@@ -15,6 +15,8 @@ class VersionInfo(source: JellyfinMediaSource) {
     val languages: List<String>
     val codec: String?
     val sizeInGigabytes: Double?
+    /** Woher die Datei stammt, zum Beispiel „Blu-ray Remux“ oder „WEB-DL“. */
+    val release: String?
 
     val badges: List<String> get() = listOfNotNull(resolution) + dynamicRange + audio + languages
 
@@ -54,6 +56,18 @@ class VersionInfo(source: JellyfinMediaSource) {
         }.distinct()
 
         codec = video?.codec?.let(::codecName) ?: first("HEVC" to "HEVC|[xH]\\.?265", "AV1" to "AV1", "H.264" to "AVC|[xH]\\.?264")
+        // Der Dateiname sagt es meistens deutlicher als der Name der Fassung.
+        val file = source.path.orEmpty().substringBefore('?').substringAfterLast('/').substringAfterLast('\\')
+        fun names(pattern: String) = Regex("(?<![A-Za-z0-9])(?:$pattern)(?![A-Za-z0-9])", RegexOption.IGNORE_CASE).let { it.containsMatchIn(name) || it.containsMatchIn(file) }
+        release = when {
+            names("(?:BD|UHD)?[ ._-]?Remux") -> "Blu-ray Remux"
+            names("Blu-?Ray|BD-?Rip|BR-?Rip|BDMV|BD(?:25|50|66|100)") || source.container?.lowercase() in setOf("m2ts", "bluray") || file.lowercase().endsWith(".m2ts") -> "Blu-ray"
+            names("WEB-?Rip") -> "WEBRip"
+            names("WEB(?:-?DL)?") -> "WEB-DL"
+            names("U?HDTV") -> "HDTV"
+            names("DVD(?:-?Rip|5|9)?") -> "DVD"
+            else -> null
+        }
         sizeInGigabytes = source.size?.takeIf { it > 0 }?.let { it / 1_000_000_000.0 }
     }
 

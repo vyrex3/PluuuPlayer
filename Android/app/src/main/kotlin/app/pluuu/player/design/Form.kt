@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -62,6 +64,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.awaitCancellation
 
 // Bausteine für Seiten mit Einstellungen, aufgebaut wie die Listen auf dem iPhone.
 
@@ -280,6 +284,7 @@ fun ColorRow(label: String, value: Rgb, onChange: (Rgb) -> Unit) {
 }
 
 /** Textfeld in den Farben des Designs. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun Field(
     state: TextFieldState, hint: String, modifier: Modifier = Modifier, keyboard: KeyboardOptions = KeyboardOptions.Default, onAction: (() -> Unit)? = null, isSecret: Boolean = false,
@@ -292,6 +297,10 @@ fun Field(
     val shape = rounded(14f)
     val isTv = LocalIsTv.current
     val (focus, screenKeyboard) = LocalFocusManager.current to LocalSoftwareKeyboardController.current
+    val usesOwn = LocalOwnKeyboard.current
+    var isTyping by remember { mutableStateOf(false) }
+    if (usesOwn) LaunchedEffect(interaction) { interaction.interactions.collect { if (it is PressInteraction.Release) isTyping = true } }
+    if (isTyping) AppKeyboard(state, hint, isSecret, { isTyping = false; onAction?.invoke() }) { isTyping = false }
     // Mit der Fernbedienung wandert man über Felder hinweg. Die Tastatur öffnet sich erst mit der Auswahltaste.
     val remoteKeys = Modifier.onPreviewKeyEvent { event ->
         when (event.key) {
@@ -300,7 +309,7 @@ fun Field(
                 true
             }
             Key.DirectionCenter -> {
-                if (event.type == KeyEventType.KeyUp) screenKeyboard?.show()
+                if (event.type == KeyEventType.KeyUp) if (usesOwn) isTyping = true else screenKeyboard?.show()
                 true
             }
             else -> false
@@ -323,12 +332,14 @@ fun Field(
                     field()
                 }
             }
-            if (isSecret) BasicSecureTextField(
+            // Mit der Tastatur der App darf die des Geräts gar nicht erst aufgehen.
+            val typing = @Composable { if (isSecret) BasicSecureTextField(
                 state, inner, textStyle = style, keyboardOptions = options, onKeyboardAction = action, interactionSource = interaction, cursorBrush = cursor, decorator = decorator,
             ) else BasicTextField(
                 state, inner, inputTransformation = limit, textStyle = style, keyboardOptions = options, onKeyboardAction = action, lineLimits = TextFieldLineLimits.SingleLine,
                 interactionSource = interaction, cursorBrush = cursor, decorator = decorator,
-            )
+            ) }
+            if (usesOwn) InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, typing) else typing()
             if (hasClear && state.text.isNotEmpty()) Pressable({ state.clearText() }, label = "Leeren", shape = Capsule) { Icon(Symbols.Close, 20.dp, modifier = Modifier.padding(4.dp)) }
         }
     }

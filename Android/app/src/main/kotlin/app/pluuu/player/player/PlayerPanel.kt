@@ -76,26 +76,31 @@ import app.pluuu.player.design.Symbols
 import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.rounded
+import app.pluuu.player.views.ChannelLogo
+import app.pluuu.player.views.LocalClient
 import app.pluuu.player.views.RemoteImage
 import app.pluuu.player.views.SeriesModel
+import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class PlayerTab(val title: String) { Episodes("Folgen"), Chapters("Kapitel"), Info("Info"), Characters("Charaktere"), Source("Quelle") }
+enum class PlayerTab(val title: String) { Channels("Sender"), Guide("Programm"), Episodes("Folgen"), Chapters("Kapitel"), Info("Info"), Characters("Charaktere"), Source("Quelle") }
 
-/** Seitenfenster im Player: Folgen, Kapitel, Info, Charaktere und Quelle. Das Bild läuft daneben weiter. */
+/** Seitenfenster im Player: Folgen, Kapitel, Info, Charaktere und Quelle, beim Fernsehen Sender und Programm. Das Bild läuft daneben weiter. */
 @Composable
 fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel?, onClose: () -> Unit) {
     val client = app.client ?: return
     val item = playback.item ?: return
+    val isChannel = item.kind == ItemKind.Channel
     val tabs = PlayerTab.entries.filter {
         when (it) {
+            PlayerTab.Channels, PlayerTab.Guide -> isChannel
+            PlayerTab.Characters, PlayerTab.Info -> !isChannel
             PlayerTab.Episodes -> series != null
             PlayerTab.Chapters -> playback.chapters.isNotEmpty()
-            PlayerTab.Source -> playback.active?.method != StreamMethod.Local
-            else -> true
+            PlayerTab.Source -> !isChannel && playback.active?.method != StreamMethod.Local
         }
     }
     var chosen by remember { mutableStateOf(tabs.first()) }
@@ -126,6 +131,8 @@ fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel
                     }
                     Box(Modifier.weight(1f)) {
                         when (tab) {
+                            PlayerTab.Channels -> ChannelList(app, client, item)
+                            PlayerTab.Guide -> ProgramList(app, client, item)
                             PlayerTab.Episodes -> if (series != null) Episodes(app, playback, client, series)
                             PlayerTab.Chapters -> ChapterList(playback)
                             PlayerTab.Info -> InfoList(playback, playback.details ?: item)
@@ -217,6 +224,52 @@ private fun Episodes(app: AppModel, playback: PlaybackController, client: Jellyf
 private fun Preview(url: Any?, progress: Float? = null) = Box(Modifier.width(118.dp).aspectRatio(16f / 9).clip(rounded(7f))) {
     RemoteImage(url, Modifier.fillMaxSize())
     if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(6.dp), 5.dp)
+}
+
+/** Alle Sender mit dem, was gerade läuft und was danach kommt. Ein Druck schaltet um. */
+@Composable
+private fun ChannelList(app: AppModel, client: JellyfinClient, playing: JellyfinItem) {
+    val model = app.live(client)
+    LaunchedEffect(model) { model.open() }
+    val channels = model.channels
+    if (channels == null) return Box(Modifier.fillMaxSize(), Alignment.Center) { if (model.failure == null) BusyRing() else Hint(model.failure!!) }
+    val start = remember(channels.isEmpty()) { channels.indexOfFirst { it.id == playing.id } }
+    PanelList(start) { focused ->
+        itemsIndexed(channels, { _, channel -> channel.id }) { index, channel ->
+            LaunchedEffect(channel.id) { Instant.now().let { model.need(listOf(channel.id), it, it.plusSeconds(10_800)) } }
+            val (now, next) = model.current(channel.id) to model.next(channel.id)
+            PanelRow(
+                listOfNotNull(channel.channelNumber, channel.title).joinToString("  "), now?.let { "${it.title} · bis ${Formats.clock(it.end)}" }, channel.id == playing.id, if (index == start.coerceAtLeast(0)) focused else Modifier,
+                { CompositionLocalProvider(LocalClient provides client) { ChannelLogo(channel, Modifier.size(64.dp, 46.dp)) } },
+                { if (channel.id != playing.id) app.tune(channel) },
+            ) {
+                now?.progress(Instant.now())?.let { ProgressLine(it.toFloat(), Modifier.fillMaxWidth().padding(vertical = 3.dp), 4.dp) }
+                if (next != null) Words("${Formats.clock(next.start)}  ${next.title}", size = 12.sp, opacity = 0.8f, lines = 1)
+            }
+        }
+        if (channels.isEmpty()) item("leer") { Hint("Dein Server kennt keine Sender.") }
+    }
+}
+
+/** Was auf dem laufenden Sender in den nächsten Stunden kommt. */
+@Composable
+private fun ProgramList(app: AppModel, client: JellyfinClient, channel: JellyfinItem) {
+    val model = app.live(client)
+    val now = remember { Instant.now() }
+    LaunchedEffect(channel.id) { model.need(listOf(channel.id), now, now.plusSeconds(43_200)) }
+    val programs = model.programs(channel.id)?.filter { it.end?.isAfter(now) == true }
+    var opened by remember(channel.id) { mutableStateOf<String?>(null) }
+    if (programs == null) return Box(Modifier.fillMaxSize(), Alignment.Center) { model.programFailure?.let { Hint(it) } ?: BusyRing() }
+    PanelList(0) { focused ->
+        itemsIndexed(programs, { index, program -> "${program.id}-$index" }) { index, program ->
+            val isRunning = program.start?.isAfter(now) != true
+            val id = "${program.id}-$index"
+            PanelRow("${Formats.clock(program.start)}  ${program.title}", if (isRunning) "Läuft gerade, bis ${Formats.clock(program.end)}" else "bis ${Formats.clock(program.end)}", isRunning, if (index == 0) focused else Modifier, onClick = { opened = if (opened == id) null else id }) {
+                program.overview?.takeIf { it.isNotEmpty() }?.let { Words(it, size = 12.sp, opacity = 0.85f, lines = if (opened == id) 20 else 2) }
+            }
+        }
+        if (programs.isEmpty()) item("leer") { Hint("Zu diesem Sender kennt dein Server kein Programm.") }
+    }
 }
 
 /** Kapitel zum Anspringen. Fehlen sie, helfen feste Abschnitte. */

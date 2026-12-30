@@ -179,6 +179,9 @@ data class JellyfinMediaSource(
     val videoStream: JellyfinStream? get() = mediaStreams?.firstOrNull { it.type == "Video" }
     val audioStreams: List<JellyfinStream> get() = mediaStreams.orEmpty().filter { it.type == "Audio" }
     val subtitleStreams: List<JellyfinStream> get() = mediaStreams.orEmpty().filter { it.type == "Subtitle" }
+    /** Datenrate der ganzen Datei in Bit je Sekunde. Nennt der Server sie nicht, ergibt sie sich aus Größe und Länge. */
+    val totalBitrate: Double?
+        get() = bitrate?.takeIf { it > 0 }?.toDouble() ?: size?.takeIf { it > 0 }?.let { size -> runTimeTicks?.let(Ticks::seconds)?.takeIf { it > 0 }?.let { size * 8 / it } }
     internal val mainAudio: JellyfinStream? get() = audioStreams.firstOrNull { it.isDefault == true } ?: audioStreams.firstOrNull()
 }
 
@@ -202,6 +205,9 @@ data class JellyfinStream(
     val channels: Int? = null,
     val videoRangeType: String? = null,
     val audioSpatialFormat: String? = null,
+    val bitRate: Int? = null,
+    val bitDepth: Int? = null,
+    val averageFrameRate: Double? = null,
 )
 
 @Serializable

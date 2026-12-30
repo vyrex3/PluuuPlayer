@@ -82,6 +82,14 @@ data class PausedTitle(val item: DiscoverItem, val season: Int?, val number: Int
     }
 }
 
+/** Ein Film oder eine Serie vom eigenen Server, so wie ein Dienst sie kennt. null, wenn die passende Kennung fehlt. */
+fun JellyfinItem.asDiscoverItem(service: TrackerService): DiscoverItem? {
+    val ids = providerIds.orEmpty().mapNotNull { (name, id) -> id?.takeIf { it.isNotEmpty() }?.let { name.lowercase() to it } }.toMap()
+    val number = if (service == TrackerService.AniList) ids["anilist"]?.takeIf { it.toIntOrNull() != null } ?: return null else ""
+    if (service != TrackerService.AniList && ids.keys.none { it in setOf("imdb", "tmdb", "tvdb") }) return null
+    return DiscoverItem(service, number, if (kind == ItemKind.Movie) DiscoverKind.Movie else if (isAnime && service != TrackerService.Trakt) DiscoverKind.Anime else DiscoverKind.Show, title, originalTitle, productionYear, ids = ids)
+}
+
 data class DiscoverDetails(val item: DiscoverItem, val related: List<DiscoverItem>)
 
 /** Kataloge der Dienste: Merkliste, Empfehlungen, Angesagtes, Suche. */
@@ -250,6 +258,10 @@ class TrackerCatalog(private val client: TrackerClient) {
         return entryRequest(address, item, token) { put("rating", stars.coerceIn(1, 10)) }
     }
 
+    /** Nimmt einen Titel in die eigene Sammlung auf oder wieder heraus. Das kennt nur Trakt. */
+    suspend fun setCollection(item: DiscoverItem, isOn: Boolean, token: TrackerToken) = check(client.send(collectionRequest(item, isOn, token)).second)
+    internal fun collectionRequest(item: DiscoverItem, isOn: Boolean, token: TrackerToken) = entryRequest("https://api.trakt.tv/sync/collection" + if (isOn) "" else "/remove", item, token) {}
+
     /** Schickt einen Titel unter „movies“, „shows“ oder „anime“, mit den Kennungen, an denen der Dienst ihn sicher erkennt. */
     private fun entryRequest(address: String, item: DiscoverItem, token: TrackerToken, more: JsonObjectBuilder.() -> Unit): Request {
         val group = if (item.isMovie) "movies" else if (item.kind == DiscoverKind.Anime && service == TrackerService.Simkl) "anime" else "shows"
@@ -265,9 +277,41 @@ class TrackerCatalog(private val client: TrackerClient) {
         }
     }
 
+    /** Eigene Listen, die jemand bei Trakt angelegt hat. */
+    suspend fun ownLists(token: TrackerToken): List<DiscoverRow> = withContext(Dispatchers.Default) {
+        if (service != TrackerService.Trakt) return@withContext emptyList()
+        getTrakt("/users/me/lists?page=1&limit=50", token).json.list().mapNotNull { list ->
+            val id = list.node("ids").idText("trakt") ?: return@mapNotNull null
+            if ((list.number("item_count") ?: 0) == 0) null else DiscoverRow("$OWN_LIST$id", list.text("name") ?: "Liste", needsLogin = true, hasMore = false)
+        }
+    }
+
     // Trakt
 
+    /** Sammlung, Gesehenes und Bewertungen. */
+    private suspend fun loadLibrary(row: String, token: TrackerToken?): DiscoverPage {
+        val type = if (row.endsWith("filme")) "movies" else "shows"
+        val (path, moment) = when (row.substringBefore('-')) {
+            "sammlung" -> "/sync/collection/$type" to if (type == "movies") "collected_at" else "last_collected_at"
+            "gesehen" -> "/sync/watched/$type" to "last_watched_at"
+            "bewertet" -> "/sync/ratings/$type" to "rated_at"
+            else -> "/users/me/lists/${row.removePrefix(OWN_LIST)}/items" to "listed_at"
+        }
+        // Bei Serien kämen sonst alle Folgen mit.
+        val extended = if (type == "shows" && !row.startsWith("bewertet")) "full,images,noseasons" else "full,images"
+        val found = getTrakt("$path?extended=$extended&page=1&limit=1000", token).json.list().sortedByDescending { it.moment(moment) ?: 0 }.mapNotNull { entry ->
+            val note = when {
+                row.startsWith("bewertet") -> entry.number("rating")?.let { "Deine Wertung: $it" }
+                row.startsWith("gesehen") && type == "movies" -> entry.number("plays")?.takeIf { it > 1 }?.let { "$it-mal gesehen" }
+                else -> null
+            }
+            trakt(entry, if (type == "movies") DiscoverKind.Movie else DiscoverKind.Show)?.copy(note = note)
+        }.distinctBy { it.key }
+        return DiscoverPage(found, found.size)
+    }
+
     private suspend fun loadTrakt(row: String, page: Int, token: TrackerToken?): DiscoverPage {
+        if (row.substringBefore('-') in setOf("sammlung", "gesehen", "bewertet", OWN_LIST.dropLast(1))) return loadLibrary(row, token)
         val full = "extended=full,images"
         val kind = if (row.endsWith("filme") || row == "kino") DiscoverKind.Movie else DiscoverKind.Show
         val type = if (kind == DiscoverKind.Movie) "movies" else "shows"
@@ -459,6 +503,16 @@ class TrackerCatalog(private val client: TrackerClient) {
         fun searchNeedsLogin(service: TrackerService) = service == TrackerService.Simkl
 
         /** Simkl verlangt, dass seine Listen den Namen und das Wort „Trending“ oder „Popular“ im Titel tragen. */
+        /** Vorsilbe für selbst angelegte Listen. */
+        const val OWN_LIST = "eigene-"
+
+        /** Reihen der eigenen Bibliothek. Selbst angelegte Listen kommen mit [ownLists] dazu. */
+        fun library(service: TrackerService): List<DiscoverRow> = if (service != TrackerService.Trakt) emptyList() else listOf(
+            DiscoverRow(DiscoverRow.WATCHLIST, "Merkliste", true, false), DiscoverRow("sammlung-filme", "Deine Filme", true, false, true), DiscoverRow("sammlung-serien", "Deine Serien", true, false, false),
+            DiscoverRow("gesehen-filme", "Gesehene Filme", true, false, true), DiscoverRow("gesehen-serien", "Gesehene Serien", true, false, false),
+            DiscoverRow("bewertet-filme", "Bewertete Filme", true, false, true), DiscoverRow("bewertet-serien", "Bewertete Serien", true, false, false),
+        )
+
         fun rows(service: TrackerService): List<DiscoverRow> {
             val watchlist = DiscoverRow(DiscoverRow.WATCHLIST, "Merkliste", true, false)
             val upcoming = DiscoverRow(DiscoverRow.UPCOMING, "Demnächst", true, false, false)

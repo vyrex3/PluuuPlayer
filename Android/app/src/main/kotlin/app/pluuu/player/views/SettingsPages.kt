@@ -41,12 +41,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pluuu.kit.AudioLayout
+import app.pluuu.kit.AudioShape
 import app.pluuu.kit.DeviceCode
 import app.pluuu.kit.Handover
+import app.pluuu.kit.SignInPage
+import app.pluuu.kit.SkipMode
 import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerClient
@@ -63,6 +68,7 @@ import app.pluuu.player.core.Formats
 import app.pluuu.player.core.PlayerLook
 import app.pluuu.player.core.PlayerSettings
 import app.pluuu.player.core.SourceChoice
+import app.pluuu.player.core.StatsMode
 import app.pluuu.player.design.AppStyle
 import app.pluuu.player.design.AppTheme
 import app.pluuu.player.design.AskDialog
@@ -120,9 +126,11 @@ import app.pluuu.player.player.SeekTrack
 import app.pluuu.player.player.TransportButtons
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface SettingsPage {
@@ -195,6 +203,27 @@ fun SettingsRoot() {
             if (app.codecs.isTv) ToggleRow("Bildrate an den Film anpassen", settings.matchesFrameRate) { value -> change { it.copy(matchesFrameRate = value) } }
             PickerRow("Sprache", languages, settings.audioLanguage, { language(it, "Standard der Datei") }) { value -> change { it.copy(audioLanguage = value) } }
         }
+        Section(
+            "Lautsprecher und Klang",
+            "Bei „Automatisch“ geht der Ton so hinaus, wie er ist. Alles andere rechnet die App um, zum Beispiel TrueHD und DTS in 5.1 oder Stereo. „Dolby Atmos“ lässt Atmos durch und wandelt nur DTS um. " +
+                "Stereo auf alle Lautsprecher zu verteilen lohnt sich nur mit einer Anlage am HDMI-Anschluss.",
+        ) {
+            fun shape(change: (AudioShape) -> AudioShape) = change { it.copy(shape = change(it.shape)) }
+            PickerRow("Lautsprecher", AudioLayout.entries, settings.shape.layout, { it.title }) { value -> shape { it.copy(layout = value) } }
+            ToggleRow("Stereo auf alle Lautsprecher verteilen", settings.shape.upmixes) { value -> shape { it.copy(upmixes = value) } }
+            PickerRow("Stimmen lauter", listOf(0, 3, 6, 9), settings.shape.dialogDecibels, { if (it == 0) "Aus" else "+$it dB" }) { value -> shape { it.copy(dialogDecibels = value) } }
+            ToggleRow("Nachtmodus", settings.shape.isNight) { value -> shape { it.copy(isNight = value) } }
+        }
+        Section("Überspringen", "Wo Intro und Abspann liegen, weiß dein Server, wenn dort ein Plugin wie „Intro Skipper“ läuft. Sonst helfen die Namen der Kapitel, falls die Datei welche hat.") {
+            PickerRow("Intro und Rückblick", SkipMode.entries, settings.intro, { it.title }) { value -> change { it.copy(intro = value) } }
+            PickerRow("Abspann", SkipMode.entries, settings.outro, { it.title }) { value -> change { it.copy(outro = value) } }
+        }
+        Section(null, "Zeigt über dem Film Auflösung, HDR, Tonformat, Datenrate und Puffer. Im Player schaltet der Info-Knopf sie um.") {
+            PickerRow("Anzeige über dem Film", StatsMode.entries, settings.stats, { it.title }) { value -> change { it.copy(stats = value) } }
+        }
+        if (canChooseKeyboard()) Section(null, "Die Tastatur der App liegt unten und lässt die Treffer darüber frei.") {
+            PickerRow("Tastatur", listOf(false, true), settings.usesOwnKeyboard, { if (it) "Von Pluuu Player" else "Vom Gerät" }) { value -> change { it.copy(usesOwnKeyboard = value) } }
+        }
         Section("Untertitel und Wiedergabe") {
             PickerRow("Untertitel", languages, settings.subtitleLanguage, { language(it, "Aus") }) { value -> change { it.copy(subtitleLanguage = value) } }
             ToggleRow("Nächste Folge automatisch abspielen", settings.playsNextEpisode) { value -> change { it.copy(playsNextEpisode = value) } }
@@ -223,6 +252,10 @@ fun SettingsRoot() {
     }
     if (asksSignOut) AskDialog("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem Gerät.", "Abmelden", { asksSignOut = false }, app::signOut)
 }
+
+/** Am Fernseher und auf dem Handy. Auf einem Tablet ist die Tastatur des Geräts groß genug. */
+@Composable
+internal fun canChooseKeyboard() = LocalIsTv.current || LocalConfiguration.current.smallestScreenWidthDp < 600
 
 /** Was die Liederkennung tut und der eigene Schlüssel dafür. */
 @Composable
@@ -515,6 +548,7 @@ private fun TrackerPage(service: TrackerService) {
     var code by remember { mutableStateOf<DeviceCode?>(null) }
     // Am Fernseher für Dienste ohne Code: Das Handy meldet sich an und schickt es her.
     var handover by remember { mutableStateOf<Handover?>(null) }
+    var page by remember { mutableStateOf<SignInPage?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var hasCopied by remember { mutableStateOf(false) }
@@ -525,14 +559,28 @@ private fun TrackerPage(service: TrackerService) {
     fun launchPage(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     suspend fun copy(text: String) = runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Code", text))) }
 
-    /** Die Anmeldung kommt als Nachricht vom Handy, siehe [app.pluuu.player.core.TrackerCenter.receive]. */
+    /** Das Handy öffnet eine Seite dieses Fernsehers. Oder Pluuu Player auf dem Handy schickt die Anmeldung, siehe [app.pluuu.player.core.TrackerCenter.receive]. */
     suspend fun waitForPhone() {
         val shown = Handover(service, app.info.deviceId, app.info.device)
+        val client = app.trackers.client(service)
+        val signIn = BuildConfig.ANILIST_PAGE_ID.takeIf { it.isNotEmpty() && service == TrackerService.AniList }?.let { "https://anilist.co/api/v2/oauth/authorize?client_id=$it&response_type=token" }
+        val own = SignInPage(service.name, app.info.device, signIn, shown.link, scope) { text ->
+            val token = TrackerToken(text)
+            try {
+                if (!client.accepts(token)) "${service.name} nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz." else null.also { withContext(Dispatchers.Main) { app.trackers.connect(service, token) } }
+            } catch (_: IOException) {
+                "Der Fernseher erreicht ${service.name} gerade nicht."
+            }
+        }
+        own.start()
+        page = own
         handover = shown
         app.trackers.handover = shown
         try {
             withTimeoutOrNull(900_000) { while (!app.trackers.isConnected(service)) delay(500) } ?: throw TrackerException(TrackerFailure.Expired)
         } finally {
+            own.close()
+            page = null
             app.trackers.handover = null
             handover = null
         }
@@ -585,13 +633,19 @@ private fun TrackerPage(service: TrackerService) {
                 isTv && !service.usesDeviceCode && service != TrackerService.AniList -> TextRow("${service.name} braucht zum Anmelden einen Browser. Das geht am Handy, am Fernseher noch nicht.")
                 job == null -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { ThemedButton(signInLabel, ::signIn, isProminent = true, symbol = Symbols.PersonCheck) }
                 isTv -> Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(26.dp), Alignment.CenterVertically) {
-                    val (known, phone) = code to handover
-                    (known?.scanUrl ?: phone?.link)?.let { QrCode(it, "QR-Code zum Anmelden bei ${service.name}") }
+                    val (known, phone, own) = Triple(code, handover, page)
+                    // Ohne Heimnetz bleibt der Weg über Pluuu Player auf dem Handy.
+                    val address = remember(own) { own?.let { SignInPage.localAddress()?.let { host -> "$host:${own.port}" } } }
+                    (known?.scanUrl ?: address?.let { "http://$it/?code=${own?.code}" } ?: phone?.link)?.let { QrCode(it, "QR-Code zum Anmelden bei ${service.name}") }
                     Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
                         if (known != null) {
                             Words("Scanne den Code mit der Kamera deines Handys und bestätige dort die Anmeldung.", weight = FontWeight.ExtraBold)
                             Words("Oder öffne ${known.shortAddress} und gib ein:", size = 14.sp)
                             Words(known.userCode, size = 32.sp, weight = FontWeight.Black)
+                        } else if (address != null) {
+                            Words("Scanne den Code mit der Kamera deines Handys. Handy und Fernseher müssen im selben WLAN sein.", weight = FontWeight.ExtraBold)
+                            Words("Oder öffne am Handy $address und gib ein:", size = 14.sp)
+                            Words(own?.code.orEmpty(), size = 32.sp, weight = FontWeight.Black)
                         } else if (phone != null) {
                             Words("Scanne den Code mit der Kamera deines Handys.", weight = FontWeight.ExtraBold)
                             Words("Es öffnet sich Pluuu Player auf dem Handy. Dort meldest du dich bei ${service.name} an, und der Fernseher übernimmt es.", size = 14.sp)

@@ -57,7 +57,13 @@ import app.pluuu.kit.StreamOptions
 import app.pluuu.kit.StreamProbe
 import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.Ticks
+import app.pluuu.kit.AudioLayout
+import app.pluuu.kit.SkipKind
+import app.pluuu.kit.SkipMode
+import app.pluuu.kit.SkipPart
+import app.pluuu.kit.SkipParts
 import app.pluuu.kit.TrackingEvent
+import app.pluuu.kit.skipParts
 import app.pluuu.kit.TranscodeSelection
 import app.pluuu.kit.VersionInfo
 import app.pluuu.kit.chapters
@@ -71,6 +77,9 @@ import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.DtsOutput
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.ReportLine
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import java.util.Locale
 import app.pluuu.player.core.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -94,6 +103,7 @@ class PlayerTrack(internal val group: Tracks.Group, private val index: Int) {
     val isAudio = group.type == C.TRACK_TYPE_AUDIO
     val isSelected = group.isTrackSelected(index)
     val isSupported = group.isTrackSupported(index)
+    val channels = format.channelCount.coerceAtLeast(0)
     internal val selection get() = TrackSelectionOverride(group.mediaTrackGroup, index)
 
     private val codec: String = when (format.sampleMimeType) {
@@ -106,6 +116,8 @@ class PlayerTrack(internal val group: Tracks.Group, private val index: Int) {
         else -> format.sampleMimeType?.substringAfter('/')?.removePrefix("x-").orEmpty()
     }
     private val profile = if (format.sampleMimeType == MimeTypes.AUDIO_DTS_HD) "DTS-HD" else null
+
+    val isLossless: Boolean get() = LosslessAudio.isLossless(codec, profile)
 
     /** Zum Vergleichen mit den anderen Spuren. [id] ist nur die Stelle in der Liste. */
     internal fun forChoice(id: Int) = AudioTrack(
@@ -217,6 +229,21 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte. */
     val chapters: List<Chapter> by derivedStateOf { knownChapters.ifEmpty { if (isLive) emptyList() else Chapters.sections(duration) } }
     private var audioEncoding by mutableStateOf(C.ENCODING_INVALID)
+    private var audioChannels by mutableStateOf(0)
+
+    /** Was gerade durch die Leitung kommt, in Bit je Sekunde. */
+    private var networkSpeed by mutableStateOf(0L)
+    private var lostFrames by mutableStateOf(0)
+    private var decoder by mutableStateOf<String?>(null)
+
+    /** Intro und Abspann. Weiß der Server nichts davon, verraten es manchmal die Kapitel. */
+    private var serverParts by mutableStateOf<List<SkipPart>>(emptyList())
+    private val parts by derivedStateOf { if (isLive) emptyList() else serverParts.ifEmpty { SkipParts.fromChapters(knownChapters, duration) } }
+
+    /** Der Teil, den man gerade überspringen kann. */
+    val skippable: SkipPart? get() = SkipParts.current(parts, position)?.takeIf { mode(it.kind) != SkipMode.Off }
+    private val skipped = mutableSetOf<SkipPart>()
+    private fun mode(kind: SkipKind) = if (kind == SkipKind.Outro || kind == SkipKind.Preview) app.settings.outro else app.settings.intro
 
     /** true: Die Watch Party kümmert sich darum, der Player macht selbst nichts. */
     var wishes: ((PlayerWish) -> Boolean)? = null
@@ -256,9 +283,15 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
                 val sink = DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-                // Ohne Durchreichen decodiert das Gerät alles selbst. Soll DTS umgewandelt werden, geht nur der Rest unverändert hinaus.
-                if (!app.settings.passesAudioThrough) sink.setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                else if (app.settings.dts != DtsOutput.Automatic) sink.setAudioCapabilities(withoutDts(context))
+                val shape = app.settings.shape
+                sink.setAudioProcessors(arrayOf(ShapingProcessor(shape, outputChannels())))
+                // Ohne Durchreichen decodiert das Gerät alles selbst. Dasselbe gilt, wenn die App am Ton etwas ändern soll.
+                if (!app.settings.passesAudioThrough || shape.changesSound || shape.upmixes || shape.layout == AudioLayout.Stereo || shape.layout == AudioLayout.Surround71)
+                    sink.setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                else if (shape.layout == AudioLayout.Surround51) sink.setAudioCapabilities(only(context, C.ENCODING_AC3, C.ENCODING_E_AC3))
+                // Soll DTS umgewandelt werden, geht nur der Rest unverändert hinaus.
+                else if (app.settings.dts != DtsOutput.Automatic || shape.layout == AudioLayout.Atmos)
+                    sink.setAudioCapabilities(only(context, C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_AC4, C.ENCODING_DOLBY_TRUEHD))
                 return ListeningSink(sink.build()).also { ear = it }
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
@@ -283,6 +316,19 @@ class PlaybackController(private val context: Context, private val app: AppModel
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
                 audioEncoding = audioTrackConfig.encoding
+                audioChannels = Integer.bitCount(audioTrackConfig.channelConfig)
+            }
+
+            override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+                networkSpeed = if (totalLoadTimeMs > 0) totalBytesLoaded * 8000 / totalLoadTimeMs else bitrateEstimate
+            }
+
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                lostFrames += droppedFrames
+            }
+
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                decoder = decoderName
             }
 
             override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
@@ -292,12 +338,19 @@ class PlaybackController(private val context: Context, private val app: AppModel
         return player
     }
 
-    /** Was der Fernseher oder Receiver annimmt, aber ohne DTS. */
+    /** Was der Fernseher oder Receiver annimmt, aber nur diese Formate. */
     @Suppress("DEPRECATION")
-    private fun withoutDts(context: Context): AudioCapabilities {
+    private fun only(context: Context, vararg wanted: Int): AudioCapabilities {
         val known = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
-        val wanted = intArrayOf(C.ENCODING_PCM_16BIT, C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_AC4, C.ENCODING_DOLBY_TRUEHD)
-        return AudioCapabilities(wanted.filter { it == C.ENCODING_PCM_16BIT || known.supportsEncoding(it) }.toIntArray(), known.maxChannelCount)
+        return AudioCapabilities((listOf(C.ENCODING_PCM_16BIT) + wanted.filter(known::supportsEncoding)).toIntArray(), known.maxChannelCount)
+    }
+
+    /** Wie viele Lautsprecher am Ausgang hängen. Ohne HDMI oder USB sind es zwei. */
+    fun outputChannels(): Int {
+        val wide = setOf(AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, 29, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_LINE_DIGITAL)
+        val ports = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in wide }
+        // Nennt ein Anschluss keine Zahl, nimmt er jede.
+        return ports.maxOfOrNull { port -> port.channelCounts.maxOrNull() ?: 8 } ?: 2
     }
 
     /** Weg, der gerade geprüft wird. */
@@ -316,6 +369,12 @@ class PlaybackController(private val context: Context, private val app: AppModel
         engineDuration = 0.0
         details = null
         fileChapters = emptyList()
+        serverParts = emptyList()
+        skipped.clear()
+        if (item.kind != ItemKind.Channel) app.scope.launch {
+            val found = attempt { client.skipParts(item) }.orEmpty()
+            if (this@PlaybackController.item?.id == item.id) serverParts = found
+        }
         if (item.kind != ItemKind.Channel) app.scope.launch {
             // Beschreibung, Rollen und Kapitel liefern Listen nicht mit, und der Film soll nicht darauf warten.
             val found = attempt { client.item(item.id) }
@@ -378,6 +437,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
         active = null
         speed = 1f
         audioEncoding = C.ENCODING_INVALID
+        audioChannels = 0
+        networkSpeed = 0
+        lostFrames = 0
+        decoder = null
         videoFormat = null
         cues = CueGroup.EMPTY_TIME_ZERO
         val player = player ?: makePlayer().also {
@@ -604,6 +667,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
         if (loading?.isActive == true) return
         position = player.currentPosition / 1000.0
         buffered = player.bufferedPosition / 1000.0
+        // In einer Watch Party springt niemand allein. Dort bleibt es beim Knopf.
+        if (wishes == null && active != null && !isPaused) skippable?.takeIf { mode(it.kind) == SkipMode.Automatic && skipped.add(it) }?.let(::jumpOver)
         // Läuft es wieder eine Weile, darf die nächste Störung von vorn zählen.
         if (retries > 0 && System.currentTimeMillis() - retriedAt > 60_000) retries = 0
     }
@@ -704,6 +769,18 @@ class PlaybackController(private val context: Context, private val app: AppModel
         if (hasChapters) chapters.getOrNull(Chapters.current(chapters, start))?.let { say(it.title) }
     }
 
+    /** Springt hinter Intro oder Abspann. Kommt danach nichts mehr, geht es gleich mit der nächsten Folge weiter. */
+    fun jumpOver(part: SkipPart) {
+        skipped += part
+        if (endsWith(part) && item?.kind == ItemKind.Episode && app.settings.playsNextEpisode) return app.playNext()
+        if (mode(part.kind) == SkipMode.Automatic) say(part.kind.label.replace("überspringen", "übersprungen"))
+        seekTo(part.end)
+    }
+
+    private fun endsWith(part: SkipPart) = part.kind == SkipKind.Outro && duration > 0 && part.end > duration - 20
+
+    fun skipLabel(part: SkipPart): String = if (endsWith(part) && item?.kind == ItemKind.Episode && app.settings.playsNextEpisode) "Nächste Folge" else part.kind.label
+
     fun seekToLive() = player?.seekToDefaultPosition()
 
     fun changeSpeed(speed: Float) {
@@ -754,19 +831,59 @@ class PlaybackController(private val context: Context, private val app: AppModel
             C.ENCODING_INVALID, C.ENCODING_PCM_16BIT, C.ENCODING_PCM_8BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_16BIT_BIG_ENDIAN,
         )
 
-    /** Kurze Angaben für den Player, zum Beispiel ["Dolby Vision", "Dolby Atmos"]. */
+    private val dynamicRange: String
+        get() = when {
+            videoFormat?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
+            videoFormat?.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> plan?.source?.videoStream?.videoRangeType?.let(MediaBadges::dynamicRange)?.firstOrNull { it == "HDR10+" } ?: "HDR10"
+            videoFormat?.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+            else -> "SDR"
+        }
+
+    /** Tonformat mit Kanälen und dem, was daraus wird: „DTS-HD MA 7.1 → PCM 5.1“. */
+    private val audioLabel: String?
+        get() {
+            val track = audioTracks.firstOrNull { it.isSelected } ?: return null
+            val name = listOfNotNull(track.formatName.ifEmpty { null }, MediaBadges.channelLayout(track.channels)).joinToString(" ")
+            val output = MediaBadges.channelLayout(audioChannels)?.takeIf { audioChannels != track.channels }
+            return when {
+                isPassedThrough || audioEncoding == C.ENCODING_INVALID -> name
+                track.formatName.startsWith("D") || track.formatName.startsWith("TrueHD") -> listOfNotNull("$name → PCM", output).joinToString(" ")
+                output != null -> "$name → $output"
+                else -> name
+            }
+        }
+
+    /** Kurze Angaben für den Player, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "TrueHD Atmos 7.1", "Lossless", "62 MBit/s"]. */
     val formatLabels: List<String>
         get() {
             if (!hasPicture) return emptyList()
-            val video = when {
-                videoFormat?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
-                videoFormat?.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> plan?.source?.videoStream?.videoRangeType?.let(MediaBadges::dynamicRange)?.firstOrNull { it == "HDR10+" } ?: "HDR10"
-                videoFormat?.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
-                else -> "SDR"
-            }
-            val audio = audioTracks.firstOrNull { it.isSelected }?.formatName?.let { if (isPassedThrough || !it.startsWith("D")) it else "$it → PCM" }
-            return listOfNotNull(video, audio)
+            val source = plan?.source
+            val size = videoSize.takeIf { it.width > 0 }?.let { MediaBadges.resolution(it.width, it.height) }
+            return listOfNotNull(
+                size, dynamicRange, source?.let { VersionInfo(it).release }, audioLabel, if (audioTracks.firstOrNull { it.isSelected }?.isLossless == true) "Lossless" else null,
+                source?.takeIf { !isTranscoding }?.let { MediaBadges.megabits(it.totalBitrate) },
+            )
         }
+
+    /** Alles für die ausführliche Anzeige über dem Film. */
+    fun facts(): List<Pair<String, String>> {
+        if (!hasPicture) return emptyList()
+        val (source, format) = plan?.source to videoFormat
+        val rate = format?.frameRate?.takeIf { it > 0 } ?: source?.videoStream?.averageFrameRate?.toFloat()
+        val codec = when (format?.sampleMimeType) {
+            MimeTypes.VIDEO_H265, MimeTypes.VIDEO_DOLBY_VISION -> "HEVC"
+            MimeTypes.VIDEO_H264 -> "H.264"
+            else -> format?.sampleMimeType?.substringAfter('/')?.uppercase()
+        }
+        fun words(vararg parts: String?) = parts.filterNotNull().joinToString(" · ").ifEmpty { null }
+        return listOf(
+            "Bild" to words("${videoSize.width} × ${videoSize.height}", codec, dynamicRange, rate?.let { "%.3f".format(Locale.GERMANY, it).trimEnd('0').trimEnd(',') + " Bilder/s" }),
+            "Ton" to words(audioLabel, if (isPassedThrough) "unverändert an den Ausgang" else if (audioChannels > 0) "vom Gerät umgewandelt" else null),
+            "Datei" to words(source?.let { VersionInfo(it).release }, source?.container?.substringBefore(',')?.uppercase(), MediaBadges.megabits(source?.totalBitrate)?.let { "$it im Schnitt" }),
+            "Netz" to words(MediaBadges.megabits(networkSpeed.toDouble()), "%.0f Sekunden im Voraus".format(Locale.GERMANY, (buffered - position).coerceAtLeast(0.0))),
+            "Weg" to words(sourceTitle, decoder, if (lostFrames > 0) "$lostFrames Bilder verloren" else null),
+        ).mapNotNull { (name, value) -> value?.let { name to it } }
+    }
 
     val sourceTitle: String
         get() = when (active?.method) {

@@ -12,6 +12,8 @@ val clientIds = mapOf(
     "SIMKL_CLIENT_ID" to "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7",
     "WETRAKR_CLIENT_ID" to "3d1f20bd421bcd063b0809a239601283",
     "ANILIST_CLIENT_ID" to "61885",
+    // Für die Anmeldung am Fernseher ohne App: zweite Kennung mit der Rückadresse https://anilist.co/api/v2/oauth/pin
+    "ANILIST_PAGE_ID" to "",
     "MAL_CLIENT_ID" to "",
 )
 

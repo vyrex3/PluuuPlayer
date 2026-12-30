@@ -243,6 +243,13 @@ class AppModel(context: Context) {
         }
     }
 
+    /** Schaltet auf einen bestimmten Sender um. */
+    fun tune(channel: JellyfinItem) {
+        val model = client?.let(::live) ?: return
+        zaps++
+        playRequest = PlayRequest(model.withProgram(channel), fromBeginning = true)
+    }
+
     /** Lautstärke des Geräts von 0 bis 100. */
     var volume: Int
         get() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)

@@ -8,10 +8,21 @@ object MediaBadges {
         return source.videoStream?.let(::video).orEmpty() + source.mainAudio?.let(::audio).orEmpty()
     }
 
+    /** Alles Wichtige in einer Zeile, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "TrueHD Atmos 7.1", "Lossless", "62 MBit/s"]. */
+    fun line(source: JellyfinMediaSource, audioIndex: Int? = null): List<String> {
+        val info = VersionInfo(source)
+        val stream = source.audioStreams.firstOrNull { it.index == audioIndex } ?: source.mainAudio
+        val sound = stream?.let { listOfNotNull(listOfNotNull(format(it), channelLayout(it.channels ?: 0)).joinToString(" ").ifEmpty { null }, if (LosslessAudio.isLossless(it.codec.orEmpty(), it.profile)) "Lossless" else null) }
+        return listOfNotNull(info.resolution) + info.dynamicRange.take(1) + listOfNotNull(info.release) + (sound ?: info.audio) + listOfNotNull(megabits(source.totalBitrate))
+    }
+
+    /** „62 MBit/s“ oder „4,8 MBit/s“. */
+    fun megabits(bitsPerSecond: Double?): String? = bitsPerSecond?.takeIf { it > 0 }?.let { "%.${if (it < 9_950_000) 1 else 0}f MBit/s".format(java.util.Locale.GERMANY, it / 1e6) }
+
     private fun video(stream: JellyfinStream) = listOfNotNull(resolution(stream.width ?: 0, stream.height ?: 0)) + dynamicRange(stream.videoRangeType.orEmpty())
 
     /** Prüft Breite und Höhe, weil Kinofilme oft ohne schwarze Balken gespeichert sind (3840x1600). */
-    internal fun resolution(width: Int, height: Int): String? = when {
+    fun resolution(width: Int, height: Int): String? = when {
         width <= 0 || height <= 0 -> null
         width >= 3200 || height >= 2000 -> "4K"
         width >= 1800 || height >= 1000 -> "1080p"

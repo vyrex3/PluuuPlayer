@@ -339,6 +339,13 @@ class TrackerClient(internal val service: TrackerService, clientId: String, inte
         return saved["SaveMediaListEntry"] != null
     }
 
+    /** Ob der Dienst dieses Token annimmt. Nur für AniList, dort setzt es jemand von Hand ein. */
+    suspend fun accepts(token: TrackerToken): Boolean = try {
+        (graphQl("{ Viewer { id } }", token) {} as? JsonObject)?.get("Viewer") is JsonObject
+    } catch (_: TrackerException) {
+        false
+    }
+
     internal suspend fun graphQl(query: String, token: TrackerToken? = null, variables: JsonObjectBuilder.() -> Unit): JsonElement? {
         val (json, status) = send(
             jsonRequest("https://graphql.anilist.co", token) {

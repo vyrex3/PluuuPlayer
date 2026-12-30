@@ -67,6 +67,7 @@ import app.pluuu.player.design.Icon
 import app.pluuu.player.design.Label
 import app.pluuu.player.design.Lettering
 import app.pluuu.player.design.LinkRow
+import app.pluuu.player.design.LocalFocusMemory
 import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.LocalRow
 import app.pluuu.player.design.LocalTheme
@@ -331,7 +332,9 @@ internal fun WishConnectPage() {
     val (wishes, open) = app.wishes to LocalOpen.current
     FormPage {
         var isWorking by remember { mutableStateOf(false) }
-        fun work(onFailure: (String?) -> Unit, action: suspend () -> Unit) {
+        // Verschwindet der gedrückte Knopf, springt die Auswahl am Fernseher sonst ins Menü.
+        val memory = LocalFocusMemory.current
+        fun work(onFailure: (String?) -> Unit, next: String, action: suspend () -> Unit) {
             if (isWorking) return
             isWorking = true
             onFailure(null)
@@ -339,6 +342,7 @@ internal fun WishConnectPage() {
             app.scope.launch {
                 try {
                     action()
+                    memory?.wanted = "|$next"
                 } catch (error: WishException) {
                     onFailure(error.message)
                 }
@@ -351,12 +355,12 @@ internal fun WishConnectPage() {
             MessageRow(Symbols.CheckCircle, "Verbunden als ${saved.account}")
             ValueRow("Adresse", saved.seerr.orEmpty())
             LinkRow(Symbols.Sparkles, "Wünsche öffnen") { open(Route.Wishes) }
-            LinkRow(Symbols.Logout, "Trennen", isDestructive = true, onClick = wishes::disconnectSeerr)
+            LinkRow(Symbols.Logout, "Seerr trennen", isDestructive = true, onClick = wishes::disconnectSeerr)
         } else {
             val (where, key) = rememberTextFieldState() to rememberTextFieldState()
             var usesKey by remember { mutableStateOf(false) }
             var failure by remember { mutableStateOf<String?>(null) }
-            val connect = { work({ failure = it }) { wishes.connectSeerr(where.text.toString(), if (usesKey) key.text.trim().toString() else null) } }
+            val connect = { work({ failure = it }, "Wünsche öffnen") { wishes.connectSeerr(where.text.toString(), if (usesKey) key.text.trim().toString() else null) } }
             Section(
                 "Seerr", if (usesKey) "Den Schlüssel findest du in Seerr unter Einstellungen, Allgemein. Er bleibt verschlüsselt auf diesem Gerät."
                 else "Für Filme und Serien, auch mit Jellyseerr. Die App meldet dich dort mit deinem Jellyfin-Konto an, ein Passwort brauchst du nicht.",
@@ -380,7 +384,7 @@ internal fun WishConnectPage() {
                 Column(Modifier.padding(14.dp, 8.dp), Arrangement.spacedBy(10.dp)) {
                     Field(where, "Adresse von $name", Modifier.fillMaxWidth(), address)
                     Field(key, "API-Schlüssel von $name", Modifier.fillMaxWidth(), isSecret = true)
-                    if (isWorking) BusyRing(30.dp) else ThemedButton("$name verbinden", { work({ failure = it }) { action(where.text.toString(), key.text.trim().toString()) } }, isProminent = true)
+                    if (isWorking) BusyRing(30.dp) else ThemedButton("$name verbinden", { work({ failure = it }, "$name trennen") { action(where.text.toString(), key.text.trim().toString()) } }, isProminent = true)
                     failure?.let { Words(it, weight = FontWeight.Bold) }
                 }
             }
@@ -422,7 +426,7 @@ private fun ConnectedService(
         if (profiles.isNotEmpty()) PickerRow("Qualität", profiles, profiles.firstOrNull { it.id == profile } ?: profiles[0], { it.name }) { onProfile(it.id) }
         if (folders.isNotEmpty()) folderRows(folders)
         failure?.let { MessageRow(Symbols.Warning, it) }
-        LinkRow(Symbols.Logout, "Trennen", isDestructive = true, onClick = onDisconnect)
+        LinkRow(Symbols.Logout, "$name trennen", isDestructive = true, onClick = onDisconnect)
     }
 }
 

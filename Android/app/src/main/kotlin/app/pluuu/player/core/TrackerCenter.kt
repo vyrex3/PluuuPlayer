@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.pluuu.kit.DiscoverItem
 import app.pluuu.kit.Handover
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
@@ -12,12 +13,14 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.SharedHttp
 import app.pluuu.kit.TrackedEpisode
 import app.pluuu.kit.TrackedItem
+import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerClient
 import app.pluuu.kit.TrackerException
 import app.pluuu.kit.TrackerFailure
 import app.pluuu.kit.TrackerService
 import app.pluuu.kit.TrackerToken
 import app.pluuu.kit.TrackingEvent
+import app.pluuu.kit.asDiscoverItem
 import app.pluuu.player.BuildConfig
 import java.io.IOException
 import java.util.UUID
@@ -166,6 +169,28 @@ class TrackerCenter(private val scope: CoroutineScope, private val server: () ->
     private fun update(service: TrackerService, account: Account) {
         accounts = accounts + (service to account)
         Vault.save("tracker", accounts)
+    }
+
+    /**
+     * Führt etwas mit einem Titel bei allen Diensten aus, bei denen man angemeldet ist, zum Beispiel bewerten.
+     * @return Wo es geklappt hat, sonst der Grund.
+     */
+    suspend fun everywhere(item: JellyfinItem, only: Set<TrackerService> = TrackerCatalog.services.toSet(), action: suspend (TrackerCatalog, DiscoverItem, TrackerToken) -> Unit): Pair<List<TrackerService>, String?> {
+        val done = mutableListOf<TrackerService>()
+        var problem: String? = null
+        for (service in TrackerCatalog.services) if (service in only && isConnected(service)) try {
+            val entry = item.asDiscoverItem(service)
+            val token = token(service)
+            if (entry != null && token != null) {
+                action(TrackerCatalog(client(service)), entry, token)
+                done += service
+            } else problem = "$service erkennt diesen Titel nicht."
+        } catch (error: TrackerException) {
+            problem = error.message
+        } catch (_: IOException) {
+            problem = "Keine Verbindung zu $service."
+        }
+        return done to problem
     }
 
     fun report(event: TrackingEvent, item: JellyfinItem, progress: Double, client: JellyfinClient) {

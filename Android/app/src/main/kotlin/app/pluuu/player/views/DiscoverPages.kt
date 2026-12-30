@@ -119,6 +119,7 @@ fun DiscoverScreen() {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item("dienste") { Choices { for (service in center.services) item(service) { ThemedButton(service.name, { center.chosen = choice.copy(service = service) }, isProminent = service == model.service) }
                 item("wünsche") { ThemedButton("Wünsche", { open(Route.Wishes) }, symbol = Symbols.Plus) }
+                if (app.trackers.isConnected(TrackerService.Trakt)) item("bibliothek") { ThemedButton("Trakt-Bibliothek", { open(Route.TraktLibrary) }, symbol = Symbols.BookmarkLine) }
             } }
             if (!TrackerCatalog.searchNeedsLogin(model.service) || model.isConnected) item("suche") { SearchField(model.service) }
             item("filter") {
@@ -150,6 +151,39 @@ fun DiscoverScreen() {
         }
     }
     if (LocalIsTv.current) list() else PullToRefreshBox(model.isLoading && rows.isNotEmpty(), { model.open(isForced = true) }) { list() }
+}
+
+/** Alles, was man bei Trakt gesammelt, gesehen, bewertet und in Listen geordnet hat. */
+@Composable
+fun TraktLibraryPage() {
+    val (app, client) = LocalApp.current to LocalClient.current
+    val library = app.discover.library
+    val scope = rememberCoroutineScope()
+    var filter by remember { mutableStateOf(DiscoverFilter.All) }
+    LaunchedEffect(client) { app.discover.prepare(client) }
+    LaunchedEffect(Unit) { library.load() }
+    val rows = library.rows.mapNotNull { (row, page) ->
+        val items = page.items.filter { filter == DiscoverFilter.All || it.isMovie == (filter == DiscoverFilter.Movies) }
+        if (items.isEmpty()) null else Triple(row, page.copy(items = items, total = items.size), items)
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item("filter") {
+            Choices {
+                items(DiscoverFilter.entries) { choice -> ThemedButton(choice.title, { filter = choice }, isProminent = choice == filter) }
+                item { ThemedButton(null, { scope.launch { library.load(isForced = true) } }, symbol = Symbols.Retry, label = "Neu laden") }
+            }
+        }
+        items(rows, { (row) -> row.id }) { (row, page, items) -> DiscoverRowView(TrackerService.Trakt, row, page, items) }
+        item("stand") {
+            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), Alignment.Center) {
+                val failure = library.failure
+                if (library.isLoading) if (rows.isEmpty()) BusyMascot() else BusyRing()
+                else if (failure != null) FailureView(failure) { scope.launch { library.load(isForced = true) } }
+                else if (rows.isEmpty()) EmptyView("In deiner Trakt-Bibliothek ist noch nichts.")
+            }
+        }
+        item("hinweis") { Credit(TrackerService.Trakt) }
+    }
 }
 
 /** Knöpfe nebeneinander, die sich auf schmalen Bildschirmen zur Seite schieben lassen. */
@@ -187,7 +221,8 @@ private fun credit(service: TrackerService) = when (service) {
 private fun Credit(service: TrackerService) = Words(credit(service), Modifier.padding(horizontal = metrics.edge), 12.sp, FontWeight.SemiBold, opacity = 0.7f)
 
 private fun symbol(row: DiscoverRow) = when (row.id.substringBefore('-')) {
-    DiscoverRow.WATCHLIST -> Symbols.Bookmark
+    DiscoverRow.WATCHLIST, "sammlung", "eigene" -> Symbols.Bookmark
+    "gesehen" -> Symbols.CheckCircle
     DiscoverRow.UPCOMING, "naechste", "erwartet", "vorgemerkt" -> Symbols.Calendar
     "empfohlen", "passend" -> Symbols.ThumbUp
     "angesagt", "heute" -> Symbols.Trending

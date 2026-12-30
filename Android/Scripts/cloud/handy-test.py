@@ -768,7 +768,7 @@ def sonarr():
     d.key("BACK", "BACK")
     d.tap("Verbindung einstellen", 20)
     d.find("Verbunden als Demo", 15)
-    d.tap("Trennen")
+    d.tap("Seerr trennen")
     d.find("Mit Jellyfin verbinden", 15)
     d.key("BACK")
     d.type(0, "nebel")

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -73,10 +74,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import app.pluuu.kit.AudioLayout
+import app.pluuu.kit.AudioShape
 import app.pluuu.kit.Chapters
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinStream
+import app.pluuu.kit.SkipPart
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.StreamQuality
 import app.pluuu.player.core.AppModel
@@ -86,10 +90,12 @@ import app.pluuu.player.core.Formats
 import app.pluuu.player.core.PlayRequest
 import app.pluuu.player.core.PlayerLook
 import app.pluuu.player.core.SongState
+import app.pluuu.player.core.StatsMode
 import app.pluuu.player.design.BarStyle
 import app.pluuu.player.design.BusyRing
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.FailureView
+import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Icon
 import app.pluuu.player.design.LocalInk
 import app.pluuu.player.design.LocalIsTv
@@ -128,6 +134,13 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     fun touch() {
         isShown = true
         touches++
+    }
+    // Der Knopf zum Überspringen bleibt nur kurz über dem Film stehen. Mit der Bedienung ist er immer da.
+    var offered by remember { mutableStateOf<SkipPart?>(null) }
+    LaunchedEffect(playback.skippable) {
+        offered = playback.skippable
+        delay(15_000)
+        offered = null
     }
     FullScreen(playback, app.settings.matchesFrameRate && LocalIsTv.current)
     LaunchedEffect(request) { playback.start(request.item, request.versionId, request.fromBeginning) }
@@ -172,7 +185,16 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     else playback.skip(look.skipSeconds * if (event.key == Key.DirectionLeft) -1.0 else 1.0)
                     Key.DirectionUp, Key.DirectionDown -> if (isShown) return@onPreviewKeyEvent false.also { touches++ }
                     else if (playback.isLive) return@onPreviewKeyEvent true.also { app.zap(if (event.key == Key.DirectionDown) 1 else -1) }
-                    Key.DirectionCenter, Key.Enter -> if (isShown) return@onPreviewKeyEvent false.also { touches++ } else playback.togglePause()
+                    Key.DirectionCenter, Key.Enter -> {
+                        val part = offered
+                        if (isShown) return@onPreviewKeyEvent false.also { touches++ }
+                        if (part != null) {
+                            offered = null
+                            playback.jumpOver(part)
+                            return@onPreviewKeyEvent true
+                        }
+                        playback.togglePause()
+                    }
                     else -> return@onPreviewKeyEvent false
                 }
                 touch()
@@ -194,6 +216,15 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                 )
                 AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, { showsPanel = true }, ::touch, onClose) }
                 app.zapped?.let { ChannelBanner(app, it, Modifier.align(Alignment.BottomStart)) }
+                if (app.songs.state == null) Stats(playback, app.settings.stats, Modifier.align(Alignment.TopEnd))
+                if (!isShown) offered?.let { part ->
+                    Box(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(if (app.codecs.isTv) 40.dp else 22.dp)) {
+                        SkipButton(playback.skipLabel(part), app.codecs.isTv) {
+                            offered = null
+                            playback.jumpOver(part)
+                        }
+                    }
+                }
                 (playback.notice ?: app.message)?.let {
                     Words(it, Modifier.align(Alignment.Center).padding(top = 180.dp).background(Color.Black.copy(alpha = 0.7f), rounded(12f)).padding(16.dp, 10.dp), color = Color.White, weight = FontWeight.Bold)
                 }
@@ -217,7 +248,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         // Einmal geladene Folgen bleiben da, solange dieselbe Serie läuft.
         val seriesId = playback.item?.takeIf { it.kind == ItemKind.Episode }?.seriesId
         val series = remember(seriesId) { app.client?.let { client -> seriesId?.let { SeriesModel(client, JellyfinItem(it), playback.item) } } }
-        if (showsPanel && !playback.isLive) PlayerPanel(app, playback, series) {
+        if (showsPanel) PlayerPanel(app, playback, series) {
             showsPanel = false
             touch()
         }
@@ -267,7 +298,7 @@ private fun Controls(
                 val program = if (playback.isLive && item != null) app.programOn(item)?.title else null
                 val detail = listOfNotNull(item?.episodeLabel, if (item?.seriesName != null) item.title else null, program).joinToString(" · ")
                 if (detail.isNotEmpty()) Words(detail, size = 14.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Flow(8.dp) {
                     if (look.showsFormats) playback.formatLabels.forEach { Sticker(it) }
                     if (app.party.isActive) Sticker("Watch Party ${app.party.code} · ${app.party.members.size} dabei")
                     if (app.party.isWaiting) Sticker("Warte auf die anderen …")
@@ -285,8 +316,9 @@ private fun Controls(
             onTouch()
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+            playback.skippable?.let { part -> Box(Modifier.align(Alignment.End)) { SkipButton(playback.skipLabel(part), false) { playback.jumpOver(part) } } }
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
-                if (!playback.isLive) Round(Symbols.List, if (playback.item?.kind == ItemKind.Episode) "Folgen, Kapitel und Info" else "Kapitel, Info und Quelle", onPanel)
+                Round(Symbols.List, if (playback.isLive) "Sender und Programm" else if (playback.item?.kind == ItemKind.Episode) "Folgen, Kapitel und Info" else "Kapitel, Info und Quelle", onPanel)
                 Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
                 Round(Symbols.Subtitles, "Untertitel") { onMenu(Menu.Subtitles) }
                 if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge", app::playNext)
@@ -297,12 +329,49 @@ private fun Controls(
                 } else if (!isTv) CastButton(app, playback)
                 Round(if (fills) Symbols.Fit else Symbols.Fill, if (fills) "Ganzes Bild" else "Bildschirm füllen", onFill)
                 Round(Symbols.Music, "Welches Lied läuft?") { app.songs.listen(playback) }
+                Round(Symbols.Info, "Anzeige: ${app.settings.stats.title}") { app.settings = app.settings.copy(stats = app.settings.stats.next) }
                 Round(Symbols.Sliders, "Mehr") { onMenu(Menu.More) }
             }
             if (playback.isLive) LiveBar(app, playback) else Scrubber(playback, look, onTouch)
         }
     }
     LaunchedEffect(Unit) { if (isTv) runCatching { focus.requestFocus() } }
+}
+
+/** Überspringt Intro, Rückblick oder Abspann. Ohne sichtbare Bedienung genügt am Fernseher die Auswahltaste. */
+@Composable
+private fun SkipButton(label: String, hasHint: Boolean, onClick: () -> Unit) = Pressable(onClick, label = label, shape = Capsule, place = "überspringen") {
+    val theme = LocalTheme.current
+    Row(Modifier.background(theme.colors.accent.color, Capsule).padding(20.dp, 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Icon(Symbols.Next, 22.dp, theme.colors.accent.text)
+        Words(if (hasHint) "OK: $label" else label, size = 15.sp, weight = FontWeight.ExtraBold, color = theme.colors.accent.text, lines = 1)
+    }
+}
+
+/** Kleine Anzeige über dem Film: was läuft, in welchem Format und wie schnell es ankommt. */
+@Composable
+private fun Stats(playback: PlaybackController, mode: StatsMode, modifier: Modifier) {
+    if (mode == StatsMode.Off || !playback.hasPicture) return
+    // Die Zahlen ändern sich dauernd. Einmal in der Sekunde reicht zum Lesen.
+    var facts by remember { mutableStateOf(playback.facts()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            facts = playback.facts()
+            delay(1000)
+        }
+    }
+    Column(
+        modifier.safeDrawingPadding().padding(if (LocalIsTv.current) 34.dp else 12.dp).background(Color.Black.copy(alpha = 0.6f), rounded(12f)).padding(12.dp, 8.dp).widthIn(max = 430.dp).semantics(true) { contentDescription = "Anzeige" },
+        Arrangement.spacedBy(3.dp),
+    ) {
+        if (mode == StatsMode.Small) {
+            Words(playback.formatLabels.joinToString(" · "), size = 12.5.sp, weight = FontWeight.Bold, color = Color.White)
+            facts.firstOrNull { it.first == "Netz" }?.let { Words(it.second, size = 11.5.sp, weight = FontWeight.SemiBold, color = Color.White, opacity = 0.85f) }
+        } else for ((name, value) in facts) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Words(name, Modifier.width(44.dp), 11.5.sp, FontWeight.Black, color = LocalTheme.current.colors.highlight.color)
+            Words(value, size = 11.5.sp, weight = FontWeight.SemiBold, color = Color.White)
+        }
+    }
 }
 
 /** Lässt den Server den laufenden Sender aufnehmen. */
@@ -529,6 +598,20 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                     streams.forEachIndexed { index, stream -> Choice(streamName(stream, "Tonspur"), stream.index == current, index == 0) { playback.select(playback.selection.copy(audioIndex = stream.index)) } }
                 } else playback.audioTracks.forEachIndexed { index, track -> Choice(track.title, track.isSelected, index == 0) { playback.select(track) } }
                 if (playback.audioTracks.isEmpty()) Words("Dieser Titel hat keine Tonspuren.", Modifier.padding(12.dp))
+                Title("Lautsprecher")
+                fun change(change: (AudioShape) -> AudioShape) {
+                    val next = change(app.settings.shape)
+                    if (next == app.settings.shape) return
+                    app.settings = app.settings.copy(shape = next)
+                    playback.reopen()
+                }
+                val shape = app.settings.shape
+                for (layout in AudioLayout.entries) Choice(layout.title, layout == shape.layout) { change { it.copy(layout = layout) } }
+                Title("Klang")
+                Choice("Stereo auf alle Lautsprecher verteilen", shape.upmixes) { change { it.copy(upmixes = !it.upmixes) } }
+                if (shape.upmixes && playback.outputChannels() < 6) Words("An diesem Ausgang kommen nur zwei Kanäle an. Dort bleibt es bei Stereo.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f)
+                Choice("Stimmen lauter", shape.dialogDecibels > 0) { change { it.copy(dialogDecibels = if (it.dialogDecibels > 0) 0 else 6) } }
+                Choice("Nachtmodus: Lautes leiser, Leises lauter", shape.isNight) { change { it.copy(isNight = !it.isNight) } }
                 if (streams.any { it.codec?.lowercase() in setOf("dts", "dca") }) {
                     Title("DTS umwandeln in")
                     for (output in DtsOutput.entries) Choice(output.title, output == app.settings.dts) {
@@ -557,6 +640,8 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                 listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
                     Choice(if (speed == 1f) "Normal" else "${"$speed".replace('.', ',')}×", playback.speed == speed, index == 0 && playback.active?.method == StreamMethod.Local) { playback.changeSpeed(speed) }
                 }
+                Title("Anzeige über dem Film")
+                for (mode in StatsMode.entries) Choice(mode.title, mode == app.settings.stats) { app.settings = app.settings.copy(stats = mode) }
                 Title("Puffer")
                 for (size in BufferSize.entries) Choice(size.title, size == app.settings.buffer) { app.settings = app.settings.copy(buffer = size) }
                 Words("Ein neuer Puffer gilt ab dem nächsten Start.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f)

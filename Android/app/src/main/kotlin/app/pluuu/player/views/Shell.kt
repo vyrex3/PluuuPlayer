@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +85,7 @@ import app.pluuu.player.design.LocalInk
 import app.pluuu.player.design.LocalIsStill
 import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.LocalMascot
+import app.pluuu.player.design.LocalOwnKeyboard
 import app.pluuu.player.design.LocalTheme
 import app.pluuu.player.design.MascotCorner
 import app.pluuu.player.design.Pressable
@@ -116,6 +118,7 @@ sealed interface Route {
     data object Remote : Route { override val title = "Fernbedienung" }
     data object Recordings : Route { override val title = "Aufnahmen" }
     data object Wishes : Route { override val title = "Wünsche" }
+    data object TraktLibrary : Route { override val title = "Trakt-Bibliothek" }
     data class WishList(override val title: String, val row: WishRow?, val term: String = "") : Route
     data class WishDetail(val item: WishItem) : Route {
         override val title get() = item.title
@@ -198,7 +201,7 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
     }
     CompositionLocalProvider(
         LocalApp provides app, LocalTheme provides theme, LocalMascot provides app.mascot, LocalIsTv provides app.codecs.isTv, LocalIsStill provides (isStill || request != null),
-        LocalInk provides theme.colors.background.text,
+        LocalInk provides theme.colors.background.text, LocalOwnKeyboard provides (app.settings.usesOwnKeyboard && (app.codecs.isTv || LocalConfiguration.current.smallestScreenWidthDp < 600)),
     ) {
         Box(Modifier.fillMaxSize()) {
             Backdrop(theme, isStill || request != null)
@@ -398,6 +401,7 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
         Route.Remote -> RemotePage()
         Route.Recordings -> RecordingsPage()
         Route.Wishes -> WishesPage()
+        Route.TraktLibrary -> TraktLibraryPage()
         is Route.WishList -> WishListPage(route)
         is Route.WishDetail -> WishDetailPage(route.item)
         is Route.DiscoverList -> DiscoverListPage(route)

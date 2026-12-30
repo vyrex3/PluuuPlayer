@@ -187,6 +187,9 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         page("/Items", listOf("ids" to part.joinToString(","), "enableTotalRecordCount" to "false", "enableImages" to "false")).items
     }.associate { it.id to it.userData }
 
+    /** Auf die Liste der Favoriten in Jellyfin, oder wieder herunter. */
+    suspend fun setFavorite(isFavorite: Boolean, itemId: String) = sendWithoutResult(if (isFavorite) "POST" else "DELETE", "/UserFavoriteItems/$itemId", userQuery)
+
     suspend fun setPlayed(played: Boolean, itemId: String) = sendWithoutResult(if (played) "POST" else "DELETE", "/UserPlayedItems/$itemId", userQuery)
 
     // Downloads

@@ -32,14 +32,25 @@ import okhttp3.WebSocketListener
 @Serializable
 data class RemoteDevice(
     val id: String = "", val deviceId: String? = null, val deviceName: String? = null, val client: String? = null, val userName: String? = null, val supportsRemoteControl: Boolean? = null,
-    val supportedCommands: List<String>? = null, val nowPlayingItem: JellyfinItem? = null, val playState: State? = null,
+    val supportedCommands: List<String>? = null, val nowPlayingItem: JellyfinItem? = null, val playState: State? = null, val transcodingInfo: Transcoding? = null,
 ) {
     @Serializable
     data class State(
         val positionTicks: Long? = null, val isPaused: Boolean? = null, val isMuted: Boolean? = null, val canSeek: Boolean? = null, val volumeLevel: Int? = null,
         /** Welche Fassung des Titels dort läuft. */
         val mediaSourceId: String? = null,
+        val audioStreamIndex: Int? = null, val subtitleStreamIndex: Int? = null, val playMethod: String? = null,
     )
+
+    /** Was der Server für das Gerät gerade umwandelt. */
+    @Serializable
+    data class Transcoding(
+        val audioCodec: String? = null, val videoCodec: String? = null, val isVideoDirect: Boolean? = null, val isAudioDirect: Boolean? = null, val bitrate: Int? = null, val width: Int? = null, val height: Int? = null,
+        val audioChannels: Int? = null,
+    )
+
+    /** Pluuu Player versteht mehr als andere Apps, zum Beispiel eine andere Tonausgabe. */
+    val isPluuu: Boolean get() = client?.startsWith("Pluuu") == true
 
     val name: String get() = deviceName?.takeIf { it.isNotEmpty() } ?: client ?: "Gerät"
     val isPaused: Boolean get() = playState?.isPaused == true
@@ -82,6 +93,15 @@ sealed interface RemoteOrder {
         }
     }
 }
+
+/** Kopf einer Nachricht zwischen zwei Pluuu Playern. Eigene Befehle lässt der Server nicht durch, eine Nachricht schon. */
+const val PLUUU_ORDER = "pluuu-befehl"
+
+/** Bittet ein anderes Gerät um eine andere Tonausgabe. */
+suspend fun JellyfinClient.setAudioLayout(device: RemoteDevice, layout: AudioLayout) = command(device, "DisplayMessage", "Header" to PLUUU_ORDER, "Text" to "ton=${layout.name}", "TimeoutMs" to "1000")
+
+/** Die gewünschte Tonausgabe, falls eine Nachricht danach fragt. */
+fun audioLayoutOf(text: String): AudioLayout? = AudioLayout.entries.firstOrNull { text == "ton=${it.name}" }
 
 /** Befehle, die diese App versteht. */
 val REMOTE_COMMANDS = listOf(

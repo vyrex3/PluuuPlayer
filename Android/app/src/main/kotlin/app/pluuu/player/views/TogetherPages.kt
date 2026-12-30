@@ -250,7 +250,10 @@ fun RemotePage() {
             }
         }
         connect.failure?.let { Words(it, inner, weight = FontWeight.Bold) }
-        RemotePicker(target.name)
+        var similar by remember(item?.id) { mutableStateOf<List<JellyfinItem>>(emptyList()) }
+        if (item?.kind == ItemKind.Channel) RemoteChannels(item)
+        else if (item != null) RemoteDetails(target, item, connect.position(now)) { similar = it }
+        RemotePicker(target.name, similar)
         // Nur Fernseher kennen Tasten wie auf einer Fernbedienung.
         if (target.can("MoveUp")) ThemedPanel(inner.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
@@ -273,7 +276,7 @@ fun RemotePage() {
 
 /** Filme und Serien zum sofortigen Abspielen auf dem anderen Gerät: Suche, Angefangenes und Neues. */
 @Composable
-private fun RemotePicker(name: String) {
+private fun RemotePicker(name: String, similar: List<JellyfinItem>) {
     val (app, client) = LocalApp.current to LocalClient.current
     val input = rememberTextFieldState()
     var rows by remember { mutableStateOf<List<Triple<String, List<JellyfinItem>, Boolean>>?>(null) }
@@ -281,6 +284,7 @@ private fun RemotePicker(name: String) {
     var failure by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf<String?>(null) }
     val term = input.text.toString().trim()
+    LaunchedEffect(client, app.libraryVersion) { attempt { app.resume.load(client, app.libraryVersion) } }
     LaunchedEffect(client) {
         coroutineScope {
             // Fällt eine Reihe aus, stehen die anderen trotzdem da.
@@ -332,7 +336,12 @@ private fun RemotePicker(name: String) {
             else if (found == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
             else if (found.isEmpty()) Words("Zu „$term“ gibt es auf dem Server nichts.", inner)
             else ItemRow("Treffer", found, onChoose = choose)
-        } else rows?.forEach { (title, items, isWide) -> if (items.isNotEmpty()) ItemRow(title, items, isWide, choose) } ?: Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
+        } else {
+            if (similar.isNotEmpty()) ItemRow("Das könnte dir auch gefallen", similar, onChoose = choose)
+            // Angefangenes von Trakt, Simkl und WeTrakr, falls das in den Einstellungen eingeschaltet ist.
+            app.resume.shelf?.let { ItemRow(it.title(LocalTheme.current.spec.words), it.items, true, choose) }
+            rows?.forEach { (title, items, isWide) -> if (items.isNotEmpty()) ItemRow(title, items, isWide, choose) } ?: Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
+        }
     }
 }
 

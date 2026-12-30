@@ -1,6 +1,8 @@
 package app.pluuu.player.core
 
+import app.pluuu.kit.AudioShape
 import app.pluuu.kit.JellyfinMediaSource
+import app.pluuu.kit.SkipMode
 import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.VersionInfo
 import app.pluuu.player.design.AppStyle
@@ -39,6 +41,14 @@ enum class BufferSize(val title: String, val seconds: Int, val startSeconds: Dou
 @Serializable
 enum class DtsOutput(val title: String) { Automatic("Automatisch"), Pcm("PCM"), DolbyDigital("Dolby Digital 5.1") }
 
+/** Kleine Anzeige über dem Film: Bildformat, Ton, Datenrate. */
+@Serializable
+enum class StatsMode(val title: String) {
+    Off("Aus"), Small("Klein"), Full("Ausführlich");
+
+    val next: StatsMode get() = entries[(ordinal + 1) % entries.size]
+}
+
 @Serializable
 data class PlayerSettings(
     val sourceChoice: SourceChoice = SourceChoice.WhenSeveral,
@@ -59,6 +69,15 @@ data class PlayerSettings(
     val downloadsOnlyOnWifi: Boolean = true,
     /** Andere Geräte mit demselben Benutzer dürfen diese App steuern. */
     val allowsControl: Boolean = true,
+    /** Lautsprecher, Upmix, Stimmen und Nachtmodus. */
+    val shape: AudioShape = AudioShape(),
+    /** Intro, Rückblick und Werbung. */
+    val intro: SkipMode = SkipMode.Button,
+    /** Abspann und Vorschau. */
+    val outro: SkipMode = SkipMode.Button,
+    val stats: StatsMode = StatsMode.Off,
+    /** Tippt mit der Tastatur der App statt mit der des Geräts. */
+    val usesOwnKeyboard: Boolean = false,
 )
 
 @Serializable

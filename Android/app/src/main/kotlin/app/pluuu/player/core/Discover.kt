@@ -30,12 +30,16 @@ class DiscoverCenter(private val trackers: TrackerCenter, private val titles: Ti
     data class Choice(val service: TrackerService = TrackerService.Trakt, val filter: DiscoverFilter = DiscoverFilter.All, val onlyServer: Boolean = false)
 
     private val models = mutableMapOf<TrackerService, DiscoverModel>()
-    private var library by mutableStateOf<TitleMatcher?>(null)
+    val library = TrackerLibrary(TrackerService.Trakt, trackers)
+    private var owned by mutableStateOf<TitleMatcher?>(null)
     private var indexed: List<JellyfinItem>? = null
     private var saved by mutableStateOf(Preferences.load<Choice>("erkunden") ?: Choice())
 
     init {
-        trackers.onSession = { model(it).sessionChanged() }
+        trackers.onSession = {
+            model(it).sessionChanged()
+            if (it == TrackerService.Trakt) library.forget()
+        }
     }
 
     val services: List<TrackerService> get() = TrackerCatalog.services.filter(trackers::isAvailable)
@@ -56,11 +60,11 @@ class DiscoverCenter(private val trackers: TrackerCenter, private val titles: Ti
         val items = titles.items
         if (indexed === items) return
         indexed = items
-        library = withContext(Dispatchers.Default) { TitleMatcher(items) }
+        owned = withContext(Dispatchers.Default) { TitleMatcher(items) }
     }
 
     /** Titel auf dem Server, soweit die App ihn schon kennt. Fragt nicht nach. */
-    fun onServer(item: DiscoverItem): JellyfinItem? = library?.find(item)
+    fun onServer(item: DiscoverItem): JellyfinItem? = owned?.find(item)
 
     /** Sucht den Titel auf dem Server. Manche Plugins finden dabei auch, was in keiner Mediathek steht. */
     suspend fun findOnServer(item: DiscoverItem, client: JellyfinClient): JellyfinItem? {
@@ -72,6 +76,49 @@ class DiscoverCenter(private val trackers: TrackerCenter, private val titles: Ti
 
     /** Adresse eines Bildes. Bei Prüfungen kommen auch die Bilder vom Beispielserver. */
     fun picture(url: String?): String? = trackers.stage?.let { url?.replaceFirst("https://", it) } ?: url
+}
+
+/** Die eigene Bibliothek bei Trakt: Merkliste, Sammlung, Gesehenes, Bewertungen und selbst angelegte Listen. */
+class TrackerLibrary(private val service: TrackerService, private val trackers: TrackerCenter) {
+    var rows by mutableStateOf<List<Pair<DiscoverRow, DiscoverPage>>>(emptyList())
+        private set
+    var isLoading by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+    private var loadedAt = 0L
+
+    suspend fun load(isForced: Boolean = false) {
+        if (isLoading || !isForced && System.currentTimeMillis() - loadedAt < 10 * 60_000) return
+        isLoading = true
+        failure = null
+        try {
+            val token = trackers.token(service) ?: return
+            val catalog = TrackerCatalog(trackers.client(service))
+            val found = mutableListOf<Pair<DiscoverRow, DiscoverPage>>()
+            // Nacheinander, denn Trakt begrenzt, wie oft man fragen darf. Jede Reihe steht da, sobald sie kommt.
+            for (row in TrackerCatalog.library(service) + catalog.ownLists(token)) {
+                val page = catalog.load(row, 1, token)
+                if (page.items.isEmpty()) continue
+                found += row to page
+                if (rows.size < found.size) rows = found.toList()
+            }
+            rows = found
+            loadedAt = System.currentTimeMillis()
+        } catch (error: TrackerException) {
+            failure = Formats.trackerError(error)
+            if (error.failure == TrackerFailure.SignedOut) trackers.expire(service)
+        } catch (error: IOException) {
+            failure = Formats.trackerError(error)
+        } finally {
+            isLoading = false
+        }
+    }
+
+    fun forget() {
+        rows = emptyList()
+        loadedAt = 0
+    }
 }
 
 /** Reihen eines Dienstes. Bleibt im Speicher, damit der Wechsel zwischen den Diensten sofort geht. */
