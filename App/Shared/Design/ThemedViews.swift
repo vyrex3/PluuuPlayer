@@ -222,22 +222,7 @@ extension View {
     func themedPage() -> some View { modifier(ThemedPage()) }
     /// Farben für die Zeilen einer Liste oder eines Formulars.
     func themedRows() -> some View { modifier(ThemedRows()) }
-
-    /// Fenster sind am Apple TV von sich aus so schmal wie auf dem iPhone. Hiermit nutzen sie den Fernseher aus.
-    func televisionSheet() -> some View {
-        #if os(tvOS)
-        presentationSizing(TelevisionSizing())
-        #else
-        self
-        #endif
-    }
 }
-
-#if os(tvOS)
-private struct TelevisionSizing: PresentationSizing {
-    func proposedSize(for _: PresentationSizingRoot, context _: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 1500, height: 940) }
-}
-#endif
 
 // MARK: - Knöpfe
 
