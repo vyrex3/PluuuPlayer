@@ -22,9 +22,9 @@ struct AppTextField: View {
     /// Auf dem iPad hat die Tastatur des Geräts genug Platz, dort gibt es keine eigene.
     static var isOffered: Bool {
         #if os(tvOS)
-        true
+        return true
         #else
-        UIDevice.current.userInterfaceIdiom == .phone
+        return UIDevice.current.userInterfaceIdiom == .phone
         #endif
     }
 

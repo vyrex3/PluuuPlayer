@@ -758,10 +758,9 @@ final class PlaybackController: ObservableObject {
         let isLossless = LosslessAudio.isShown(losslessState, pipeline: engine.activeAudioDecoder ?? ""), size = pictureSize
         let source = isTranscoding ? nil : plan?.source
         let measured = engine.liveTelemetry?.averageBitrateMbps.map { $0 * 1_000_000 }
-        return [
-            MediaBadges.resolution(width: size.width, height: size.height), videoFormatLabel, source.flatMap { VersionInfo($0).release }, audioFormat?.label,
-            isLossless ? "Lossless" : nil, MediaBadges.megabits(source?.totalBitrate ?? measured),
-        ].compactMap { $0 }
+        let resolution = MediaBadges.resolution(width: size.width, height: size.height), release = source.flatMap { VersionInfo($0).release }
+        let labels: [String?] = [resolution, videoFormatLabel, release, audioFormat?.label, isLossless ? "Lossless" : nil, MediaBadges.megabits(source?.totalBitrate ?? measured)]
+        return labels.compactMap { $0 }
     }
 
     struct Fact: Identifiable, Equatable {
@@ -774,20 +773,31 @@ final class PlaybackController: ObservableObject {
     var facts: [Fact] {
         guard engine.hasFirstFrameReadyForDisplay else { return [] }
         let source = plan?.source, stream = source?.videoStream, now = engine.liveTelemetry, size = pictureSize
-        func words(_ parts: String?...) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+        var facts: [Fact] = []
+        func add(_ name: String, _ parts: String?...) {
+            let text = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if !text.isEmpty { facts.append(Fact(name: name, value: text)) }
+        }
         func rate(_ megabits: Double?) -> String? { MediaBadges.megabits(megabits.map { $0 * 1_000_000 }) }
-        let frames = (stream?.averageFrameRate ?? now?.observedFps).flatMap { $0 > 0 ? "\($0.formatted(.number.precision(.fractionLength(0 ... 3)))) Bilder/s" : nil }
-        let pipeline = engine.activeAudioDecoder ?? ""
-        let known = [
-            Fact(name: "Bild", value: words(size.width > 0 ? "\(size.width) × \(size.height)" : nil, stream?.codec?.uppercased(), videoFormatLabel, frames)),
-            Fact(name: "Ton", value: words(audioFormat?.label, activeAudioTrack.flatMap { MediaBadges.channelLayout($0.channels) }, pipeline.isEmpty ? nil : pipeline.contains("→") ? "vom Gerät umgewandelt" : "unverändert")),
-            Fact(name: "Datei", value: words(source.flatMap { VersionInfo($0).release }, source?.container?.split(separator: ",").first?.uppercased(), MediaBadges.megabits(source?.totalBitrate).map { "\($0) im Schnitt" })),
-            Fact(name: "Jetzt", value: words(rate(now?.instantBitrateMbps))),
-            Fact(name: "Netz", value: words(rate(now?.networkThroughputMbps).map { "\($0) kommen an" }, now?.forwardBufferSeconds.map { "\(Int($0)) Sekunden im Voraus" })),
-            Fact(name: "Puffer", value: words(now?.cachedBytes.flatMap { $0 > 0 ? "\((Double($0) / 1_000_000).formatted(.number.precision(.fractionLength(0)))) MB geladen" : nil })),
-            Fact(name: "Weg", value: words(sourceTitle, engine.activeVideoDecoder, now?.droppedFrameCount.flatMap { $0 > 0 ? "\($0) Bilder verloren" : nil })),
-        ]
-        return known.filter { !$0.value.isEmpty }
+
+        let release = source.flatMap { VersionInfo($0).release }
+        var picture: String?, frames: String?, sound: String?, arriving: String?, ahead: String?, loaded: String?, lost: String?
+        if size.width > 0 { picture = "\(size.width) × \(size.height)" }
+        if let rate = stream?.averageFrameRate ?? now?.observedFps, rate > 0 { frames = rate.formatted(.number.precision(.fractionLength(0 ... 3))) + " Bilder/s" }
+        if let pipeline = engine.activeAudioDecoder { sound = pipeline.contains("→") ? "vom Gerät umgewandelt" : "unverändert" }
+        if let speed = rate(now?.networkThroughputMbps) { arriving = speed + " kommen an" }
+        if let seconds = now?.forwardBufferSeconds { ahead = "\(Int(seconds)) Sekunden im Voraus" }
+        if let bytes = now?.cachedBytes, bytes > 0 { loaded = "\(bytes / 1_000_000) MB geladen" }
+        if let count = now?.droppedFrameCount, count > 0 { lost = "\(count) Bilder verloren" }
+
+        add("Bild", picture, stream?.codec?.uppercased(), videoFormatLabel, frames)
+        add("Ton", audioFormat?.label, activeAudioTrack.flatMap { MediaBadges.channelLayout($0.channels) }, sound)
+        add("Datei", release, source?.container?.split(separator: ",").first?.uppercased(), MediaBadges.megabits(source?.totalBitrate).map { $0 + " im Schnitt" })
+        add("Jetzt", rate(now?.instantBitrateMbps))
+        add("Netz", arriving, ahead)
+        add("Puffer", loaded)
+        add("Weg", sourceTitle, engine.activeVideoDecoder, lost)
+        return facts
     }
 
     var sourceTitle: String {

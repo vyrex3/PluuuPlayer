@@ -174,8 +174,9 @@ struct PlayerControls: View {
 
     /// Knöpfe mit Text unter der Zeitleiste: Folgen, Kapitel, Info und Quelle, beim Fernsehen Sender und Programm.
     private var shortcuts: some View {
-        let tabs: [(PlayerTab, String)] = playback.item?.kind == .channel ? [(.channels, "list.bullet"), (.guide, "calendar")]
-            : (playback.item?.kind == .episode ? [(.episodes, "list.bullet")] : []) + [(.chapters, "film.stack"), (.info, "info.circle.fill"), (.source, "server.rack")]
+        var tabs: [(PlayerTab, String)] = [(.chapters, "film.stack"), (.info, "info.circle.fill"), (.source, "server.rack")]
+        if playback.item?.kind == .channel { tabs = [(.channels, "list.bullet"), (.guide, "calendar")] }
+        if playback.item?.kind == .episode { tabs.insert((.episodes, "list.bullet"), at: 0) }
         return HStack(spacing: 4) {
             ForEach(tabs, id: \.0) { tab, symbol in
                 Button {

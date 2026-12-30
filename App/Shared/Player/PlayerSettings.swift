@@ -41,9 +41,9 @@ enum BufferSize: String, Codable, CaseIterable, Identifiable {
     /// Den ganzen Film im Voraus laden lohnt sich nur am Apple TV. Handys haben dafür zu wenig Platz.
     static var allCases: [BufferSize] {
         #if os(tvOS)
-        [.small, .normal, .large, .huge, .whole]
+        return [.small, .normal, .large, .huge, .whole]
         #else
-        [.small, .normal, .large, .huge]
+        return [.small, .normal, .large, .huge]
         #endif
     }
 
