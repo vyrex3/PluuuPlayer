@@ -66,7 +66,7 @@ enum BufferSize: String, Codable, CaseIterable, Identifiable {
         case .normal: nil
         case .large: 45
         case .huge: 150
-        case .whole: .max
+        case .whole: Int.max
         }
     }
 }
