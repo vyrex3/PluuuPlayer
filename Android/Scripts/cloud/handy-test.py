@@ -972,11 +972,7 @@ def subtitles():
     d.tap("Untertitel später", 10)
     d.tap("Untertitel später")
     d.find("+0,50 s", 5)
-    for _ in range(4):
-        if "Deutsch suchen" in d.texts():
-            break
-        d.swipe(width // 2, height * 7 // 10, width // 2, height * 45 // 100)
-    d.tap("Deutsch suchen")
+    menu("Deutsch suchen")
     d.find("Wähl einen aus", 15)
     d.shot("92 Untertitel suchen")
     d.key("BACK")

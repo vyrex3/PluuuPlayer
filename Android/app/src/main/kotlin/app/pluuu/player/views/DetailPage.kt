@@ -141,7 +141,8 @@ fun DetailPage(item: JellyfinItem) {
                 val top = if (isTv) Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(0) } } else Modifier
                 PlayButtons(shown, edge.entering(3).then(top))
             }
-            if (item.kind == ItemKind.Series) item("knöpfe") {
+            // Am Fernseher stehen diese Knöpfe bei den Staffeln, sonst rutschen die aus dem Bild.
+            if (item.kind == ItemKind.Series && !isTv) item("knöpfe") {
                 Flow(12.dp, edge.entering(3)) {
                     ShuffleButton(shown.id, listOf("Episode"))
                     TrailerButton(shown)
@@ -155,7 +156,12 @@ fun DetailPage(item: JellyfinItem) {
                     ThemedButton("Charaktere", { showsCharacters = true }, isProminent = showsCharacters, symbol = Symbols.Sparkles)
                 }
             }
-            if (series != null && !listsCharacters) episodes(series, app.scope)
+            if (series != null && !listsCharacters) episodes(series, app.scope) {
+                if (isTv) {
+                    item("zufällig") { ShuffleButton(shown.id, listOf("Episode")) }
+                    if (hasTrailer(shown)) item("trailer") { TrailerButton(shown) }
+                }
+            }
             if (listsCharacters && figures != null) characters(figures, columns) { character = it }
             val people = shown.people.orEmpty()
             val cast = people.filter { it.isActor }.ifEmpty { people }.take(30)
@@ -176,10 +182,13 @@ internal fun ShuffleButton(parentId: String?, types: List<String>) {
     ThemedButton("Zufällig", { app.shuffle(parentId, types) }, symbol = Symbols.Wand)
 }
 
+private fun trailer(item: JellyfinItem) = item.remoteTrailers?.firstNotNullOfOrNull { trailer -> trailer.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") } }
+private fun hasTrailer(item: JellyfinItem) = trailer(item) != null
+
 /** Der Trailer im Internet. Liegt einer auf dem Server, steht er weiter unten. */
 @Composable
 private fun TrailerButton(item: JellyfinItem) {
-    val address = item.remoteTrailers?.firstNotNullOfOrNull { trailer -> trailer.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") } } ?: return
+    val address = trailer(item) ?: return
     val (app, context) = LocalApp.current to LocalContext.current
     ThemedButton("Trailer", {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }.onFailure { app.say("Auf diesem Gerät gibt es nichts, das den Trailer öffnen kann.") }
@@ -343,7 +352,7 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
     }
 }
 
-private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope) {
+private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope, more: LazyListScope.() -> Unit) {
     if (model.seasons.isEmpty()) {
         item("staffeln") {
             Box(Modifier.fillMaxWidth(), Alignment.Center) {
@@ -361,6 +370,7 @@ private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope) {
             items(model.seasons, { it.id }) { season -> ThemedButton(season.title, { scope.launch { model.select(season) } }, isProminent = season.id == model.selected?.id) }
             val open = model.episodes.orEmpty().filter { app.downloads[it.id] == null }
             if (open.isNotEmpty()) item("laden") { ThemedButton("Staffel laden", { open.forEach { app.downloads.add(it) } }, symbol = Symbols.DownloadLine) }
+            more()
         }
     }
     val episodes = model.episodes?.distinctBy { it.id }

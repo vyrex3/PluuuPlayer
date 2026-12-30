@@ -85,6 +85,10 @@ Aufbau und Gründe stehen in `Windows/README.md`. Am Fernseher steht die Auswahl
 `app/src/main/baselineProfiles/pluuu.txt` nennt Android den Code, den es vorab übersetzen soll. Das wirkt, sobald das Gerät einmal in Ruhe am Strom hing.
 Pushes auf `dauer/…` und `tempo/…` starten den Zehn-Minuten-Test und die Startmessung mit der APK aus dem Lauf, der als `[Test 123]` im Titel steht.
 
+## Komfort im Player (ab 0.16)
+Vorschaubilder beim Spulen, Einschlaf-Timer, „Schaust du noch?“, Ton und Untertitel verschieben, Untertitel im Internet suchen, Zufällig, Trailer und Extras, mehrere Konten. Kern in
+`Extras`, Gründe und Regeln stehen in `Windows/README.md` auf dem Windows-Branch.
+
 ## Erkunden
 
 Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen in `Windows/README.md`.

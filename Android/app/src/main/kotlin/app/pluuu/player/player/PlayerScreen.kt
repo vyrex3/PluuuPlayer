@@ -79,6 +79,7 @@ import app.pluuu.kit.AudioLayout
 import app.pluuu.kit.AudioShape
 import app.pluuu.kit.Chapters
 import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinStream
 import app.pluuu.kit.SkipPart
@@ -373,7 +374,7 @@ private fun Controls(
                 Round(Symbols.Info, "Anzeige: ${app.settings.stats.title}") { app.settings = app.settings.copy(stats = app.settings.stats.next) }
                 Round(Symbols.Sliders, "Mehr") { onMenu(Menu.More) }
             }
-            if (playback.isLive) LiveBar(app, playback) else Scrubber(playback, look, onTouch)
+            if (playback.isLive) LiveBar(app, playback) else Scrubber(playback, app.client, look, onTouch)
         }
     }
     LaunchedEffect(Unit) { if (isTv) runCatching { focus.requestFocus() } }
@@ -561,7 +562,7 @@ private fun Round(symbol: String, label: String, onClick: () -> Unit) = Pressabl
 
 /** Zeitleiste zum Ziehen. Mit der Fernbedienung springen links und rechts, gehalten immer schneller. */
 @Composable
-private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: () -> Unit) {
+private fun Scrubber(playback: PlaybackController, client: JellyfinClient?, look: PlayerLook, onTouch: () -> Unit) {
     val sheets = remember { PreviewSheets() }
     var target by remember { mutableStateOf<Double?>(null) }
     var streak by remember { mutableIntStateOf(0) }
@@ -610,7 +611,7 @@ private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: ()
             },
             (playback.buffered / duration).toFloat(), isFocused || target != null, chapters.map { (it.start / duration).toFloat() },
         )
-            if (target != null) Preview(playback, LocalClient.current, sheets, time, (time / duration).toFloat(), chapter?.title)
+            if (target != null) Preview(playback, client, sheets, time, (time / duration).toFloat(), chapter?.title)
         }
         Words("-" + Formats.playbackTime(duration - time), size = 14.sp, weight = FontWeight.Bold)
     }
@@ -703,8 +704,8 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                 }
                 if (!playback.isLive) {
                     Title("Einschlaf-Timer")
-                    app.sleep?.let { Words("${it.title(Instant.now())}. Dann hält der Film an.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f) }
                     Choice("Aus", app.sleep == null) { app.sleep = null }
+                    app.sleep?.takeIf { it.until != null }?.let { Choice(it.title(Instant.now()), true) {} }
                     Choice("Am Ende des Titels", app.sleep?.let { it.until == null } == true) { app.sleep = SleepTimer(null) }
                     for (minutes in SleepTimer.minutes) Choice("In $minutes Minuten", false) { app.sleep = SleepTimer.after(minutes, Instant.now()) }
                 }
