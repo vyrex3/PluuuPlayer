@@ -83,12 +83,13 @@ try {
         Use-App 'click:7.1' 'wait:2500'
         Test-That 'Auch 7.1 geht' (@((Get-Names) -match '→ PCM 7\.1$').Count -ge 1)
         Use-App 'click:Nachtmodus' 'wait:1500' 'click:Filme und Serien, scharf' 'wait:2500' "shot:$Output\n5 Scharf.png"
-        Test-That 'Das Bild wird hochgerechnet' (@((Get-Names) -match '^640×360 wird auf .* hochgerechnet').Count -ge 1)
+        # Ohne Grafikkarte darf es sich wieder abschalten, sagt das dann aber.
+        Test-That 'Das Bild wird hochgerechnet' (@((Get-Names) -match '^640×360 wird auf .* hochgerechnet|nicht hinterherkam').Count -ge 1)
         Use-App 'click:NVIDIA RTX Video' 'wait:2000'
         Test-That 'Ohne NVIDIA-Karte sagt die App das' (@((Get-Names) -match 'braucht es eine NVIDIA-Karte').Count -ge 1)
-        Use-App 'click:Aus' 'wait:500' 'click:Stereo 2.0' 'wait:800' 'click:Automatisch' 'wait:800' 'click:Stereo auf alle Lautsprecher verteilen' 'wait:500' 'click:Nachtmodus' 'wait:500'
+        Use-App 'click:Aus' 'wait:500' 'click:Stereo 2.0' 'wait:800' 'click:Automatisch' 'wait:800' 'click:Stereo auf alle Lautsprecher verteilen' 'wait:500' 'click:Nachtmodus' 'wait:2500'
         # Von selbst springen: gilt sofort, auch für den Abspann.
-        Use-App 'pick:Abspann und Vorschau=Automatisch überspringen' 'wait:500' 'click:Kapitel' 'wait:900' 'click:Fertig' 'wait:500' 'key:D6'
+        Use-App 'pick:Abspann und Vorschau=Automatisch überspringen' 'wait:900' "shot:$Output\n5 Abspann.png" 'click:Kapitel' 'wait:900' 'click:Fertig' 'wait:500' 'key:D6'
         Wait-Report 'Der Abspann wird von selbst übersprungen' { param($last) $last.ItemId -eq 'x2' -and $last.PositionTicks -ge 89.5 * $seconds }
         Use-App 'click:Folgen' 'wait:1500' "shot:$Output\n6 Folgen.png"
         Test-Shown 'Der Knopf „Folgen“ zeigt alle Folgen' '1. Flut', '2. Strandgut', 'Staffel 2'

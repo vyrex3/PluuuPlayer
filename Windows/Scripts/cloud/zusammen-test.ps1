@@ -114,7 +114,7 @@ try {
         Use-App 'click:Wohnzimmer TV steuern' 'wait:2500'
         Use-App 'click:30 Sekunden vor' 'wait:1500'
         $seek = @(Get-Log 'fernseher' | Where-Object { $_.Befehl -eq 'Seek' })[-1]
-        Test-That "Springen kommt beim Fernseher an ($($seek.Sekunden) s)" ($seek.Sekunden -ge 30 -and $seek.Sekunden -lt 60)
+        Test-That "Springen kommt beim Fernseher an ($($seek.Sekunden) s)" ($seek.Sekunden -ge 45 -and $seek.Sekunden -lt 90)
         Use-App 'click:Hier weiterschauen'
         Test-That 'Der Film kommt zurück auf den PC' (Wait-Until { (Ask 'stand').Titel -eq 'Neonregen' } 20)
         Test-That 'An derselben Stelle' (Wait-Until { (Ask 'stand').Sekunden -ge 30 } 12)

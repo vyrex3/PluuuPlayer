@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PluuuPlayer.Core;
 using PluuuPlayer.Design;
 using PluuuPlayer.JellyfinKit;
@@ -628,7 +629,8 @@ internal sealed class TrackPanel : View
 
     public void Update()
     {
-        if (_shown != State) Refresh();
+        // Eine aufgeklappte Liste verschwände sonst, während jemand daraus auswählt.
+        if (_shown != State && !this.GetVisualDescendants().OfType<ComboBox>().Any(box => box.IsDropDownOpen)) Refresh();
     }
 
     private static Control Row(string title, bool isSelected, Action choose) =>
