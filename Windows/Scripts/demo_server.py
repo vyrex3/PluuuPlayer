@@ -346,6 +346,10 @@ class Server(BaseHTTPRequestHandler):
         if self.path.startswith("/tracker/") and "image.tmdb.org" not in self.path and "wsrv.nl" not in self.path:
             return tracker.handle(self, "GET")
         url = urlparse(self.path)
+        if url.path == "/haengen":
+            # /haengen?sekunden=20: So lange kommt vom Film nichts mehr an.
+            HANGS["bis"] = time.time() + float(parse_qs(url.query).get("sekunden", ["20"])[0])
+            return self.reply({})
         path, query = unquote(url.path).strip("/"), parse_qs(url.query)
         parts, types = path.split("/"), query.get("includeItemTypes", [])
         # Bilder, die Simkl und WeTrakr bei anderen Anbietern liegen haben
@@ -382,10 +386,6 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({}, 401)
         if path.endswith("Stream.srt"):
             return self.reply(SUBTITLE.encode(), kind="application/x-subrip")
-        if path == "haengen":
-            # /haengen?sekunden=20: So lange kommt vom Film nichts mehr an.
-            HANGS["bis"] = time.time() + float(parse_qs(url.query).get("sekunden", ["20"])[0])
-            return self.reply({})
         if parts[0] == "videos":
             # Umgewandelte Fassung: Playlist und Stücke liegen fertig im Ordner.
             name = "klein.m3u8" if parts[-1] == "master.m3u8" else os.path.basename(parts[-1])
