@@ -76,6 +76,9 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
   Dafür muss die App den Ton als PCM haben, durchreichen geht dann nicht.
 - **Hochskalieren:** Lanczos, Anime4K, „Filme und Serien, scharf“ (`ewa_lanczos4sharpest` und der eigene Shader `Pluuu_Schaerfe.glsl`). NVIDIA RTX Video und Intel Video rechnen im Treiber
   (`d3d11vpp`). Fehlt die Karte, sagt die App das und nimmt Lanczos. Mit einer echten RTX-Karte ist das noch nicht geprüft, die Rechner bei GitHub haben keine.
+- **Fernbedienung fragt das Gerät selbst (ab 0.15.2):** Der Server weiß oft nicht, was dort wirklich läuft, vor allem bei Online-Quellen. Deshalb schickt die Fernbedienung `frage=<eigene Gerätekennung>`,
+  und das Gerät antwortet mit einem `RemoteReport` (JSON, Kopf `pluuu-antwort`): Bild, Ton, Datei, Weg, Tonspuren, Untertitel, Kapitel, Qualität, Tonausgabe. Umgestellt wird mit `tonspur=`, `untertitel=`,
+  `qualitaet=` und `ton=`. Die Namen sind in C#, Kotlin und Swift gleich, siehe `RemoteReport`, `PluuuOrder` und `RemoteState`. Kann ein Gerät etwas nicht, steht der Grund in der Zeile, statt dass sie fehlt.
 - **Tonausgabe aus der Ferne:** Eigene Befehle lässt Jellyfin nicht durch. Deshalb schickt die Fernbedienung eine `DisplayMessage` mit dem Kopf `pluuu-befehl` und dem Text `ton=Surround51`.
   Das verstehen nur Pluuu Player ab 0.15.0.
 - **Trakt-Bibliothek** (`TrackerClient.Library`): Merkliste, Sammlung, Gesehenes, Bewertungen und eigene Listen, nacheinander geladen, denn Trakt begrenzt die Anfragen.
