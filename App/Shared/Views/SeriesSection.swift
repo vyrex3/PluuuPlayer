@@ -203,7 +203,7 @@ private struct EpisodeRow: View {
             }
             .overlay(alignment: .bottom) {
                 if let percentage = episode.userData?.playedPercentage, percentage > 0, percentage < 100 {
-                    ProgressView(value: percentage, total: 100).padding(6)
+                    ThemedProgress(value: percentage / 100).padding(6)
                 }
             }
     }

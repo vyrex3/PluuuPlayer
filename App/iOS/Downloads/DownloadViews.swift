@@ -93,7 +93,7 @@ private struct DownloadRow: View {
                         Text(title).font(.system(.subheadline, weight: .heavy)).lineLimit(2)
                         Text(status).font(.caption.weight(.semibold)).opacity(0.75).lineLimit(3)
                         if download.state == .loading || download.state == .paused {
-                            ProgressView(value: download.progress).tint(theme.palette.accent.color)
+                            ThemedProgress(value: download.progress)
                         }
                     }
                     .multilineTextAlignment(.leading)

@@ -160,7 +160,7 @@ private struct WishCard: View {
                                 .padding(7)
                         }
                     }
-                    .overlay(alignment: .bottom) { if shown.state == .loading, let progress = shown.progress { ProgressView(value: progress).padding(9) } }
+                    .overlay(alignment: .bottom) { if shown.state == .loading, let progress = shown.progress { ThemedProgress(value: progress).padding(9) } }
                     .themedFrame()
                     .contentShape(Rectangle())
             }
@@ -258,7 +258,7 @@ struct WishDetailView: View {
                 header(shown)
                 VStack(alignment: .leading, spacing: 20) {
                     FlowLayout(spacing: 8) { ForEach(Array(facts(shown).enumerated()), id: \.element) { index, fact in Sticker(fact).entering(index) } }
-                    if shown.state == .loading, let progress = shown.progress { ProgressView(value: progress).frame(maxWidth: 520 * Metrics.controlScale) }
+                    if shown.state == .loading, let progress = shown.progress { ThemedProgress(value: progress).frame(maxWidth: 520 * Metrics.controlScale) }
                     buttons(shown).entering(3)
                     if let message { Text(message).font(.callout.weight(.bold)) }
                     if !shown.isMovie, !shown.seasons.isEmpty { seasons(shown) }

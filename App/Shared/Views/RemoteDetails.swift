@@ -299,7 +299,7 @@ private struct RemoteChannelRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text([channel.channelNumber, channel.title].compactMap { $0 }.joined(separator: "  ")).font(.system(.subheadline, weight: .heavy)).lineLimit(1)
                         if let program { Text([program.title, program.end.map { "bis \($0.clock)" }].compactMap { $0 }.joined(separator: " · ")).font(.caption.weight(.semibold)).opacity(0.85).lineLimit(1) }
-                        if let progress = program?.progress(at: now) { ProgressView(value: progress) }
+                        if let progress = program?.progress(at: now) { ThemedProgress(value: progress, isOnAccent: isPlaying) }
                         if isOpen {
                             ForEach(Array(coming.enumerated()), id: \.offset) { _, entry in
                                 Text("\(entry.start?.clock ?? "")  \(entry.title)").font(.caption.weight(.semibold)).lineLimit(1)

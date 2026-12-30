@@ -215,7 +215,7 @@ private struct PanelPicture: View {
         RemoteImage(url: url)
             .frame(width: 118 * Metrics.controlScale, height: 66 * Metrics.controlScale)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(alignment: .bottom) { if let progress { ProgressView(value: progress).padding(6) } }
+            .overlay(alignment: .bottom) { if let progress { ThemedProgress(value: progress).padding(6) } }
     }
 }
 
@@ -262,7 +262,7 @@ private struct PanelChannels: View {
         } picture: {
             ChannelLogo(client: client, channel: channel).frame(width: 70 * Metrics.controlScale, height: 50 * Metrics.controlScale)
         } more: {
-            if let progress = program?.progress(at: now) { ProgressView(value: progress) }
+            if let progress = program?.progress(at: now) { ThemedProgress(value: progress, isOnAccent: isPlaying) }
             if let next, let start = next.start { Text("\(start.clock)  \(next.title)").font(.caption2.weight(.semibold)).opacity(0.8).lineLimit(1) }
         }
         .id(channel.id)

@@ -245,6 +245,18 @@ struct TelevisionPanel<Content: View>: View {
 }
 #endif
 
+/// Fortschritt von 0 bis 1 in den Farben des Stils. Auf einer Zeile in der Akzentfarbe wechselt er die Farbe, sonst sähe man ihn nicht.
+struct ThemedProgress: View {
+    let value: Double
+    var isOnAccent = false
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ProgressView(value: min(max(value, 0), 1)).tint(isOnAccent ? theme.palette.accent.text : theme.palette.accent.color)
+    }
+}
+
 // MARK: - Knöpfe
 
 struct ThemedButtonStyle: ButtonStyle {

@@ -229,7 +229,7 @@ private struct ChannelRow: View {
                             .font(.system(.subheadline, weight: .heavy))
                         if let program, let progress = program.progress(at: now) {
                             HStack(spacing: 8) {
-                                ProgressView(value: progress).tint(theme.palette.accent.color)
+                                ThemedProgress(value: progress)
                                 if let end = program.end { Text("bis \(end.clock)").font(.caption2.weight(.semibold)) }
                             }
                         }
@@ -586,7 +586,7 @@ private struct ProgramRow: View {
                 Text(program.title).font(.system(.subheadline, weight: .heavy))
                 if let episode = program.episodeTitle { Text(episode).font(.caption.weight(.semibold)).opacity(0.8) }
                 if let overview = program.overview, !overview.isEmpty { Text(overview).font(.caption).opacity(0.85).lineLimit(3) }
-                if progress > 0, progress < 1 { ProgressView(value: progress).tint(theme.palette.accent.color) }
+                if progress > 0, progress < 1 { ThemedProgress(value: progress) }
             }
             Spacer(minLength: 0)
         }
