@@ -223,6 +223,11 @@ struct Zusammen {
             check("Danach ist sie weg", (try await ask("aufnahmen")["Geplant"] as? [Any])?.isEmpty == true)
         }
         let failure = await center.record(channels[2])
+        // Der Server legt die Aufnahme manchmal etwas später an.
+        for _ in 0 ..< 10 where center.running(on: channels[2].id) == nil {
+            try? await Task.sleep(for: .milliseconds(500))
+            await center.open(isForced: true)
+        }
         check("Ein Sender ohne Angaben nimmt ab sofort auf \(failure ?? "")", failure == nil && center.running(on: channels[2].id) != nil)
         if let timer = center.running(on: channels[2].id) { check("Beenden klappt", await center.cancel(timer) == nil) }
 
