@@ -78,14 +78,14 @@ workflows:
       - bilder:
           name: Bilder Apple TV
           system: tvOS
-          nur: home:cartoon remote:cartoon controls:cartoon menu:cartoon settings:cartoon settings:candy panelChannels:cartoon panelEpisodes:cartoon keyboard:cartoon login:cartoon sources:cartoon trackers:cartoon detail:cartoon search:cartoon design:cartoon live:modern
+          nur: remote:cartoon remote:dark controls:cartoon
           filters: &bilder
             branches:
               only: /bilder\/.*/
       - bilder:
           name: Bilder iPhone
           system: iOS
-          nur: controls:cartoon panelChannels:cartoon panelEpisodes:cartoon downloads:cartoon
+          nur: remote:cartoon remote:dark
           filters: *bilder
   bauen:
     jobs:

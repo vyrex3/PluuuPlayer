@@ -14,9 +14,6 @@ public enum AudioLayout: String, Codable, CaseIterable, Identifiable, Sendable {
         case .atmos: "Dolby Atmos"
         }
     }
-
-    /// Die gewünschte Tonausgabe, falls die Nachricht eines anderen Pluuu Players danach fragt.
-    public static func order(_ text: String) -> AudioLayout? { text.hasPrefix("ton=") ? AudioLayout(rawValue: String(text.dropFirst(4))) : nil }
 }
 
 /// Was der Player am Ton ändert. Dafür muss er ihn selbst umwandeln, Dolby und DTS gehen dann nicht mehr unverändert hinaus.

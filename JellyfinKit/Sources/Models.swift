@@ -88,6 +88,8 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public let mediaSources: [JellyfinMediaSource]?
     public let people: [JellyfinPerson]?
     public let chapters: [JellyfinChapter]?
+    /// Nur beim laufenden Titel eines anderen Geräts: die Spuren der Quelle, die dort läuft.
+    public let mediaStreams: [JellyfinStream]?
     /// Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.
     public let providerIds: [String: String?]?
     /// Nur bei Sendern: Programmplatz und laufende Sendung.
@@ -206,7 +208,7 @@ public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     /// Gesetzt, wenn der Server einen Sender geöffnet hat.
     public let liveStreamId: String?
     public let isInfiniteStream: Bool?
-    public let mediaStreams: [JellyfinStream]?
+    public internal(set) var mediaStreams: [JellyfinStream]?
 
     public var isLive: Bool { liveStreamId != nil || isInfiniteStream == true }
     /// Datenrate der ganzen Datei in Bit je Sekunde. Nennt der Server sie nicht, ergibt sie sich aus Größe und Länge.

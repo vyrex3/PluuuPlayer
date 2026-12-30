@@ -10,6 +10,19 @@ final class ConnectCenter {
     /// Das Gerät, auf dem gerade abgespielt und gesteuert wird. nil: hier.
     private(set) var target: RemoteDevice?
     private(set) var failure: String?
+    /// Was das Gerät selbst über den laufenden Titel erzählt.
+    private(set) var report: RemoteReport?
+
+    /// Solange die Fernbedienung offen ist, fragt die App immer wieder nach.
+    @ObservationIgnored var wantsReport = false {
+        didSet {
+            askedAt = .distantPast
+            if wantsReport { Task { await look() } }
+        }
+    }
+    @ObservationIgnored private var askedAt = Date.distantPast
+    /// Kurz nach einem Befehl fragt die App öfter, bis der neue Stand da ist.
+    @ObservationIgnored private var hurriesUntil = Date.distantPast
 
     /// Was ein anderes Gerät hier möchte.
     @ObservationIgnored var ordered: ((RemoteOrder) -> Void)?
@@ -59,9 +72,10 @@ final class ConnectCenter {
 
     #if DEBUG
     /// Beispielgeräte für Screenshots.
-    func showDemo(_ devices: [RemoteDevice], target: RemoteDevice?) {
+    func showDemo(_ devices: [RemoteDevice], target: RemoteDevice?, report: RemoteReport? = nil) {
         self.devices = devices
         if let target { take(target) }
+        self.report = report
     }
     #endif
 
@@ -82,6 +96,7 @@ final class ConnectCenter {
             if let fresh = target.find(in: found) {
                 missing = 0
                 take(fresh)
+                await ask(client, fresh)
             } else {
                 missing += 1
                 if missing >= 4 { release() }
@@ -91,11 +106,24 @@ final class ConnectCenter {
         }
     }
 
+    private func ask(_ client: JellyfinClient, _ device: RemoteDevice) async {
+        let pause = report == nil || hurriesUntil > .now ? 1.2 : 8
+        guard wantsReport, device.reports, device.nowPlayingItem != nil, -askedAt.timeIntervalSinceNow > pause else { return }
+        askedAt = .now
+        try? await client.order(.report(client.info.deviceId), on: device)
+    }
+
+    /// Die Antwort des anderen Geräts.
+    func receive(_ report: RemoteReport) {
+        if report.device == target?.deviceId, report.item == target?.nowPlayingItem?.id { self.report = report }
+    }
+
     private func take(_ device: RemoteDevice) {
         // Der Server kennt nur die zuletzt gemeldete Stelle. Bis zur nächsten Meldung zählt die App selbst weiter.
         if target == nil || device.nowPlayingItem?.id != target?.nowPlayingItem?.id || abs(device.seconds - (target?.seconds ?? 0)) > 0.01 || device.isPaused != target?.isPaused {
             known = (device.seconds, .now)
         }
+        if target.map({ !$0.isSame(as: device) || $0.nowPlayingItem?.id != device.nowPlayingItem?.id }) ?? true { report = nil }
         if target != device { target = device }
     }
 
@@ -122,7 +150,7 @@ final class ConnectCenter {
         watch?.cancel()
         watch = nil
         selection += 1
-        (target, failure) = (nil, nil)
+        (target, failure, report) = (nil, nil, nil)
     }
 
     /// Sucht mit `find` einen Titel und spielt ihn auf dem Gerät ab. Das Suchen dauert einen Moment. Wer inzwischen ein anderes Gerät oder einen anderen Titel
@@ -150,12 +178,14 @@ final class ConnectCenter {
             }
             // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
             try? await Task.sleep(for: .milliseconds(500))
+            (askedAt, hurriesUntil) = (.distantPast, .now + 9)
             await look()
         }
     }
 
     func play(_ item: JellyfinItem, from seconds: Double, version: String? = nil) { act { try await $0.play(item.id, on: $1, from: seconds, version: version) } }
     func steer(_ command: String) { act { try await $0.steer($1, command) } }
+    func order(_ order: PluuuOrder) { act { try await $0.order(order, on: $1) } }
     func press(_ command: String, _ arguments: [String: String] = [:]) { act { try await $0.command($1, command, arguments) } }
 
     func seek(to seconds: Double) {

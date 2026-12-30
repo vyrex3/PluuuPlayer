@@ -616,6 +616,37 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    /// Alles über den laufenden Film für die Fernbedienung auf einem anderen Gerät.
+    /// - Parameter device: Kennung dieses Geräts.
+    func report(for device: String) -> RemoteReport? {
+        guard let item, engine.hasFirstFrameReadyForDisplay else { return nil }
+        let facts = Dictionary(facts.map { ($0.name, $0.value) }) { first, _ in first }
+        var report = RemoteReport(device: device, item: item.id)
+        report.labels = formatLabels
+        (report.picture, report.sound, report.file, report.way) = (facts["Bild"], facts["Ton"], facts["Datei"], sourceTitle)
+        var subtitles: [RemoteChoice]
+        if isTranscoding {
+            // Wandelt der Server um, kennt nur er die Spuren. Ihre Nummern tragen dann ein „s“.
+            let sounds = plan?.source.audioStreams ?? []
+            let active = selection.audioIndex ?? (sounds.first { $0.isDefault == true } ?? sounds.first)?.index
+            report.audio = sounds.map { RemoteChoice("s\($0.index ?? 0)", $0.displayName(fallback: "Tonspur"), isOn: $0.index == active) }
+            subtitles = (plan?.source.subtitleStreams ?? []).map { RemoteChoice("s\($0.index ?? 0)", $0.displayName(fallback: "Untertitel"), isOn: $0.index == selection.subtitleIndex) }
+        } else {
+            report.audio = engine.audioTracks.map { RemoteChoice("\($0.id)", $0.audioTitle, isOn: $0.id == engine.activeAudioTrackIndex) }
+            subtitles = engine.subtitleTracks.map { RemoteChoice("\($0.id)", $0.subtitleTitle, isOn: engine.isSubtitleActive && $0.id == engine.activeSubtitleTrackIndex) }
+        }
+        if !subtitles.isEmpty { subtitles.insert(RemoteChoice(isTranscoding ? "s-1" : "-1", "Aus", isOn: !subtitles.contains { $0.isOn }), at: 0) }
+        report.subtitles = subtitles
+        if !isLive { report.chapters = chapters.map { .init(start: $0.start, title: $0.title) } }
+        (report.quality, report.layout) = (quality.remoteName, shape.layout.rawValue)
+        return report
+    }
+
+    /// Eine Spur aus `report(for:)`. Die Nummern sind hier dieselben wie beim Server.
+    func selectReported(_ id: String, isAudio: Bool) {
+        if let index = Int(id.hasPrefix("s") ? String(id.dropFirst()) : id) { selectStream(index, isAudio: isAudio) }
+    }
+
     func setSpeed(_ newValue: Float) {
         if wishes?(.speed) == true { return say("In der Watch Party läuft es bei allen gleich schnell.") }
         speed = min(newValue, engine.maxSupportedRate)

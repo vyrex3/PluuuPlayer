@@ -2,152 +2,273 @@ import JellyfinKit
 import SwiftUI
 import TrackerKit
 
-/// Alles zum Titel, der auf dem anderen Gerät läuft: Format, Sprache, Kapitel, Figuren, Merken und Bewerten.
-struct RemoteDetails: View {
-    let client: JellyfinClient
+/// Was die Fernbedienung über den Titel nachschlägt, der auf dem anderen Gerät läuft.
+@MainActor
+@Observable
+final class RemoteTitle {
+    private(set) var id: String?
+    private(set) var details: JellyfinItem?
+    /// Rollen, Bewertung und Favorit gehören zur Serie, nicht zur einzelnen Folge.
+    private(set) var whole: JellyfinItem?
+    private(set) var figures: [AnimeCharacter] = []
+    private(set) var similar: [JellyfinItem] = []
+
+    func load(_ item: JellyfinItem?, app: AppModel, client: JellyfinClient) async {
+        if item?.id != id { (id, details, whole, figures, similar) = (item?.id, nil, nil, [], []) }
+        guard let item, item.kind != .channel, details == nil else { return }
+        let found = (try? await client.item(item.id)) ?? item
+        guard !Task.isCancelled, id == item.id else { return }
+        details = found
+        var main = found
+        if let series = found.seriesId, let title = try? await client.item(series) { main = title }
+        guard !Task.isCancelled, id == item.id else { return }
+        whole = main
+        let similar = (try? await client.similar(to: main.id)) ?? []
+        guard id == item.id else { return }
+        self.similar = similar
+        guard main.isAnime || found.isAnime else { return }
+        let figures = (try? await app.characters.load(main)) ?? []
+        if id == item.id { self.figures = figures }
+    }
+}
+
+/// Bild und Ton auf dem anderen Gerät: was gerade läuft und was sich umstellen lässt. Jede Zeile steht immer da, notfalls mit dem Grund, warum es nicht geht.
+struct RemoteSettings: View {
     let target: RemoteDevice
-    let item: JellyfinItem
-    /// Vorschläge für die Auswahl darunter.
-    @Binding var similar: [JellyfinItem]
+    let state: RemoteState
+    /// nil: bei Sendern.
+    var changeSource: (() -> Void)?
+    var fetch: (() -> Void)?
+
+    private enum Kind: String, Identifiable {
+        case audio = "Sprache", subtitles = "Untertitel", layout = "Tonausgabe", quality = "Umwandeln"
+        var id: Self { self }
+    }
 
     @Environment(AppModel.self) private var app
-    @State private var details: JellyfinItem?
-    /// Rollen, Bewertung und Favorit gehören zur Serie, nicht zur einzelnen Folge.
-    @State private var whole: JellyfinItem?
-    @State private var figures: [AnimeCharacter] = []
-    @State private var isFavorite = false
+    @Environment(\.theme) private var theme
+    @State private var open: Kind?
+    /// Was eben gewählt wurde, steht sofort da. Das Gerät braucht ein paar Sekunden, bis es das bestätigt.
+    @State private var chosen: [Kind: String] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8 * Metrics.gapScale) {
+            Text("Bild und Ton").font(.system(.headline, weight: .black))
+            fact("Bild", state.picture)
+            fact("Ton", state.sound)
+            fact("Datei", state.file)
+            fact("Weg", state.way)
+            row("speaker.wave.2.fill", .audio, state.audio.first { $0.isOn }?.name ?? "Auswählen", state.audioNote)
+            row("captions.bubble.fill", .subtitles, state.subtitles.first { $0.isOn }?.name ?? "Auswählen", state.subtitleNote)
+            row("hifispeaker.2.fill", .layout, state.layout?.title ?? "Stereo, 5.1, 7.1 oder Dolby Atmos", state.layoutNote)
+            row("slider.horizontal.3", .quality, state.quality?.title ?? "Original oder kleiner", state.qualityNote)
+            if let changeSource { line("list.bullet", "Andere Quelle", state.source.map { VersionInfo($0).title } ?? "Zum Beispiel 4K oder 1080p", nil, action: changeSource) }
+            if let fetch { line("arrow.down.left.square.fill", "Hier weiterschauen", "Holt den Film an derselben Stelle auf dieses Gerät", nil, action: fetch) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .themedPanel()
+        .panel(item: $open) { kind in
+            ChoiceList(title: title(kind), names: names(kind), selected: selected(kind)) { place in
+                open = nil
+                choose(kind, place)
+            }
+        }
+        .task(id: chosen) {
+            guard !chosen.isEmpty, (try? await Task.sleep(for: .seconds(12))) != nil else { return }
+            chosen = [:]
+        }
+    }
+
+    @ViewBuilder
+    private func fact(_ name: String, _ value: String?) -> some View {
+        if let value {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(name).font(.system(.subheadline, weight: .black)).foregroundStyle(theme.palette.highlight.color).frame(width: 52 * Metrics.controlScale, alignment: .leading)
+                Text(value).font(.system(.subheadline, weight: .semibold))
+            }
+        }
+    }
+
+    private func title(_ kind: Kind) -> String { kind == .layout || kind == .quality ? "\(kind.rawValue) auf „\(target.name)“" : kind.rawValue }
+
+    private func names(_ kind: Kind) -> [String] {
+        switch kind {
+        case .audio: state.audio.map(\.name)
+        case .subtitles: state.subtitles.map(\.name)
+        case .layout: AudioLayout.allCases.map(\.title)
+        case .quality: StreamQuality.allCases.map(\.description)
+        }
+    }
+
+    private func selected(_ kind: Kind) -> Int? {
+        switch kind {
+        case .audio: state.audio.firstIndex { $0.isOn }
+        case .subtitles: state.subtitles.firstIndex { $0.isOn }
+        case .layout: state.layout.flatMap { AudioLayout.allCases.firstIndex(of: $0) }
+        case .quality: state.quality.flatMap { StreamQuality.allCases.firstIndex(of: $0) }
+        }
+    }
+
+    private func choose(_ kind: Kind, _ place: Int) {
+        let connect = app.connect
+        switch kind {
+        case .audio, .subtitles:
+            let choice = kind == .audio ? state.audio[place] : state.subtitles[place]
+            chosen[kind] = choice.name
+            if state.report != nil { connect.order(kind == .audio ? .audio(choice.id) : .subtitles(choice.id)) }
+            else { connect.press(kind == .audio ? "SetAudioStreamIndex" : "SetSubtitleStreamIndex", ["Index": choice.id]) }
+        case .layout:
+            chosen[kind] = AudioLayout.allCases[place].title
+            connect.order(.layout(AudioLayout.allCases[place]))
+        case .quality:
+            chosen[kind] = StreamQuality.allCases[place].title
+            connect.order(.quality(StreamQuality.allCases[place]))
+        }
+    }
+
+    private func row(_ symbol: String, _ kind: Kind, _ value: String, _ note: String?) -> some View {
+        line(symbol, kind.rawValue, chosen[kind] ?? value, note) { open = kind }
+    }
+
+    @ViewBuilder
+    private func line(_ symbol: String, _ title: String, _ value: String, _ note: String?, action: @escaping () -> Void) -> some View {
+        let colors = theme.palette.background
+        let content = HStack(spacing: 14) {
+            Image(systemName: symbol).font(.system(.headline, weight: .bold)).frame(width: 30 * Metrics.controlScale)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(.subheadline, weight: .heavy))
+                Text(note ?? value).font(.caption.weight(.semibold)).opacity(0.8).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            if note == nil { Image(systemName: "chevron.right").font(.footnote.weight(.black)).opacity(0.8) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .foregroundStyle(colors.text)
+        .background(colors.color, in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
+        if note == nil {
+            Button(action: action) { content }.buttonStyle(SquishButtonStyle()).accessibilityLabel(title).accessibilityValue(value)
+        } else {
+            content.opacity(0.55)
+        }
+    }
+}
+
+/// Fenster mit einer Liste zum Auswählen.
+private struct ChoiceList: View {
+    let title: String
+    let names: [String]
+    let selected: Int?
+    let choose: (Int) -> Void
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10 * Metrics.gapScale) {
+                Text(title).font(.system(.title3, weight: .black)).padding(.bottom, 6)
+                ForEach(Array(names.enumerated()), id: \.offset) { place, name in
+                    let colors = place == selected ? theme.palette.accent : theme.palette.surface
+                    Button { choose(place) } label: {
+                        HStack {
+                            Text(name).font(.system(.callout, weight: place == selected ? .heavy : .semibold)).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            if place == selected { Image(systemName: "checkmark").font(.headline.weight(.black)) }
+                        }
+                        .padding(14)
+                        .foregroundStyle(colors.text)
+                        .background(colors.color, in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SquishButtonStyle())
+                }
+            }
+            .padding(Metrics.ringInset + 16)
+            .frame(maxWidth: 700 * Metrics.controlScale)
+            .frame(maxWidth: .infinity)
+        }
+        .themedPage()
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
+    }
+}
+
+/// Alles zum Titel, der auf dem anderen Gerät läuft: Kapitel, Figuren, Merken und Bewerten.
+struct RemoteDetails: View {
+    let client: JellyfinClient
+    let item: JellyfinItem
+    let title: RemoteTitle
+    let parts: [Chapter]
+
+    @Environment(AppModel.self) private var app
+    @State private var favorite: Bool?
     @State private var stars: Int?
     @State private var message: String?
 
-    private var known: JellyfinItem { details ?? item }
-
-    private var source: JellyfinMediaSource? {
-        let all = known.mediaSources ?? []
-        return all.first { $0.id == target.playState?.mediaSourceId } ?? all.first
-    }
+    private var known: JellyfinItem { title.details ?? item }
+    private var isFavorite: Bool { favorite ?? (title.whole?.userData?.isFavorite == true) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 14) {
-                let labels = labels
-                if !labels.isEmpty { FlowLayout(spacing: 8) { ForEach(labels, id: \.self) { Sticker($0) } } }
-                buttons
-                if let message { Text(message).font(.callout.bold()) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .themedPanel()
-            .frame(maxWidth: 760 * Metrics.controlScale)
-            .padding(.horizontal)
             chapters
             cast
+            if let whole = title.whole {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Merken und bewerten").font(.system(.headline, weight: .black))
+                    buttons(whole)
+                    if let message { Text(message).font(.callout.bold()) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .themedPanel()
+                .frame(maxWidth: 760 * Metrics.controlScale)
+                .padding(.horizontal)
+            }
             if let overview = known.overview, !overview.isEmpty {
                 Text(overview).font(.callout).frame(maxWidth: .infinity, alignment: .leading).themedPanel().frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
             }
         }
-        .task { await load() }
         .task(id: message) {
             guard message != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
             message = nil
         }
     }
 
-    private func load() async {
-        let found = (try? await client.item(item.id)) ?? item
-        guard !Task.isCancelled else { return }
-        details = found
-        var main = found
-        if let series = found.seriesId, let title = try? await client.item(series) { main = title }
-        guard !Task.isCancelled else { return }
-        (whole, isFavorite) = (main, main.userData?.isFavorite == true)
-        similar = (try? await client.similar(to: main.id)) ?? []
-        if main.isAnime || found.isAnime { figures = (try? await app.characters.load(main)) ?? [] }
-    }
+    // MARK: Merken und bewerten
 
-    private var labels: [String] {
-        guard let source else { return [] }
-        var labels = MediaBadges.line(for: source, audioIndex: target.playState?.audioStreamIndex)
-        if target.playState?.playMethod == "Transcode", let change = target.transcodingInfo {
-            let parts = [change.isVideoDirect == true ? nil : change.videoCodec?.uppercased(), change.isAudioDirect == true ? nil : change.audioCodec?.uppercased()].compactMap { $0 }
-            labels.append(parts.isEmpty ? "Umgewandelt" : "Umgewandelt: \(parts.joined(separator: ", "))")
-        }
-        return labels
-    }
-
-    // MARK: Knöpfe
-
-    private var buttons: some View {
+    private func buttons(_ whole: JellyfinItem) -> some View {
         FlowLayout(spacing: 12 * Metrics.gapScale) {
-            if let sounds = source?.audioStreams, !sounds.isEmpty, target.can("SetAudioStreamIndex") {
-                let active = target.playState?.audioStreamIndex ?? (sounds.first { $0.isDefault == true } ?? sounds[0]).index
-                choice("Sprache", "speaker.wave.2.fill") {
-                    ForEach(sounds, id: \.self) { stream in option(soundName(stream), isOn: stream.index == active) { app.connect.press("SetAudioStreamIndex", ["Index": "\(stream.index ?? 0)"]) } }
+            Button { Task { await toggleFavorite(whole) } } label: { Label(isFavorite ? "Favorit" : "Zu den Favoriten", systemImage: isFavorite ? "star.fill" : "star") }
+                .buttonStyle(ThemedButtonStyle(isProminent: isFavorite))
+            Button {
+                if app.trackers.isConnected(.trakt) { work(whole, "In deiner Sammlung", only: .trakt) { try await $0.setCollection($1, true, token: $2) } }
+                else { message = "Melde dich dafür in den Einstellungen unter „Tracker“ bei Trakt an." }
+            } label: { Label("Zur Trakt-Bibliothek", systemImage: "plus") }.buttonStyle(.themed)
+            Button { work(whole, "Auf der Merkliste") { try await $0.setWatchlist($1, true, token: $2) } } label: { Label("Merkliste", systemImage: "bookmark") }.buttonStyle(.themed)
+            Menu {
+                ForEach((1 ... 10).reversed(), id: \.self) { value in
+                    Button {
+                        stars = value
+                        work(whole, "Mit \(value) von 10 bewertet") { try await $0.rate($1, stars: value, token: $2) }
+                    } label: { if stars == value { Label("\(value) von 10", systemImage: "checkmark") } else { Text("\(value) von 10") } }
                 }
-            }
-            if let texts = source?.subtitleStreams, !texts.isEmpty, target.can("SetSubtitleStreamIndex") {
-                let active = target.playState?.subtitleStreamIndex ?? -1
-                choice("Untertitel", "captions.bubble.fill") {
-                    option("Aus", isOn: active < 0) { app.connect.press("SetSubtitleStreamIndex", ["Index": "-1"]) }
-                    ForEach(texts, id: \.self) { stream in
-                        option(stream.displayName(fallback: "Untertitel"), isOn: stream.index == active) { app.connect.press("SetSubtitleStreamIndex", ["Index": "\(stream.index ?? 0)"]) }
-                    }
-                }
-            }
-            if target.isPluuu {
-                choice("Tonausgabe", "hifispeaker.2.fill") {
-                    ForEach(AudioLayout.allCases) { layout in
-                        option(layout.title, isOn: false) {
-                            app.connect.act { try await $0.setAudioLayout(layout, on: $1) }
-                            message = "„\(target.name)“ gibt den Ton jetzt so aus: \(layout.title)"
-                        }
-                    }
-                }
-            }
-            if let whole {
-                Button { Task { await toggleFavorite(whole) } } label: { Label(isFavorite ? "Favorit" : "Zu den Favoriten", systemImage: isFavorite ? "star.fill" : "star") }
-                    .buttonStyle(ThemedButtonStyle(isProminent: isFavorite))
-                if app.trackers.isConnected(.trakt) {
-                    Button { work("In deiner Sammlung", only: .trakt) { try await $0.setCollection($1, true, token: $2) } } label: { Label("Zur Trakt-Bibliothek", systemImage: "plus") }.buttonStyle(.themed)
-                }
-                Button { work("Auf der Merkliste") { try await $0.setWatchlist($1, true, token: $2) } } label: { Label("Merkliste", systemImage: "bookmark") }.buttonStyle(.themed)
-                choice(stars.map { "Bewertet: \($0)" } ?? "Bewerten", "star.leadinghalf.filled") {
-                    ForEach((1 ... 10).reversed(), id: \.self) { value in
-                        option("\(value) von 10", isOn: stars == value) {
-                            stars = value
-                            work("Mit \(value) von 10 bewertet") { try await $0.rate($1, stars: value, token: $2) }
-                        }
-                    }
-                }
-            }
+            } label: { Label(stars.map { "Bewertet: \($0)" } ?? "Bewerten", systemImage: "star.leadinghalf.filled") }.menuStyle(.button).buttonStyle(.themed)
         }
-    }
-
-    private func choice(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
-        Menu(content: content) { Label(title, systemImage: symbol) }.menuStyle(.button).buttonStyle(.themed)
-    }
-
-    private func option(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { if isOn { Label(title, systemImage: "checkmark") } else { Text(title) } }
-    }
-
-    private func soundName(_ stream: JellyfinStream) -> String {
-        let language = stream.language.flatMap { Locale.current.localizedString(forLanguageCode: $0) } ?? stream.title ?? "Tonspur"
-        return ([language] + [MediaBadges.sound(stream)].filter { !$0.isEmpty }).joined(separator: " · ")
     }
 
     private func toggleFavorite(_ whole: JellyfinItem) async {
-        isFavorite.toggle()
-        let wanted = isFavorite
+        let wanted = !isFavorite
+        favorite = wanted
         do {
             try await client.setFavorite(wanted, itemId: whole.id)
             message = wanted ? "„\(whole.title)“ ist jetzt ein Favorit." : "Kein Favorit mehr."
         } catch {
-            isFavorite = !wanted
+            favorite = !wanted
             message = error.localizedDescription
         }
     }
 
-    private func work(_ done: String, only: TrackerService? = nil, _ action: @escaping (TrackerClient, DiscoverItem, TrackerToken) async throws -> Void) {
-        guard let whole else { return }
+    private func work(_ whole: JellyfinItem, _ done: String, only: TrackerService? = nil, _ action: @escaping (TrackerClient, DiscoverItem, TrackerToken) async throws -> Void) {
         Task {
             let (services, problem) = await app.trackers.everywhere(whole, only: only, action)
             message = services.isEmpty ? problem ?? "Melde dich dafür in den Einstellungen bei einem Tracker an." : "\(done) bei \(services.map(\.title).joined(separator: " und "))."
@@ -158,7 +279,6 @@ struct RemoteDetails: View {
 
     @ViewBuilder
     private var chapters: some View {
-        let parts = client.chapters(of: known, duration: known.runtimeSeconds ?? 0)
         if !parts.isEmpty {
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 let current = Chapters.current(parts, at: app.connect.position(at: timeline.date))
@@ -173,9 +293,9 @@ struct RemoteDetails: View {
 
     @ViewBuilder
     private var cast: some View {
-        if !figures.isEmpty {
+        if !title.figures.isEmpty {
             RemoteRow(title: "Charaktere") {
-                ForEach(figures) { figure in
+                ForEach(title.figures) { figure in
                     Button { app.character = figure } label: {
                         VStack(spacing: 5) {
                             RemoteImage(url: figure.image).frame(width: Metrics.personWidth, height: Metrics.personWidth).clipShape(Circle())
@@ -195,7 +315,7 @@ struct RemoteDetails: View {
 
     private var people: [JellyfinPerson] {
         var seen = Set<String>()
-        return Array(((whole?.people ?? []) + (known.people ?? [])).filter { $0.isActor && seen.insert("\($0.id)-\($0.role ?? "")").inserted }.prefix(30))
+        return Array(((title.whole?.people ?? []) + (known.people ?? [])).filter { $0.isActor && seen.insert("\($0.id)-\($0.role ?? "")").inserted }.prefix(30))
     }
 }
 

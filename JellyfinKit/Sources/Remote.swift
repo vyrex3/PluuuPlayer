@@ -29,6 +29,7 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
     public let deviceId: String?
     public let deviceName: String?
     public let client: String?
+    public let applicationVersion: String?
     public let userName: String?
     public let supportsRemoteControl: Bool?
     public let supportedCommands: [String]?

@@ -105,8 +105,20 @@ enum Demo {
             app.playback?.showDemo(try! JellyfinItem(demoJSON: DemoServer.channels[0].json))
         } else if panelTab != nil { app.playback?.showDemo(screen == .panelEpisodes ? episode : movie, chapters: chapters, client: app.client) }
         guard screen == .remote || screen == .remoteSource || screen == .together, let devices = try? JellyfinClient.demoDevices(DemoServer.devices) else { return }
-        app.connect.showDemo(devices, target: screen == .together ? nil : devices[0])
+        app.connect.showDemo(devices, target: screen == .together ? nil : devices[0], report: report)
         if screen == .together { app.party.showDemo(code: "K7M2P", members: ["Nela", "Theo", "Jonas"]) }
+    }
+
+    private static var report: RemoteReport {
+        var report = RemoteReport(device: "d1", item: "m4")
+        report.labels = ["4K", "Dolby Vision", "Blu-ray Remux", "TrueHD Atmos 7.1", "Lossless", "62 MBit/s"]
+        (report.picture, report.sound) = ("3840 × 2160 · HEVC · Dolby Vision · 23,976 Bilder/s", "TrueHD Atmos 7.1 → PCM 7.1 · vom Gerät umgewandelt")
+        (report.file, report.way) = ("Blu-ray Remux · MKV · 62 MBit/s im Schnitt", "Original, direkt")
+        report.audio = [RemoteChoice("0", "Deutsch · TrueHD Atmos · 7.1 · Lossless", isOn: true), RemoteChoice("1", "Englisch · DTS-HD MA · 5.1 · Lossless")]
+        report.subtitles = [RemoteChoice("-1", "Aus", isOn: true), RemoteChoice("0", "Deutsch · Erzwungen")]
+        report.chapters = chapters.map { .init(start: $0.start, title: $0.title) }
+        (report.quality, report.layout) = ("Original", "Automatic")
+        return report
     }
 
     static var panelTab: PlayerTab? {
@@ -250,7 +262,7 @@ private final class DemoServer: URLProtocol {
     static func picture(_ id: String) -> URL? { URL(string: "https://\(host)/Items/\(id)/Images/Primary") }
 
     static let devices = """
-    [{"Id":"d1","DeviceId":"d1","DeviceName":"Fernseher im Wohnzimmer","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume","MoveUp","MoveDown"],
+    [{"Id":"d1","DeviceId":"d1","DeviceName":"Fernseher im Wohnzimmer","Client":"Pluuu Player","ApplicationVersion":"0.15.2","SupportsRemoteControl":true,"SupportedCommands":["SetVolume","MoveUp","MoveDown"],
       "NowPlayingItem":{"Id":"m4","Name":"Neonregen","Type":"Movie","ProductionYear":2026,"RunTimeTicks":66000000000,"ImageTags":{"Primary":"1"}},"PlayState":{"PositionTicks":19800000000,"IsPaused":false,"VolumeLevel":62}},
      {"Id":"d2","DeviceId":"d2","DeviceName":"Arbeits-PC","Client":"Pluuu Player","SupportsRemoteControl":true,"SupportedCommands":["SetVolume"]},
      {"Id":"d3","DeviceId":"d3","DeviceName":"Theos Handy","Client":"Pluuu Player","SupportsRemoteControl":true}]

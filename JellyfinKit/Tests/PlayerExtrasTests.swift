@@ -39,8 +39,8 @@ final class PlayerExtrasTests: XCTestCase {
         XCTAssertFalse(AudioShape().isActive || AudioShape(layout: .atmos).isActive)
         XCTAssertTrue(AudioShape(layout: .stereo).isActive && AudioShape(isNight: true).isActive && AudioShape(dialogDecibels: 3).isActive)
         XCTAssertEqual(AudioLayout.allCases.map { AudioShape(layout: $0).maxChannels }, [nil, 2, 6, 8, nil])
-        XCTAssertEqual(AudioLayout.order("ton=Surround51"), .surround51)
-        XCTAssertNil(AudioLayout.order("Hallo"))
+        XCTAssertEqual(PluuuOrder.read("ton=Surround51"), .layout(.surround51))
+        XCTAssertNil(PluuuOrder.read("Hallo"))
     }
 
     private func source(_ json: String) throws -> JellyfinMediaSource { try JellyfinJSON.decoder().decode(JellyfinMediaSource.self, from: Data(json.utf8)) }

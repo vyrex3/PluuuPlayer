@@ -105,12 +105,4 @@ extension JellyfinClient {
     public func setFavorite(_ isFavorite: Bool, itemId: String) async throws {
         try await sendWithoutResult(isFavorite ? "POST" : "DELETE", "/UserFavoriteItems/\(itemId)", query: userQuery)
     }
-
-    /// Kopf einer Nachricht zwischen zwei Pluuu Playern. Eigene Befehle lässt der Server nicht durch, eine Nachricht schon.
-    public static let pluuuOrder = "pluuu-befehl"
-
-    /// Bittet ein anderes Gerät um eine andere Tonausgabe.
-    public func setAudioLayout(_ layout: AudioLayout, on device: RemoteDevice) async throws {
-        try await command(device, "DisplayMessage", ["Header": Self.pluuuOrder, "Text": "ton=\(layout.rawValue)", "TimeoutMs": "1000"])
-    }
 }

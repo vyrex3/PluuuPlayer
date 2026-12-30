@@ -177,8 +177,7 @@ struct RemoteView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    /// Vorschläge, die zum laufenden Film passen.
-    @State private var similar: [JellyfinItem] = []
+    @State private var title = RemoteTitle()
     #if os(iOS)
     @State private var volume: Double?
     @State private var dragged: Double?
@@ -189,27 +188,7 @@ struct RemoteView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let target = connect.target {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Group {
-                            if let item = target.nowPlayingItem { playing(item, on: target) } else { idle(target) }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .themedPanel()
-                        if let failure = connect.failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
-                    }
-                    .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
-                    if let item = target.nowPlayingItem, item.kind != .channel { RemoteDetails(client: client, target: target, item: item, similar: $similar).id(item.id) }
-                    RemotePicker(client: client, name: target.name, similar: target.nowPlayingItem == nil ? [] : similar)
-                    VStack(alignment: .leading, spacing: 20) {
-                        // Nur Android und Fire TV lassen sich mit Tasten wie auf einer Fernbedienung steuern.
-                        if target.can("MoveUp") { pad.frame(maxWidth: .infinity).themedPanel() }
-                        Button {
-                            connect.release()
-                            dismiss()
-                        } label: { Label("Trennen", systemImage: "xmark.circle") }.buttonStyle(.themed)
-                    }
-                    .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
-                    if let item = target.nowPlayingItem, item.kind == .channel { RemoteChannels(client: client, playing: item) }
+                    content(target)
                 } else {
                     MascotMessage(title: "Nicht mehr verbunden", message: "Das Gerät ist gerade nicht erreichbar.") {
                         Button("Geräte zeigen") { dismiss() }.buttonStyle(.themedProminent)
@@ -222,28 +201,87 @@ struct RemoteView: View {
         }
         .themedPage()
         .navigationTitle(connect.target?.name ?? "Fernbedienung")
-        .onAppear { if let device, connect.target.flatMap({ device.find(in: [$0]) }) == nil { connect.choose(device) } }
+        .onAppear {
+            if let device, connect.target.flatMap({ device.find(in: [$0]) }) == nil { connect.choose(device) }
+            connect.wantsReport = true
+        }
+        .onDisappear { connect.wantsReport = false }
+        .task(id: connect.target?.nowPlayingItem?.id) { await title.load(connect.target?.nowPlayingItem, app: app, client: client) }
+    }
+
+    @ViewBuilder
+    private func content(_ target: RemoteDevice) -> some View {
+        let connect = app.connect
+        let item = target.nowPlayingItem, isLive = item?.kind == .channel
+        let state = RemoteState(device: target, details: title.id == item?.id ? title.details : nil, report: connect.report) { $0.flatMap { Locale.current.localizedString(forLanguageCode: $0) } }
+        let parts = item.map { chapters(of: $0, state) } ?? []
+        VStack(alignment: .leading, spacing: 20) {
+            Group {
+                if let item { playing(item, on: target, state, parts) } else { idle(target) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .themedPanel()
+            if let failure = connect.failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
+            if let item {
+                RemoteSettings(target: target, state: state, changeSource: isLive ? nil : { app.changeSource(on: target) }, fetch: isLive ? nil : { fetch(item, from: target) }).id(item.id)
+            }
+        }
+        .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
+        if let item {
+            if isLive { RemoteChannels(client: client, playing: item) } else { RemoteDetails(client: client, item: item, title: title, parts: parts).id(item.id) }
+        }
+        RemotePicker(client: client, name: target.name, similar: title.id == item?.id ? title.similar : [])
+        VStack(alignment: .leading, spacing: 20) {
+            // Nur Android und Fire TV lassen sich mit Tasten wie auf einer Fernbedienung steuern.
+            if target.can("MoveUp") { pad.frame(maxWidth: .infinity).themedPanel() }
+            Button {
+                connect.release()
+                dismiss()
+            } label: { Label("Trennen", systemImage: "xmark.circle") }.buttonStyle(.themed)
+        }
+        .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
+    }
+
+    private func chapters(of item: JellyfinItem, _ state: RemoteState) -> [Chapter] {
+        guard item.kind != .channel else { return [] }
+        let known = title.id == item.id ? title.details ?? item : item, length = known.runtimeSeconds ?? item.runtimeSeconds ?? 0
+        return state.chapters(client.chapters(of: known, duration: length), duration: length)
+    }
+
+    /// Holt den Film vom anderen Gerät hierher, an derselben Stelle und mit derselben Quelle.
+    private func fetch(_ item: JellyfinItem, from target: RemoteDevice) {
+        let connect = app.connect, position = connect.position(), version = target.playState?.mediaSourceId
+        connect.steer("Stop")
+        connect.release()
+        app.playHere(item, from: position, version: version)
     }
 
     private func idle(_ target: RemoteDevice) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Auf diesem Gerät läuft gerade nichts.").font(.headline)
             Text("Wähl unten einen Film oder eine Serie aus. Ein Tipp, und es läuft auf „\(target.name)“.")
+            Text("Sobald etwas läuft, stehen hier Kapitel, Sprache, Untertitel, Tonausgabe, Bildformat, Charaktere und Bewertung.").font(.callout).opacity(0.8)
         }
     }
 
-    private func playing(_ item: JellyfinItem, on target: RemoteDevice) -> some View {
+    private func playing(_ item: JellyfinItem, on target: RemoteDevice, _ state: RemoteState, _ parts: [Chapter]) -> some View {
         let connect = app.connect, isLive = item.kind == .channel
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 18) {
                 RemoteImage(url: client.imageURL(for: item, shape: .poster, width: 400), fits: isLive)
-                    .frame(width: 104 * Metrics.controlScale, height: (isLive ? 74 : 154) * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(width: 88 * Metrics.controlScale, height: (isLive ? 62 : 132) * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.seriesName ?? item.title).font(.system(.title2, weight: .black)).lineLimit(3)
                     if item.seriesName != nil { Text([item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ")).font(.callout.bold()).opacity(0.8).lineLimit(2) }
+                    if isLive, let program = app.program(on: item) { Text(program.title).font(.callout.bold()).opacity(0.8).lineLimit(2) }
+                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                        let current = Chapters.current(parts, at: connect.position(at: timeline.date))
+                        if parts.indices.contains(current) { Text("\(parts[current].title) · \(current + 1) von \(parts.count)").font(.callout.bold()).opacity(0.85).lineLimit(1) }
+                    }
                     Text("Auf \(target.name)").font(.caption.bold()).opacity(0.7)
                 }
             }
+            if !state.labels.isEmpty { FlowLayout(spacing: 8) { ForEach(state.labels, id: \.self) { Sticker($0) } } }
             if !isLive { time(item) }
             FlowLayout(spacing: 12 * Metrics.gapScale) {
                 if !isLive { tool("gobackward.10", "10 Sekunden zurück") { connect.seek(to: max(connect.position() - 10, 0)) } }
@@ -255,17 +293,6 @@ struct RemoteView: View {
                 tool("stop.fill", "Beenden") { connect.steer("Stop") }
             }
             if target.can("SetVolume") { sound(target) }
-            if !isLive {
-                FlowLayout(spacing: 12 * Metrics.gapScale) {
-                    Button { app.changeSource(on: target) } label: { Label("Andere Quelle", systemImage: "list.bullet") }.buttonStyle(.themed)
-                    Button {
-                        let position = connect.position(), version = target.playState?.mediaSourceId
-                        connect.steer("Stop")
-                        connect.release()
-                        app.playHere(item, from: position, version: version)
-                    } label: { Label("Hier weiterschauen", systemImage: "arrow.down.left.square.fill") }.buttonStyle(.themed)
-                }
-            }
         }
     }
 

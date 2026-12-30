@@ -93,7 +93,10 @@ struct Zusammen {
         let client = try await guest.signIn(userName: "nela", password: "test")
         let player = ClockPlayer(), party = PartyCenter(player: player), connect = ConnectCenter(party: party)
         var orders: [RemoteOrder] = [], said: [String] = []
-        connect.ordered = { orders.append($0) }
+        connect.ordered = { order in
+            orders.append(order)
+            if case .general("DisplayMessage", let arguments) = order, arguments["header"] == RemoteReport.header, let report = arguments["text"].flatMap(RemoteReport.read) { connect.receive(report) }
+        }
         party.said = { said.append($0) }
         party.opened = { player.load($0, at: $1); party.playerOpened() }
         connect.open(client, allowsControl: true)
@@ -120,6 +123,13 @@ struct Zusammen {
             check("Springen wirkt dort", await wait(8) { abs((connect.target?.seconds ?? 0) - 55) < 1 })
             connect.press("SetVolume", ["Volume": "20"])
             check("Lautstärke wirkt dort", await wait(8) { connect.target?.playState?.volumeLevel == 20 })
+            connect.wantsReport = true
+            check("Der Fernseher erzählt selbst, was läuft", await wait(12) { connect.report?.labels.contains("Blu-ray Remux") == true })
+            connect.order(.audio("1"))
+            check("Die andere Sprache kommt an und wird bestätigt", await wait(12) { connect.report?.audio.first { $0.isOn }?.id == "1" })
+            connect.order(.quality(.hd))
+            check("Das Umwandeln auch", await wait(12) { connect.report?.quality == "Hd" })
+            connect.wantsReport = false
             // Ein Film mit zwei Fassungen: Die gewählte läuft dort, und beim Wechsel geht es an derselben Stelle weiter.
             if let clock = try await client.lookup("Das Uhrwerk", isMovie: true).first {
                 let versions = try await client.playbackPlan(itemId: clock.id).versions

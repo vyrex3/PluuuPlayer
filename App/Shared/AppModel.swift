@@ -215,10 +215,10 @@ final class AppModel {
                 guard let text = arguments["text"] else { return }
                 if arguments["header"] == Handover.header {
                     trackers.receive(text)
-                } else if arguments["header"] == JellyfinClient.pluuuOrder {
-                    guard let layout = AudioLayout.order(text) else { return }
-                    settings.values.shape.layout = layout
-                    say("Lautsprecher: \(layout.title)")
+                } else if arguments["header"] == PluuuOrder.header {
+                    if let wish = PluuuOrder.read(text) { obey(wish, client, playback) }
+                } else if arguments["header"] == RemoteReport.header {
+                    if let report = RemoteReport.read(text) { connect.receive(report) }
                 } else {
                     say(text)
                 }
@@ -229,6 +229,27 @@ final class AppModel {
             case "GoToSearch": show(.search)
             case "GoToSettings": if hasCategoryTabs { show(.settings) }
             default: break
+            }
+        }
+    }
+
+    private func obey(_ order: PluuuOrder, _ client: JellyfinClient, _ playback: PlaybackController) {
+        let isWatching = playRequest != nil
+        switch order {
+        case .layout(let layout):
+            settings.values.shape.layout = layout
+            say("Lautsprecher: \(layout.title)")
+        case .quality(let quality):
+            settings.values.quality = quality
+            if isWatching { Task { await playback.setQuality(quality) } }
+            say("Qualität: \(quality.title)")
+        case .audio(let id): if isWatching { playback.selectReported(id, isAudio: true) }
+        case .subtitles(let id): if isWatching { playback.selectReported(id, isAudio: false) }
+        case .report(let asker):
+            guard isWatching, let report = playback.report(for: client.info.deviceId) else { return }
+            Task {
+                guard let device = try? await client.devices().first(where: { $0.deviceId == asker }) else { return }
+                try? await client.answer(report, to: device)
             }
         }
     }
