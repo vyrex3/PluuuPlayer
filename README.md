@@ -47,10 +47,12 @@ Die Wiedergabe übernimmt [AetherEngine](https://github.com/superuser404notfound
 | Dolby Digital, Digital Plus, Atmos in Digital Plus | Unverändert weitergegeben |
 | TrueHD, DTS, DTS-HD MA | Im Gerät decodiert. Wahl „DTS und TrueHD umwandeln in“: PCM (verlustfrei bis 7.1) oder Dolby Digital Plus 5.1 |
 | TrueHD Atmos, DTS:X | Höhenkanäle werden berechnet und als Raumklang ausgegeben, ab iOS/tvOS 26 |
-| Hochskalierung | Nur SDR, ab iOS/tvOS 26: Super Resolution, Lanczos oder Anime4K |
+| Blu-ray-Remux | MKV und m2ts mit TrueHD, DTS-HD und PGS |
+| Lautsprecher und Klang | 2.0, 5.1, 7.1, Stimmen, Nachtmodus und Raumklang für Kopfhörer. Ein Upmix von Stereo geht mit der Engine nicht, das macht der Receiver |
+| Durchreichen (Apple TV) | Versuch der Engine: Dolby Digital, Plus und DTS-HD gehen unverändert an den Receiver. TrueHD bräuchte eine Schnittstelle, die Apple nicht dokumentiert, deshalb bleibt es bei PCM |
+| Hochskalierung | Nur SDR, ab iOS/tvOS 26: Super Resolution, Lanczos, EWA-Lanczos oder Anime4K in zwei Stärken |
 
-Apple erlaubt Apps keine Bitstream-Ausgabe von TrueHD und DTS-HD. Ein Receiver zeigt dafür also nicht „TrueHD“ oder
-„DTS:X“ an, sondern Atmos oder Mehrkanal-PCM.
+Ohne „Durchreichen“ zeigt ein Receiver nicht „TrueHD“ oder „DTS:X“ an, sondern Atmos oder Mehrkanal-PCM.
 
 ## Bekannte Lücken
 
@@ -85,8 +87,9 @@ Dienst **einmal** registriert sein. Die Kennungen (Client-IDs) sind öffentlich 
 
 Fehlt eine Variable, zeigt die App den Dienst als „Noch nicht freigeschaltet“.
 
-Am Apple TV steht neben jedem Code ein QR-Code (`App/Shared/Design/QRCode.swift`), auch bei der Anmeldung am Server. AniList meldet man dort mit dem Handy an: Der QR-Code öffnet
-Pluuu Player auf dem iPhone, und das schickt die Anmeldung verschlüsselt über den Jellyfin-Server zurück (`JellyfinKit/Trackers/Handover.swift`, dasselbe Format wie bei Android).
+Am Apple TV steht neben jedem Code ein QR-Code (`App/Shared/Design/QRCode.swift`), auch bei der Anmeldung am Server. AniList kennt keinen Code zum Eintippen, deshalb bietet der Apple TV selbst
+eine kleine Seite im Heimnetz an (`App/tvOS/SignInServer.swift`, `JellyfinKit/Trackers/SignInPage.swift`). Mit einer zweiten Kennung bei AniList (`ANILIST_PAGE_ID`, Rückadresse
+`https://anilist.co/api/v2/oauth/pin`) geht es dort ohne App. Fehlt sie, öffnet die Seite Pluuu Player auf dem iPhone, und das schickt die Anmeldung verschlüsselt über den Jellyfin-Server zurück (`JellyfinKit/Trackers/Handover.swift`, dasselbe Format wie bei Android).
 
 ## Bedienung am Apple TV
 
