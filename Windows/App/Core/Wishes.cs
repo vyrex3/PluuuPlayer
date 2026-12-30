@@ -7,7 +7,7 @@ namespace PluuuPlayer.Core;
 /// <param name="More">Lädt weitere Seiten. null: Das ist schon alles.</param>
 public sealed record WishRow(string Id, string Title, List<WishItem> Items, Func<int, Task<WishPage>>? More = null);
 
-/// <summary>Verbindet die App mit Seerr und Radarr. Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr.</summary>
+/// <summary>Verbindet die App mit Seerr, Radarr und Sonarr. Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr und Serien an Sonarr.</summary>
 public sealed class WishCenter
 {
     /// <summary>Liegt verschlüsselt auf dem PC, wie alle Anmeldungen.</summary>
@@ -21,12 +21,20 @@ public sealed class WishCenter
         public string? RadarrKey { get; init; }
         public int? Profile { get; init; }
         public string? Folder { get; init; }
+        public string? Sonarr { get; init; }
+        public string? SonarrKey { get; init; }
+        public int? SonarrProfile { get; init; }
+        public string? SonarrFolder { get; init; }
+        /// <summary>null: derselbe Ordner wie für andere Serien.</summary>
+        public string? AnimeFolder { get; init; }
     }
 
     private readonly Func<JellyfinClient?> _client;
     private readonly Dictionary<string, WishItem> _changed = [];
     private SeerrClient? _seerr;
     private RadarrClient? _radarr;
+    private SonarrClient? _sonarr;
+    private List<WishItem> _movies = [], _shows = [];
     private DateTime _loadedAt;
     private int _run;
     /// <summary>Zählt die Abfragen von Wünschen und Downloads, damit eine späte alte Antwort keine neuere überschreibt.</summary>
@@ -42,7 +50,12 @@ public sealed class WishCenter
     public Connection Saved { get; private set; }
     public bool HasSeerr => _seerr is not null;
     public bool HasRadarr => _radarr is not null;
-    public bool IsConnected => HasSeerr || HasRadarr;
+    public bool HasSonarr => _sonarr is not null;
+    public bool IsConnected => HasSeerr || HasRadarr || HasSonarr;
+    /// <summary>Seerr kennt Titel nur mit ihrer Nummer bei TMDB.</summary>
+    public bool UsesSeerr(WishItem item) => HasSeerr && item.TmdbId > 0;
+    /// <summary>Geht auch ohne Seerr, gleich zu Radarr oder Sonarr.</summary>
+    public bool GoesDirect(WishItem item) => item.IsMovie ? HasRadarr : HasSonarr;
 
     public List<WishRow> Rows { get; private set; } = [];
     public List<WishItem> Requests { get; private set; } = [];
@@ -55,6 +68,7 @@ public sealed class WishCenter
     {
         _seerr = Saved is { Seerr: { } seerr } && (Saved.SeerrKey ?? Saved.SeerrCookie) is not null ? new SeerrClient(new Uri(seerr), Saved.SeerrKey, Saved.SeerrCookie) : null;
         _radarr = Saved is { Radarr: { } radarr, RadarrKey: { } key } ? new RadarrClient(new Uri(radarr), key) : null;
+        _sonarr = Saved is { Sonarr: { } sonarr, SonarrKey: { } other } ? new SonarrClient(new Uri(sonarr), other) : null;
     }
 
     private void Save(Connection connection)
@@ -70,7 +84,7 @@ public sealed class WishCenter
         Save(connection);
         Open();
         _changed.Clear();
-        (Rows, Requests, Queue, Failure, IsLoading, _loadedAt) = ([], [], [], null, false, default);
+        (Rows, Requests, Queue, _movies, _shows, Failure, IsLoading, _loadedAt) = ([], [], [], [], [], null, false, default);
         Changed?.Invoke();
     }
 
@@ -97,21 +111,39 @@ public sealed class WishCenter
     public async Task ConnectRadarr(string address, string key)
     {
         var found = await RadarrClient.Find(address, key);
+        var (profiles, folders) = await Choices(found, "Radarr");
+        Restart(Saved with { Radarr = found.Address.AbsoluteUri, RadarrKey = found.Key, Profile = profiles[0].Id, Folder = folders[0].Path });
+    }
+
+    public async Task ConnectSonarr(string address, string key)
+    {
+        var found = await SonarrClient.Find(address, key);
+        var (profiles, folders) = await Choices(found, "Sonarr");
+        // Ein eigener Ordner für Anime heißt meistens auch so.
+        var anime = folders.FirstOrDefault(folder => folder.Path.Contains("anime", StringComparison.OrdinalIgnoreCase));
+        Restart(Saved with { Sonarr = found.Address.AbsoluteUri, SonarrKey = found.Key, SonarrProfile = profiles[0].Id, SonarrFolder = (folders.FirstOrDefault(folder => folder != anime) ?? folders[0]).Path, AnimeFolder = anime?.Path });
+    }
+
+    private static async Task<(List<WishChoice>, List<WishFolder>)> Choices(ArrClient found, string name)
+    {
         await found.Version();
         var (profiles, folders) = (await found.Profiles(), await found.Folders());
-        if (profiles.Count == 0 || folders.Count == 0) throw new WishException("In Radarr fehlt noch ein Ordner oder ein Qualitätsprofil. Richte es dort erst fertig ein.");
-        Restart(Saved with { Radarr = found.Address.AbsoluteUri, RadarrKey = found.Key, Profile = profiles[0].Id, Folder = folders[0].Path });
+        return profiles.Count > 0 && folders.Count > 0 ? (profiles, folders) : throw new WishException($"In {name} fehlt noch ein Ordner oder ein Qualitätsprofil. Richte es dort erst fertig ein.");
     }
 
     public void DisconnectSeerr() => Restart(Saved with { Seerr = null, SeerrKey = null, SeerrCookie = null, Account = null });
     public void DisconnectRadarr() => Restart(Saved with { Radarr = null, RadarrKey = null, Profile = null, Folder = null });
+    public void DisconnectSonarr() => Restart(Saved with { Sonarr = null, SonarrKey = null, SonarrProfile = null, SonarrFolder = null, AnimeFolder = null });
     /// <summary>Beim Abmelden von Jellyfin. Die Wünsche gehören zu dieser Person.</summary>
     public void Forget() => Restart(new Connection());
 
-    public async Task<(List<RadarrChoice> Profiles, List<RadarrFolder> Folders)> RadarrChoices() =>
-        _radarr is { } radarr ? (await radarr.Profiles(), await radarr.Folders()) : ([], []);
+    public Task<(List<WishChoice> Profiles, List<WishFolder> Folders)> RadarrChoices() => Choices(_radarr);
+    public Task<(List<WishChoice> Profiles, List<WishFolder> Folders)> SonarrChoices() => Choices(_sonarr);
+    private static async Task<(List<WishChoice> Profiles, List<WishFolder> Folders)> Choices(ArrClient? service) => service is null ? ([], []) : (await service.Profiles(), await service.Folders());
 
     public void SetRadarr(int? profile = null, string? folder = null) => Save(Saved with { Profile = profile ?? Saved.Profile, Folder = folder ?? Saved.Folder });
+    public void SetSonarr(int? profile = null, string? folder = null, string? anime = null) =>
+        Save(Saved with { SonarrProfile = profile ?? Saved.SonarrProfile, SonarrFolder = folder ?? Saved.SonarrFolder, AnimeFolder = anime ?? Saved.AnimeFolder });
 
     // Laden
 
@@ -165,16 +197,19 @@ public sealed class WishCenter
     {
         var known = Requests.ToDictionary(item => item.Key);
         var order = ++_asked;
-        var (queue, requests) = (_radarr?.Queue(), _seerr?.Requests(known: known));
+        var (movieQueue, showQueue, requests) = (_radarr?.Queue(), _sonarr?.Queue(), _seerr?.Requests(known: known));
         string? failure = null;
-        List<WishItem>? loading = null, found = null;
-        try { if (queue is not null) loading = await queue; }
+        List<WishItem>? movies = null, shows = null, found = null;
+        try { if (movieQueue is not null) movies = await movieQueue; }
+        catch (WishException error) { failure = error.Message; }
+        try { if (showQueue is not null) shows = await showQueue; }
         catch (WishException error) { failure = error.Message; }
         try { if (requests is not null) found = await requests; }
         catch (WishException error) { failure = error.Message; }
         if (run != _run || order < _answered) return;
         _answered = order;
-        Queue = loading ?? Queue;
+        (_movies, _shows) = (movies ?? _movies, shows ?? _shows);
+        Queue = [.. _movies, .. _shows];
         Requests = found ?? Requests;
         // Was die Liste jetzt selbst weiß, braucht keine eigene Notiz mehr.
         foreach (var item in found ?? []) _changed.Remove(item.Key);
@@ -187,22 +222,38 @@ public sealed class WishCenter
         if (_seerr is { Key: null, Cookie: { } cookie } && cookie != Saved.SeerrCookie) Save(Saved with { SeerrCookie = cookie });
     }
 
-    public Task<WishPage> Search(string term, int page) => _seerr is { } seerr ? seerr.Search(term, page)
-        : page == 1 && _radarr is { } radarr ? Found(radarr, term) : Task.FromResult(new WishPage([], false));
+    public Task<WishPage> Search(string term, int page) => _seerr is { } seerr ? seerr.Search(term, page) : page == 1 ? SearchDirect(term) : Task.FromResult(new WishPage([], false));
 
-    private static async Task<WishPage> Found(RadarrClient radarr, string term) => new(await radarr.Search(term), false);
+    /// <summary>Filme und Serien abwechselnd. Antwortet nur einer der beiden, reichen seine Treffer.</summary>
+    private async Task<WishPage> SearchDirect(string term)
+    {
+        List<List<WishItem>> found = [];
+        WishException? failure = null;
+        foreach (var search in new[] { _radarr?.Search(term), _sonarr?.Search(term) }.OfType<Task<List<WishItem>>>().ToList())
+        {
+            try { found.Add(await search); }
+            catch (WishException error) { failure = error; }
+        }
+        if (failure is not null && found.All(items => items.Count == 0)) throw failure;
+        return new WishPage([.. Enumerable.Range(0, found.Select(items => items.Count).DefaultIfEmpty(0).Max()).SelectMany(index => found.Where(items => index < items.Count).Select(items => items[index]))], false);
+    }
 
     public async Task<WishItem> Details(WishItem item)
     {
-        var shown = _seerr is { } seerr ? await seerr.Details(item) : _radarr is { } radarr && item.IsMovie ? await radarr.Movie(item.TmdbId) ?? item : item;
-        // Radarr weiß weniger als die Liste, aus der man kam.
-        return shown with { Overview = shown.Overview ?? item.Overview, Poster = shown.Poster ?? item.Poster, Backdrop = shown.Backdrop ?? item.Backdrop, RequestId = shown.RequestId ?? item.RequestId };
+        var shown = UsesSeerr(item) ? await _seerr!.Details(item) : item.IsMovie ? _radarr is { } radarr ? await radarr.Movie(item.TmdbId) : null : _sonarr is { } sonarr ? await sonarr.Show(item) : null;
+        shown ??= item;
+        // Radarr und Sonarr wissen weniger als die Liste, aus der man kam. Dort kann der Titel auch auf Deutsch stehen.
+        return shown with
+        {
+            TmdbId = shown.TmdbId > 0 ? shown.TmdbId : item.TmdbId, TvdbId = shown.TvdbId ?? item.TvdbId, Title = UsesSeerr(item) ? shown.Title : item.Title,
+            Overview = UsesSeerr(item) ? shown.Overview ?? item.Overview : item.Overview ?? shown.Overview, Poster = shown.Poster ?? item.Poster, Backdrop = shown.Backdrop ?? item.Backdrop, RequestId = shown.RequestId ?? item.RequestId,
+        };
     }
 
     /// <summary>Der Titel mit dem neuesten Stand, egal aus welcher Liste er kam.</summary>
     public WishItem Latest(WishItem item)
     {
-        if (Queue.FirstOrDefault(other => other.Key == item.Key) is { } loading) return item with { State = loading.State, Progress = loading.Progress, MinutesLeft = loading.MinutesLeft };
+        if (Queue.FirstOrDefault(item.Matches) is { } loading) return item with { State = loading.State, Progress = loading.Progress, MinutesLeft = loading.MinutesLeft };
         if (_changed.TryGetValue(item.Key, out var changed)) return item with { State = changed.State, RequestId = changed.RequestId, Progress = null, MinutesLeft = null };
         if (Requests.FirstOrDefault(other => other.Key == item.Key) is { } request) return item with { State = request.State, Progress = request.Progress, MinutesLeft = request.MinutesLeft, RequestId = request.RequestId };
         return item;
@@ -212,19 +263,19 @@ public sealed class WishCenter
 
     public async Task Wish(WishItem item, IReadOnlyList<int>? seasons = null)
     {
-        if (_seerr is { } seerr) _changed[item.Key] = item with { State = await seerr.Request(item, seasons), RequestId = null };
-        else await AddToRadarr(item);
+        if (UsesSeerr(item)) _changed[item.Key] = item with { State = await _seerr!.Request(item, seasons), RequestId = null };
+        else await AddDirectly(item, seasons);
         KeepSession();
         Changed?.Invoke();
         await Refresh();
     }
 
-    /// <summary>Am Wunsch vorbei gleich zu Radarr.</summary>
-    public async Task AddToRadarr(WishItem item)
+    /// <summary>Am Wunsch vorbei gleich zu Radarr oder Sonarr.</summary>
+    public async Task AddDirectly(WishItem item, IReadOnlyList<int>? seasons = null)
     {
-        if (_radarr is not { } radarr || Saved is not { Profile: { } profile, Folder: { } folder }) throw new WishException(item.IsMovie ? "Verbinde zuerst Seerr oder Radarr." : "Serien gehen nur über Seerr.");
-        if (!item.IsMovie) throw new WishException("Radarr kennt nur Filme. Für Serien brauchst du Seerr.");
-        await radarr.Add(item.TmdbId, profile, folder);
+        if (item.IsMovie && _radarr is { } radarr && Saved is { Profile: { } profile, Folder: { } folder }) await radarr.Add(item.TmdbId, profile, folder);
+        else if (!item.IsMovie && _sonarr is { } sonarr && Saved is { SonarrProfile: { } quality, SonarrFolder: { } place }) await sonarr.Add(item, seasons, quality, place, Saved.AnimeFolder);
+        else throw new WishException(WishTexts.Missing(item));
         _changed[item.Key] = item with { State = WishState.Searching, RequestId = null };
         Changed?.Invoke();
     }
@@ -242,6 +293,14 @@ public sealed class WishCenter
 
 public static class WishTexts
 {
+    public static string Missing(WishItem item) => item.IsMovie ? "Für Filme brauchst du Seerr oder Radarr" : "Für Serien brauchst du Seerr oder Sonarr";
+
+    /// <summary>Steht ohne Seerr auf der leeren Seite.</summary>
+    public static string Hint(bool hasRadarr, bool hasSonarr) =>
+        $"Such oben nach {(hasRadarr, hasSonarr) switch { (true, true) => "einem Film oder einer Serie", (_, true) => "einer Serie", _ => "einem Film" }}. Was gerade lädt, siehst du dann hier.";
+
+    public static string Season(WishSeason season) => $"Staffel {season.Number}{(State(new WishItem { TmdbId = 0, Title = "", State = season.State }) ?? (season.Episodes > 0 ? $"{season.Episodes} Folgen" : null)) switch { { } text => $" · {text}", _ => "" }}";
+
     public static string? State(WishItem item) => item.State switch
     {
         WishState.Pending => "Wartet auf Freigabe", WishState.Declined => "Abgelehnt", WishState.Failed => "Fehlgeschlagen", WishState.Searching => "Wird gesucht",

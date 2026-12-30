@@ -142,7 +142,7 @@ jobs:
           retention-days: 7
 
   wishes:
-    name: Wünsche an ein echtes Seerr und Radarr
+    name: Wünsche an echtes Seerr, Radarr und Sonarr
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -153,13 +153,14 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - name: Jellyfin, Seerr und Radarr starten
+      - name: Jellyfin, Seerr, Radarr und Sonarr starten
         run: |
-          mkdir -p "$RUNNER_TEMP"/{config,cache,medien,videos,filme}
-          docker pull -q jellyfin/jellyfin:latest & docker pull -q ghcr.io/seerr-team/seerr:latest & docker pull -q lscr.io/linuxserver/radarr:latest; wait
+          mkdir -p "$RUNNER_TEMP"/{config,cache,medien,videos,filme,serien,anime}
+          docker pull -q jellyfin/jellyfin:latest & docker pull -q ghcr.io/seerr-team/seerr:latest & docker pull -q lscr.io/linuxserver/radarr:latest & docker pull -q lscr.io/linuxserver/sonarr:latest; wait
           docker run -d --name jellyfin --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/config:/config" -v "$RUNNER_TEMP/cache:/cache" -v "$RUNNER_TEMP/medien:$RUNNER_TEMP/medien" -v "$RUNNER_TEMP/videos:/videos" jellyfin/jellyfin:latest
           docker run -d --name seerr --init --network host ghcr.io/seerr-team/seerr:latest
           docker run -d --name radarr --network host -e PUID="$(id -u)" -e PGID="$(id -g)" -e RADARR__AUTH__APIKEY=0123456789abcdef0123456789abcdef -e RADARR__AUTH__METHOD=External -v "$RUNNER_TEMP/filme:/filme" lscr.io/linuxserver/radarr:latest
+          docker run -d --name sonarr --network host -e PUID="$(id -u)" -e PGID="$(id -g)" -e SONARR__AUTH__APIKEY=0123456789abcdef0123456789abcdef -e SONARR__AUTH__METHOD=External -v "$RUNNER_TEMP/serien:/serien" -v "$RUNNER_TEMP/anime:/anime" lscr.io/linuxserver/sonarr:latest
           make() { docker exec jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=220 -t 30 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48 -c:a aac "$@"; }
           make /videos/film.mkv; make -f mpegts /videos/sender.ts
           python3 -u Windows/Scripts/cloud/echter_server.py --medien "$RUNNER_TEMP/medien" --videos "$RUNNER_TEMP/videos" > "$RUNNER_TEMP/helfer.txt" 2>&1 &
@@ -168,7 +169,7 @@ jobs:
       - name: Prüfen
         run: dotnet run --project Windows/Scripts/cloud/wuensche
       - if: failure()
-        run: tail -20 "$RUNNER_TEMP/helfer.txt"; docker logs seerr 2>&1 | tail -60; docker logs radarr 2>&1 | tail -30
+        run: tail -20 "$RUNNER_TEMP/helfer.txt"; docker logs seerr 2>&1 | tail -60; docker logs radarr 2>&1 | tail -30; docker logs sonarr 2>&1 | tail -30
 
   live:
     name: Live-TV, Ton und Weiterschauen

@@ -58,7 +58,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
             Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden (Omniphile läuft über Trakt) oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
                 Form.Toggle("Andere Geräte dürfen diese App steuern", settings.AllowsControl, value => Change(known => known with { AllowsControl = value })),
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
-                Form.Link(Symbols.Plus, "Radarr und Seerr", () => Open(new WishConnectPage(Client)), note: "Filme und Serien wünschen", isChecked: App.Wishes.IsConnected),
+                Form.Link(Symbols.Plus, "Seerr, Radarr und Sonarr", () => Open(new WishConnectPage(Client)), note: "Filme und Serien wünschen", isChecked: App.Wishes.IsConnected),
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
             Form.Section("Konto", null,
                 Form.Value("Server", App.ServerName), Form.Value("Benutzer", Client.Credentials?.UserName),

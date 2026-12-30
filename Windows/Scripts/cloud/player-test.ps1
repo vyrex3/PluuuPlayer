@@ -1,4 +1,4 @@
-﻿# Prüft das Seitenfenster im Player (Folgen, Kapitel, Info, Charaktere, Quelle) und die Wünsche über Seerr und Radarr. Läuft bei GitHub (windows.yml).
+﻿# Prüft das Seitenfenster im Player (Folgen, Kapitel, Info, Charaktere, Quelle) und die Wünsche über Seerr, Radarr und Sonarr. Läuft bei GitHub (windows.yml).
 param([Parameter(Mandatory)][string]$Output, [Parameter(Mandatory)][string]$Videos)
 $ErrorActionPreference = 'Stop'
 $windows = Resolve-Path "$PSScriptRoot\..\.."
@@ -81,7 +81,7 @@ try {
     }
 
     Test-Part 'Verbinden' {
-        Use-App 'click:Erkunden' 'wait:2000' 'click:Wünsche' 'wait:1200' "shot:$Output\w1 Noch nicht verbunden.png" 'click:Seerr oder Radarr verbinden' 'wait:900'
+        Use-App 'click:Erkunden' 'wait:2000' 'click:Wünsche' 'wait:1200' "shot:$Output\w1 Noch nicht verbunden.png" 'click:Jetzt verbinden' 'wait:900'
         Use-App 'set:Adresse von Radarr=127.0.0.1' 'wait:300' "shot:$Output\w2 Verbinden.png" 'click:Radarr verbinden' 'wait:2500'
         Test-That 'Ohne Schlüssel sagt die App, was fehlt' (@((Get-Names) -match 'Der Schlüssel stimmt nicht').Count -ge 1)
         Use-App 'set:API-Schlüssel von Radarr=demo-key' 'wait:300' 'click:Radarr verbinden' 'wait:2500'
@@ -112,6 +112,28 @@ try {
         Test-That 'Radarr bekam den Film mit der gewählten Qualität' ($wanted[-1].Dienst -eq 'Radarr' -and $wanted[-1].tmdbId -eq 1006 -and $wanted[-1].qualityProfileId -eq 4 -and $wanted[-1].addOptions.searchForMovie)
         Use-App 'click:Suche' 'wait:1200' 'set:Suche nach=papier' 'wait:2500' "shot:$Output\x3 Suche.png"
         Test-Shown 'Die Suche bietet das Wünschen an' '„papier“ wünschen'
+    }
+
+    Test-Part 'Sonarr' {
+        Use-App 'click:Erkunden' 'wait:1200' 'click:Wünsche' 'wait:1500' 'click:Verbindung einstellen' 'wait:900' 'set:Adresse von Sonarr=127.0.0.1:7878' 'set:API-Schlüssel von Sonarr=demo-key' 'wait:300' 'click:Sonarr verbinden' 'wait:2500'
+        Test-That 'Radarr statt Sonarr fällt auf' (@((Get-Names) -match 'läuft Radarr, nicht Sonarr').Count -ge 1)
+        Use-App 'set:Adresse von Sonarr=127.0.0.1' 'wait:300' 'click:Sonarr verbinden' 'wait:2500'
+        Test-Shown 'Sonarr ist verbunden, Anime hat einen eigenen Ordner' 'Ordner für Anime'
+        Use-App 'click:Zurück' 'wait:2500' "shot:$Output\y1 Serie lädt.png"
+        Test-That 'Auch Serien zeigen, wie weit sie sind' (@((Get-Names) -match '^Das zweite Büro, 2025, Lädt · \d+ %$').Count -ge 1)
+        Use-App 'set:Film oder Serie suchen=sternwarte' 'key:Return' 'wait:2000' 'click:Sternwarte 12, 2026' 'wait:2500' 'click:Staffel 2 · 8 Folgen' 'wait:700' "shot:$Output\y2 Titel.png" 'click:Direkt zu Sonarr' 'wait:2500' "shot:$Output\y3 Sonarr.png"
+        $wanted = @(Get-Wishes 8989)
+        Test-That 'Sonarr bekam nur die gewählte Staffel' ($wanted[-1].Dienst -eq 'Sonarr' -and $wanted[-1].tvdbId -eq 7006 -and "$($wanted[-1].Staffeln)" -eq '2' -and $wanted[-1].rootFolderPath -eq '/serien' -and $wanted[-1].addOptions.searchForMissingEpisodes)
+        # Ohne Seerr geht beides auch direkt.
+        Use-App 'click:Zurück' 'wait:800' 'click:Zurück' 'wait:1200' 'click:Verbindung einstellen' 'wait:1500' "shot:$Output\y4 Verbunden.png" 'click:Trennen' 'wait:1200' 'click:Zurück' 'wait:1500' 'set:Film oder Serie suchen=n' 'key:Return' 'wait:2500' "shot:$Output\y5 Suche ohne Seerr.png"
+        Test-Shown 'Die Suche findet Filme und Serien, was da ist, steht dabei' 'Nordlicht, 2025, Ist da', 'Orbit Neun, 2025, Ist da', 'Klingen im Nebel, 2025'
+        Use-App 'click:Klingen im Nebel, 2025' 'wait:2000' 'click:Alle fehlenden Staffeln wünschen' 'wait:2500' "shot:$Output\y6 Anime.png"
+        $wanted = @(Get-Wishes 8989)
+        Test-That 'Der Anime ging in seinen Ordner' ($wanted[-1].tvdbId -eq 7101 -and "$($wanted[-1].Staffeln)" -eq '1 2 3' -and $wanted[-1].rootFolderPath -eq '/anime' -and $wanted[-1].seriesType -eq 'anime')
+        Test-Shown 'Danach wird er gesucht' 'Staffel 1 · Wird gesucht'
+        Use-App 'click:Zurück' 'wait:800' 'click:Zurück' 'wait:1200' 'set:Film oder Serie suchen=hafen' 'key:Return' 'wait:2000' 'click:Hafenviertel, 2024, Teilweise da' 'wait:2000' 'click:Staffel 2 · 8 Folgen' 'wait:700' 'click:Staffel 2 wünschen' 'wait:2500' "shot:$Output\y7 Staffel dazu.png"
+        $wanted = @(Get-Wishes 8989)
+        Test-That 'Zu einer Serie in Sonarr kommt die Staffel dazu' ($wanted[-1].name -eq 'MissingEpisodeSearch' -and $wanted[-2].tvdbId -eq 7001 -and "$($wanted[-2].Staffeln)" -eq '1 2')
     }
 }
 catch { $failures += "$_"; "FEHLER  $_"; try { Use-App "shot:$Output\Fehler Start.png" list } catch { "$_" } }

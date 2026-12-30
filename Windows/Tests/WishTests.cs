@@ -6,7 +6,7 @@ using Xunit;
 
 namespace PluuuPlayer.Tests;
 
-/// <summary>Seerr und Radarr. Dieselben Prüfungen gibt es in Kotlin und Swift.</summary>
+/// <summary>Seerr, Radarr und Sonarr. Dieselben Prüfungen gibt es in Kotlin und Swift.</summary>
 public class WishTests
 {
     private sealed class Fake(Func<HttpRequestMessage, string?, (int Status, string Text, string? Header)> answer) : HttpMessageHandler
@@ -32,6 +32,7 @@ public class WishTests
     [InlineData("https://seerr.example.org/discover/movies?x=1", 5055, "https://seerr.example.org/")]
     [InlineData("example.org/radarr/settings/general", 7878, "https://example.org/radarr")]
     [InlineData("nas.local", 7878, "http://nas.local:7878/")]
+    [InlineData("nas:8989/series/dark", 8989, "http://nas:8989/")]
     public void TriesUsualAddresses(string input, int port, string first) => Assert.Equal(first, WishServer.Candidates(input, port)[0].AbsoluteUri);
 
     [Fact]
@@ -55,6 +56,10 @@ public class WishTests
         Assert.Contains("aber nicht Radarr", other.Message);
         var sonarr = new RadarrClient(new Uri("http://nas"), "k", new HttpClient(new Fake((_, _) => (200, """{"appName":"Sonarr","version":"4"}""", null))));
         Assert.Contains("läuft Sonarr", (await Assert.ThrowsAsync<WishException>(() => sonarr.Version(Cancel))).Message);
+        var radarr = new SonarrClient(new Uri("http://nas"), "k", new HttpClient(new Fake((_, _) => (200, """{"appName":"Radarr","version":"6"}""", null))));
+        Assert.Contains("läuft Radarr, nicht Sonarr", (await Assert.ThrowsAsync<WishException>(() => radarr.Version(Cancel))).Message);
+        var locked = new SonarrClient(new Uri("http://nas"), "k", new HttpClient(new Fake((_, _) => (401, "", null))));
+        Assert.Contains("in Sonarr unter", (await Assert.ThrowsAsync<WishException>(() => locked.Profiles(Cancel))).Message);
     }
 
     /// <summary>Beim Kopieren rutscht leicht ein fremdes Zeichen mit. In einer Anfrage ist es verboten.</summary>
@@ -198,5 +203,111 @@ public class WishTests
         Assert.Equal((WishState.Failed, null), (queue[1].State, queue[1].Progress));
         Assert.Equal([WishState.Available, WishState.None, WishState.Searching], (await client.Search("nord", Cancel)).Select(item => item.State));
         Assert.Contains("http://nas/api/v3/movie/lookup?term=nord k -", fake.Asked[^1]);
+    }
+
+    // Sonarr
+
+    private const string NewShow = """{"title":"Harbor","tvdbId":70,"tmdbId":7,"year":2024,"monitored":true,"genres":["Drama"],"seasons":[{"seasonNumber":0,"monitored":false},{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":true}]}""";
+    private const string OldShow = """
+        {"id":3,"title":"Harbor","tvdbId":70,"tmdbId":7,"monitored":true,"path":"/serien/Harbor","qualityProfileId":1,"seasons":[{"seasonNumber":0,"monitored":false},
+         {"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":8,"totalEpisodeCount":8}},{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":2,"totalEpisodeCount":6}},
+         {"seasonNumber":3,"monitored":false,"statistics":{"episodeFileCount":0,"totalEpisodeCount":6}},{"seasonNumber":4,"monitored":true,"statistics":{"episodeFileCount":0,"totalEpisodeCount":0}}]}
+        """;
+
+    private static (SonarrClient Client, List<(string What, JsonNode? Body)> Sent) Sonarr(params (string Path, string Text)[] answers)
+    {
+        List<(string, JsonNode?)> sent = [];
+        return (new SonarrClient(new Uri("http://nas/sonarr"), "k", new HttpClient(new Fake((request, body) =>
+        {
+            var path = request.RequestUri!.PathAndQuery.Replace("/sonarr/api/v3", "");
+            if (request.Method != HttpMethod.Get)
+            {
+                sent.Add(($"{request.Method} {path}", JsonNode.Parse(body!)));
+                return (201, "{}", null);
+            }
+            return answers.FirstOrDefault(answer => answer.Path == path) is { Text: { } text } ? (200, text, null) : (200, "[]", null);
+        }))), sent);
+    }
+
+    private static string Seasons(JsonNode? show) => string.Join(" ", show!["seasons"]!.AsArray().Select(season => $"{season!["seasonNumber"]}{(season["monitored"]!.GetValue<bool>() ? "+" : "-")}"));
+
+    [Fact]
+    public async Task AddsToSonarr()
+    {
+        var item = new WishItem { TmdbId = 7, Title = "Hafenviertel" };
+        var (client, sent) = Sonarr(("/series/lookup?term=tmdb:7", $"[{NewShow}]"));
+        await client.Add(item, null, 4, "/serien", "/anime", Cancel);
+        await client.Add(item, [2], 4, "/serien", "/anime", Cancel);
+        Assert.Equal(["POST /series", "POST /series"], sent.Select(entry => entry.What));
+        var (all, one) = (sent[0].Body!, sent[1].Body!);
+        Assert.Equal(("0- 1+ 2+", "0- 1- 2+", "all", "none"), (Seasons(all), Seasons(one), all["monitorNewItems"]!.ToString(), one["monitorNewItems"]!.ToString()));
+        Assert.Equal((4, "/serien", 70, true, true, null), (all["qualityProfileId"]!.GetValue<int>(), all["rootFolderPath"]!.ToString(), all["tvdbId"]!.GetValue<int>(), all["monitored"]!.GetValue<bool>(), all["addOptions"]!["searchForMissingEpisodes"]!.GetValue<bool>(), all["seriesType"]));
+        Assert.Contains("zählt die Staffeln", (await Assert.ThrowsAsync<WishException>(() => client.Add(item, [9], 4, "/serien", null, Cancel))).Message);
+    }
+
+    [Fact]
+    public async Task AnimeGetsItsOwnFolder()
+    {
+        var (client, sent) = Sonarr(("/series/lookup?term=tvdb:70", $"[{NewShow.Replace("Drama", "Anime")}]"));
+        var item = new WishItem { TmdbId = 0, TvdbId = 70, Title = "Harbor" };
+        await client.Add(item, null, 1, "/serien", "/anime", Cancel);
+        await client.Add(item, null, 1, "/serien", null, Cancel);
+        Assert.Equal([("/anime", "anime"), ("/serien", "anime")], sent.Select(entry => (entry.Body!["rootFolderPath"]!.ToString(), entry.Body["seriesType"]!.ToString())));
+    }
+
+    /// <summary>Steht die Serie schon in Sonarr, kommen nur Staffeln dazu. Abgeschaltete Folgen darin gehen wieder an.</summary>
+    [Fact]
+    public async Task AddsSeasonsToAKnownShow()
+    {
+        var (client, sent) = Sonarr(("/series?tvdbId=70", $"[{OldShow}]"), ("/episode?seriesId=3", """
+            [{"id":21,"seasonNumber":2,"hasFile":true,"monitored":false},{"id":22,"seasonNumber":2,"hasFile":false,"monitored":false},{"id":23,"seasonNumber":2,"hasFile":false,"monitored":true},{"id":11,"seasonNumber":1,"hasFile":false,"monitored":false}]
+            """));
+        var item = new WishItem { TmdbId = 7, TvdbId = 70, Title = "Hafenviertel" };
+        await client.Add(item, [2], 4, "/serien", null, Cancel);
+        Assert.Equal(["PUT /series/3", "PUT /episode/monitor", "POST /command"], sent.Select(entry => entry.What));
+        Assert.Equal(("0- 1+ 2+ 3- 4+", 1, "/serien/Harbor", """{"episodeIds":[22],"monitored":true}""", """{"name":"MissingEpisodeSearch","seriesId":3}"""),
+            (Seasons(sent[0].Body), sent[0].Body!["qualityProfileId"]!.GetValue<int>(), sent[0].Body!["path"]!.ToString(), sent[1].Body!.ToJsonString(), sent[2].Body!.ToJsonString()));
+        sent.Clear();
+        await client.Add(item, null, 4, "/serien", null, Cancel);
+        Assert.Equal("0- 1+ 2+ 3+ 4+", Seasons(sent[0].Body));
+    }
+
+    [Fact]
+    public async Task ReadsSonarr()
+    {
+        var (client, _) = Sonarr(("/series/lookup?term=harbor", """[{"id":3,"title":"Harbor","tvdbId":70},{"title":"Neu","tvdbId":71,"tmdbId":0,"ratings":{"value":8.1},"remotePoster":"https://a.example/p.jpg","seasons":[{"seasonNumber":1,"monitored":true}]},{"title":"Ohne Nummer"}]"""), ("/series/3", OldShow),
+            ("/queue?page=1&pageSize=200&includeSeries=true", $$$"""
+                {"records":[{"id":1,"downloadId":"A","size":4000,"sizeleft":1000,"timeleft":"00:05:00","status":"downloading","series":{{{OldShow}}}},{"id":2,"downloadId":"A","size":4000,"sizeleft":1000,"timeleft":"00:05:00","status":"downloading","series":{{{OldShow}}}},
+                            {"id":3,"downloadId":"B","size":4000,"sizeleft":3000,"timeleft":"00:20:00","status":"downloading","series":{{{OldShow}}}},{"id":4,"downloadId":"C","size":9000,"sizeleft":9000,"status":"failed","series":{{{OldShow}}}},
+                            {"id":5,"trackedDownloadStatus":"error","size":10,"sizeleft":10,"series":{"id":9,"title":"Klemmt","tvdbId":90}},{"id":6}]}
+                """));
+        var found = await client.Search("harbor", Cancel);
+        Assert.Equal([("serie-7", WishState.Partly), ("serie-tvdb-71", WishState.None)], found.Select(item => (item.Key, item.State)));
+        Assert.Equal([new WishSeason(1, 8, WishState.Available), new WishSeason(2, 6, WishState.Partly), new WishSeason(3, 6, WishState.None), new WishSeason(4, 0, WishState.Searching)], found[0].Seasons);
+        Assert.Equal((8.1, "https://a.example/p.jpg", WishState.None), (found[1].Rating, found[1].Poster, found[1].Seasons[0].State));
+        var queue = await client.Queue(Cancel);
+        Assert.Equal([("serie-7", WishState.Loading, 0.5, 20), ("serie-tvdb-90", WishState.Failed, null, null)], queue.Select(item => (item.Key, item.State, item.Progress, item.MinutesLeft)));
+        Assert.True(queue[0].Matches(new WishItem { TmdbId = 0, TvdbId = 70, Title = "" }) && !queue[0].Matches(new WishItem { TmdbId = 8, Title = "" }) && !queue[0].Matches(new WishItem { TmdbId = 7, IsMovie = true, Title = "" }));
+    }
+
+    /// <summary>Kennt Sonarr die Nummer bei TMDB nicht, sucht es nach dem Namen. Ein fremder Titel darf dabei nicht durchrutschen.</summary>
+    [Fact]
+    public async Task FindsShowsByName()
+    {
+        var (client, _) = Sonarr(("/series/lookup?term=Harbor", """[{"title":"Harbor","tvdbId":69,"tmdbId":5,"year":2024},{"title":"Harbor","tvdbId":70,"year":2024},{"title":"Harbor","tvdbId":71,"year":1999}]"""));
+        var item = new WishItem { TmdbId = 7, Title = "Hafenviertel", OtherTitle = "Harbor", Year = 2024 };
+        Assert.Equal(70, (await client.Show(item, Cancel))?.TvdbId);
+        Assert.Null(await client.Show(item with { Year = 2010 }, Cancel));
+    }
+
+    [Fact]
+    public void KnowsWhatIsStillOpen()
+    {
+        WishItem Show(WishState state, params WishState[] seasons) => new() { TmdbId = 1, Title = "", State = state, Seasons = [.. seasons.Select((season, index) => new WishSeason(index + 1, 8, season))] };
+        Assert.True(Show(WishState.Searching, WishState.Searching, WishState.None).IsOpen);
+        Assert.False(Show(WishState.Searching, WishState.Searching, WishState.Available).IsOpen);
+        Assert.False(Show(WishState.Available, WishState.Available, WishState.None).IsOpen);
+        Assert.True(Show(WishState.Partly).IsOpen);
+        Assert.False((Show(WishState.Partly) with { IsMovie = true }).IsOpen);
     }
 }

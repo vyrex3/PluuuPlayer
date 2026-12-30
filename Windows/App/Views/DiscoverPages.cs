@@ -429,7 +429,7 @@ public sealed class DiscoverDetailPage(JellyfinClient client, DiscoverModel mode
     private void Wish(DiscoverItem shown) => Open(shown.Ids.TryGetValue("tmdb", out var id) && int.TryParse(id, out var number)
         ? new WishDetailPage(Client, new WishItem
         {
-            TmdbId = number, IsMovie = shown.IsMovie, Title = shown.Title, OtherTitle = shown.OtherTitle, Year = shown.Year, Poster = shown.Poster, Backdrop = shown.Backdrop, Overview = shown.Overview, Rating = shown.Rating,
+            TmdbId = number, TvdbId = !shown.IsMovie && int.TryParse(shown.Ids.GetValueOrDefault("tvdb"), out var tvdb) ? tvdb : null, IsMovie = shown.IsMovie, Title = shown.Title, OtherTitle = shown.OtherTitle, Year = shown.Year, Poster = shown.Poster, Backdrop = shown.Backdrop, Overview = shown.Overview, Rating = shown.Rating,
         })
         : new WishListPage(Client, shown.Title));
 

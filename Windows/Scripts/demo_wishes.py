@@ -1,6 +1,6 @@
-"""Spielt Seerr und Radarr für Prüfungen nach, mit denselben erfundenen Titeln wie demo_tracker.py.
+"""Spielt Seerr, Radarr und Sonarr für Prüfungen nach, mit denselben erfundenen Titeln wie demo_tracker.py.
 
-demo_server.py startet beide mit --wuensche: Seerr auf 5055, Radarr auf 7878. Der Schlüssel heißt bei beiden "demo-key".
+demo_server.py startet alle drei mit --wuensche: Seerr auf 5055, Radarr auf 7878, Sonarr auf 8989. Der Schlüssel heißt überall "demo-key".
 Ein Wunsch wartet kurz auf Freigabe, wird dann gesucht und lädt in etwa einer Minute. Unter /anfragen steht, was die App bestellt hat.
 """
 import json
@@ -17,7 +17,11 @@ WANTED = []
 # (Art, Nummer bei TMDB): Zeitpunkt des Wunsches, Nummer, Staffeln
 REQUESTS = {}
 RADARR = {}
+# Nummer: {Staffel: 0, wenn sie da ist, sonst Zeitpunkt des Wunsches}. Nicht überwachte Staffeln fehlen darin.
+SONARR = {}
 MOVIES, SHOWS = [], []
+# Kennt nur Sonarr, und nur mit der Nummer bei TheTVDB.
+ANIME = (2101, "Klingen im Nebel", 2025, 8.7, "Im Nebel verliert jedes Schwert seinen Besitzer.")
 
 
 def load(tracker):
@@ -28,6 +32,7 @@ def load(tracker):
     REQUESTS[("tv", 2003)] = (now + 3600, 2, [1])
     # Auf dem Beispielserver liegen Nordlicht, Salzwind, Neonregen und Kometenjahr, dazu Hafenviertel zum Teil.
     RADARR.update({1001: 0, 1002: 0, 1003: 0})
+    SONARR.update({2001: {1: 0}, 2002: {1: 0, 2: 0, 3: 0}, 2004: {1: now - 60}})
 
 
 def progress(since):
@@ -76,6 +81,18 @@ def movie(row, queue=False):
             "remotePoster": poster, "images": [{"coverType": "poster", "remoteUrl": poster}], "ratings": {"tmdb": {"value": rating}}}
 
 
+def series(row):
+    number, title, year, rating, text = row
+    poster = f"https://image.tmdb.org/t/p/original/tv{number}.jpg"
+    known = SONARR.get(number)
+    seasons = [{"seasonNumber": season, "monitored": season > 0 if known is None else season in known} for season in range(4)]
+    if known is not None:
+        for season in seasons:
+            season["statistics"] = {"episodeFileCount": 8 if known.get(season["seasonNumber"]) == 0 else 0, "totalEpisodeCount": 8}
+    return {"title": title, "tvdbId": number + 5000, "tmdbId": 0 if row is ANIME else number, "year": year, "overview": text, "monitored": True, "genres": ["Anime" if row is ANIME else "Drama"], "seasons": seasons,
+            "remotePoster": poster, "images": [{"coverType": "poster", "remoteUrl": poster}], "ratings": {"votes": 10, "value": rating}} | ({} if known is None else {"id": number, "path": f"/serien/{title}"})
+
+
 class Base(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -101,6 +118,9 @@ class Base(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.answer("POST")
+
+    def do_PUT(self):
+        self.answer("PUT")
 
     def do_DELETE(self):
         self.answer("DELETE")
@@ -190,7 +210,52 @@ class Radarr(Base):
         self.reply({"message": "NotFound"}, 404)
 
 
-def start(tracker, seerr=5055, radarr=7878):
+class Sonarr(Base):
+    def handle_path(self, method, path, query, data):
+        rows = SHOWS + [ANIME]
+        if path == "/ping":
+            return self.reply({"status": "OK"})
+        if self.headers.get("X-Api-Key") != KEY:
+            return self.reply({"error": "Unauthorized"}, 401)
+        if path == "/system/status":
+            return self.reply({"appName": "Sonarr", "version": "4.0.20"})
+        if path == "/qualityprofile":
+            return self.reply([{"id": 1, "name": "HD-1080p"}, {"id": 6, "name": "WEB 2160p"}])
+        if path == "/rootfolder":
+            return self.reply([{"id": 1, "path": "/anime", "freeSpace": 340000000000}, {"id": 2, "path": "/serien", "freeSpace": 512000000000}])
+        if path == "/series/lookup":
+            kind, _, number = query.get("term", "").partition(":")
+            if kind in ("tmdb", "tvdb"):
+                return self.reply([series(row) for row in rows if row is not ANIME and str(row[0]) == number and kind == "tmdb" or str(row[0] + 5000) == number and kind == "tvdb"])
+            return self.reply([series(row) | {"statistics": {}} for row in rows if query.get("term", "").lower() in row[1].lower()])
+        if path == "/series" and method == "GET":
+            return self.reply([series(row) for row in rows if str(row[0] + 5000) == query.get("tvdbId") and row[0] in SONARR])
+        if path.startswith("/series/") and method == "GET":
+            return self.reply(next(series(row) for row in rows if path == f"/series/{row[0]}"))
+        if path == "/series" or path.startswith("/series/"):
+            number, monitored = data["tvdbId"] - 5000, [season["seasonNumber"] for season in data["seasons"] if season["monitored"]]
+            WANTED.append({"Dienst": "Sonarr", "Staffeln": monitored, **{key: data.get(key) for key in ("tvdbId", "qualityProfileId", "rootFolderPath", "seriesType", "monitorNewItems", "addOptions")}})
+            SONARR[number] = {season: SONARR.get(number, {}).get(season, time.time()) for season in monitored}
+            return self.reply(data, 201 if method == "POST" else 202)
+        if path == "/episode":
+            return self.reply([])
+        if path == "/command":
+            WANTED.append({"Dienst": "Sonarr", **data})
+            return self.reply({"id": 1}, 201)
+        if path == "/queue":
+            records = []
+            for row in rows:
+                for season, since in SONARR.get(row[0], {}).items():
+                    done = progress(since) if since else None
+                    if done is not None:
+                        # Eine ganze Staffel steht einmal je Folge da.
+                        records += [{"id": row[0] * 100 + number, "downloadId": f"{row[0]}-{season}", "seasonNumber": season, "size": 24000000000, "sizeleft": int(24000000000 * (1 - done)), "timeleft": f"00:{int(40 * (1 - done)):02}:30",
+                                     "status": "downloading", "trackedDownloadStatus": "ok", "series": series(row)} for number in range(8)]
+            return self.reply({"page": 1, "totalRecords": len(records), "records": records})
+        self.reply({"message": "NotFound"}, 404)
+
+
+def start(tracker, seerr=5055, radarr=7878, sonarr=8989):
     load(tracker)
-    for port, handler in ((seerr, Seerr), (radarr, Radarr)):
+    for port, handler in ((seerr, Seerr), (radarr, Radarr), (sonarr, Sonarr)):
         threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever, daemon=True).start()

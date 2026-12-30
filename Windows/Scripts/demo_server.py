@@ -20,7 +20,7 @@ parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach
 parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
 parser.add_argument("--langsame-anmeldung", action="store_true", help="Anmeldungen bei den Trackern brauchen 25 Sekunden, damit der Code zu sehen ist")
 parser.add_argument("--echter-anime", action="store_true", help="dazu ein echter Anime, für Bilder mit den wirklichen Figuren von AniList")
-parser.add_argument("--wuensche", action="store_true", help="dazu ein nachgespieltes Seerr auf 5055 und Radarr auf 7878, Schlüssel \"demo-key\"")
+parser.add_argument("--wuensche", action="store_true", help="dazu nachgespielt Seerr auf 5055, Radarr auf 7878 und Sonarr auf 8989, Schlüssel \"demo-key\"")
 parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
 TICKS = 10_000_000

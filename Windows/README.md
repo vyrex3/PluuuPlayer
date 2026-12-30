@@ -50,8 +50,8 @@ es gibt nur einen Anschluss. `--sender 5000` erfindet weitere, `/sender-offen` z
 „Theos Handy“ für die Watch Party und „Wohnzimmer TV“ zum Steuern. Befehle nimmt es unter `http://127.0.0.1:8099` an. Dieselbe Datei benutzen die Prüfungen von
 Android (`zusammen-test.py`) und Apple (`Scripts/zusammen/`). Der Arbeitsordner darf nicht unter `%TEMP%` liegen: Dort ist der Pfad abgekürzt, und Jellyfin findet nichts.
 
-`player-test.ps1` prüft das Fenster im Player und die Wünsche. Seerr und Radarr spielt dabei `demo_wishes.py` nach (`demo_server.py --wuensche`, Schlüssel `demo-key`).
-Der Job „Wünsche an ein echtes Seerr und Radarr“ richtet beide wirklich ein und prüft die Logik auf Linux dagegen (`Scripts/cloud/wuensche/`).
+`player-test.ps1` prüft das Fenster im Player und die Wünsche. Seerr, Radarr und Sonarr spielt dabei `demo_wishes.py` nach (`demo_server.py --wuensche`, Schlüssel `demo-key`).
+Der Job „Wünsche an echtes Seerr, Radarr und Sonarr“ richtet alle drei wirklich ein und prüft die Logik auf Linux dagegen (`Scripts/cloud/wuensche/`).
 
 Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und Seitenwechsel (`tempo-test.ps1`). `dauer/…` startet drei:
 - `dauer-test.ps1` benutzt die App zehn Minuten ohne Pause, mit `[kurz]` im Titel des Commits nur vier.
@@ -73,13 +73,16 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
 - **Eine Pause meldet die App zweimal.** Jellyfin zählt die Stelle selbst jede Sekunde weiter (`SessionInfo.StartAutomaticProgress`). Trifft das genau auf die Pause, schreibt der
   Server wieder „läuft“ und bleibt bis zur nächsten Meldung dabei. Am 30.12.2026 an einem echten Server gemessen, im ungünstigsten Moment: einmal gemeldet 22 von 132 falsch, zweimal 0.
 
-## Wünsche: Seerr und Radarr
+## Wünsche: Seerr, Radarr und Sonarr
 
-- Filme und Serien, die auf dem Server fehlen, lassen sich unter „Erkunden“, „Wünsche“ bestellen. Verbunden wird unter „Einstellungen“, „Radarr und Seerr“.
+- Filme und Serien, die auf dem Server fehlen, lassen sich unter „Erkunden“, „Wünsche“ bestellen. Verbunden wird unter „Einstellungen“, „Seerr, Radarr und Sonarr“.
 - Mit [Seerr](https://github.com/seerr-team/seerr) (auch Jellyseerr) braucht es kein Passwort: Die App bestätigt den Quick-Connect-Code von Seerr mit der Anmeldung bei Jellyfin.
-  Klappt das nicht, geht der API-Schlüssel. Radarr verlangt immer den Schlüssel.
+  Klappt das nicht, geht der API-Schlüssel. Radarr und Sonarr verlangen immer den Schlüssel.
 - Schlüssel und Sitzung liegen verschlüsselt auf dem Gerät und gehen nur an die geprüfte Adresse. Weiterleitungen folgt `WishServer` deshalb nicht von selbst.
-- Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr. Serien brauchen Seerr. Zustand in `App/Core/Wishes.cs`, Abfragen in `TrackerKit/Wishes.cs`.
+- Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr und Serien an Sonarr. Zustand in `App/Core/Wishes.cs`, Abfragen in `TrackerKit/Wishes.cs`.
+- Sonarr sortiert nach TheTVDB, die Listen kommen von TMDB. Die Staffeln können sich deshalb unterscheiden, vor allem bei Anime. `SonarrClient.Lookup` nimmt die Nummer bei TheTVDB, dann die bei
+  TMDB, zuletzt Name und Jahr. Anime bekommt in Sonarr die Zählung „anime“ und, wenn du willst, einen eigenen Ordner.
+- In der Warteschlange von Sonarr steht eine ganze Staffel einmal je Folge, jedes Mal mit der vollen Größe. Zusammengezählt wird deshalb nach `downloadId`.
 
 ## Erkunden
 

@@ -10,12 +10,20 @@ namespace PluuuPlayer.Trackers;
 /// <summary>Wo ein gewünschter Titel gerade steht.</summary>
 public enum WishState { None, Pending, Declined, Failed, Searching, Loading, Partly, Available }
 
-public sealed record WishSeason(int Number, int Episodes, WishState State);
+/// <param name="Episodes">0, wenn der Dienst es noch nicht weiß.</param>
+public sealed record WishSeason(int Number, int Episodes, WishState State)
+{
+    /// <summary>Lässt sich noch wünschen.</summary>
+    public bool IsOpen => State is WishState.None or WishState.Declined or WishState.Partly;
+}
 
-/// <summary>Ein Film oder eine Serie aus Seerr oder Radarr. Erkannt wird er überall an seiner Nummer bei TMDB.</summary>
+/// <summary>Ein Film oder eine Serie aus Seerr, Radarr oder Sonarr. Erkannt wird er überall an seiner Nummer bei TMDB.</summary>
 public sealed record WishItem
 {
+    /// <summary>0, wenn Sonarr zu einer Serie nur die Nummer bei TheTVDB kennt.</summary>
     public required int TmdbId { get; init; }
+    /// <summary>Nur bei Serien. Danach sortiert Sonarr.</summary>
+    public int? TvdbId { get; init; }
     public bool IsMovie { get; init; }
     public required string Title { get; init; }
     public string? OtherTitle { get; init; }
@@ -36,9 +44,12 @@ public sealed record WishItem
     /// <summary>Wer es sich gewünscht hat.</summary>
     public string? By { get; init; }
 
-    public string Key => $"{(IsMovie ? "film" : "serie")}-{TmdbId}";
+    public string Key => IsMovie ? $"film-{TmdbId}" : TmdbId > 0 ? $"serie-{TmdbId}" : $"serie-tvdb-{TvdbId}";
     /// <summary>Lässt sich noch wünschen. Bei Serien fehlen vielleicht nur einzelne Staffeln.</summary>
-    public bool IsOpen => State is WishState.None or WishState.Declined || State == WishState.Partly && !IsMovie;
+    public bool IsOpen => State is WishState.None or WishState.Declined || !IsMovie && (State == WishState.Partly || State != WishState.Available && Seasons.Any(season => season.IsOpen));
+
+    /// <summary>Derselbe Titel, auch wenn einer der Dienste nur die Nummer bei TheTVDB kennt.</summary>
+    public bool Matches(WishItem other) => Key == other.Key || !IsMovie && !other.IsMovie && TvdbId is > 0 && TvdbId == other.TvdbId;
 }
 
 public sealed record WishPage(List<WishItem> Items, bool HasMore);
@@ -61,7 +72,7 @@ public sealed partial class WishServer(Uri address, string? key, string? cookie,
     public string? Cookie { get; internal set; } = cookie;
     private readonly HttpClient _http = http ?? Shared;
 
-    [GeneratedRegex(@"/(login|setup|settings|requests|issues|users|discover|movies?|tv|profile|calendar|activity|wanted|system|add|queue)(/.*)?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"/(login|setup|settings|requests|issues|users|discover|movies?|tv|series|profile|calendar|activity|wanted|system|add|queue)(/.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex BrowserPath();
 
     /// <summary>Macht aus einer Eingabe wie „192.168.1.5“ die Adressen, die der Reihe nach probiert werden.</summary>
@@ -293,6 +304,7 @@ public sealed class SeerrClient(Uri address, string? key = null, string? cookie 
         return new WishItem
         {
             TmdbId = id, IsMovie = movie, Title = title, OtherTitle = original == title ? null : original,
+            TvdbId = movie ? null : WishServer.Whole(json["externalIds"], "tvdbId") ?? WishServer.Whole(info, "tvdbId"),
             Year = WishServer.Year(WishServer.Text(json, movie ? "releaseDate" : "firstAirDate")),
             Poster = Picture(json, "posterPath", "w500"), Backdrop = Picture(json, "backdropPath", "w1280"), Overview = WishServer.Text(json, "overview"),
             Rating = WishServer.Number(json, "voteAverage") is > 0 and var rating ? rating : null,
@@ -328,40 +340,72 @@ public sealed class SeerrClient(Uri address, string? key = null, string? cookie 
     }
 }
 
-public sealed record RadarrChoice(int Id, string Name);
-/// <param name="FreeGigabytes">Freier Platz, falls Radarr ihn kennt.</param>
-public sealed record RadarrFolder(string Path, double? FreeGigabytes);
+public sealed record WishChoice(int Id, string Name);
+/// <param name="FreeGigabytes">Freier Platz, falls der Dienst ihn kennt.</param>
+public sealed record WishFolder(string Path, double? FreeGigabytes);
 
-/// <summary>Radarr: Filme direkt hinzufügen und sehen, was gerade lädt.</summary>
-public sealed class RadarrClient(Uri address, string key, HttpClient? http = null)
+/// <summary>Was Radarr und Sonarr gemeinsam haben. Beide haben dieselbe Schnittstelle, nur für Filme und Serien.</summary>
+public abstract class ArrClient(Uri address, string key, string name, HttpClient? http)
 {
-    private readonly WishServer _server = new(address, key, null, http);
+    private protected readonly WishServer Server = new(address, key, null, http);
 
-    public Uri Address => _server.Address;
+    public Uri Address => Server.Address;
     public string Key => key;
 
-    public static async Task<RadarrClient> Find(string input, string key, HttpClient? http = null, CancellationToken cancel = default) =>
-        new(await WishServer.Find(input, 7878, "/ping", json => WishServer.Text(json, "status") is not null, "Radarr", http, cancel), key.Trim(), http);
+    private protected static Task<Uri> Locate(string input, int port, string name, HttpClient? http, CancellationToken cancel) =>
+        WishServer.Find(input, port, "/ping", json => WishServer.Text(json, "status") is not null, name, http, cancel);
 
-    /// <summary>Prüft den Schlüssel und ob wirklich Radarr antwortet. Sonarr sieht sonst genauso aus.</summary>
+    /// <summary>Prüft den Schlüssel und ob wirklich der richtige Dienst antwortet. Radarr und Sonarr sehen sonst gleich aus.</summary>
     public async Task<string> Version(CancellationToken cancel = default)
     {
         var json = await Get("/api/v3/system/status", cancel);
-        if (WishServer.Text(json, "appName") is { } name && name != "Radarr") throw new WishException($"Unter dieser Adresse läuft {name}, nicht Radarr.");
+        if (WishServer.Text(json, "appName") is { } found && found != name) throw new WishException($"Unter dieser Adresse läuft {found}, nicht {name}.");
         return WishServer.Text(json, "version") ?? "";
     }
 
-    public async Task<List<RadarrChoice>> Profiles(CancellationToken cancel = default) => (await Get("/api/v3/qualityprofile", cancel) as JsonArray ?? []).OfType<JsonNode>()
-        .Select(entry => WishServer.Whole(entry, "id") is { } id ? new RadarrChoice(id, WishServer.Text(entry, "name") ?? $"{id}") : null).OfType<RadarrChoice>().ToList();
+    public async Task<List<WishChoice>> Profiles(CancellationToken cancel = default) => (await All("/api/v3/qualityprofile", cancel))
+        .Select(entry => WishServer.Whole(entry, "id") is { } id ? new WishChoice(id, WishServer.Text(entry, "name") ?? $"{id}") : null).OfType<WishChoice>().ToList();
 
-    public async Task<List<RadarrFolder>> Folders(CancellationToken cancel = default) => (await Get("/api/v3/rootfolder", cancel) as JsonArray ?? []).OfType<JsonNode>()
-        .Select(entry => WishServer.Text(entry, "path") is { } path ? new RadarrFolder(path, WishServer.Number(entry, "freeSpace") / 1e9) : null).OfType<RadarrFolder>().ToList();
+    public async Task<List<WishFolder>> Folders(CancellationToken cancel = default) => (await All("/api/v3/rootfolder", cancel))
+        .Select(entry => WishServer.Text(entry, "path") is { } path ? new WishFolder(path, WishServer.Number(entry, "freeSpace") / 1e9) : null).OfType<WishFolder>().ToList();
 
-    public async Task<List<WishItem>> Search(string term, CancellationToken cancel = default) => (await Get($"/api/v3/movie/lookup?term={Uri.EscapeDataString(term)}", cancel) as JsonArray ?? [])
-        .OfType<JsonNode>().Select(Read).OfType<WishItem>().ToList();
+    private protected async Task<JsonNode?> Get(string path, CancellationToken cancel)
+    {
+        var (json, status) = await Server.Send(HttpMethod.Get, path, cancel: cancel);
+        return status switch
+        {
+            >= 200 and < 300 => json,
+            401 or 403 => throw new WishException($"Der Schlüssel stimmt nicht. Du findest ihn in {name} unter Settings, General, Security.", needsLogin: true),
+            _ => throw new WishException($"{name} meldet einen Fehler ({status})."),
+        };
+    }
+
+    private protected async Task<IEnumerable<JsonObject>> All(string path, CancellationToken cancel) => (await Get(path, cancel) as JsonArray ?? []).OfType<JsonObject>();
+
+    /// <param name="what">„den Film“ oder „die Serie“.</param>
+    private protected async Task Change(HttpMethod method, string path, JsonNode body, string what, CancellationToken cancel)
+    {
+        var (json, status) = await Server.Send(method, path, body, cancel);
+        if (status is >= 200 and < 300) return;
+        var reason = json is JsonArray list ? WishServer.Text(list.FirstOrDefault(), "errorMessage") : WishServer.Text(json, "message");
+        if (status == 400 && reason?.Contains("already been added", StringComparison.OrdinalIgnoreCase) == true) throw new WishException($"Das steht schon in {name}.");
+        throw new WishException(status is 401 or 403 ? $"{name} nimmt den Schlüssel nicht mehr an." : $"{name} wollte {what} nicht{(reason is null ? $" ({status})." : $": {reason}")}", status is 401 or 403);
+    }
+
+    private protected static string? Image(JsonNode? json, string kind) => Secure(WishServer.Text(WishServer.List(json, "images").FirstOrDefault(image => WishServer.Text(image, "coverType") == kind), "remoteUrl"));
+    private protected static string? Secure(string? address) => address?.StartsWith("https://", StringComparison.Ordinal) == true ? address : null;
+    private protected static bool IsStuck(JsonNode entry) => WishServer.Text(entry, "trackedDownloadStatus") == "error" || WishServer.Text(entry, "status") == "failed";
+}
+
+/// <summary>Radarr: Filme direkt hinzufügen und sehen, was gerade lädt.</summary>
+public sealed class RadarrClient(Uri address, string key, HttpClient? http = null) : ArrClient(address, key, "Radarr", http)
+{
+    public static async Task<RadarrClient> Find(string input, string key, HttpClient? http = null, CancellationToken cancel = default) => new(await Locate(input, 7878, "Radarr", http, cancel), key.Trim(), http);
+
+    public async Task<List<WishItem>> Search(string term, CancellationToken cancel = default) => (await All($"/api/v3/movie/lookup?term={Uri.EscapeDataString(term)}", cancel)).Select(Read).OfType<WishItem>().ToList();
 
     /// <summary>Wie Radarr einen Film kennt. null, wenn er dort nicht steht.</summary>
-    public async Task<WishItem?> Movie(int tmdbId, CancellationToken cancel = default) => (await Get($"/api/v3/movie?tmdbId={tmdbId}", cancel) as JsonArray ?? []).OfType<JsonNode>().Select(Read).FirstOrDefault();
+    public async Task<WishItem?> Movie(int tmdbId, CancellationToken cancel = default) => (await All($"/api/v3/movie?tmdbId={tmdbId}", cancel)).Select(Read).FirstOrDefault();
 
     /// <summary>Fügt den Film hinzu und lässt ihn sofort suchen.</summary>
     public async Task Add(int tmdbId, int profile, string folder, CancellationToken cancel = default)
@@ -370,11 +414,7 @@ public sealed class RadarrClient(Uri address, string key, HttpClient? http = nul
         if (WishServer.Whole(movie, "id") > 0) throw new WishException("Der Film steht schon in Radarr.");
         (movie["qualityProfileId"], movie["rootFolderPath"], movie["monitored"], movie["minimumAvailability"]) = (profile, folder, true, "released");
         movie["addOptions"] = new JsonObject { ["searchForMovie"] = true, ["monitor"] = "movieOnly" };
-        var (json, status) = await _server.Send(HttpMethod.Post, "/api/v3/movie", movie, cancel);
-        if (status is 200 or 201) return;
-        var reason = json is JsonArray list ? WishServer.Text(list.FirstOrDefault(), "errorMessage") : WishServer.Text(json, "message");
-        if (status == 400 && reason?.Contains("already been added", StringComparison.OrdinalIgnoreCase) == true) throw new WishException("Der Film steht schon in Radarr.");
-        throw new WishException(status is 401 or 403 ? "Radarr nimmt den Schlüssel nicht mehr an." : $"Radarr wollte den Film nicht{(reason is null ? $" ({status})." : $": {reason}")}", status is 401 or 403);
+        await Change(HttpMethod.Post, "/api/v3/movie", movie, "den Film", cancel);
     }
 
     /// <summary>Was gerade lädt, mit Fortschritt.</summary>
@@ -382,35 +422,122 @@ public sealed class RadarrClient(Uri address, string key, HttpClient? http = nul
     {
         if (Read(entry["movie"]) is not { } movie) return null;
         var size = WishServer.Number(entry, "size") ?? 0;
-        var isStuck = WishServer.Text(entry, "trackedDownloadStatus") == "error" || WishServer.Text(entry, "status") == "failed";
         return movie with
         {
-            State = isStuck ? WishState.Failed : WishState.Loading, Progress = size > 0 ? Math.Clamp(1 - (WishServer.Number(entry, "sizeleft") ?? 0) / size, 0, 1) : null, MinutesLeft = WishServer.Minutes(WishServer.Text(entry, "timeleft")),
+            State = IsStuck(entry) ? WishState.Failed : WishState.Loading, Progress = size > 0 ? Math.Clamp(1 - (WishServer.Number(entry, "sizeleft") ?? 0) / size, 0, 1) : null, MinutesLeft = WishServer.Minutes(WishServer.Text(entry, "timeleft")),
         };
     }).OfType<WishItem>().DistinctBy(item => item.Key).ToList();
-
-    private async Task<JsonNode?> Get(string path, CancellationToken cancel)
-    {
-        var (json, status) = await _server.Send(HttpMethod.Get, path, cancel: cancel);
-        return status switch
-        {
-            >= 200 and < 300 => json,
-            401 or 403 => throw new WishException("Der Schlüssel stimmt nicht. Du findest ihn in Radarr unter Settings, General, Security.", needsLogin: true),
-            _ => throw new WishException($"Radarr meldet einen Fehler ({status})."),
-        };
-    }
 
     internal static WishItem? Read(JsonNode? json)
     {
         if (WishServer.Whole(json, "tmdbId") is not { } id || id <= 0 || WishServer.Text(json, "title") is not { } title) return null;
-        string? Image(string kind) => WishServer.List(json, "images").FirstOrDefault(image => WishServer.Text(image, "coverType") == kind) is { } image && WishServer.Text(image, "remoteUrl") is { } url && url.StartsWith("https://", StringComparison.Ordinal) ? url : null;
         var original = WishServer.Text(json, "originalTitle");
         return new WishItem
         {
             TmdbId = id, IsMovie = true, Title = title, OtherTitle = original == title ? null : original, Year = WishServer.Whole(json, "year") is > 0 and var year ? year : null,
-            Poster = WishServer.Text(json, "remotePoster") is { } poster && poster.StartsWith("https://", StringComparison.Ordinal) ? poster : Image("poster"), Backdrop = Image("fanart"), Overview = WishServer.Text(json, "overview"),
+            Poster = Secure(WishServer.Text(json, "remotePoster")) ?? Image(json, "poster"), Backdrop = Image(json, "fanart"), Overview = WishServer.Text(json, "overview"),
             Rating = WishServer.Number(json!["ratings"]?["tmdb"], "value") is > 0 and var rating ? rating : null,
             State = WishServer.Whole(json, "id") is not > 0 ? WishState.None : WishServer.Flag(json, "hasFile") ? WishState.Available : WishState.Searching,
+        };
+    }
+}
+
+/// <summary>Sonarr: Serien direkt hinzufügen, auch nur einzelne Staffeln, und sehen, was gerade lädt.</summary>
+public sealed class SonarrClient(Uri address, string key, HttpClient? http = null) : ArrClient(address, key, "Sonarr", http)
+{
+    public static async Task<SonarrClient> Find(string input, string key, HttpClient? http = null, CancellationToken cancel = default) => new(await Locate(input, 8989, "Sonarr", http, cancel), key.Trim(), http);
+
+    public async Task<List<WishItem>> Search(string term, CancellationToken cancel = default) =>
+        (await Task.WhenAll((await All($"/api/v3/series/lookup?term={Uri.EscapeDataString(term)}", cancel)).Select(show => Whole(show, cancel)))).Select(Read).OfType<WishItem>().DistinctBy(item => item.Key).ToList();
+
+    /// <summary>Alles zu einer Serie, auch die Staffeln. null, wenn Sonarr sie nicht findet.</summary>
+    public async Task<WishItem?> Show(WishItem item, CancellationToken cancel = default) => Read(await Lookup(item, cancel));
+
+    private async Task<JsonObject?> Lookup(WishItem item, CancellationToken cancel)
+    {
+        if (item.TvdbId is > 0 and var tvdb) return (await All($"/api/v3/series?tvdbId={tvdb}", cancel)).FirstOrDefault() ?? (await All($"/api/v3/series/lookup?term=tvdb:{tvdb}", cancel)).FirstOrDefault();
+        var found = item.TmdbId > 0 ? (await All($"/api/v3/series/lookup?term=tmdb:{item.TmdbId}", cancel)).ToList() : [];
+        // Findet Sonarr die Nummer nicht, hilft der Name. Dann muss aber die Nummer oder das Jahr stimmen.
+        var show = found.FirstOrDefault(show => WishServer.Whole(show, "tmdbId") == item.TmdbId) ?? (found.Count == 1 ? found[0] : null);
+        foreach (var name in new[] { item.OtherTitle, item.Title }.OfType<string>().Where(name => name.Length > 0))
+        {
+            if (show is not null) break;
+            found = (await All($"/api/v3/series/lookup?term={Uri.EscapeDataString(name)}", cancel)).ToList();
+            show = found.FirstOrDefault(show => item.TmdbId > 0 && WishServer.Whole(show, "tmdbId") == item.TmdbId)
+                ?? found.FirstOrDefault(show => WishServer.Whole(show, "tmdbId") is null or 0 && string.Equals(WishServer.Text(show, "title"), name, StringComparison.OrdinalIgnoreCase) && item.Year is { } year && WishServer.Whole(show, "year") == year);
+        }
+        return show is null ? null : await Whole(show, cancel);
+    }
+
+    /// <summary>In der Suche fehlt bei Serien, die schon in Sonarr stehen, was davon da ist.</summary>
+    private async Task<JsonObject> Whole(JsonObject show, CancellationToken cancel) => WishServer.Whole(show, "id") is > 0 and var id ? await Get($"/api/v3/series/{id}", cancel) as JsonObject ?? show : show;
+
+    /// <summary>Fügt die Serie hinzu, oder die Staffeln zu einer, die schon in Sonarr steht. Danach sucht Sonarr sofort.</summary>
+    /// <param name="seasons">null: alle, die noch fehlen.</param>
+    /// <param name="animeFolder">Eigener Ordner für Anime. null: derselbe wie für alle.</param>
+    public async Task Add(WishItem item, IReadOnlyList<int>? seasons, int profile, string folder, string? animeFolder = null, CancellationToken cancel = default)
+    {
+        if (await Lookup(item, cancel) is not { } show || Read(show) is not { } known) throw new WishException("Sonarr kennt diese Serie nicht.");
+        var wanted = known.Seasons.Where(season => seasons?.Contains(season.Number) ?? season.IsOpen).Select(season => season.Number).ToHashSet();
+        if (seasons is not null && wanted.Count == 0) throw new WishException("Sonarr zählt die Staffeln dieser Serie anders. Wünsch dir alle.");
+        var id = WishServer.Whole(show, "id") ?? 0;
+        if (id > 0 && wanted.Count == 0) throw new WishException("Davon ist schon alles da oder gewünscht.");
+        // Was in Sonarr schon überwacht wird, bleibt so.
+        foreach (var season in WishServer.List(show, "seasons").OfType<JsonObject>())
+            season["monitored"] = WishServer.Whole(season, "seasonNumber") is { } number && wanted.Contains(number) || id > 0 && WishServer.Flag(season, "monitored");
+        show["monitored"] = true;
+        if (id > 0)
+        {
+            await Change(HttpMethod.Put, $"/api/v3/series/{id}", show, "die Serie", cancel);
+            // Einzelne Folgen können abgeschaltet sein, etwa weil sie schon einmal da waren und gelöscht wurden.
+            var episodes = (await All($"/api/v3/episode?seriesId={id}", cancel)).Where(episode => WishServer.Whole(episode, "seasonNumber") is { } number && wanted.Contains(number)
+                && !WishServer.Flag(episode, "hasFile") && !WishServer.Flag(episode, "monitored")).Select(episode => WishServer.Whole(episode, "id")).OfType<int>().ToList();
+            if (episodes.Count > 0) await Change(HttpMethod.Put, "/api/v3/episode/monitor", new JsonObject { ["episodeIds"] = new JsonArray([.. episodes.Select(number => (JsonNode)number)]), ["monitored"] = true }, "die Folgen", cancel);
+            await Change(HttpMethod.Post, "/api/v3/command", new JsonObject { ["name"] = "MissingEpisodeSearch", ["seriesId"] = id }, "die Suche", cancel);
+            return;
+        }
+        // Bei Anime zählt Sonarr die Folgen durch, sonst findet es viele nicht.
+        var isAnime = (show["genres"] as JsonArray ?? []).Any(genre => string.Equals(genre?.ToString(), "Anime", StringComparison.OrdinalIgnoreCase));
+        if (isAnime) show["seriesType"] = "anime";
+        (show["qualityProfileId"], show["rootFolderPath"], show["seasonFolder"], show["monitorNewItems"]) = (profile, isAnime ? animeFolder ?? folder : folder, true, seasons is null ? "all" : "none");
+        show["addOptions"] = new JsonObject { ["searchForMissingEpisodes"] = true };
+        await Change(HttpMethod.Post, "/api/v3/series", show, "die Serie", cancel);
+    }
+
+    /// <summary>Was gerade lädt, je Serie zusammengezählt.</summary>
+    public async Task<List<WishItem>> Queue(CancellationToken cancel = default) => WishServer.List(await Get("/api/v3/queue?page=1&pageSize=200&includeSeries=true", cancel), "records")
+        .Select(entry => (Show: Read(entry["series"]), Entry: entry)).Where(part => part.Show is not null).GroupBy(part => part.Show!.Key).Select(group =>
+        {
+            // Eine ganze Staffel steht einmal je Folge da, jedes Mal mit der vollen Größe.
+            var parts = group.Select(part => part.Entry).DistinctBy(entry => WishServer.Text(entry, "downloadId") ?? $"{WishServer.Whole(entry, "id")}").ToList();
+            var running = parts.Where(entry => !IsStuck(entry)).ToList();
+            var size = running.Sum(entry => WishServer.Number(entry, "size") ?? 0);
+            return group.First().Show! with
+            {
+                State = running.Count == 0 ? WishState.Failed : WishState.Loading, Progress = size > 0 ? Math.Clamp(1 - running.Sum(entry => WishServer.Number(entry, "sizeleft") ?? 0) / size, 0, 1) : null,
+                MinutesLeft = running.Max(entry => WishServer.Minutes(WishServer.Text(entry, "timeleft"))),
+            };
+        }).ToList();
+
+    internal static WishItem? Read(JsonNode? json)
+    {
+        if (WishServer.Whole(json, "tvdbId") is not { } id || id <= 0 || WishServer.Text(json, "title") is not { } title) return null;
+        var isKnown = WishServer.Whole(json, "id") > 0;
+        var seasons = WishServer.List(json, "seasons").Where(season => WishServer.Whole(season, "seasonNumber") > 0).Select(season =>
+        {
+            var (files, total) = (WishServer.Whole(season["statistics"], "episodeFileCount") ?? 0, WishServer.Whole(season["statistics"], "totalEpisodeCount") ?? 0);
+            return new WishSeason(WishServer.Whole(season, "seasonNumber")!.Value, total, !isKnown ? WishState.None : files > 0 ? files >= total ? WishState.Available : WishState.Partly
+                : WishServer.Flag(season, "monitored") && WishServer.Flag(json, "monitored") ? WishState.Searching : WishState.None);
+        }).OrderBy(season => season.Number).ToList();
+        // Angekündigte Staffeln ohne Folgen zählen nicht mit.
+        var states = seasons.Where(season => season.Episodes > 0).Select(season => season.State).ToHashSet();
+        return new WishItem
+        {
+            TmdbId = WishServer.Whole(json, "tmdbId") ?? 0, TvdbId = id, Title = title, Year = WishServer.Whole(json, "year") is > 0 and var year ? year : null,
+            Poster = Secure(WishServer.Text(json, "remotePoster")) ?? Image(json, "poster"), Backdrop = Image(json, "fanart"), Overview = WishServer.Text(json, "overview"),
+            Rating = WishServer.Number(json!["ratings"], "value") is > 0 and var rating ? rating : null, Seasons = seasons,
+            State = states is { Count: 1 } && states.Contains(WishState.Available) ? WishState.Available : states.Contains(WishState.Available) || states.Contains(WishState.Partly) ? WishState.Partly
+                : seasons.Any(season => season.State == WishState.Searching) ? WishState.Searching : WishState.None,
         };
     }
 }

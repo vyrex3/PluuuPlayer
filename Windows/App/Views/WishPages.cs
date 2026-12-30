@@ -77,8 +77,8 @@ public sealed class WishesPage : Page
             _rows.Clear();
             _isFieldShown = false;
             _list.Children.Clear();
-            _list.Children.Add(new MascotMessage("Wünsch dir was!", "Verbinde Seerr oder Radarr. Dann suchst du hier Filme und Serien, die auf deinem Server noch fehlen, und ein Klick holt sie.",
-                new ThemedButton("Seerr oder Radarr verbinden", true, () => Open(new WishConnectPage(Client)), Symbols.Plus)).Margin(0, 30, 0, 0));
+            _list.Children.Add(new MascotMessage("Wünsch dir was!", "Verbinde Seerr, Radarr oder Sonarr. Dann suchst du hier Filme und Serien, die auf deinem Server noch fehlen, und ein Klick holt sie.",
+                new ThemedButton("Jetzt verbinden", true, () => Open(new WishConnectPage(Client)), Symbols.Plus)).Margin(0, 30, 0, 0));
             return;
         }
         // Das Suchfeld bleibt stehen, sonst verlöre es beim Tippen alle zehn Sekunden den Fokus.
@@ -110,7 +110,7 @@ public sealed class WishesPage : Page
         _list.Children.AddRange(rows);
         if (rows.Count == 0)
             _list.Children.Add(wishes.IsLoading ? new BusyMascot().Margin(0, 60, 0, 60) : wishes.Failure is { } failure ? new FailureView(failure, () => _ = wishes.Load(isForced: true))
-                : new EmptyView(wishes.HasSeerr ? "Seerr hat gerade keine Vorschläge." : "Such oben nach einem Film. Was Radarr lädt, siehst du dann hier."));
+                : new EmptyView(wishes.HasSeerr ? "Seerr hat gerade keine Vorschläge." : WishTexts.Hint(wishes.HasRadarr, wishes.HasSonarr)));
         else if (wishes.IsLoading) _list.Children.Add(new BusyRing());
         if (wishes.HasSeerr) _list.Children.Add(Ui.Text("Listen aus deinem Seerr, Bilder von TMDB. Pluuu Player nutzt TMDB, wird von TMDB aber weder unterstützt noch geprüft.", 12.5, FontWeight.SemiBold, 0.7).Margin(Metrics.Edge, 6, Metrics.Edge, 0));
     }
@@ -291,6 +291,8 @@ public sealed class WishDetailPage(JellyfinClient client, WishItem item) : Page(
         {
             Service = TrackerService.Trakt, Id = "", Title = item.Title, OtherTitle = item.OtherTitle, Year = item.Year, Kind = item.IsMovie ? DiscoverKind.Movie : DiscoverKind.Show, Ids = { ["tmdb"] = $"{item.TmdbId}" },
         };
+        if (item.TmdbId == 0) wanted.Ids.Remove("tmdb");
+        if (item.TvdbId is { } tvdb) wanted.Ids["tvdb"] = $"{tvdb}";
         await App.Titles.Open(Client);
         _found = await App.Discover.FindOnServer(wanted, Client);
         if (_found is not null) Refresh();
@@ -306,7 +308,7 @@ public sealed class WishDetailPage(JellyfinClient client, WishItem item) : Page(
             await action();
             _message = done;
             _seasons.Clear();
-            // Seerr kennt danach auch den Stand jeder Staffel.
+            // Der Dienst kennt danach auch den Stand jeder Staffel.
             _details = await App.Wishes.Details(item);
         }
         catch (WishException error) { _message = error.Message; }
@@ -335,27 +337,26 @@ public sealed class WishDetailPage(JellyfinClient client, WishItem item) : Page(
     {
         var wishes = App.Wishes;
         var chosen = _seasons.Order().ToList();
-        var canWish = shown.IsOpen && (wishes.HasSeerr || shown.IsMovie);
+        var (usesSeerr, goesDirect, service) = (wishes.UsesSeerr(shown), wishes.GoesDirect(shown), shown.IsMovie ? "Radarr" : "Sonarr");
+        IReadOnlyList<int>? seasons = chosen.Count == 0 ? null : chosen;
         Control? wish = _isWorking ? Ui.Row(10, new BusyRing(22), Ui.Text("Einen Moment …", 15, FontWeight.Bold)).Align(vertical: VerticalAlignment.Center)
-            : canWish ? new ThemedButton(shown.IsMovie ? wishes.HasSeerr ? "Wünschen" : "Zu Radarr hinzufügen" : chosen.Count == 0 ? "Alle fehlenden Staffeln wünschen" : chosen.Count == 1 ? $"Staffel {chosen[0]} wünschen" : $"{chosen.Count} Staffeln wünschen",
-                _found is null, () => Work(() => wishes.Wish(shown, chosen.Count == 0 ? null : chosen), "Ist gewünscht. Sobald es da ist, findest du es in deiner Mediathek."), Symbols.Plus)
-            : !shown.IsMovie && !wishes.HasSeerr ? Ui.Label(Symbols.Info, "Serien gehen nur über Seerr") : null;
+            : !usesSeerr && !goesDirect ? Ui.Label(Symbols.Info, WishTexts.Missing(shown))
+            : shown.IsOpen ? new ThemedButton(shown.IsMovie ? usesSeerr ? "Wünschen" : "Zu Radarr hinzufügen" : chosen.Count == 0 ? "Alle fehlenden Staffeln wünschen" : chosen.Count == 1 ? $"Staffel {chosen[0]} wünschen" : $"{chosen.Count} Staffeln wünschen",
+                _found is null, () => Work(() => wishes.Wish(shown, seasons), "Ist gewünscht. Sobald es da ist, findest du es in deiner Mediathek."), Symbols.Plus) : null;
         return Ui.Flow(12,
             _found is { } found ? new ThemedButton("Auf deinem Server öffnen", true, () => Open(found), Symbols.Play) : null, wish,
-            !_isWorking && wishes is { HasSeerr: true, HasRadarr: true } && shown.IsMovie && shown.IsOpen
-                ? new ThemedButton("Direkt zu Radarr", false, () => Work(() => wishes.AddToRadarr(shown), "Radarr sucht den Film jetzt."), Symbols.Download) : null,
+            !_isWorking && usesSeerr && goesDirect && shown.IsOpen
+                ? new ThemedButton($"Direkt zu {service}", false, () => Work(() => wishes.AddDirectly(shown, seasons), shown.IsMovie ? "Radarr sucht den Film jetzt." : "Sonarr sucht die Serie jetzt."), Symbols.Download) : null,
             !_isWorking && shown is { State: WishState.Pending, RequestId: not null } ? new ThemedButton("Wunsch zurücknehmen", false, () => Work(() => wishes.Withdraw(shown), "Der Wunsch ist zurückgenommen."), Symbols.Close) : null);
     }
 
     private Control Seasons(WishItem shown) => Ui.Column(12, new SectionTitle("Staffeln"), Ui.Flow(10, shown.Seasons.Select(season =>
     {
-        var isOpen = season.State is WishState.None or WishState.Declined or WishState.Partly;
-        var state = WishTexts.State(new WishItem { TmdbId = 0, Title = "", State = season.State });
-        var button = new ThemedButton($"Staffel {season.Number} · {state ?? $"{season.Episodes} Folgen"}", _seasons.Contains(season.Number), () =>
+        var button = new ThemedButton(WishTexts.Season(season), _seasons.Contains(season.Number), () =>
         {
             if (!_seasons.Remove(season.Number)) _seasons.Add(season.Number);
             Refresh();
-        }, season.State == WishState.Available ? Symbols.Check : null) { IsEnabled = isOpen && !_isWorking };
+        }, season.State == WishState.Available ? Symbols.Check : null) { IsEnabled = season.IsOpen && !_isWorking };
         return button;
     })));
 
@@ -380,16 +381,25 @@ public sealed class WishDetailPage(JellyfinClient client, WishItem item) : Page(
     }
 }
 
-/// <summary>Seerr und Radarr verbinden.</summary>
+/// <summary>Seerr, Radarr und Sonarr verbinden.</summary>
 public sealed class WishConnectPage(JellyfinClient client) : Page(client)
 {
+    /// <summary>Radarr oder Sonarr. Beide verbindet man gleich.</summary>
+    private sealed class Service(string name)
+    {
+        public string Name => name;
+        public TextBox Address { get; } = Field($"Adresse von {name}");
+        public TextBox Key { get; } = Field($"API-Schlüssel von {name}", isSecret: true);
+        public (List<WishChoice> Profiles, List<WishFolder> Folders)? Choices { get; set; }
+        public string? Failure { get; set; }
+    }
+
     private readonly TextBox _seerrAddress = Field("Adresse von Seerr"), _seerrKey = Field("API-Schlüssel von Seerr", isSecret: true);
-    private readonly TextBox _radarrAddress = Field("Adresse von Radarr"), _radarrKey = Field("API-Schlüssel von Radarr", isSecret: true);
-    private (List<RadarrChoice> Profiles, List<RadarrFolder> Folders)? _choices;
-    private string? _seerrFailure, _radarrFailure;
+    private readonly Service _radarr = new("Radarr"), _sonarr = new("Sonarr");
+    private string? _seerrFailure;
     private bool _isWorking, _usesKey;
 
-    public override string Title => "Radarr und Seerr";
+    public override string Title => "Seerr, Radarr und Sonarr";
 
     private static TextBox Field(string name, bool isSecret = false) =>
         new TextBox { PlaceholderText = isSecret ? "API-Schlüssel" : "Adresse, zum Beispiel 192.168.1.5", MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, PasswordChar = isSecret ? '•' : default }.Named(name, showsTip: false);
@@ -399,7 +409,7 @@ public sealed class WishConnectPage(JellyfinClient client) : Page(client)
         base.OnAttachedToVisualTree(e);
         App.Wishes.Changed += Refresh;
         Refresh();
-        if (App.Wishes.HasRadarr) await LoadChoices();
+        await Task.WhenAll(App.Wishes.HasRadarr ? LoadChoices(_radarr) : Task.CompletedTask, App.Wishes.HasSonarr ? LoadChoices(_sonarr) : Task.CompletedTask);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -408,10 +418,10 @@ public sealed class WishConnectPage(JellyfinClient client) : Page(client)
         App.Wishes.Changed -= Refresh;
     }
 
-    private async Task LoadChoices()
+    private async Task LoadChoices(Service service)
     {
-        try { _choices = await App.Wishes.RadarrChoices(); }
-        catch (WishException error) { _radarrFailure = error.Message; }
+        try { service.Choices = service == _radarr ? await App.Wishes.RadarrChoices() : await App.Wishes.SonarrChoices(); }
+        catch (WishException error) { service.Failure = error.Message; }
         Refresh();
     }
 
@@ -427,11 +437,12 @@ public sealed class WishConnectPage(JellyfinClient client) : Page(client)
         Refresh();
     }
 
+    private Control Button(string text, Action action) => (_isWorking ? (Control)Ui.Row(12, new BusyRing(24), Ui.Text("Verbinde …")) : new ThemedButton(text, true, action)).Align(HorizontalAlignment.Left).Margin(0, 8, 0, 10);
+
     protected override Control Build()
     {
         var (wishes, saved) = (App.Wishes, App.Wishes.Saved);
-        foreach (var field in new[] { _seerrAddress, _seerrKey, _radarrAddress, _radarrKey }) (field.Parent as Decorator)?.Child = null;
-        Control Button(string text, Action action) => (_isWorking ? (Control)Ui.Row(12, new BusyRing(24), Ui.Text("Verbinde …")) : new ThemedButton(text, true, action)).Align(HorizontalAlignment.Left).Margin(0, 8, 0, 10);
+        foreach (var field in new[] { _seerrAddress, _seerrKey, _radarr.Address, _radarr.Key, _sonarr.Address, _sonarr.Key }) (field.Parent as Decorator)?.Child = null;
 
         Control seerr = wishes.HasSeerr
             ? Form.Section("Seerr", "Neue Wünsche gehen an Seerr. Ob sie erst jemand freigeben muss, legt der Verwalter dort fest.",
@@ -450,21 +461,35 @@ public sealed class WishConnectPage(JellyfinClient client) : Page(client)
                 _seerrFailure is null ? null : Form.Message(Symbols.Warning, _seerrFailure));
 
         Control radarr = wishes.HasRadarr
-            ? Form.Section("Radarr", wishes.HasSeerr ? "Zeigt, was gerade lädt. Mit „Direkt zu Radarr“ geht ein Film auch ohne Seerr dorthin." : "Neue Filme gehen direkt an Radarr und werden sofort gesucht.",
-                Form.Message(Symbols.CheckCircle, "Verbunden"), Form.Value("Adresse", saved.Radarr),
-                _choices is not { Profiles: { Count: > 0 } profiles } ? null : Form.Picker("Qualität", profiles, profiles.FirstOrDefault(entry => entry.Id == saved.Profile) ?? profiles[0], entry => entry.Name, entry => wishes.SetRadarr(profile: entry.Id)),
-                _choices is not { Folders: { Count: > 0 } folders } ? null : Form.Picker("Ordner", folders, folders.FirstOrDefault(entry => entry.Path == saved.Folder) ?? folders[0],
-                    entry => entry.FreeGigabytes is { } free ? $"{entry.Path} · {free:N0} GB frei" : entry.Path, entry => wishes.SetRadarr(folder: entry.Path)),
-                _radarrFailure is null ? null : Form.Message(Symbols.Warning, _radarrFailure),
-                Form.Link(Symbols.Logout, "Trennen", () => { _choices = null; wishes.DisconnectRadarr(); }, isDestructive: true))
-            : Form.Section("Radarr", "Nur für Filme. Den Schlüssel findest du in Radarr unter Settings, General, Security. Er bleibt verschlüsselt auf diesem PC.",
-                new Border { Child = _radarrAddress }, new Border { Child = _radarrKey },
-                Button("Radarr verbinden", () => Work(async () =>
-                {
-                    await wishes.ConnectRadarr(_radarrAddress.Text ?? "", (_radarrKey.Text ?? "").Trim());
-                    await LoadChoices();
-                }, text => _radarrFailure = text)),
-                _radarrFailure is null ? null : Form.Message(Symbols.Warning, _radarrFailure));
-        return Ui.Scroll(Form.Page(seerr, radarr));
+            ? Connected(_radarr, saved.Radarr, saved.Profile, saved.Folder, wishes.HasSeerr ? "Zeigt, was gerade lädt. Mit „Direkt zu Radarr“ geht ein Film auch ohne Seerr dorthin." : "Neue Filme gehen direkt an Radarr und werden sofort gesucht.",
+                profile => wishes.SetRadarr(profile: profile), folder => wishes.SetRadarr(folder: folder), null, wishes.DisconnectRadarr)
+            : Connect(_radarr, "Filme", wishes.ConnectRadarr);
+        Control sonarr = wishes.HasSonarr
+            ? Connected(_sonarr, saved.Sonarr, saved.SonarrProfile, saved.SonarrFolder, wishes.HasSeerr ? "Zeigt, was gerade lädt. Mit „Direkt zu Sonarr“ geht eine Serie auch ohne Seerr dorthin." : "Neue Serien gehen direkt an Sonarr und werden sofort gesucht.",
+                profile => wishes.SetSonarr(profile: profile), folder => wishes.SetSonarr(folder: folder),
+                _sonarr.Choices is { Folders: { Count: > 1 } folders } ? Folders("Ordner für Anime", folders, saved.AnimeFolder ?? saved.SonarrFolder, folder => wishes.SetSonarr(anime: folder)) : null, wishes.DisconnectSonarr)
+            : Connect(_sonarr, "Serien", wishes.ConnectSonarr);
+        return Ui.Scroll(Form.Page(seerr, radarr, sonarr));
     }
+
+    private static Control Connected(Service service, string? address, int? profile, string? folder, string note, Action<int> setProfile, Action<string> setFolder, Control? more, Action disconnect) => Form.Section(service.Name, note,
+        Form.Message(Symbols.CheckCircle, "Verbunden"), Form.Value("Adresse", address),
+        service.Choices is not { Profiles: { Count: > 0 } profiles } ? null : Form.Picker("Qualität", profiles, profiles.FirstOrDefault(entry => entry.Id == profile) ?? profiles[0], entry => entry.Name, entry => setProfile(entry.Id)),
+        service.Choices is not { Folders: { Count: > 0 } folders } ? null : Folders("Ordner", folders, folder, setFolder), more,
+        service.Failure is null ? null : Form.Message(Symbols.Warning, service.Failure),
+        Form.Link(Symbols.Logout, "Trennen", () => { service.Choices = null; disconnect(); }, isDestructive: true));
+
+    private static Control Folders(string title, List<WishFolder> folders, string? chosen, Action<string> set) => Form.Picker(title, folders, folders.FirstOrDefault(entry => entry.Path == chosen) ?? folders[0],
+        entry => entry.FreeGigabytes is { } free ? $"{entry.Path} · {free:N0} GB frei" : entry.Path, entry => set(entry.Path));
+
+    /// <param name="kind">„Filme“ oder „Serien“.</param>
+    private Control Connect(Service service, string kind, Func<string, string, Task> connect) => Form.Section(service.Name,
+        $"Nur für {kind}. Den Schlüssel findest du in {service.Name} unter Settings, General, Security. Er bleibt verschlüsselt auf diesem PC.",
+        new Border { Child = service.Address }, new Border { Child = service.Key },
+        Button($"{service.Name} verbinden", () => Work(async () =>
+        {
+            await connect(service.Address.Text ?? "", (service.Key.Text ?? "").Trim());
+            await LoadChoices(service);
+        }, text => service.Failure = text)),
+        service.Failure is null ? null : Form.Message(Symbols.Warning, service.Failure));
 }
