@@ -12,7 +12,7 @@ Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 | --- | --- | --- | --- |
 | Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.13.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
 | Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.13.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.12.0 am 30.12.2026 übergeben. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.13.0 am 30.12.2026 übergeben. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -46,7 +46,7 @@ Prüf- oder Vorleseprogramm sie ausliest. Ohne das gibt die App sie frei (`PLUUU
 oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. Für jeden weiteren Bau von iPhone und Apple TV nach Codemagic fragen (am 30.12.2026 waren 217 von 250 Minuten verbraucht, neue ab 1.1.2027), vorher bei GitHub versuchen.
+1. Für jeden weiteren Bau von iPhone und Apple TV nach Codemagic fragen (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027), vorher bei GitHub versuchen.
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
