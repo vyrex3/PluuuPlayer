@@ -973,17 +973,21 @@ public sealed class PlaybackController
         }
     }
 
-    private string DriverNote => Upscaling switch
+    /// <summary>Steckt die passende Karte nicht, steht das immer da, auch wenn der PC zu langsam war.</summary>
+    private string? MissingCard => Driver is not null ? null : Upscaling switch
     {
-        Upscaling.Nvidia when Driver is null => $" Für RTX Video braucht es eine NVIDIA-Karte der RTX-Reihe, hier steckt {GraphicsName}. Deshalb läuft das normale Verfahren.",
+        Upscaling.Nvidia => $" Für RTX Video braucht es eine NVIDIA-Karte der RTX-Reihe, hier steckt {GraphicsName}.",
+        Upscaling.Intel => $" Dafür braucht es eine Grafik von Intel, hier steckt {GraphicsName}.", _ => null,
+    };
+    private string DriverNote => MissingCard is { } missing ? missing + " Deshalb läuft das normale Verfahren." : Upscaling switch
+    {
         Upscaling.Nvidia => " Das macht deine NVIDIA-Karte. In der NVIDIA App muss dafür unter „Video“ die Super-Auflösung eingeschaltet sein.",
-        Upscaling.Intel when Driver is null => $" Dafür braucht es eine Grafik von Intel, hier steckt {GraphicsName}. Deshalb läuft das normale Verfahren.",
         Upscaling.Intel => " Das macht deine Grafik von Intel.", _ => "",
     };
     private static string GraphicsName => Graphics.Names.Count > 0 ? string.Join(" und ", Graphics.Names) : "eine andere";
 
     public string UpscalingStatus => UsesUpscaling ? $"{_videoSize.Width}×{_videoSize.Height} wird auf {_screenSize.Width}×{_screenSize.Height} hochgerechnet.{DriverNote}"
-        : _isTooSlow && Upscaling != Upscaling.Off ? "Abgeschaltet, weil der PC nicht hinterherkam."
+        : _isTooSlow && Upscaling != Upscaling.Off ? $"Abgeschaltet, weil der PC nicht hinterherkam.{MissingCard}"
         : "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, die schon groß genug sind.";
 
     public string SourceTitle => Active?.Method switch
