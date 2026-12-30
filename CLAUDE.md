@@ -56,11 +56,13 @@ Heimnetz an (QR-Code, Adresse und vierstelliger Code). Ganz ohne App geht es ers
 
 **Android schnell bauen:** `Builds/Hilfen/and.sh "Titel"` sichert, schiebt hoch und zeigt nur Fehler, danach `lauf.sh <Run-ID>` für die Prüfungen im Emulator.
 
-**Dritter Weg für den Mac:** `.circleci/config.yml` (Branch `neu/ios-0.11.0`) ist vorbereitet und läuft nur auf Branches `bau/…`. CircleCI hat Xcode 27.2, kostenlos etwa 150 Minuten im Monat.
-Es fehlt nur das Konto des Nutzers, verbunden mit dem Repo.
+**iPhone und Apple TV bauen (seit 30.12.2026 der übliche Weg): CircleCI.** Konto und Verbindung zum Repo stehen, mit Zugriff nur auf dieses Repo. Kostenlos sind etwa 150 Minuten im Monat, ein Lauf
+baut beide Apps. Er startet nur auf Branches `bau/…` und nur, wenn im Titel des Commits kein `[skip ci]` steht:
+`C=$(git commit-tree HEAD^{tree} -p HEAD -m "0.15.0 bauen"); git push origin $C:refs/heads/bau/apple-0.15.0`, danach `bash Builds/Hilfen/cci.sh warten` im Hintergrund. Das Skript braucht keine Anmeldung
+und legt IPAs und Fehler in `Builds/CircleCI/<Nummer>`.
 
 **Als Nächstes:**
-1. iPhone und Apple TV 0.15.0 bauen: erst GitHub versuchen, dann den Nutzer nach CircleCI oder Codemagic fragen (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
+1. iPhone und Apple TV über CircleCI bauen. Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
