@@ -40,13 +40,22 @@ class SignInPage(
                 } catch (_: IOException) {
                     break
                 }
-                launch { visitor.use { runCatching { serve(it) } } }
+                launch {
+                    try {
+                        visitor.use { serve(it) }
+                    } catch (_: IOException) {
+                        // Das Handy hat die Seite schon wieder geschlossen.
+                    }
+                }
             }
         }
     }
 
     fun close() {
-        runCatching { socket.close() }
+        try {
+            socket.close()
+        } catch (_: IOException) {
+        }
     }
 
     private suspend fun serve(visitor: Socket) {

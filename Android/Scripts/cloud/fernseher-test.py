@@ -1,5 +1,6 @@
 """Geht die App im Fernseher-Emulator nur mit den Tasten der Fernbedienung durch. Erwartet den Beispielserver auf Port 8097."""
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -248,17 +249,31 @@ def trackers():
     d.find("Bei AniList anmelden", 10)
     walk("DPAD_DOWN", "Bei AniList anmelden", 3)
     d.key("DPAD_CENTER")
-    d.find("Es öffnet sich Pluuu Player", 10)
+    d.find("Oder öffne am Handy", 10)
     time.sleep(1)
     d.shot("24 QR AniList")
     found = d.qr()
-    assert found.startswith("pluuuplayer://tv?dienst=anilist&geraet=") and "&schluessel=" in found, f"Der QR-Code führt zu {found}"
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})", found)
+    assert match and match[2] in d.texts(), f"Der QR-Code führt zu {found}, zu sehen ist {d.texts()}"
+    # So sieht das Handy die Seite des Fernsehers.
+    adb("forward", "tcp:8765", f"tcp:{match[1]}")
+    page = urllib.request.urlopen(f"http://127.0.0.1:8765/?code={match[2]}").read().decode()
+    (d.output / "24 Seite fürs Handy.html").write_text(page, encoding="utf-8")
+    assert "pluuuplayer://tv?dienst=anilist" in page, f"Auf der Seite fehlt der Weg über die App: {page}"
     # Sonst läge das Menü über dem QR-Code.
     assert focused() == "Abbrechen", f"Ausgewählt ist „{focused()}“ statt „Abbrechen“."
     d.key("DPAD_CENTER")
     d.find("Bei AniList anmelden", 10)
     time.sleep(1)
     assert focused() == "Bei AniList anmelden", f"Nach dem Abbrechen ist „{focused()}“ ausgewählt."
+    d.key("DPAD_CENTER")
+    d.find("Oder öffne am Handy", 10)
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})", d.qr())
+    adb("forward", "tcp:8765", f"tcp:{match[1]}")
+    answer = urllib.request.urlopen("http://127.0.0.1:8765/", f"code={match[2]}&text=demo-tracker".encode()).read().decode()
+    assert "Fertig" in answer, f"Das Handy bekommt {answer}"
+    d.find("Angemeldet", 15)
+    d.shot("24 AniList angemeldet")
     d.key("BACK")
     d.find("Omniphile", 10)
     walk("DPAD_UP", "Trakt", 6)
@@ -276,6 +291,30 @@ def trackers():
     d.key("BACK", "BACK")
     time.sleep(1)
     assert d.is_running(), "Zurück hat die App verlassen."
+
+
+def keyboard():
+    """Tippen mit der Tastatur der App."""
+    area("Einstellungen")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_DOWN", "Tastatur", 40)
+    d.key("DPAD_CENTER")
+    d.find("Von Pluuu Player", 10)
+    walk("DPAD_DOWN", "Von Pluuu Player", 3)
+    d.key("DPAD_CENTER")
+    time.sleep(1)
+    area("Suche")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_UP", "Eingabefeld", 6)
+    d.key("DPAD_CENTER")
+    d.find("Leerzeichen", 10)
+    assert focused() == "q", f"Ausgewählt ist „{focused()}“ statt der ersten Taste."
+    for letter in "salz":
+        d.tap(letter)
+    d.shot("27 Tastatur der App")
+    d.tap("Fertig")
+    d.find("Salzwind", 20)
+    d.shot("28 Treffer")
 
 
 def requests(port, path):
@@ -421,4 +460,5 @@ d.check("Kanaltasten nach einem Senderfehler", broken_channel)
 d.check("Erkunden", discover)
 d.check("Einstellungen und Figur", settings)
 d.check("QR-Codes bei den Anmeldungen", trackers)
+d.check("Tastatur der App", keyboard)
 d.finish()

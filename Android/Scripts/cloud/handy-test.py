@@ -482,6 +482,14 @@ def discover():
     d.find("Angemeldet", 30)
     d.key("BACK")
     d.find("Merkliste", 30)
+    row = d.find("Simkl")["y"]
+    d.swipe(int(width * 0.8), row, int(width * 0.1), row)
+    d.tap("Trakt-Bibliothek", 10)
+    d.find("Deine Filme", 30)
+    time.sleep(2)
+    d.shot("32 Trakt-Bibliothek")
+    d.key("BACK")
+    d.find("Merkliste", 15)
     # Die nächste Folge kommt fünf Stunden später, am Abend also erst morgen.
     wait("Kalender mit der nächsten Folge", lambda: any(re.search(r"(Heute|Morgen), \d\d:\d\d", text) for text in d.texts()), 20)
     time.sleep(1)
@@ -625,6 +633,82 @@ def panel_series():
     d.key("BACK", "BACK")
 
 
+def skipping():
+    """Intro überspringen, Anzeige über dem Film, Lautsprecher und Klang."""
+    d.tap("Suche", last=True)
+    d.type(0, "hafen")
+    d.find("Hafenviertel", 20)
+    time.sleep(2)
+    d.key("BACK")
+    d.tap("Hafenviertel")
+    d.find("Staffel 1", 20)
+    up()
+    d.tap("2. Strandgut abspielen", 20)
+    d.watch()
+    wait("Das Intro läuft", lambda: 11 < d.player()[1] < 36, 25)
+    d.key("MEDIA_PAUSE")
+    d.find("Intro überspringen", 10)
+    d.shot("80 Intro überspringen")
+    d.tap("Intro überspringen")
+    jumped(39, 50)
+    assert "Intro überspringen" not in d.texts(), "Nach dem Überspringen steht der Knopf immer noch da."
+    d.tap("Anzeige: Aus")
+    wait("Datenrate in der Anzeige", lambda: any("MBit/s" in text for text in d.texts()), 10)
+    d.shot("81 Kleine Anzeige")
+    d.tap("Anzeige: Klein")
+    assert {"Bild", "Ton", "Datei"} <= set(d.texts()), f"In der Anzeige fehlt etwas: {d.texts()}"
+    d.shot("82 Ausführliche Anzeige")
+    d.tap("Tonspur")
+    d.find("Lautsprecher", 10)
+    d.shot("83 Lautsprecher")
+    d.swipe(width // 2, height * 6 // 10, width // 2, height * 3 // 10, 900)
+    d.tap("Stereo 2.0")
+    time.sleep(3)
+    d.key("MEDIA_PLAY")
+    d.watch()
+    assert d.has_sound(), "Kein Ton in Stereo."
+    d.key("MEDIA_PAUSE")
+    wait("Aus 5.1 wird Stereo", lambda: any("Dolby Digital 5.1" in text and "Stereo" in text for text in d.texts()), 15)
+    d.shot("84 Stereo")
+    d.tap("Tonspur")
+    d.swipe(width // 2, height * 7 // 10, width // 2, height * 2 // 10, 900)
+    d.swipe(width // 2, height * 7 // 10, width // 2, height * 2 // 10, 900)
+    d.tap("Nachtmodus: Lautes leiser, Leises lauter")
+    time.sleep(3)
+    d.key("MEDIA_PLAY")
+    d.watch()
+    assert d.has_sound(), "Kein Ton im Nachtmodus."
+    wait("Der Abspann läuft", lambda: d.player()[1] > 71, 45)
+    d.key("MEDIA_PAUSE")
+    # Nach dem Abspann kommt nichts mehr. Dann geht es gleich mit der nächsten Folge weiter.
+    d.tap("Nächste Folge", 10)
+    wait("Die nächste Folge läuft", lambda: playing("x3"), 25)
+    d.key("BACK", "BACK")
+
+
+def channel_list():
+    """Senderliste und Programm über dem laufenden Sender."""
+    d.tap("Mediathek")
+    d.tap("Live-TV")
+    d.tap("Nordfunk 1 einschalten", 20)
+    d.watch()
+    d.key("MEDIA_PAUSE")
+    if "Sender und Programm" not in d.texts():
+        shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+        time.sleep(1)
+    d.tap("Sender und Programm")
+    d.find("Programm", 10)
+    wait("Laufende Sendungen neben den Sendern", lambda: any(re.search(r" · bis \d\d:\d\d", text) for text in d.texts()), 20)
+    d.shot("85 Senderliste im Player")
+    d.tap("Programm")
+    wait("Sendungen mit Uhrzeit", lambda: any(re.match(r"\d\d:\d\d  \S", text) for text in d.texts()), 20)
+    d.shot("86 Programm im Player")
+    d.tap("Sender")
+    d.tap(next(text for text in d.texts() if text.startswith("2  ")))
+    wait("Der andere Sender läuft", lambda: server("sender-offen") == ["c2"], 25)
+    d.key("BACK", "BACK", "BACK")
+
+
 def panel_anime():
     d.tap("Suche", last=True)
     d.type(0, "klingen")
@@ -658,10 +742,13 @@ def panel_anime():
 
 def reveal(text):
     """Schiebt die Seite langsam hoch, bis eine Beschriftung gut zu sehen ist."""
+    before = None
     for _ in range(8):
         node = next((node for node in d.nodes() if node["text"] == text), None)
-        if node and node["y"] < height * 0.75:
+        # Am Ende der Seite geht es nicht weiter hoch.
+        if node and (node["y"] < height * 0.75 or node["y"] == before):
             return node
+        before = node and node["y"]
         d.swipe(width // 2, height * 3 // 5, width // 2, height * 2 // 5, 1200)
     raise AssertionError(f"„{text}“ nicht gefunden. Zu sehen: {d.texts()}")
 
@@ -801,12 +888,14 @@ elif sys.argv[2] == "Folgen":
     d.check("Seitenfenster beim Film", panel_film)
     d.check("Seitenfenster bei der Serie", panel_series)
     d.check("Figuren im Player", panel_anime)
+    d.check("Überspringen, Anzeige und Klang", skipping)
     d.check("Seerr, Radarr und Sonarr verbinden", connect_wishes)
     d.check("Wünschen", wish)
     d.check("Sonarr", sonarr)
 elif sys.argv[2] == "Neues":
     d.check("Programmübersicht", guide)
     d.check("Sender und Notwege", channel)
+    d.check("Senderliste im Player", channel_list)
     d.check("Qualität", quality)
     d.check("Weiterschauen", resume)
     d.check("Lied", song)
