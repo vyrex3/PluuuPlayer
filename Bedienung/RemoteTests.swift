@@ -1,12 +1,12 @@
 import CoreImage
+import UIKit
 import XCTest
 
 /// Bedient die App am Apple TV mit der Fernbedienung, so wie jemand auf dem Sofa. Läuft mit den Beispielinhalten im Simulator.
+@MainActor
 final class RemoteTests: XCTestCase {
     private let remote = XCUIRemote.shared
     private let app = XCUIApplication()
-
-    override func setUp() { continueAfterFailure = false }
 
     /// Die Zurück-Taste führt in den Einstellungen zurück, aber nicht aus der App hinaus.
     func testBackInSettings() {
@@ -71,6 +71,7 @@ final class RemoteTests: XCTestCase {
     // MARK: - Helfer
 
     private func launch(_ screen: String) {
+        continueAfterFailure = false
         app.launchArguments = ["-demo", screen, "-style", "cartoon", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
     }
