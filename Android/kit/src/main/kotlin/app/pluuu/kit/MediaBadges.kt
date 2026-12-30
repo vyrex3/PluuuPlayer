@@ -2,7 +2,11 @@ package app.pluuu.kit
 
 /** Kurze Qualitätsangaben für die Detailseite, zum Beispiel ["4K", "Dolby Vision", "TrueHD Atmos", "7.1"]. */
 object MediaBadges {
-    fun of(source: JellyfinMediaSource): List<String> = source.videoStream?.let(::video).orEmpty() + source.mainAudio?.let(::audio).orEmpty()
+    fun of(source: JellyfinMediaSource): List<String> {
+        // Kennt der Server die Datei noch nicht, steht das Wichtigste meistens in ihrem Namen.
+        if (source.mediaStreams?.any { it.type != "Subtitle" } != true) return VersionInfo(source).run { listOfNotNull(resolution) + dynamicRange + audio }
+        return source.videoStream?.let(::video).orEmpty() + source.mainAudio?.let(::audio).orEmpty()
+    }
 
     private fun video(stream: JellyfinStream) = listOfNotNull(resolution(stream.width ?: 0, stream.height ?: 0)) + dynamicRange(stream.videoRangeType.orEmpty())
 

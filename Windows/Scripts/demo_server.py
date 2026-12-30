@@ -23,8 +23,6 @@ parser.add_argument("--echter-anime", action="store_true", help="dazu ein echter
 parser.add_argument("--wuensche", action="store_true", help="dazu ein nachgespieltes Seerr auf 5055 und Radarr auf 7878, Schlüssel \"demo-key\"")
 parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
-if options.langsame_anmeldung:
-    tracker.WAITS = 25
 TICKS = 10_000_000
 # Die nachgespielten Tracker liegen in der Datei daneben.
 def beside(name):
@@ -35,6 +33,8 @@ def beside(name):
 
 
 tracker, wishes = beside("demo_tracker"), beside("demo_wishes")
+if options.langsame_anmeldung:
+    tracker.WAITS = 25
 
 
 def title(id, name, year, type="Movie", images=True, **extra):

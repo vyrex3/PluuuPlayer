@@ -221,6 +221,12 @@ class JellyfinKitTest {
 
     // Qualitätsangaben
 
+    /** Online-Quellen kennt der Server vor dem Abspielen oft nicht genau. Dann hilft ihr Name. */
+    @Test
+    fun badgesFromTheName() = assertEquals(
+        listOf("4K", "HDR10", "Dolby Atmos"), MediaBadges.of(decode("""{"Id":"b","Name":"4K kompakt\nNordlicht.2025.2160p.HDR10.HEVC.Atmos"}""")).take(3),
+    )
+
     @Test
     fun badges() {
         fun of(video: String, audio: String) = MediaBadges.of(decode("""{"MediaStreams":[{"Type":"Video",$video},{"Type":"Audio",$audio}]}"""))
