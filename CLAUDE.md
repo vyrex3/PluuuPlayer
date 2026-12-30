@@ -10,8 +10,8 @@ links, Zurück verlässt dort die Einstellungen nicht mehr, Dolby Atmos wird auc
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
 | Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.12.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.12.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.11.2 läuft beim Nutzer am Apple TV. 0.12.0 im Apple-TV-Simulator mit der Fernbedienung geprüft |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.12.0.apk`, auf dem Branch steht 0.12.1 (Handy dreht nach dem Film zurück). Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.12.0 am 30.12.2026 übergeben. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -39,7 +39,7 @@ Prüf- oder Vorleseprogramm sie ausliest. Ohne das gibt die App sie frei (`PLUUU
 oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. Für jeden weiteren Bau von iPhone und Apple TV nach Codemagic fragen (neue Minuten ab 1.1.2027), vorher bei GitHub versuchen.
+1. Für jeden weiteren Bau von iPhone und Apple TV nach Codemagic fragen (am 30.12.2026 waren 217 von 250 Minuten verbraucht, neue ab 1.1.2027), vorher bei GitHub versuchen.
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
