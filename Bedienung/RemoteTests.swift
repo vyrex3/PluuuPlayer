@@ -16,7 +16,7 @@ final class RemoteTests: XCTestCase {
         remote.press(.select)
         find("Über Trakt")
         remote.press(.menu)
-        find("Radarr und Seerr")
+        find("Seerr, Radarr und Sonarr")
         XCTAssertEqual(app.state, .runningForeground, "Zurück aus den Trackern hat die App verlassen.")
         remote.press(.menu)
         find("Nordlicht")

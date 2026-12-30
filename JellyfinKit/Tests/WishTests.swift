@@ -5,7 +5,7 @@ import FoundationNetworking
 import XCTest
 @testable import TrackerKit
 
-/// Seerr und Radarr. Dieselben Prüfungen gibt es in C# und Kotlin.
+/// Seerr, Radarr und Sonarr. Dieselben Prüfungen gibt es in C# und Kotlin.
 final class WishTests: XCTestCase {
     /// Antwortet statt des Netzes.
     private final class Fake: URLProtocol {
@@ -86,6 +86,7 @@ final class WishTests: XCTestCase {
         XCTAssertEqual(first("https://seerr.example.org/discover/movies?x=1", 5055), "https://seerr.example.org")
         XCTAssertEqual(first("example.org/radarr/settings/general", 7878), "https://example.org/radarr")
         XCTAssertEqual(first("nas.local", 7878), "http://nas.local:7878")
+        XCTAssertEqual(first("nas:8989/series/dark", 8989), "http://nas:8989")
         for input in ["mein server", " ", "ftp://a"] { XCTAssertTrue(WishServer.candidates(input, port: 1).isEmpty, input) }
     }
 
@@ -99,6 +100,12 @@ final class WishTests: XCTestCase {
         let sonarr = session { _, _ in .init(text: #"{"appName":"Sonarr","version":"4"}"#) }
         let third = await problem { try await RadarrClient(address: self.nas, key: "k", session: sonarr).version() }
         XCTAssertTrue(third.contains("läuft Sonarr"), third)
+        let radarr = session { _, _ in .init(text: #"{"appName":"Radarr","version":"6"}"#) }
+        let fourth = await problem { try await SonarrClient(address: self.nas, key: "k", session: radarr).version() }
+        XCTAssertTrue(fourth.contains("läuft Radarr, nicht Sonarr"), fourth)
+        let locked = session { _, _ in .init(status: 401) }
+        let fifth = await problem { try await SonarrClient(address: self.nas, key: "k", session: locked).profiles() }
+        XCTAssertTrue(fifth.contains("in Sonarr unter"), fifth)
     }
 
     func testFindsWithoutSendingTheKey() async throws {
@@ -232,5 +239,131 @@ final class WishTests: XCTestCase {
         let found = try await client.search("nord")
         XCTAssertEqual(found.map(\.state), [.available, .none, .searching])
         XCTAssertEqual(Fake.asked.last, "GET http://nas/api/v3/movie/lookup?term=nord k -")
+    }
+
+    // MARK: - Sonarr
+
+    private let newShow = #"{"title":"Harbor","tvdbId":70,"tmdbId":7,"year":2024,"monitored":true,"genres":["Drama"],"seasons":[{"seasonNumber":0,"monitored":false},{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":true}]}"#
+    private let oldShow = """
+    {"id":3,"title":"Harbor","tvdbId":70,"tmdbId":7,"monitored":true,"path":"/serien/Harbor","qualityProfileId":1,"seasons":[{"seasonNumber":0,"monitored":false},
+     {"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":8,"totalEpisodeCount":8}},{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":2,"totalEpisodeCount":6}},
+     {"seasonNumber":3,"monitored":false,"statistics":{"episodeFileCount":0,"totalEpisodeCount":6}},{"seasonNumber":4,"monitored":true,"statistics":{"episodeFileCount":0,"totalEpisodeCount":0}}]}
+    """
+
+    /// Merkt sich, was Sonarr bekommen hat.
+    private final class Sent: @unchecked Sendable {
+        var all: [(what: String, body: JSONNode)] = []
+    }
+
+    private func sonarr(_ answers: [String: String]) -> (SonarrClient, Sent) {
+        let sent = Sent()
+        let session = session { request, body in
+            let path = (request.url?.absoluteString ?? "").replacingOccurrences(of: "http://nas/sonarr/api/v3", with: "")
+            if request.httpMethod == "GET" { return .init(text: answers[path] ?? "[]") }
+            sent.all.append(("\(request.httpMethod ?? "") \(path)", (try? JSONNode(data: Data((body ?? "").utf8))) ?? JSONNode(nil)))
+            return .init(status: 201)
+        }
+        return (SonarrClient(address: URL(string: "http://nas/sonarr")!, key: "k", session: session), sent)
+    }
+
+    private func seasons(_ show: JSONNode) -> String { show["seasons"].list.map { "\($0["seasonNumber"].int ?? -1)\($0["monitored"].isTrue ? "+" : "-")" }.joined(separator: " ") }
+
+    private func show(tmdb: Int = 7, tvdb: Int? = nil, _ title: String = "Hafenviertel") -> WishItem {
+        var item = WishItem(tmdbId: tmdb, isMovie: false, title: title)
+        item.tvdbId = tvdb
+        return item
+    }
+
+    func testAddsToSonarr() async throws {
+        let (client, sent) = sonarr(["/series/lookup?term=tmdb:7": "[\(newShow)]"])
+        try await client.add(show(), seasons: nil, profile: 4, folder: "/serien", animeFolder: "/anime")
+        try await client.add(show(), seasons: [2], profile: 4, folder: "/serien", animeFolder: "/anime")
+        XCTAssertEqual(sent.all.map(\.what), ["POST /series", "POST /series"])
+        let all = sent.all[0].body, one = sent.all[1].body
+        XCTAssertEqual([seasons(all), seasons(one), all["monitorNewItems"].text, one["monitorNewItems"].text], ["0- 1+ 2+", "0- 1- 2+", "all", "none"])
+        XCTAssertEqual([all["qualityProfileId"].int, all["tvdbId"].int], [4, 70])
+        XCTAssertEqual([all["rootFolderPath"].text, all["seriesType"].text], ["/serien", nil])
+        XCTAssertTrue(all["monitored"].isTrue && all["addOptions"]["searchForMissingEpisodes"].isTrue)
+        let wrong = await problem { try await client.add(self.show(), seasons: [9], profile: 4, folder: "/serien") }
+        XCTAssertTrue(wrong.contains("zählt die Staffeln"), wrong)
+    }
+
+    func testAnimeGetsItsOwnFolder() async throws {
+        let (client, sent) = sonarr(["/series/lookup?term=tvdb:70": "[\(newShow.replacingOccurrences(of: "Drama", with: "Anime"))]"])
+        let item = show(tmdb: 0, tvdb: 70)
+        try await client.add(item, seasons: nil, profile: 1, folder: "/serien", animeFolder: "/anime")
+        try await client.add(item, seasons: nil, profile: 1, folder: "/serien")
+        XCTAssertEqual(sent.all.map { $0.body["rootFolderPath"].text }, ["/anime", "/serien"])
+        XCTAssertEqual(sent.all.map { $0.body["seriesType"].text }, ["anime", "anime"])
+    }
+
+    /// Steht die Serie schon in Sonarr, kommen nur Staffeln dazu. Abgeschaltete Folgen darin gehen wieder an.
+    func testAddsSeasonsToAKnownShow() async throws {
+        let (client, sent) = sonarr([
+            "/series?tvdbId=70": "[\(oldShow)]",
+            "/episode?seriesId=3": #"[{"id":21,"seasonNumber":2,"hasFile":true,"monitored":false},{"id":22,"seasonNumber":2,"hasFile":false,"monitored":false},{"id":23,"seasonNumber":2,"hasFile":false,"monitored":true},{"id":11,"seasonNumber":1,"hasFile":false,"monitored":false}]"#,
+        ])
+        let item = show(tvdb: 70)
+        try await client.add(item, seasons: [2], profile: 4, folder: "/serien")
+        XCTAssertEqual(sent.all.map(\.what), ["PUT /series/3", "PUT /episode/monitor", "POST /command"])
+        XCTAssertEqual([seasons(sent.all[0].body), sent.all[0].body["path"].text, sent.all[2].body["name"].text], ["0- 1+ 2+ 3- 4+", "/serien/Harbor", "MissingEpisodeSearch"])
+        XCTAssertEqual([sent.all[0].body["qualityProfileId"].int, sent.all[2].body["seriesId"].int], [1, 3])
+        XCTAssertEqual(sent.all[1].body["episodeIds"].list.map(\.int), [22])
+        sent.all = []
+        try await client.add(item, seasons: nil, profile: 4, folder: "/serien")
+        XCTAssertEqual(seasons(sent.all[0].body), "0- 1+ 2+ 3+ 4+")
+    }
+
+    func testReadsSonarr() async throws {
+        let (client, _) = sonarr([
+            "/series/lookup?term=harbor": #"[{"id":3,"title":"Harbor","tvdbId":70},{"title":"Neu","tvdbId":71,"tmdbId":0,"ratings":{"value":8.1},"remotePoster":"https://a.example/p.jpg","seasons":[{"seasonNumber":1,"monitored":true}]},{"title":"Ohne Nummer"}]"#,
+            "/series/3": oldShow,
+            "/queue?page=1&pageSize=200&includeSeries=true": """
+            {"records":[{"id":1,"downloadId":"A","size":4000,"sizeleft":1000,"timeleft":"00:05:00","status":"downloading","series":\(oldShow)},{"id":2,"downloadId":"A","size":4000,"sizeleft":1000,"timeleft":"00:05:00","status":"downloading","series":\(oldShow)},
+                        {"id":3,"downloadId":"B","size":4000,"sizeleft":3000,"timeleft":"00:20:00","status":"downloading","series":\(oldShow)},{"id":4,"downloadId":"C","size":9000,"sizeleft":9000,"status":"failed","series":\(oldShow)},
+                        {"id":5,"trackedDownloadStatus":"error","size":10,"sizeleft":10,"series":{"id":9,"title":"Klemmt","tvdbId":90}},{"id":6}]}
+            """,
+        ])
+        let found = try await client.search("harbor")
+        XCTAssertEqual(found.map(\.id), ["serie-7", "serie-tvdb-71"])
+        XCTAssertEqual(found.map(\.state), [.partly, .none])
+        XCTAssertEqual(found[0].seasons, [
+            WishSeason(number: 1, episodes: 8, state: .available), WishSeason(number: 2, episodes: 6, state: .partly), WishSeason(number: 3, episodes: 6, state: .none), WishSeason(number: 4, episodes: 0, state: .searching),
+        ])
+        XCTAssertEqual(found[1].rating, 8.1)
+        XCTAssertEqual(found[1].poster?.absoluteString, "https://a.example/p.jpg")
+        XCTAssertEqual(found[1].seasons, [WishSeason(number: 1, episodes: 0, state: .none)])
+        let queue = try await client.queue()
+        XCTAssertEqual(queue.map(\.id), ["serie-7", "serie-tvdb-90"])
+        XCTAssertEqual(queue.map(\.state), [.loading, .failed])
+        XCTAssertEqual(queue.map(\.progress), [0.5, nil])
+        XCTAssertEqual(queue.map(\.minutesLeft), [20, nil])
+        XCTAssertTrue(queue[0].matches(show(tmdb: 0, tvdb: 70)) && !queue[0].matches(show(tmdb: 8)) && !queue[0].matches(WishItem(tmdbId: 7, isMovie: true, title: "")))
+    }
+
+    /// Kennt Sonarr die Nummer bei TMDB nicht, sucht es nach dem Namen. Ein fremder Titel darf dabei nicht durchrutschen.
+    func testFindsShowsByName() async throws {
+        let (client, _) = sonarr(["/series/lookup?term=Harbor": #"[{"title":"Harbor","tvdbId":69,"tmdbId":5,"year":2024},{"title":"Harbor","tvdbId":70,"year":2024},{"title":"Harbor","tvdbId":71,"year":1999}]"#])
+        var item = show()
+        (item.otherTitle, item.year) = ("Harbor", 2024)
+        let right = try await client.show(item)
+        XCTAssertEqual(right?.tvdbId, 70)
+        item.year = 2010
+        let wrong = try await client.show(item)
+        XCTAssertNil(wrong)
+    }
+
+    func testKnowsWhatIsStillOpen() {
+        func isOpen(_ state: WishState, _ seasons: WishState..., isMovie: Bool = false) -> Bool {
+            var item = WishItem(tmdbId: 1, isMovie: isMovie, title: "")
+            item.state = state
+            item.seasons = seasons.enumerated().map { WishSeason(number: $0.offset + 1, episodes: 8, state: $0.element) }
+            return item.isOpen
+        }
+        XCTAssertTrue(isOpen(.searching, .searching, .none))
+        XCTAssertFalse(isOpen(.searching, .searching, .available))
+        XCTAssertFalse(isOpen(.available, .available, .none))
+        XCTAssertTrue(isOpen(.partly))
+        XCTAssertFalse(isOpen(.partly, isMovie: true))
     }
 }

@@ -8,6 +8,7 @@ public enum WishState: Sendable { case none, pending, declined, failed, searchin
 
 public struct WishSeason: Hashable, Sendable {
     public let number: Int
+    /// 0, wenn der Dienst es noch nicht weiß.
     public let episodes: Int
     public let state: WishState
 
@@ -16,13 +17,19 @@ public struct WishSeason: Hashable, Sendable {
         self.episodes = episodes
         self.state = state
     }
+
+    /// Lässt sich noch wünschen.
+    public var isOpen: Bool { state == .none || state == .declined || state == .partly }
 }
 
-/// Ein Film oder eine Serie aus Seerr oder Radarr. Erkannt wird er überall an seiner Nummer bei TMDB.
+/// Ein Film oder eine Serie aus Seerr, Radarr oder Sonarr. Erkannt wird er überall an seiner Nummer bei TMDB.
 public struct WishItem: Hashable, Identifiable, Sendable {
-    public let tmdbId: Int
+    /// 0, wenn Sonarr zu einer Serie nur die Nummer bei TheTVDB kennt.
+    public var tmdbId: Int
+    /// Nur bei Serien. Danach sortiert Sonarr.
+    public var tvdbId: Int?
     public let isMovie: Bool
-    public let title: String
+    public var title: String
     public var otherTitle: String?
     public var year: Int?
     public var poster: URL?
@@ -47,10 +54,13 @@ public struct WishItem: Hashable, Identifiable, Sendable {
         self.title = title
     }
 
-    public var id: String { "\(isMovie ? "film" : "serie")-\(tmdbId)" }
+    public var id: String { isMovie ? "film-\(tmdbId)" : tmdbId > 0 ? "serie-\(tmdbId)" : "serie-tvdb-\(tvdbId ?? 0)" }
 
     /// Lässt sich noch wünschen. Bei Serien fehlen vielleicht nur einzelne Staffeln.
-    public var isOpen: Bool { state == .none || state == .declined || state == .partly && !isMovie }
+    public var isOpen: Bool { state == .none || state == .declined || !isMovie && (state == .partly || state != .available && seasons.contains(where: \.isOpen)) }
+
+    /// Derselbe Titel, auch wenn einer der Dienste nur die Nummer bei TheTVDB kennt.
+    public func matches(_ other: WishItem) -> Bool { id == other.id || !isMovie && !other.isMovie && (tvdbId ?? 0) > 0 && tvdbId == other.tvdbId }
 }
 
 public struct WishPage: Sendable {
@@ -79,9 +89,11 @@ public struct WishError: LocalizedError, Equatable, Sendable {
 
 extension DiscoverItem {
     /// Ein Wunsch als Katalogtitel, um ihn auf dem eigenen Server wiederzufinden.
-    public init(tmdbId: Int, isMovie: Bool, title: String, otherTitle: String?, year: Int?) {
-        self.init(service: .trakt, number: "", kind: isMovie ? .movie : .show, title: title)
-        (self.otherTitle, self.year, ids) = (otherTitle, year, ["tmdb": String(tmdbId)])
+    public init(_ wish: WishItem) {
+        self.init(service: .trakt, number: "", kind: wish.isMovie ? .movie : .show, title: wish.title)
+        (otherTitle, year) = (wish.otherTitle, wish.year)
+        if wish.tmdbId > 0 { ids["tmdb"] = String(wish.tmdbId) }
+        if let tvdb = wish.tvdbId { ids["tvdb"] = String(tvdb) }
     }
 }
 
@@ -137,7 +149,7 @@ struct WishServer: Sendable {
         return String(header[start.lowerBound...].prefix { $0 != ";" && $0 != "," })
     }
 
-    private static let browserPath = "/(login|setup|settings|requests|issues|users|discover|movies?|tv|profile|calendar|activity|wanted|system|add|queue)(/.*)?$"
+    private static let browserPath = "/(login|setup|settings|requests|issues|users|discover|movies?|tv|series|profile|calendar|activity|wanted|system|add|queue)(/.*)?$"
 
     /// Macht aus einer Eingabe wie „192.168.1.5“ die Adressen, die der Reihe nach probiert werden.
     /// - Parameter port: Üblicher Anschluss des Dienstes, falls keiner dabeisteht.
@@ -351,6 +363,7 @@ public struct SeerrClient: Sendable {
             if own != .none, let number = season["seasonNumber"].int { known[number] = own }
         }
         var item = WishItem(tmdbId: id, isMovie: movie, title: title)
+        item.tvdbId = movie ? nil : json["externalIds"]["tvdbId"].int ?? info["tvdbId"].int
         item.otherTitle = json[movie ? "originalTitle" : "originalName"].text.flatMap { $0 == title ? nil : $0 }
         item.year = WishServer.year(json[movie ? "releaseDate" : "firstAirDate"].text)
         item.poster = picture(json["posterPath"].text, "w500")
@@ -390,105 +403,265 @@ public struct SeerrClient: Sendable {
     }
 }
 
-public struct RadarrChoice: Hashable, Identifiable, Sendable {
+public struct WishChoice: Hashable, Identifiable, Sendable {
     public let id: Int
     public let name: String
 }
 
-public struct RadarrFolder: Hashable, Identifiable, Sendable {
+public struct WishFolder: Hashable, Identifiable, Sendable {
     public let path: String
-    /// Freier Platz, falls Radarr ihn kennt.
+    /// Freier Platz, falls der Dienst ihn kennt.
     public let freeGigabytes: Double?
     public var id: String { path }
 }
 
-/// Radarr: Filme direkt hinzufügen und sehen, was gerade lädt.
-public struct RadarrClient: Sendable {
+/// Was Radarr und Sonarr gemeinsam haben. Beide haben dieselbe Schnittstelle, nur für Filme und Serien.
+public protocol ArrClient: Sendable {
+    var address: URL { get }
+    var key: String { get }
+    /// Prüft den Schlüssel und ob wirklich der richtige Dienst antwortet. Radarr und Sonarr sehen sonst gleich aus.
+    @discardableResult func version() async throws -> String
+    func profiles() async throws -> [WishChoice]
+    func folders() async throws -> [WishFolder]
+}
+
+struct ArrServer: Sendable {
+    let name: String
     let server: WishServer
 
-    public init(address: URL, key: String, session: URLSession? = nil) {
+    init(_ name: String, address: URL, key: String, session: URLSession?) {
+        self.name = name
         server = WishServer(address: address, key: key, cookie: nil, session: session ?? WishServer.shared)
     }
 
-    public var address: URL { server.address }
-    public var key: String { server.key ?? "" }
-
-    public static func find(_ input: String, key: String, session: URLSession? = nil) async throws -> RadarrClient {
-        let address = try await WishServer.find(input, port: 7878, path: "/ping", name: "Radarr", session: session ?? WishServer.shared) { $0["status"].text != nil }
-        return RadarrClient(address: address, key: key.trimmingCharacters(in: .whitespacesAndNewlines), session: session)
+    static func find(_ input: String, port: Int, name: String, session: URLSession?) async throws -> URL {
+        try await WishServer.find(input, port: port, path: "/ping", name: name, session: session ?? WishServer.shared) { $0["status"].text != nil }
     }
 
-    /// Prüft den Schlüssel und ob wirklich Radarr antwortet. Sonarr sieht sonst genauso aus.
-    @discardableResult
-    public func version() async throws -> String {
+    func version() async throws -> String {
         let json = try await get("/api/v3/system/status")
-        if let name = json["appName"].text, name != "Radarr" { throw WishError("Unter dieser Adresse läuft \(name), nicht Radarr.") }
+        if let found = json["appName"].text, found != name { throw WishError("Unter dieser Adresse läuft \(found), nicht \(name).") }
         return json["version"].text ?? ""
     }
 
-    public func profiles() async throws -> [RadarrChoice] {
-        try await get("/api/v3/qualityprofile").list.compactMap { entry in entry["id"].int.map { RadarrChoice(id: $0, name: entry["name"].text ?? "\($0)") } }
+    func profiles() async throws -> [WishChoice] {
+        try await get("/api/v3/qualityprofile").list.compactMap { entry in entry["id"].int.map { WishChoice(id: $0, name: entry["name"].text ?? "\($0)") } }
     }
 
-    public func folders() async throws -> [RadarrFolder] {
-        try await get("/api/v3/rootfolder").list.compactMap { entry in entry["path"].text.map { RadarrFolder(path: $0, freeGigabytes: entry["freeSpace"].number.map { $0 / 1e9 }) } }
+    func folders() async throws -> [WishFolder] {
+        try await get("/api/v3/rootfolder").list.compactMap { entry in entry["path"].text.map { WishFolder(path: $0, freeGigabytes: entry["freeSpace"].number.map { $0 / 1e9 }) } }
     }
 
-    public func search(_ term: String) async throws -> [WishItem] { try await get("/api/v3/movie/lookup?term=\(WishServer.escaped(term))").list.compactMap(Self.read) }
+    func get(_ path: String) async throws -> JSONNode {
+        let answer = try await server.send("GET", path)
+        switch answer.status {
+        case 200 ..< 300: return answer.json
+        case 401, 403: throw WishError("Der Schlüssel stimmt nicht. Du findest ihn in \(name) unter Settings, General, Security.", needsLogin: true)
+        default: throw WishError("\(name) meldet einen Fehler (\(answer.status)).")
+        }
+    }
+
+    /// - Parameter what: „den Film“ oder „die Serie“.
+    func change(_ method: String, _ path: String, _ body: [String: Any], _ what: String) async throws {
+        let answer = try await server.send(method, path, body: body)
+        if (200 ..< 300).contains(answer.status) { return }
+        let reason = answer.json.list.first?["errorMessage"].text ?? answer.json["message"].text
+        if answer.status == 400, reason?.lowercased().contains("already been added") == true { throw WishError("Das steht schon in \(name).") }
+        if answer.status == 401 || answer.status == 403 { throw WishError("\(name) nimmt den Schlüssel nicht mehr an.", needsLogin: true) }
+        throw WishError("\(name) wollte \(what) nicht" + (reason.map { ": \($0)" } ?? " (\(answer.status))."))
+    }
+
+    static func secure(_ address: String?) -> URL? { address.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } }
+    static func image(_ json: JSONNode, _ kind: String) -> URL? { secure(json["images"].list.first { $0["coverType"].text == kind }?["remoteUrl"].text) }
+    static func isStuck(_ entry: JSONNode) -> Bool { entry["trackedDownloadStatus"].text == "error" || entry["status"].text == "failed" }
+}
+
+/// Radarr: Filme direkt hinzufügen und sehen, was gerade lädt.
+public struct RadarrClient: ArrClient {
+    let arr: ArrServer
+
+    public init(address: URL, key: String, session: URLSession? = nil) { arr = ArrServer("Radarr", address: address, key: key, session: session) }
+
+    public static func find(_ input: String, key: String, session: URLSession? = nil) async throws -> RadarrClient {
+        RadarrClient(address: try await ArrServer.find(input, port: 7878, name: "Radarr", session: session), key: key.trimmingCharacters(in: .whitespacesAndNewlines), session: session)
+    }
+
+    public var address: URL { arr.server.address }
+    public var key: String { arr.server.key ?? "" }
+    @discardableResult public func version() async throws -> String { try await arr.version() }
+    public func profiles() async throws -> [WishChoice] { try await arr.profiles() }
+    public func folders() async throws -> [WishFolder] { try await arr.folders() }
+
+    public func search(_ term: String) async throws -> [WishItem] { try await arr.get("/api/v3/movie/lookup?term=\(WishServer.escaped(term))").list.compactMap(Self.read) }
 
     /// Wie Radarr einen Film kennt. nil, wenn er dort nicht steht.
-    public func movie(_ tmdbId: Int) async throws -> WishItem? { try await get("/api/v3/movie?tmdbId=\(tmdbId)").list.compactMap(Self.read).first }
+    public func movie(_ tmdbId: Int) async throws -> WishItem? { try await arr.get("/api/v3/movie?tmdbId=\(tmdbId)").list.compactMap(Self.read).first }
 
     /// Fügt den Film hinzu und lässt ihn sofort suchen.
     public func add(_ tmdbId: Int, profile: Int, folder: String) async throws {
-        let movie = try await get("/api/v3/movie/lookup/tmdb?tmdbId=\(tmdbId)")
+        let movie = try await arr.get("/api/v3/movie/lookup/tmdb?tmdbId=\(tmdbId)")
         guard movie.isObject else { throw WishError("Radarr kennt diesen Film nicht.") }
         if (movie["id"].int ?? 0) > 0 { throw WishError("Der Film steht schon in Radarr.") }
         let wanted = movie.adding([
             "qualityProfileId": profile, "rootFolderPath": folder, "monitored": true, "minimumAvailability": "released", "addOptions": ["searchForMovie": true, "monitor": "movieOnly"] as [String: Any],
         ])
-        let answer = try await server.send("POST", "/api/v3/movie", body: wanted.object)
-        if answer.status == 200 || answer.status == 201 { return }
-        let reason = answer.json.list.first?["errorMessage"].text ?? answer.json["message"].text
-        if answer.status == 400, reason?.lowercased().contains("already been added") == true { throw WishError("Der Film steht schon in Radarr.") }
-        if answer.status == 401 || answer.status == 403 { throw WishError("Radarr nimmt den Schlüssel nicht mehr an.", needsLogin: true) }
-        throw WishError("Radarr wollte den Film nicht" + (reason.map { ": \($0)" } ?? " (\(answer.status))."))
+        try await arr.change("POST", "/api/v3/movie", wanted.object, "den Film")
     }
 
     /// Was gerade lädt, mit Fortschritt.
     public func queue() async throws -> [WishItem] {
         var seen = Set<String>()
-        return try await get("/api/v3/queue?page=1&pageSize=50&includeMovie=true")["records"].list.compactMap { entry -> WishItem? in
+        return try await arr.get("/api/v3/queue?page=1&pageSize=50&includeMovie=true")["records"].list.compactMap { entry -> WishItem? in
             guard var movie = Self.read(entry["movie"]) else { return nil }
             let size = entry["size"].number ?? 0
-            movie.state = entry["trackedDownloadStatus"].text == "error" || entry["status"].text == "failed" ? .failed : .loading
+            movie.state = ArrServer.isStuck(entry) ? .failed : .loading
             movie.progress = size > 0 ? min(max(1 - (entry["sizeleft"].number ?? 0) / size, 0), 1) : nil
             movie.minutesLeft = WishServer.minutes(entry["timeleft"].text)
             return movie
         }.filter { seen.insert($0.id).inserted }
     }
 
-    private func get(_ path: String) async throws -> JSONNode {
-        let answer = try await server.send("GET", path)
-        switch answer.status {
-        case 200 ..< 300: return answer.json
-        case 401, 403: throw WishError("Der Schlüssel stimmt nicht. Du findest ihn in Radarr unter Settings, General, Security.", needsLogin: true)
-        default: throw WishError("Radarr meldet einen Fehler (\(answer.status)).")
+    static func read(_ json: JSONNode) -> WishItem? {
+        guard let id = json["tmdbId"].positive, let title = json["title"].text else { return nil }
+        var item = WishItem(tmdbId: id, isMovie: true, title: title)
+        item.otherTitle = json["originalTitle"].text.flatMap { $0 == title ? nil : $0 }
+        item.year = json["year"].positive
+        item.poster = ArrServer.secure(json["remotePoster"].text) ?? ArrServer.image(json, "poster")
+        item.backdrop = ArrServer.image(json, "fanart")
+        item.overview = json["overview"].text
+        item.rating = json["ratings"]["tmdb"]["value"].number.flatMap { $0 > 0 ? $0 : nil }
+        item.state = json["id"].positive == nil ? .none : json["hasFile"].isTrue ? .available : .searching
+        return item
+    }
+}
+
+/// Sonarr: Serien direkt hinzufügen, auch nur einzelne Staffeln, und sehen, was gerade lädt.
+public struct SonarrClient: ArrClient {
+    let arr: ArrServer
+
+    public init(address: URL, key: String, session: URLSession? = nil) { arr = ArrServer("Sonarr", address: address, key: key, session: session) }
+
+    public static func find(_ input: String, key: String, session: URLSession? = nil) async throws -> SonarrClient {
+        SonarrClient(address: try await ArrServer.find(input, port: 8989, name: "Sonarr", session: session), key: key.trimmingCharacters(in: .whitespacesAndNewlines), session: session)
+    }
+
+    public var address: URL { arr.server.address }
+    public var key: String { arr.server.key ?? "" }
+    @discardableResult public func version() async throws -> String { try await arr.version() }
+    public func profiles() async throws -> [WishChoice] { try await arr.profiles() }
+    public func folders() async throws -> [WishFolder] { try await arr.folders() }
+
+    public func search(_ term: String) async throws -> [WishItem] {
+        let entries = try await arr.get("/api/v3/series/lookup?term=\(WishServer.escaped(term))").list.map { (item: Self.read($0), id: $0["id"].positive) }
+        let found = try await withThrowingTaskGroup(of: (Int, WishItem?).self) { group in
+            for (index, entry) in entries.enumerated() {
+                group.addTask {
+                    guard let id = entry.id else { return (index, entry.item) }
+                    // In der Suche fehlt bei Serien, die schon in Sonarr stehen, was davon da ist.
+                    return (index, Self.read(try await arr.get("/api/v3/series/\(id)")) ?? entry.item)
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        var seen = Set<String>()
+        return found.sorted { $0.0 < $1.0 }.compactMap(\.1).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Alles zu einer Serie, auch die Staffeln. nil, wenn Sonarr sie nicht findet.
+    public func show(_ item: WishItem) async throws -> WishItem? { try await lookup(item).flatMap(Self.read) }
+
+    private func lookup(_ item: WishItem) async throws -> JSONNode? {
+        if let tvdb = item.tvdbId, tvdb > 0 {
+            if let known = try await arr.get("/api/v3/series?tvdbId=\(tvdb)").list.first { return known }
+            return try await arr.get("/api/v3/series/lookup?term=tvdb:\(tvdb)").list.first
+        }
+        var found = item.tmdbId > 0 ? try await arr.get("/api/v3/series/lookup?term=tmdb:\(item.tmdbId)").list : []
+        // Findet Sonarr die Nummer nicht, hilft der Name. Dann muss aber die Nummer oder das Jahr stimmen.
+        var show = found.first { $0["tmdbId"].int == item.tmdbId } ?? (found.count == 1 ? found[0] : nil)
+        for name in [item.otherTitle, item.title].compactMap({ $0 }) where show == nil && !name.isEmpty {
+            found = try await arr.get("/api/v3/series/lookup?term=\(WishServer.escaped(name))").list
+            show = found.first { item.tmdbId > 0 && $0["tmdbId"].int == item.tmdbId }
+                ?? found.first { $0["tmdbId"].positive == nil && $0["title"].text?.lowercased() == name.lowercased() && item.year != nil && $0["year"].int == item.year }
+        }
+        guard let show, let id = show["id"].positive else { return show }
+        let whole = try await arr.get("/api/v3/series/\(id)")
+        return whole.isObject ? whole : show
+    }
+
+    /// Fügt die Serie hinzu, oder die Staffeln zu einer, die schon in Sonarr steht. Danach sucht Sonarr sofort.
+    /// - Parameters:
+    ///   - seasons: nil: alle, die noch fehlen.
+    ///   - animeFolder: Eigener Ordner für Anime. nil: derselbe wie für alle.
+    public func add(_ item: WishItem, seasons: [Int]?, profile: Int, folder: String, animeFolder: String? = nil) async throws {
+        guard let show = try await lookup(item), let known = Self.read(show) else { throw WishError("Sonarr kennt diese Serie nicht.") }
+        let wanted = Set(known.seasons.filter { seasons?.contains($0.number) ?? $0.isOpen }.map(\.number))
+        if seasons != nil, wanted.isEmpty { throw WishError("Sonarr zählt die Staffeln dieser Serie anders. Wünsch dir alle.") }
+        let id = show["id"].positive
+        if id != nil, wanted.isEmpty { throw WishError("Davon ist schon alles da oder gewünscht.") }
+        // Was in Sonarr schon überwacht wird, bleibt so.
+        let list = show["seasons"].list.map { season in season.adding(["monitored": season["seasonNumber"].int.map(wanted.contains) == true || id != nil && season["monitored"].isTrue]).object }
+        var body = show.adding(["seasons": list, "monitored": true]).object
+        guard let id else {
+            // Bei Anime zählt Sonarr die Folgen durch, sonst findet es viele nicht.
+            let isAnime = show["genres"].list.contains { $0.text?.lowercased() == "anime" }
+            if isAnime { body["seriesType"] = "anime" }
+            body["qualityProfileId"] = profile
+            body["rootFolderPath"] = isAnime ? animeFolder ?? folder : folder
+            body["seasonFolder"] = true
+            body["monitorNewItems"] = seasons == nil ? "all" : "none"
+            body["addOptions"] = ["searchForMissingEpisodes": true]
+            return try await arr.change("POST", "/api/v3/series", body, "die Serie")
+        }
+        try await arr.change("PUT", "/api/v3/series/\(id)", body, "die Serie")
+        // Einzelne Folgen können abgeschaltet sein, etwa weil sie schon einmal da waren und gelöscht wurden.
+        let episodes = try await arr.get("/api/v3/episode?seriesId=\(id)").list.filter { episode in
+            episode["seasonNumber"].int.map(wanted.contains) == true && !episode["hasFile"].isTrue && !episode["monitored"].isTrue
+        }.compactMap { $0["id"].int }
+        if !episodes.isEmpty { try await arr.change("PUT", "/api/v3/episode/monitor", ["episodeIds": episodes, "monitored": true], "die Folgen") }
+        try await arr.change("POST", "/api/v3/command", ["name": "MissingEpisodeSearch", "seriesId": id], "die Suche")
+    }
+
+    /// Was gerade lädt, je Serie zusammengezählt.
+    public func queue() async throws -> [WishItem] {
+        var order: [String] = [], shows: [String: WishItem] = [:], parts: [String: [String: JSONNode]] = [:]
+        for entry in try await arr.get("/api/v3/queue?page=1&pageSize=200&includeSeries=true")["records"].list {
+            guard let show = Self.read(entry["series"]) else { continue }
+            if shows[show.id] == nil { order.append(show.id) }
+            shows[show.id] = show
+            // Eine ganze Staffel steht einmal je Folge da, jedes Mal mit der vollen Größe.
+            parts[show.id, default: [:]][entry["downloadId"].text ?? "\(entry["id"].int ?? 0)"] = entry
+        }
+        return order.compactMap { id in
+            guard var show = shows[id] else { return nil }
+            let running = (parts[id] ?? [:]).values.filter { !ArrServer.isStuck($0) }
+            let size = running.reduce(0) { $0 + ($1["size"].number ?? 0) }, left = running.reduce(0) { $0 + ($1["sizeleft"].number ?? 0) }
+            show.state = running.isEmpty ? .failed : .loading
+            show.progress = size > 0 ? min(max(1 - left / size, 0), 1) : nil
+            show.minutesLeft = running.compactMap { WishServer.minutes($0["timeleft"].text) }.max()
+            return show
         }
     }
 
     static func read(_ json: JSONNode) -> WishItem? {
-        guard let id = json["tmdbId"].positive, let title = json["title"].text else { return nil }
-        func secure(_ address: String?) -> URL? { address.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } }
-        func image(_ kind: String) -> URL? { secure(json["images"].list.first { $0["coverType"].text == kind }?["remoteUrl"].text) }
-        var item = WishItem(tmdbId: id, isMovie: true, title: title)
-        item.otherTitle = json["originalTitle"].text.flatMap { $0 == title ? nil : $0 }
+        guard let id = json["tvdbId"].positive, let title = json["title"].text else { return nil }
+        let isKnown = json["id"].positive != nil, isWatched = json["monitored"].isTrue
+        var item = WishItem(tmdbId: json["tmdbId"].int ?? 0, isMovie: false, title: title)
+        item.tvdbId = id
         item.year = json["year"].positive
-        item.poster = secure(json["remotePoster"].text) ?? image("poster")
-        item.backdrop = image("fanart")
+        item.poster = ArrServer.secure(json["remotePoster"].text) ?? ArrServer.image(json, "poster")
+        item.backdrop = ArrServer.image(json, "fanart")
         item.overview = json["overview"].text
-        item.rating = json["ratings"]["tmdb"]["value"].number.flatMap { $0 > 0 ? $0 : nil }
-        item.state = json["id"].positive == nil ? .none : json["hasFile"].isTrue ? .available : .searching
+        item.rating = json["ratings"]["value"].number.flatMap { $0 > 0 ? $0 : nil }
+        item.seasons = json["seasons"].list.compactMap { season -> WishSeason? in
+            guard let number = season["seasonNumber"].positive else { return nil }
+            let files = season["statistics"]["episodeFileCount"].int ?? 0, total = season["statistics"]["totalEpisodeCount"].int ?? 0
+            var state = WishState.none
+            if isKnown, files > 0 { state = files >= total ? .available : .partly } else if isKnown, isWatched, season["monitored"].isTrue { state = .searching }
+            return WishSeason(number: number, episodes: total, state: state)
+        }.sorted { $0.number < $1.number }
+        // Angekündigte Staffeln ohne Folgen zählen nicht mit.
+        let states = Set(item.seasons.filter { $0.episodes > 0 }.map(\.state))
+        item.state = states == [.available] ? .available : states.contains(.available) || states.contains(.partly) ? .partly : item.seasons.contains { $0.state == .searching } ? .searching : .none
         return item
     }
 }

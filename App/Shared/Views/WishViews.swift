@@ -37,8 +37,8 @@ struct WishesView: View {
                 }
                 .padding(.vertical)
             } else {
-                MascotMessage(title: "Wünsch dir was!", message: "Verbinde Seerr oder Radarr. Dann suchst du hier Filme und Serien, die auf deinem Server noch fehlen, und ein Tipp holt sie.") {
-                    NavigationLink { WishConnectView() } label: { Label("Seerr oder Radarr verbinden", systemImage: "plus") }.buttonStyle(.themedProminent)
+                MascotMessage(title: "Wünsch dir was!", message: "Verbinde Seerr, Radarr oder Sonarr. Dann suchst du hier Filme und Serien, die auf deinem Server noch fehlen, und ein Tipp holt sie.") {
+                    NavigationLink { WishConnectView() } label: { Label("Jetzt verbinden", systemImage: "plus") }.buttonStyle(.themedProminent)
                 }
                 .frame(maxWidth: .infinity).padding(.top, 40)
             }
@@ -80,6 +80,11 @@ struct WishesView: View {
         #endif
     }
 
+    private var wanted: String {
+        guard app.wishes.hasSonarr else { return "einem Film" }
+        return app.wishes.hasRadarr ? "einem Film oder einer Serie" : "einer Serie"
+    }
+
     @ViewBuilder
     private func state(isEmpty: Bool) -> some View {
         let wishes = app.wishes
@@ -90,7 +95,7 @@ struct WishesView: View {
         } else if let failure = wishes.failure {
             FailureView(message: failure) { Task { await wishes.load(isForced: true) } }
         } else {
-            MascotMessage(title: theme.style.spec.words.empty, message: wishes.hasSeerr ? "Seerr hat gerade keine Vorschläge." : "Such oben nach einem Film. Was Radarr lädt, siehst du dann hier.")
+            MascotMessage(title: theme.style.spec.words.empty, message: wishes.hasSeerr ? "Seerr hat gerade keine Vorschläge." : "Such oben nach \(wanted). Was gerade lädt, siehst du dann hier.")
         }
     }
 }
@@ -272,7 +277,7 @@ struct WishDetailView: View {
         }
         .task {
             await app.discover.prepare(client)
-            found = await app.discover.findOnServer(DiscoverItem(tmdbId: item.tmdbId, isMovie: item.isMovie, title: item.title, otherTitle: item.otherTitle, year: item.year), client)
+            found = await app.discover.findOnServer(DiscoverItem(item), client)
         }
     }
 
@@ -306,22 +311,26 @@ struct WishDetailView: View {
 
     private func buttons(_ shown: WishItem) -> some View {
         let wishes = app.wishes
-        let seasons = chosen.sorted()
+        let seasons = chosen.isEmpty ? nil : chosen.sorted()
+        let usesSeerr = wishes.usesSeerr(shown), goesDirect = wishes.goesDirect(shown)
         return FlowLayout(spacing: 12 * Metrics.gapScale) {
             if let found { NavigationLink(value: found) { Label("Auf deinem Server öffnen", systemImage: "play.fill") }.buttonStyle(.themedProminent) }
             if isWorking {
                 ProgressView().padding(.vertical, 12)
             } else {
-                if shown.isOpen, wishes.hasSeerr || shown.isMovie {
-                    Button { work("Ist gewünscht. Sobald es da ist, findest du es in deiner Mediathek.") { try await wishes.wish(shown, seasons: seasons.isEmpty ? nil : seasons) } } label: {
-                        Label(wishTitle(shown, seasons), systemImage: "plus")
+                if !usesSeerr, !goesDirect {
+                    Label(shown.missingService, systemImage: "info.circle").font(.callout.weight(.bold)).padding(.vertical, 12)
+                } else if shown.isOpen {
+                    Button { work("Ist gewünscht. Sobald es da ist, findest du es in deiner Mediathek.") { try await wishes.wish(shown, seasons: seasons) } } label: {
+                        Label(wishTitle(shown, seasons ?? []), systemImage: "plus")
                     }
                     .buttonStyle(ThemedButtonStyle(isProminent: found == nil))
-                } else if !shown.isMovie, !wishes.hasSeerr {
-                    Label("Serien gehen nur über Seerr", systemImage: "info.circle").font(.callout.weight(.bold)).padding(.vertical, 12)
-                }
-                if wishes.hasSeerr, wishes.hasRadarr, shown.isMovie, shown.isOpen {
-                    Button { work("Radarr sucht den Film jetzt.") { try await wishes.addToRadarr(shown) } } label: { Label("Direkt zu Radarr", systemImage: "arrow.down.circle.fill") }.buttonStyle(.themed)
+                    if usesSeerr, goesDirect {
+                        Button { work(shown.isMovie ? "Radarr sucht den Film jetzt." : "Sonarr sucht die Serie jetzt.") { try await wishes.addDirectly(shown, seasons: seasons) } } label: {
+                            Label(shown.isMovie ? "Direkt zu Radarr" : "Direkt zu Sonarr", systemImage: "arrow.down.circle.fill")
+                        }
+                        .buttonStyle(.themed)
+                    }
                 }
                 if shown.state == .pending, shown.requestId != nil {
                     Button { work("Der Wunsch ist zurückgenommen.") { try await wishes.withdraw(shown) } } label: { Label("Wunsch zurücknehmen", systemImage: "xmark") }.buttonStyle(.themed)
@@ -331,7 +340,7 @@ struct WishDetailView: View {
     }
 
     private func wishTitle(_ shown: WishItem, _ seasons: [Int]) -> String {
-        if shown.isMovie { return app.wishes.hasSeerr ? "Wünschen" : "Zu Radarr hinzufügen" }
+        if shown.isMovie { return app.wishes.usesSeerr(shown) ? "Wünschen" : "Zu Radarr hinzufügen" }
         switch seasons.count {
         case 0: return "Alle fehlenden Staffeln wünschen"
         case 1: return "Staffel \(seasons[0]) wünschen"
@@ -344,13 +353,12 @@ struct WishDetailView: View {
             SectionTitle("Staffeln")
             FlowLayout(spacing: 10 * Metrics.gapScale) {
                 ForEach(shown.seasons, id: \.number) { season in
-                    let isOpen = season.state == .none || season.state == .declined || season.state == .partly
-                    Button("Staffel \(season.number) · \(season.state.title() ?? "\(season.episodes) Folgen")") {
+                    Button(season.title) {
                         if chosen.remove(season.number) == nil { chosen.insert(season.number) }
                     }
                     .buttonStyle(ThemedButtonStyle(isProminent: chosen.contains(season.number)))
                     .accessibilityAddTraits(chosen.contains(season.number) ? .isSelected : [])
-                    .disabled(!isOpen || isWorking)
+                    .disabled(!season.isOpen || isWorking)
                 }
             }
         }
@@ -365,7 +373,7 @@ struct WishDetailView: View {
                 try await action()
                 chosen = []
                 message = done
-                // Seerr kennt danach auch den Stand jeder Staffel.
+                // Der Dienst kennt danach auch den Stand jeder Staffel.
                 if let fresh = try? await app.wishes.details(item) { details = fresh }
             } catch {
                 message = error.localizedDescription
@@ -377,30 +385,64 @@ struct WishDetailView: View {
 
 // MARK: - Verbinden
 
-/// Seerr und Radarr verbinden.
+/// Radarr oder Sonarr, was man eintippt und was der Dienst anbietet.
+private struct ServiceForm {
+    var address = ""
+    var key = ""
+    var failure: String?
+    var profiles: [WishChoice] = []
+    var folders: [WishFolder] = []
+
+    mutating func take(_ result: Result<(profiles: [WishChoice], folders: [WishFolder]), Error>) {
+        switch result {
+        case .success(let found): (profiles, folders) = (found.profiles, found.folders)
+        case .failure(let error): if !error.isCancellation { failure = error.localizedDescription }
+        }
+    }
+}
+
+/// Seerr, Radarr und Sonarr verbinden.
 struct WishConnectView: View {
     @Environment(AppModel.self) private var app
     @State private var seerrAddress = ""
     @State private var seerrKey = ""
-    @State private var radarrAddress = ""
-    @State private var radarrKey = ""
+    @State private var radarr = ServiceForm()
+    @State private var sonarr = ServiceForm()
     @State private var usesKey = false
     @State private var isWorking = false
     @State private var seerrFailure: String?
-    @State private var radarrFailure: String?
-    @State private var profiles: [RadarrChoice] = []
-    @State private var folders: [RadarrFolder] = []
 
     var body: some View {
-        let wishes = app.wishes
+        let wishes = app.wishes, saved = wishes.saved
         Form {
             if wishes.hasSeerr { seerr(wishes).themedRows() } else { connectSeerr(wishes).themedRows() }
-            if wishes.hasRadarr { radarr(wishes).themedRows() } else { connectRadarr(wishes).themedRows() }
+            if wishes.hasRadarr {
+                connected(
+                    "Radarr", wishes.hasSeerr ? "Zeigt, was gerade lädt. Mit „Direkt zu Radarr“ geht ein Film auch ohne Seerr dorthin." : "Neue Filme gehen direkt an Radarr und werden sofort gesucht.",
+                    radarr, saved.radarr, saved.profile, { wishes.setRadarr(profile: $0) }, disconnect: wishes.disconnectRadarr
+                ) { folder("Ordner", radarr.folders, saved.folder) { wishes.setRadarr(folder: $0) } }.themedRows()
+            } else {
+                connect("Radarr", "Filme", $radarr) { try await wishes.connectRadarr($0, key: $1) }.themedRows()
+            }
+            if wishes.hasSonarr {
+                connected(
+                    "Sonarr", wishes.hasSeerr ? "Zeigt, was gerade lädt. Mit „Direkt zu Sonarr“ geht eine Serie auch ohne Seerr dorthin." : "Neue Serien gehen direkt an Sonarr und werden sofort gesucht.",
+                    sonarr, saved.sonarr, saved.sonarrProfile, { wishes.setSonarr(profile: $0) }, disconnect: wishes.disconnectSonarr
+                ) {
+                    folder("Ordner", sonarr.folders, saved.sonarrFolder) { wishes.setSonarr(folder: $0) }
+                    if sonarr.folders.count > 1 { folder("Ordner für Anime", sonarr.folders, saved.animeFolder ?? saved.sonarrFolder) { wishes.setSonarr(anime: $0) } }
+                }.themedRows()
+            } else {
+                connect("Sonarr", "Serien", $sonarr) { try await wishes.connectSonarr($0, key: $1) }.themedRows()
+            }
         }
         .themedPage()
-        .navigationTitle("Radarr und Seerr")
-        .task(id: wishes.saved.radarr) {
-            do { (profiles, folders) = try await wishes.radarrChoices() } catch { if !error.isCancellation { radarrFailure = error.localizedDescription } }
+        .navigationTitle("Seerr, Radarr und Sonarr")
+        .task(id: saved.radarr) {
+            do { radarr.take(.success(try await wishes.radarrChoices())) } catch { radarr.take(.failure(error)) }
+        }
+        .task(id: saved.sonarr) {
+            do { sonarr.take(.success(try await wishes.sonarrChoices())) } catch { sonarr.take(.failure(error)) }
         }
     }
 
@@ -430,36 +472,43 @@ struct WishConnectView: View {
         }
     }
 
-    private func radarr(_ wishes: WishCenter) -> some View {
+    private func connected(
+        _ name: String, _ note: String, _ form: ServiceForm, _ address: URL?, _ profile: Int?, _ setProfile: @escaping (Int) -> Void, disconnect: @escaping () -> Void, @ViewBuilder folders: () -> some View
+    ) -> some View {
         Section {
             Label("Verbunden", systemImage: "checkmark.circle.fill")
-            LabeledContent("Adresse", value: wishes.saved.radarr?.absoluteString ?? "")
-            if !profiles.isEmpty {
-                Picker("Qualität", selection: Binding { wishes.saved.profile ?? profiles[0].id } set: { wishes.setRadarr(profile: $0) }) { ForEach(profiles) { Text($0.name).tag($0.id) } }
+            LabeledContent("Adresse", value: address?.absoluteString ?? "")
+            if let first = form.profiles.first {
+                Picker("Qualität", selection: Binding { profile ?? first.id } set: { setProfile($0) }) { ForEach(form.profiles) { Text($0.name).tag($0.id) } }
             }
-            if !folders.isEmpty {
-                Picker("Ordner", selection: Binding { wishes.saved.folder ?? folders[0].path } set: { wishes.setRadarr(folder: $0) }) {
-                    ForEach(folders) { folder in
-                        Text(folder.path + (folder.freeGigabytes.map { " · \($0.formatted(.number.precision(.fractionLength(0)))) GB frei" } ?? "")).tag(folder.path)
-                    }
+            folders()
+            if let failure = form.failure { Label(failure, systemImage: "exclamationmark.triangle.fill") }
+            Button("Trennen", role: .destructive, action: disconnect)
+        } header: { ListNote(name) } footer: { ListNote(note) }
+    }
+
+    @ViewBuilder
+    private func folder(_ title: String, _ folders: [WishFolder], _ chosen: String?, _ choose: @escaping (String) -> Void) -> some View {
+        if let first = folders.first {
+            Picker(title, selection: Binding { chosen ?? first.path } set: { choose($0) }) {
+                ForEach(folders) { folder in
+                    Text(folder.path + (folder.freeGigabytes.map { " · \($0.formatted(.number.precision(.fractionLength(0)))) GB frei" } ?? "")).tag(folder.path)
                 }
             }
-            if let radarrFailure { Label(radarrFailure, systemImage: "exclamationmark.triangle.fill") }
-            Button("Trennen", role: .destructive) { wishes.disconnectRadarr() }
-        } header: { ListNote("Radarr") } footer: {
-            ListNote(wishes.hasSeerr ? "Zeigt, was gerade lädt. Mit „Direkt zu Radarr“ geht ein Film auch ohne Seerr dorthin." : "Neue Filme gehen direkt an Radarr und werden sofort gesucht.")
         }
     }
 
-    private func connectRadarr(_ wishes: WishCenter) -> some View {
-        Section {
-            address("Adresse von Radarr", $radarrAddress)
-            SecureField("API-Schlüssel von Radarr", text: $radarrKey)
-            Button("Radarr verbinden") { work { radarrFailure = $0 } action: { try await wishes.connectRadarr(radarrAddress, key: radarrKey) } }
-                .disabled(isWorking || radarrAddress.isEmpty)
-            if let radarrFailure { Label(radarrFailure, systemImage: "exclamationmark.triangle.fill") }
-        } header: { ListNote("Radarr") } footer: {
-            ListNote("Nur für Filme. Den Schlüssel findest du in Radarr unter Settings, General, Security. Er bleibt im Schlüsselbund auf diesem Gerät.")
+    /// - Parameter kind: „Filme“ oder „Serien“.
+    private func connect(_ name: String, _ kind: String, _ form: Binding<ServiceForm>, _ action: @escaping @MainActor (String, String) async throws -> Void) -> some View {
+        let shown = form.wrappedValue
+        return Section {
+            address("Adresse von \(name)", form.address)
+            SecureField("API-Schlüssel von \(name)", text: form.key)
+            Button("\(name) verbinden") { work { form.wrappedValue.failure = $0 } action: { try await action(shown.address, shown.key) } }
+                .disabled(isWorking || shown.address.isEmpty)
+            if let failure = shown.failure { Label(failure, systemImage: "exclamationmark.triangle.fill") }
+        } header: { ListNote(name) } footer: {
+            ListNote("Nur für \(kind). Den Schlüssel findest du in \(name) unter Settings, General, Security. Er bleibt im Schlüsselbund auf diesem Gerät.")
         }
     }
 

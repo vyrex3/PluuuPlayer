@@ -533,6 +533,7 @@ struct DiscoverDetailView: View {
         guard let id = shown.ids["tmdb"].flatMap(Int.init) else { return nil }
         var wish = WishItem(tmdbId: id, isMovie: shown.isMovie, title: shown.title)
         (wish.otherTitle, wish.year, wish.overview, wish.rating) = (shown.otherTitle, shown.year, shown.overview, shown.rating)
+        if !shown.isMovie { wish.tvdbId = shown.ids["tvdb"].flatMap(Int.init) }
         (wish.poster, wish.backdrop) = (shown.poster.flatMap(URL.init(string:)), shown.backdrop.flatMap(URL.init(string:)))
         return wish
     }

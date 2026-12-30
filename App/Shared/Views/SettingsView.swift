@@ -141,7 +141,7 @@ struct SettingsView: View {
             Section {
                 NavigationLink { WishConnectView() } label: {
                     HStack {
-                        Label("Radarr und Seerr", systemImage: "plus.circle.fill").font(.headline)
+                        Label("Seerr, Radarr und Sonarr", systemImage: "plus.circle.fill").font(.headline)
                         Spacer()
                         if app.wishes.isConnected { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Verbunden") }
                     }

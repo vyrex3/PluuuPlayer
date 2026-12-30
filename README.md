@@ -115,7 +115,7 @@ Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier 
 
 ## Fenster im Player und Wünsche
 
-Folgen, Kapitel, Info, Charaktere und Quelle liegen in `App/Shared/Player/PlayerPanel.swift`, Kapitel in `JellyfinKit/Sources/Chapters.swift`. Die Wünsche an Seerr und Radarr liegen in
+Folgen, Kapitel, Info, Charaktere und Quelle liegen in `App/Shared/Player/PlayerPanel.swift`, Kapitel in `JellyfinKit/Sources/Chapters.swift`. Die Wünsche an Seerr, Radarr und Sonarr liegen in
 `JellyfinKit/Trackers/Wishes.swift`, `App/Shared/Wishes.swift` und `App/Shared/Views/WishViews.swift`. Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`.
 
 ## Erkunden
