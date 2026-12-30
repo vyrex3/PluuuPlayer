@@ -211,7 +211,7 @@ def resume():
     d.tap("Start")
     d.tap("Einstellungen")
     d.find("Aussehen")
-    for _ in range(4):
+    for _ in range(8):
         if "Tracker" in d.texts():
             break
         up()
@@ -441,7 +441,7 @@ def styles():
 def trackers():
     d.tap("Einstellungen")
     d.find("Aussehen")
-    for _ in range(4):
+    for _ in range(8):
         if "Tracker" in d.texts():
             break
         up()
@@ -633,6 +633,60 @@ def panel_series():
     d.key("BACK", "BACK")
 
 
+def menu(entry):
+    """Schiebt ein Menü im Player hoch, bis der Eintrag da ist, und wählt ihn. Der Player liegt quer."""
+    long, short = max(width, height), min(width, height)
+    for _ in range(8):
+        if entry in d.texts():
+            break
+        d.swipe(long // 2, short * 7 // 10, long // 2, short * 4 // 10, 900)
+    d.tap(entry)
+
+
+def disc():
+    """Eine Datei direkt von einer Blu-ray (m2ts) kann Android nicht selbst lesen. Dann wandelt der Server sie um, und der Film läuft trotzdem."""
+    d.tap("Suche", last=True)
+    d.type(0, "kometen")
+    d.find("Kometenjahr", 20)
+    time.sleep(2)
+    d.key("BACK")
+    d.tap("Kometenjahr")
+    d.tap("Abspielen", 20)
+    d.watch(60)
+    d.key("BACK")
+    time.sleep(3)
+    d.key("BACK")
+
+
+def sharpening():
+    """Hochrechnen mit Lanczos. Der Emulator hat keinen Grafikchip, dort darf es sich wieder ausschalten, aber der Film muss laufen."""
+    d.tap("Start")
+    d.tap("Nordlicht")
+    d.tap("Von vorn", 20)
+    d.tap("Full HD", 20)
+    d.watch()
+    d.key("MEDIA_PAUSE")
+    if "Mehr" not in d.texts():
+        shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+        time.sleep(1)
+    d.tap("Mehr")
+    menu("Schärfer (Lanczos)")
+    time.sleep(6)
+    d.key("MEDIA_PLAY")
+    d.watch(60)
+    d.shot("19 Schärfer")
+    d.key("MEDIA_PAUSE")
+    if "Mehr" not in d.texts():
+        shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+        time.sleep(1)
+    d.tap("Mehr")
+    menu("Vom Gerät")
+    time.sleep(3)
+    d.key("BACK")
+    time.sleep(3)
+    d.key("BACK")
+
+
 def skipping():
     """Intro überspringen, Anzeige über dem Film, Lautsprecher und Klang."""
     d.tap("Suche", last=True)
@@ -661,8 +715,7 @@ def skipping():
     d.tap("Tonspur")
     d.find("Lautsprecher", 10)
     d.shot("83 Lautsprecher")
-    d.swipe(width // 2, height * 6 // 10, width // 2, height * 3 // 10, 900)
-    d.tap("Stereo 2.0")
+    menu("Stereo 2.0")
     time.sleep(3)
     d.key("MEDIA_PLAY")
     d.watch()
@@ -671,9 +724,7 @@ def skipping():
     wait("Aus 5.1 wird Stereo", lambda: any("Dolby Digital 5.1" in text and "Stereo" in text for text in d.texts()), 15)
     d.shot("84 Stereo")
     d.tap("Tonspur")
-    d.swipe(width // 2, height * 7 // 10, width // 2, height * 2 // 10, 900)
-    d.swipe(width // 2, height * 7 // 10, width // 2, height * 2 // 10, 900)
-    d.tap("Nachtmodus: Lautes leiser, Leises lauter")
+    menu("Nachtmodus: Lautes leiser, Leises lauter")
     time.sleep(3)
     d.key("MEDIA_PLAY")
     d.watch()
@@ -691,7 +742,7 @@ def channel_list():
     d.tap("Mediathek")
     d.tap("Live-TV")
     d.tap("Nordfunk 1 einschalten", 20)
-    d.watch()
+    wait("Der Sender läuft", lambda: playing("c0"))
     d.key("MEDIA_PAUSE")
     if "Sender und Programm" not in d.texts():
         shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
@@ -854,6 +905,8 @@ def sonarr():
     d.shot("78 Sonarr")
     d.key("BACK", "BACK")
     d.tap("Verbindung einstellen", 20)
+    time.sleep(3)
+    d.swipe(width // 2, height * 3 // 10, width // 2, height * 8 // 10)
     d.find("Verbunden als Demo", 15)
     d.tap("Seerr trennen")
     d.find("Mit Jellyfin verbinden", 15)
@@ -903,5 +956,7 @@ else:
     d.check("Abspielen", play("Salzwind", "13 Player"))
     d.check("Spulen und Beenden", controls)
     d.check("Quelle wählen, DTS und TrueHD", versions)
+    d.check("Datei von einer Blu-ray", disc)
+    d.check("Schärfer hochrechnen", sharpening)
     d.check("Downloads", downloads)
 d.finish()

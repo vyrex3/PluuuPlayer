@@ -1,5 +1,6 @@
 """Prüft Fernsteuerung, Watch Party und Aufnahmen gegen einen echten Jellyfin-Server, am Handy oder am Fernseher. Befehle der anderen Geräte kommen von echter_server.py."""
 import base64
+import html
 import json
 import os
 import re
@@ -283,6 +284,12 @@ def handover():
     press("Bei AniList anmelden")
     link = d.qr()
     d.shot("h1 QR AniList")
+    # Der QR-Code führt auf eine Seite des Fernsehers. Von dort geht es in die App auf dem Handy.
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})", link)
+    assert match, f"Der QR-Code führt zu {link}"
+    adb("forward", "tcp:8765", f"tcp:{match[1]}")
+    page = urllib.request.urlopen(f"http://127.0.0.1:8765/?code={match[2]}").read().decode()
+    link = html.unescape(re.search(r'href="(pluuuplayer://[^"]+)"', page)[1])
     values = dict(urllib.parse.parse_qsl(link.split("?", 1)[1]))
     assert values["dienst"] == "anilist" and values["name"], f"Im QR-Code fehlt etwas: {sorted(values)}"
     key = base64.urlsafe_b64decode(values["schluessel"] + "=")

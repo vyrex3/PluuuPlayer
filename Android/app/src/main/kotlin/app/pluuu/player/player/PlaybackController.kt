@@ -26,6 +26,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.effect.LanczosResample
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -234,6 +235,31 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Was gerade durch die Leitung kommt, in Bit je Sekunde. */
     private var networkSpeed by mutableStateOf(0L)
     private var lostFrames by mutableStateOf(0)
+
+    /** Die App rechnet das Bild gerade selbst hoch. */
+    var isSharpened by mutableStateOf(false)
+        private set
+    private var sharpenedAt = 0L
+
+    /** Rechnet kleine Videos schärfer hoch, als es die meisten Geräte tun. HDR bleibt immer unverändert. */
+    private fun sharpen(player: ExoPlayer, plan: PlaybackPlan) {
+        val (stream, screen) = plan.source.videoStream to context.resources.displayMetrics
+        val (width, height) = maxOf(screen.widthPixels, screen.heightPixels) to minOf(screen.widthPixels, screen.heightPixels)
+        val isSmall = stream != null && (stream.videoRangeType ?: "SDR") == "SDR" && (stream.height ?: 0) in 1..1088 && (stream.width ?: 0) < width * 0.95
+        val wants = app.settings.sharpens && isSmall && !plan.source.isLive
+        if (!wants && !isSharpened) return
+        player.setVideoEffects(if (wants) listOf(LanczosResample.scaleToFit(width, height)) else emptyList())
+        isSharpened = wants
+        sharpenedAt = System.currentTimeMillis()
+    }
+
+    /** Fallen dabei dauernd Bilder aus, ist ein flüssiges Bild wichtiger als ein scharfes. */
+    private fun watchSharpening() {
+        if (!isSharpened || lostFrames < 60 || System.currentTimeMillis() - sharpenedAt < 4000) return
+        isSharpened = false
+        player?.setVideoEffects(emptyList())
+        say("Das Hochrechnen ist aus, weil das Gerät nicht hinterherkam.")
+    }
     private var decoder by mutableStateOf<String?>(null)
 
     /** Intro und Abspann. Weiß der Server nichts davon, verraten es manchmal die Kapitel. */
@@ -325,6 +351,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
             override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                 lostFrames += droppedFrames
+                watchSharpening()
             }
 
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
@@ -583,6 +610,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         // Eine umgewandelte Fassung beginnt an der gewünschten Stelle, denn der Server erzeugt sie erst beim Abrufen.
         player.setMediaItem(media.build(), if (position > 5 && !plan.source.isLive) (position * 1000).toLong() else C.TIME_UNSET)
         player.playWhenReady = !startsPaused
+        sharpen(player, plan)
         player.prepare()
         return waiting.await()
     }
@@ -881,7 +909,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             "Ton" to words(audioLabel, if (isPassedThrough) "unverändert an den Ausgang" else if (audioChannels > 0) "vom Gerät umgewandelt" else null),
             "Datei" to words(source?.let { VersionInfo(it).release }, source?.container?.substringBefore(',')?.uppercase(), MediaBadges.megabits(source?.totalBitrate)?.let { "$it im Schnitt" }),
             "Netz" to words(MediaBadges.megabits(networkSpeed.toDouble()), "%.0f Sekunden im Voraus".format(Locale.GERMANY, (buffered - position).coerceAtLeast(0.0))),
-            "Weg" to words(sourceTitle, decoder, if (lostFrames > 0) "$lostFrames Bilder verloren" else null),
+            "Weg" to words(sourceTitle, decoder, if (isSharpened) "hochgerechnet" else null, if (lostFrames > 0) "$lostFrames Bilder verloren" else null),
         ).mapNotNull { (name, value) -> value?.let { name to it } }
     }
 

@@ -216,7 +216,8 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                 )
                 AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, { showsPanel = true }, ::touch, onClose) }
                 app.zapped?.let { ChannelBanner(app, it, Modifier.align(Alignment.BottomStart)) }
-                if (app.songs.state == null) Stats(playback, app.settings.stats, Modifier.align(Alignment.TopEnd))
+                // Mit der Bedienung rutscht die Anzeige unter die Angaben zum Format.
+                if (app.songs.state == null) Stats(playback, app.settings.stats, Modifier.align(Alignment.TopEnd).padding(top = if (isShown) 96.dp else 0.dp))
                 if (!isShown) offered?.let { part ->
                     Box(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(if (app.codecs.isTv) 40.dp else 22.dp)) {
                         SkipButton(playback.skipLabel(part), app.codecs.isTv) {
@@ -318,7 +319,14 @@ private fun Controls(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
             playback.skippable?.let { part -> Box(Modifier.align(Alignment.End)) { SkipButton(playback.skipLabel(part), false) { playback.jumpOver(part) } } }
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
-                Round(Symbols.List, if (playback.isLive) "Sender und Programm" else if (playback.item?.kind == ItemKind.Episode) "Folgen, Kapitel und Info" else "Kapitel, Info und Quelle", onPanel)
+                // Mit Text, damit man die Folgen gleich findet.
+                val (short, long) = if (playback.isLive) "Sender" to "Sender und Programm" else if (playback.item?.kind == ItemKind.Episode) "Folgen" to "Folgen, Kapitel und Info" else "Kapitel" to "Kapitel, Info und Quelle"
+                Pressable(onPanel, label = long, shape = Capsule) {
+                    Row(Modifier.height(46.dp).background(Color.Black.copy(alpha = 0.35f), Capsule).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Icon(Symbols.List, 24.dp)
+                        Words(short, size = 14.sp, weight = FontWeight.ExtraBold, color = Color.White, lines = 1)
+                    }
+                }
                 Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
                 Round(Symbols.Subtitles, "Untertitel") { onMenu(Menu.Subtitles) }
                 if (playback.item?.seriesId != null) Round(Symbols.Next, "Nächste Folge", app::playNext)
@@ -639,6 +647,11 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                 Title("Tempo")
                 listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
                     Choice(if (speed == 1f) "Normal" else "${"$speed".replace('.', ',')}×", playback.speed == speed, index == 0 && playback.active?.method == StreamMethod.Local) { playback.changeSpeed(speed) }
+                }
+                Title("Hochskalieren")
+                for (sharpens in listOf(false, true)) Choice(if (sharpens) "Schärfer (Lanczos)" else "Vom Gerät", sharpens == app.settings.sharpens) {
+                    app.settings = app.settings.copy(sharpens = sharpens)
+                    playback.reopen()
                 }
                 Title("Anzeige über dem Film")
                 for (mode in StatsMode.entries) Choice(mode.title, mode == app.settings.stats) { app.settings = app.settings.copy(stats = mode) }

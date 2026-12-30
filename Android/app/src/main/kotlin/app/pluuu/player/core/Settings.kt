@@ -76,6 +76,8 @@ data class PlayerSettings(
     /** Abspann und Vorschau. */
     val outro: SkipMode = SkipMode.Button,
     val stats: StatsMode = StatsMode.Off,
+    /** Rechnet kleine Videos mit Lanczos hoch statt dem Gerät. */
+    val sharpens: Boolean = false,
     /** Tippt mit der Tastatur der App statt mit der des Geräts. */
     val usesOwnKeyboard: Boolean = false,
 )

@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.effect)
     implementation(libs.media3.hls)
     implementation(libs.media3.okhttp)
     implementation(libs.media3.session)

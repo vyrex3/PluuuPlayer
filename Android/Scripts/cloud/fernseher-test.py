@@ -297,7 +297,11 @@ def keyboard():
     """Tippen mit der Tastatur der App."""
     area("Einstellungen")
     d.key("DPAD_RIGHT")
-    walk("DPAD_DOWN", "Tastatur", 40)
+    # Die Seite merkt sich, wo man zuletzt war. Das kann darüber oder darunter liegen.
+    try:
+        walk("DPAD_DOWN", "Tastatur", 40)
+    except AssertionError:
+        walk("DPAD_UP", "Tastatur", 40)
     d.key("DPAD_CENTER")
     d.find("Von Pluuu Player", 10)
     walk("DPAD_DOWN", "Von Pluuu Player", 3)

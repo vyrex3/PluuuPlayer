@@ -39,6 +39,8 @@ films() {
   ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=330" "${rest[@]}" -t 120 -c:a aac -f mpegts "$films/sender.ts" &
   ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=440" "${rest[@]}" -s 640x360 -c:a aac -f hls -hls_time 4 -hls_playlist_type vod -hls_segment_filename "$films/klein%d.ts" "$films/klein.m3u8" &
   ffmpeg "${picture[@]}" -stream_loop -1 -i "$RUNNER_TEMP/ton.thd" "${rest[@]}" -c:a copy "$films/hdr.mkv" &
+  # So liegt ein Film auf einer Blu-ray: mit vier Bytes mehr vor jedem Paket.
+  ffmpeg "${picture[@]}" -f lavfi -i "sine=frequency=550" "${rest[@]}" -c:a ac3 -f mpegts -mpegts_m2ts_mode 1 "$films/scheibe.m2ts" &
   wait
 }
 films & filming=$!

@@ -204,6 +204,13 @@ fun SettingsRoot() {
             PickerRow("Sprache", languages, settings.audioLanguage, { language(it, "Standard der Datei") }) { value -> change { it.copy(audioLanguage = value) } }
         }
         Section(
+            "Hochskalieren",
+            "Rechnet Filme und Serien bis 1080p schärfer auf die Größe des Bildschirms hoch. HDR bleibt unverändert. Kommt das Gerät nicht hinterher, schaltet es sich von selbst aus. " +
+                "Eine NVIDIA SHIELD kann das mit ihrer KI noch besser: Dort unter „Einstellungen“, „Geräteeinstellungen“ das „AI-Upscaling“ einschalten und es hier auslassen.",
+        ) {
+            ToggleRow("Bild schärfer hochrechnen", settings.sharpens) { value -> change { it.copy(sharpens = value) } }
+        }
+        Section(
             "Lautsprecher und Klang",
             "Bei „Automatisch“ geht der Ton so hinaus, wie er ist. Alles andere rechnet die App um, zum Beispiel TrueHD und DTS in 5.1 oder Stereo. „Dolby Atmos“ lässt Atmos durch und wandelt nur DTS um. " +
                 "Stereo auf alle Lautsprecher zu verteilen lohnt sich nur mit einer Anlage am HDMI-Anschluss.",
