@@ -169,8 +169,8 @@ def broken_channel():
     d.key("CHANNEL_UP")
     d.find("Erneut versuchen", 90)
     d.shot("22 Sender geht nicht")
-    # OK gehört weiter dem Knopf in der Meldung.
-    walk("DPAD_DOWN", "Erneut versuchen", 3)
+    # Die Auswahl steht schon auf dem Knopf, mit den Pfeilen käme man dort nicht hin.
+    assert focused() == "Erneut versuchen", f"Ausgewählt ist „{focused()}“ statt „Erneut versuchen“."
     d.key("DPAD_CENTER")
     time.sleep(1)
     d.find("Erneut versuchen", 90)

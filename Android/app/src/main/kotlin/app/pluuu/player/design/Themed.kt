@@ -468,8 +468,8 @@ fun MascotMessage(title: String, message: String? = null, modifier: Modifier = M
     }
 
 @Composable
-fun FailureView(message: String, modifier: Modifier = Modifier, retry: () -> Unit) =
-    MascotMessage(LocalTheme.current.spec.words.error, message, modifier) { ThemedButton("Erneut versuchen", retry, isProminent = true) }
+fun FailureView(message: String, modifier: Modifier = Modifier, button: Modifier = Modifier, retry: () -> Unit) =
+    MascotMessage(LocalTheme.current.spec.words.error, message, modifier) { ThemedButton("Erneut versuchen", retry, button, isProminent = true) }
 
 /** Hinweis mit den Worten des Stils, wenn es nichts zu zeigen gibt. */
 @Composable
