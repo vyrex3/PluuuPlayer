@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.DeviceCode
+import app.pluuu.kit.Handover
 import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerClient
@@ -91,6 +92,7 @@ import app.pluuu.player.design.Motion
 import app.pluuu.player.design.Pattern
 import app.pluuu.player.design.PickerRow
 import app.pluuu.player.design.Pressable
+import app.pluuu.player.design.QrCode
 import app.pluuu.player.design.Reaction
 import app.pluuu.player.design.Section
 import app.pluuu.player.design.SectionTitle
@@ -116,11 +118,9 @@ import app.pluuu.player.design.themedFrame
 import app.pluuu.player.player.SeekTrack
 import app.pluuu.player.player.TransportButtons
 import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -512,33 +512,45 @@ private fun TrackerPage(service: TrackerService) {
     val scope = rememberCoroutineScope()
     val isTv = LocalIsTv.current
     var code by remember { mutableStateOf<DeviceCode?>(null) }
+    // Am Fernseher für Dienste ohne Code: Das Handy meldet sich an und schickt es her.
+    var handover by remember { mutableStateOf<Handover?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var hasCopied by remember { mutableStateOf(false) }
     fun launchPage(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     suspend fun copy(text: String) = runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Code", text))) }
 
+    /** Die Anmeldung kommt als Nachricht vom Handy, siehe [app.pluuu.player.core.TrackerCenter.receive]. */
+    suspend fun waitForPhone() {
+        val shown = Handover(service, app.info.deviceId, app.info.device)
+        handover = shown
+        app.trackers.handover = shown
+        try {
+            withTimeoutOrNull(900_000) { while (!app.trackers.isConnected(service)) delay(500) } ?: throw TrackerException(TrackerFailure.Expired)
+        } finally {
+            app.trackers.handover = null
+            handover = null
+        }
+    }
+
     suspend fun token(client: TrackerClient): TrackerToken {
         if (service.usesDeviceCode) {
             val found = client.requestDeviceCode()
             code = found
-            // Am Fernseher gibt es meist keinen Browser. Dort gibt man den Code am Handy ein.
+            // Am Fernseher gibt es meist keinen Browser. Dort bestätigt man am Handy.
             if (!isTv) {
                 copy(found.userCode)
                 launchPage(found.verificationUrl)
             }
             return client.waitForApproval(found)
         }
-        val (verifier, state) = TrackerClient.makeVerifier() to UUID.randomUUID().toString()
-        launchPage(client.authorizationUrl(verifier, state))
-        val link = withTimeoutOrNull(600_000) { app.trackers.links.first { it.startsWith("${TrackerService.CALLBACK_SCHEME}://${service.name.lowercase()}", ignoreCase = true) } }
-        return client.tokenFromCallback(link ?: throw TrackerException(TrackerFailure.Expired), verifier, state)
+        return app.trackers.signInWithBrowser(service) { launchPage(it) }
     }
     fun signIn() {
         failure = null
         job = scope.launch {
             try {
-                app.trackers.connect(service, token(app.trackers.client(service)))
+                if (isTv && !service.usesDeviceCode) waitForPhone() else app.trackers.connect(service, token(app.trackers.client(service)))
             } catch (_: CancellationException) {
             } catch (error: TrackerException) {
                 failure = error.message
@@ -560,14 +572,41 @@ private fun TrackerPage(service: TrackerService) {
                     LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { app.trackers.disconnect(service) }
                 }
                 !app.trackers.isAvailable(service) -> TextRow("${service.name} ist in dieser Version noch nicht freigeschaltet.")
-                isTv && !service.usesDeviceCode -> TextRow("${service.name} braucht zum Anmelden einen Browser. Das geht am Handy, am Fernseher noch nicht.")
+                isTv && !service.usesDeviceCode && service != TrackerService.AniList -> TextRow("${service.name} braucht zum Anmelden einen Browser. Das geht am Handy, am Fernseher noch nicht.")
                 job == null -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { ThemedButton("Bei ${service.name} anmelden", ::signIn, isProminent = true, symbol = Symbols.PersonCheck) }
+                isTv -> Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(26.dp), Alignment.CenterVertically) {
+                    val (known, phone) = code to handover
+                    (known?.scanUrl ?: phone?.link)?.let { QrCode(it, "QR-Code zum Anmelden bei ${service.name}") }
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
+                        if (known != null) {
+                            Words("Scanne den Code mit der Kamera deines Handys und bestätige dort die Anmeldung.", weight = FontWeight.ExtraBold)
+                            Words("Oder öffne ${known.shortAddress} und gib ein:", size = 14.sp)
+                            Words(known.userCode, size = 32.sp, weight = FontWeight.Black)
+                        } else if (phone != null) {
+                            Words("Scanne den Code mit der Kamera deines Handys.", weight = FontWeight.ExtraBold)
+                            Words("Es öffnet sich Pluuu Player auf dem Handy. Dort meldest du dich bei ${service.name} an, und der Fernseher übernimmt es.", size = 14.sp)
+                            Words("Pluuu Player muss auf dem Handy installiert und am selben Jellyfin-Server angemeldet sein.", size = 13.sp, opacity = 0.8f)
+                            if (!app.settings.allowsControl) {
+                                Words("Dafür müssen andere Geräte diesen Fernseher steuern dürfen.", size = 14.sp, weight = FontWeight.Bold)
+                                ThemedButton("Erlauben", {
+                                    app.settings = app.settings.copy(allowsControl = true)
+                                    app.connect.reopen()
+                                }, isProminent = true)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BusyRing(24.dp)
+                            Words("Warte auf deine Anmeldung …")
+                        }
+                        ThemedButton("Abbrechen", { job?.cancel() })
+                    }
+                }
                 else -> Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     val known = code
                     if (known == null) Words("Bestätige die Anmeldung im Browser. Danach öffnet sich Pluuu Player von selbst wieder.") else {
-                        Words(if (isTv) "Öffne am Handy ${known.verificationUrl.substringBefore('?').removePrefix("https://")} und gib ein:" else "Falls die Seite nach einem Code fragt (er ist schon kopiert):")
+                        Words("Falls die Seite nach einem Code fragt (er ist schon kopiert):")
                         Words(known.userCode, size = 36.sp, weight = FontWeight.Black)
-                        if (!isTv) ThemedButton(
+                        ThemedButton(
                             if (hasCopied) "Kopiert" else "Code kopieren",
                             {
                                 scope.launch {
@@ -585,7 +624,7 @@ private fun TrackerPage(service: TrackerService) {
                         Words("Warte auf deine Anmeldung …")
                     }
                     Flow(12.dp) {
-                        if (known != null && !isTv) ThemedButton("Anmeldeseite öffnen", { launchPage(known.verificationUrl) }, isProminent = true, symbol = Symbols.OpenOutside)
+                        if (known != null) ThemedButton("Anmeldeseite öffnen", { launchPage(known.verificationUrl) }, isProminent = true, symbol = Symbols.OpenOutside)
                         ThemedButton("Abbrechen", { job?.cancel() })
                     }
                 }
@@ -602,7 +641,7 @@ private fun LicensesPage() = FormPage {
         Triple("AndroidX und Media3", "Apache-2.0, © The Android Open Source Project", "github.com/androidx"), Triple("FFmpeg", "LGPL-2.1 oder neuer, nur Tondecoder, als eigene Bibliothek", "ffmpeg.org"),
         Triple("OkHttp und Okio", "Apache-2.0, © Square", "github.com/square/okhttp"), Triple("Coil", "Apache-2.0", "github.com/coil-kt/coil"),
         Triple("Kotlin", "Apache-2.0, © JetBrains", "github.com/JetBrains/kotlin"), Triple("Material Design Icons", "Apache-2.0, © Pictogrammers", "pictogrammers.com"),
-        Triple("Nunito", "SIL Open Font License 1.1", "github.com/googlefonts/nunito"),
+        Triple("Nunito", "SIL Open Font License 1.1", "github.com/googlefonts/nunito"), Triple("ZXing", "Apache-2.0, © ZXing authors, für die QR-Codes", "github.com/zxing/zxing"),
     )
     Section { for ((name, license, source) in components) LinkRow(null, name, note = "$license\n$source") {} }
 }

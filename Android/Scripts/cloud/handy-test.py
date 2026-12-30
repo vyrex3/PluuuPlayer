@@ -632,7 +632,18 @@ def panel_anime():
     d.find("Folgen", 20)
     up()
     d.tap("1. Nebelklinge abspielen", 20)
+    # Beim Abspielen nennt der Server hier nur eine Quelle, auf der Seite der Folge stehen drei.
+    d.find("Quelle wählen", 20)
+    d.find("Nebel OmU", 10)
+    d.shot("68 Quelle bei Anime")
+    d.tap("Nebel UHD")
+    wait("Die gewählte Quelle läuft", lambda: any(entry.get("MediaSourceId") == "z1b" for entry in playing("z1")), 25)
     d.watch()
+    panel("Quelle")
+    d.find("Nebel WEB", 10)
+    assert "Nebel OmU" in d.texts() or "Nebel UHD" in d.texts(), f"Im Player fehlen Quellen: {d.texts()}"
+    d.shot("68 Quellen im Player")
+    d.key("BACK")
     panel("Charaktere")
     d.find("Mika Sato", 20)
     time.sleep(3)

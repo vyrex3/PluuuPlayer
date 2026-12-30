@@ -55,6 +55,8 @@ def login():
     d.key("DPAD_CENTER")
     d.find("482913", 30)
     d.shot("03 Quick Connect")
+    found = d.qr()
+    assert found == "http://127.0.0.1:8097/web/#/quickconnect?code=482913", f"Der QR-Code führt zu {found}"
     # Der Beispielserver bestätigt den Code nach einer halben Minute selbst.
     d.find("Weiter geht's!", 60)
 
@@ -234,6 +236,44 @@ def settings():
     d.key("BACK")
 
 
+def trackers():
+    """Neben jeder Anmeldung steht ein QR-Code, den eine Kamera lesen kann."""
+    area("Einstellungen")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_DOWN", "Tracker", 25)
+    d.key("DPAD_CENTER")
+    d.find("Omniphile", 10)
+    walk("DPAD_DOWN", "AniList", 6)
+    d.key("DPAD_CENTER")
+    d.find("Bei AniList anmelden", 10)
+    walk("DPAD_DOWN", "Bei AniList anmelden", 3)
+    d.key("DPAD_CENTER")
+    d.find("Es öffnet sich Pluuu Player", 10)
+    time.sleep(1)
+    d.shot("24 QR AniList")
+    found = d.qr()
+    assert found.startswith("pluuuplayer://tv?dienst=anilist&geraet=") and "&schluessel=" in found, f"Der QR-Code führt zu {found}"
+    walk("DPAD_DOWN", "Abbrechen", 4)
+    d.key("DPAD_CENTER")
+    d.find("Bei AniList anmelden", 10)
+    d.key("BACK")
+    d.find("Omniphile", 10)
+    walk("DPAD_UP", "Trakt", 6)
+    d.key("DPAD_CENTER")
+    d.find("Bei Trakt anmelden", 10)
+    walk("DPAD_DOWN", "Bei Trakt anmelden", 3)
+    d.key("DPAD_CENTER")
+    d.find("PLUUU-42", 10)
+    d.shot("25 QR Trakt")
+    found = d.qr()
+    assert found == "https://example.invalid/aktivieren", f"Der QR-Code führt zu {found}"
+    d.find("Angemeldet", 45)
+    d.shot("26 Angemeldet")
+    d.key("BACK", "BACK")
+    time.sleep(1)
+    assert d.is_running(), "Zurück hat die App verlassen."
+
+
 def requests(port, path):
     return json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/{path}"))
 
@@ -374,4 +414,5 @@ d.check("Live-TV", live)
 d.check("Kanaltasten nach einem Senderfehler", broken_channel)
 d.check("Erkunden", discover)
 d.check("Einstellungen und Figur", settings)
+d.check("QR-Codes bei den Anmeldungen", trackers)
 d.finish()

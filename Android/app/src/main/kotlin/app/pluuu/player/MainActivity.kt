@@ -22,6 +22,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.pluuu.kit.Handover
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.views.RootView
 import kotlinx.coroutines.launch
@@ -55,9 +56,11 @@ class MainActivity : ComponentActivity() {
         open(intent)
     }
 
-    /** Antwort von AniList aus dem Browser. */
+    /** Antwort von AniList aus dem Browser, oder die Kamera hat den QR-Code eines Fernsehers gelesen. */
     private fun open(intent: Intent?) {
-        intent?.dataString?.takeIf { it.startsWith("pluuuplayer://") }?.let(model.trackers.links::tryEmit)
+        val link = intent?.dataString?.takeIf { it.startsWith("pluuuplayer://") } ?: return
+        val handover = Handover.read(link)
+        if (handover != null) model.handover = handover else model.trackers.links.tryEmit(link)
     }
 
     override fun onResume() {

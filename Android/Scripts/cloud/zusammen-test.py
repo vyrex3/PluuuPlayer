@@ -1,5 +1,7 @@
 """Prüft Fernsteuerung, Watch Party und Aufnahmen gegen einen echten Jellyfin-Server, am Handy oder am Fernseher. Befehle der anderen Geräte kommen von echter_server.py."""
+import base64
 import json
+import os
 import re
 import sys
 import time
@@ -271,6 +273,36 @@ def steering():
     close()
 
 
+def handover():
+    """Der Fernseher zeigt einen QR-Code, und das Handy schickt die Anmeldung verschlüsselt über den Server."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    area("Einstellungen")
+    press("Tracker")
+    press("AniList")
+    press("Bei AniList anmelden")
+    link = d.qr()
+    d.shot("h1 QR AniList")
+    values = dict(urllib.parse.parse_qsl(link.split("?", 1)[1]))
+    assert values["dienst"] == "anilist" and values["name"], f"Im QR-Code fehlt etwas: {sorted(values)}"
+    key = base64.urlsafe_b64decode(values["schluessel"] + "=")
+
+    def send(key, token):
+        nonce = os.urandom(12)
+        text = json.dumps({"service": "anilist", "token": token, "until": int(time.time()) + 86400}).encode()
+        ask("fern/befehl", name="DisplayMessage", Header="pluuu-anmeldung", Text=base64.urlsafe_b64encode(nonce + AESGCM(key).encrypt(nonce, text, None)).decode().rstrip("="))
+
+    # Mit einem fremden Schlüssel darf nichts passieren.
+    send(os.urandom(32), "fremd")
+    time.sleep(3)
+    assert "Angemeldet" not in d.texts(), "Eine fremde Nachricht hat den Fernseher angemeldet."
+    send(key, "geheim")
+    d.find("Angemeldet", 10)
+    d.shot("h2 Angemeldet")
+    press("Abmelden")
+    d.find("Bei AniList anmelden", 10)
+
+
 def host():
     """Watch Party eröffnen, Theo tritt bei, und alles gilt für beide."""
     global code
@@ -418,6 +450,8 @@ if is_tv:
     d.check("Pfeile vom Handy", keys)
 else:
     d.check("Fernseher steuern", steering)
+if is_tv:
+    d.check("Anmeldung vom Handy übernehmen", handover)
 d.check("Watch Party eröffnen", host)
 d.check("Watch Party beitreten", join)
 d.check("Live-TV und Aufnahmen", television)

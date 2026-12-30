@@ -331,7 +331,7 @@ private fun CharacterList(app: AppModel, client: JellyfinClient, item: JellyfinI
 /** Andere Fassung desselben Titels. Der Player bleibt dabei an derselben Stelle. */
 @Composable
 private fun Sources(playback: PlaybackController) {
-    val versions = playback.plan?.versions.orEmpty()
+    val versions = playback.versions
     val current = versions.indexOfFirst { it.id == playback.plan?.source?.id }
     val start = remember(versions.size) { current }
     key(versions.isEmpty()) {

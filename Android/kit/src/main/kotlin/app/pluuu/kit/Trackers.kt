@@ -59,7 +59,13 @@ data class TrackerToken(val accessToken: String, val refreshToken: String? = nul
     override fun toString() = "TrackerToken"
 }
 
-data class DeviceCode(val code: String, val userCode: String, val verificationUrl: String, val expiresIn: Int, val interval: Int)
+data class DeviceCode(val code: String, val userCode: String, val verificationUrl: String, val expiresIn: Int, val interval: Int) {
+    /** Adresse für den QR-Code, möglichst mit ausgefülltem Code. Trakt nimmt ihn am Ende der Adresse an, andere Dienste liefern sie schon fertig. */
+    val scanUrl: String get() = if ("trakt.tv/" in verificationUrl && userCode !in verificationUrl) "${verificationUrl.trimEnd('/')}/$userCode" else verificationUrl
+
+    /** Adresse zum Abtippen, ohne alles, was dabei stört. */
+    val shortAddress: String get() = verificationUrl.substringBefore('?').removePrefix("https://").removeSuffix("/$userCode").trimEnd('/')
+}
 
 enum class TrackerFailure { NotRegistered, Denied, Expired, SignedOut, UnknownTitle, ListFull, AlreadyListed, Busy, Http, InvalidResponse }
 

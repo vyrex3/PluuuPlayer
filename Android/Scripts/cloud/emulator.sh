@@ -64,7 +64,7 @@ if [ $isReal ]; then
   for _ in $(seq 240); do curl -s http://127.0.0.1:8099/bereit | grep -qE '"Bereit": true|"Fehler": "' && break; sleep 1; done
   curl -s http://127.0.0.1:8099/bereit
 else
-  python3 -u "$scripts/demo_server.py" --echter-anime --wuensche --sender 450 --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
+  python3 -u "$scripts/demo_server.py" --echter-anime --wuensche --sender 450 $([ "$test" = fernseher-test.py ] && echo --langsame-anmeldung) --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
 fi
 echo "Emulator bereit nach $SECONDS s"
 timeout 180 adb install -r "$apk"

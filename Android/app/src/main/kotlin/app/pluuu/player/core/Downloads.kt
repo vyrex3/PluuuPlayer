@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.pluuu.kit.await
+import app.pluuu.kit.closeLater
 import app.pluuu.kit.ExternalSubtitle
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
@@ -27,13 +29,12 @@ import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinMediaSource
 import app.pluuu.kit.PlaybackPlan
+import app.pluuu.kit.playbackPlan
 import app.pluuu.kit.SharedHttp
 import app.pluuu.kit.StreamCandidate
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.VersionInfo
-import app.pluuu.kit.await
-import app.pluuu.kit.closeLater
-import app.pluuu.kit.playbackPlan
+import app.pluuu.kit.versions
 import app.pluuu.player.MainActivity
 import app.pluuu.player.PluuuApp
 import app.pluuu.player.R
@@ -229,8 +230,7 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
         val download = get(id) ?: throw CancellationException()
         val allowed = isAllowed ?: client.allowsDownloads().also { isAllowed = it }
         if (!allowed) throw DownloadException("Dein Server erlaubt diesem Benutzer keine Downloads.")
-        var plan = client.playbackPlan(id, app.codecs.profile, download.sourceId)
-        if (download.sourceId == null) app.settings.downloadQuality.pick(plan.versions)?.let { if (it.id != plan.source.id) plan = client.playbackPlan(id, app.codecs.profile, it.id) }
+        val plan = client.playbackPlan(id, app.codecs.profile, download.sourceId ?: app.settings.downloadQuality.pick(client.versions(id, app.codecs.profile))?.id)
         val ways = plan.candidates.filter { it.method != StreamMethod.Transcode && !it.isPlaylist }.ifEmpty { throw DownloadException("Diese Quelle gibt es nur als Stream. Wähle eine andere.") }
         download.place.mkdirs()
         val size = plan.source.size

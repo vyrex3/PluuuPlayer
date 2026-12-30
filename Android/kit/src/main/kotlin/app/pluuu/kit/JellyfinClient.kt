@@ -51,6 +51,9 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         false
     }
 
+    /** Seite im Browser, auf der man eine Anmeldung bestätigt. Der Code steht dort schon im Feld. */
+    fun quickConnectPage(code: String) = "${baseUrl.trimEnd('/')}/web/#/quickconnect?code=$code"
+
     suspend fun startQuickConnect(): QuickConnectState = send("POST", "/QuickConnect/Initiate")
     suspend fun quickConnectState(secret: String): QuickConnectState = send("GET", "/QuickConnect/Connect", listOf("secret" to secret))
     suspend fun signIn(quickConnectSecret: String): JellyfinClient =

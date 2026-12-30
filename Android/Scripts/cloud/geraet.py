@@ -119,6 +119,23 @@ class Device:
     def shot(self, name):
         (self.output / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", raw=True))
 
+    def qr(self, seconds=15):
+        """Liest den QR-Code auf dem Bildschirm, so wie die Kamera eines Handys."""
+        try:
+            import cv2
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--break-system-packages", "opencv-python-headless"], check=True, timeout=180)
+            import cv2
+        import numpy
+        end = time.time() + seconds
+        while time.time() < end:
+            picture = cv2.imdecode(numpy.frombuffer(adb("exec-out", "screencap", "-p", raw=True), numpy.uint8), cv2.IMREAD_COLOR)
+            found = cv2.QRCodeDetector().detectAndDecode(picture)[0]
+            if found:
+                return found
+            time.sleep(0.5)
+        raise AssertionError("Auf dem Bildschirm ist kein lesbarer QR-Code.")
+
     def start(self, *extra):
         shell(f"am start -W -n {PACKAGE}/.MainActivity {' '.join(extra)}")
 

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.pluuu.kit.Handover
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
@@ -19,12 +20,14 @@ import app.pluuu.kit.TrackerToken
 import app.pluuu.kit.TrackingEvent
 import app.pluuu.player.BuildConfig
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -49,6 +52,26 @@ class TrackerCenter(private val scope: CoroutineScope, private val server: () ->
 
     /** Adressen, mit denen ein Dienst aus dem Browser zur App zurückkehrt. */
     val links = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** Für Dienste, die nach der Anmeldung im Browser selbst zur App zurückkehren. */
+    suspend fun signInWithBrowser(service: TrackerService, open: (String) -> Unit): TrackerToken {
+        val client = client(service)
+        val (verifier, state) = TrackerClient.makeVerifier() to UUID.randomUUID().toString()
+        open(client.authorizationUrl(verifier, state))
+        val link = withTimeoutOrNull(600_000) { links.first { it.startsWith("${TrackerService.CALLBACK_SCHEME}://${service.name.lowercase()}", ignoreCase = true) } }
+        return client.tokenFromCallback(link ?: throw TrackerException(TrackerFailure.Expired), verifier, state)
+    }
+
+    /** Der QR-Code, den der Fernseher gerade zeigt. */
+    var handover: Handover? = null
+
+    /** Das Handy hat eine Anmeldung geschickt. Gehört sie nicht zu dem Code, der gerade zu sehen ist, passiert nichts. */
+    fun receive(message: String) {
+        val screen = handover ?: return
+        val token = screen.open(message) ?: return
+        handover = null
+        connect(screen.service, token)
+    }
 
     /** Wird nach jedem An- und Abmelden gerufen. */
     var onSession: (TrackerService) -> Unit = {}

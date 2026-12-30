@@ -206,6 +206,7 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
             if (client == null) LoginView() else CompositionLocalProvider(LocalClient provides client) {
                 key(client) { Shell(askForNotifications) }
                 app.sourceRequest?.let { SourcePicker(it) }
+                app.handover?.let { HandoverDialog(it) }
             }
             if (request != null) CompositionLocalProvider(LocalIsStill provides isStill) { PlayerScreen(app, request, isInPicture) { app.playRequest = null } }
             else app.message?.let {

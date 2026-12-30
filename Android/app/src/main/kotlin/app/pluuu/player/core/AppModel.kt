@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.pluuu.kit.ClientInfo
 import app.pluuu.kit.Credentials
+import app.pluuu.kit.Handover
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
@@ -19,7 +20,7 @@ import app.pluuu.kit.LiveProgram
 import app.pluuu.kit.RemoteDevice
 import app.pluuu.kit.Ticks
 import app.pluuu.kit.UserData
-import app.pluuu.kit.playbackPlan
+import app.pluuu.kit.versions
 import app.pluuu.player.BuildConfig
 import app.pluuu.player.design.AppTheme
 import app.pluuu.player.design.MascotLook
@@ -73,6 +74,9 @@ class AppModel(context: Context) {
         private set
     var playRequest by mutableStateOf<PlayRequest?>(null)
     var sourceRequest by mutableStateOf<SourceRequest?>(null)
+
+    /** Ein Fernseher möchte sich mit diesem Handy bei einem Dienst anmelden. */
+    var handover by mutableStateOf<Handover?>(null)
 
     var settings: PlayerSettings by saved("wiedergabe", PlayerSettings())
     var theme: AppTheme by saved("aussehen", AppTheme())
@@ -272,7 +276,7 @@ class AppModel(context: Context) {
         val client = client ?: return
         if (isPreparing) return
         isPreparing = true
-        val request = SourceRequest(item, fromBeginning, isDownload, scope.async { client.playbackPlan(item.id, codecs.profile).versions }, device, isRunning, started)
+        val request = SourceRequest(item, fromBeginning, isDownload, scope.async { client.versions(item.id, codecs.profile) }, device, isRunning, started)
         scope.launch {
             // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
             val versions = withTimeoutOrNull(700) { runCatching { request.versions.await() }.getOrNull() }

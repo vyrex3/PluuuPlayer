@@ -1,6 +1,7 @@
 package app.pluuu.player.core
 
 import android.view.KeyEvent
+import app.pluuu.kit.Handover
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.RemoteOrder
 import app.pluuu.kit.ServerSocket
@@ -75,7 +76,7 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
                 // Wie CH+ auf einer Fernbedienung: ein Programmplatz höher, also in der Liste eins weiter runter.
                 "ChannelUp" -> app.zap(1)
                 "ChannelDown" -> app.zap(-1)
-                "DisplayMessage" -> order.arguments["text"]?.let(app::say)
+                "DisplayMessage" -> order.arguments["text"]?.let { if (order.arguments["header"] == Handover.HEADER) app.trackers.receive(it) else app.say(it) }
                 "MoveUp" -> keys.tryEmit(KeyEvent.KEYCODE_DPAD_UP)
                 "MoveDown" -> keys.tryEmit(KeyEvent.KEYCODE_DPAD_DOWN)
                 "MoveLeft" -> keys.tryEmit(KeyEvent.KEYCODE_DPAD_LEFT)

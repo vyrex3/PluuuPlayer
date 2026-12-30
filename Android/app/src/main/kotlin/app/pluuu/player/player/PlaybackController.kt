@@ -192,6 +192,13 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start. */
     var details by mutableStateOf<JellyfinItem?>(null)
         private set
+
+    /** Alle Quellen des Titels. Ist eine gewählt, nennt der Server beim Abspielen nur noch diese, die ganze Liste steht dann in den Angaben zum Titel. */
+    val versions: List<JellyfinMediaSource>
+        get() {
+            val (offered, all) = plan?.versions.orEmpty() to details?.mediaSources.orEmpty()
+            return if (all.size > offered.size) all else offered
+        }
     private var fileChapters by mutableStateOf<List<Triple<Double, String?, String?>>>(emptyList())
     private val knownChapters by derivedStateOf {
         if (isLive) emptyList() else details?.let { client?.chapters(it, duration) }.orEmpty().ifEmpty { Chapters.tidy(fileChapters, duration) }

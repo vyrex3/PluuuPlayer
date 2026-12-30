@@ -212,6 +212,22 @@ class LiveTvTest {
         assertEquals("1080p · 20 Mbit/s · höchstens 9 GB pro Stunde", StreamQuality.FullHdHigh.description)
     }
 
+    /** Manche Server nennen beim Abspielen nur eine Quelle, vor allem bei Folgen. */
+    @Test
+    fun listsEverySource() = runBlocking {
+        val profile = DeviceProfile(listOf("h264"), DeviceProfile.ALL_AUDIO)
+        fun item(vararg ids: String) = 200 to """{"Id":"a1","Type":"Episode","MediaSources":[${ids.joinToString(",") { """{"Id":"$it"}""" }}]}"""
+        fun offer(vararg ids: String) = 200 to """{"MediaSources":[${ids.joinToString(",") { """{"Id":"$it"}""" }}]}"""
+        suspend fun found(server: Recorder) = client(server).versions("a1", profile).map { it.id }
+        val page = Recorder(item("a1", "b", "c"), offer("a1"))
+        assertEquals(listOf("a1", "b", "c"), found(page))
+        // Der Server soll die eine Quelle nicht schon vorbereiten, bevor eine gewählt ist.
+        assertEquals(1, page.requests.size)
+        // Andere Plugins nennen ihre Quellen erst beim Abspielen.
+        assertEquals(listOf("x", "y"), found(Recorder(item("a1"), offer("x", "y"))))
+        assertEquals(listOf("x", "y"), found(Recorder(500 to "", offer("x", "y"))))
+    }
+
     /** Punkt 31 aus dem Fehlerbericht: zwei Wochen mit lauter halben Stunden sind 672 Sendungen. */
     @Test
     fun loadsEveryProgramOfAChannel() = runBlocking {

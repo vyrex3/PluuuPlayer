@@ -39,6 +39,7 @@ import app.pluuu.player.design.Flow
 import app.pluuu.player.design.Lettering
 import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.Mascot
+import app.pluuu.player.design.QrCode
 import app.pluuu.player.design.Symbols
 import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.ThemedPanel
@@ -116,9 +117,21 @@ fun LoginView() {
                         "Die Verbindung ist unverschlüsselt. Im eigenen Heimnetz ist das üblich, unterwegs solltest du HTTPS verwenden.", size = 13.sp, opacity = 0.8f,
                     )
                     code?.let {
-                        Words("Quick Connect", weight = FontWeight.ExtraBold)
-                        Words(it, size = 38.sp, weight = FontWeight.Black)
-                        Words("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 13.sp, opacity = 0.8f)
+                        if (LocalIsTv.current) {
+                            Words("Mit dem Handy anmelden", weight = FontWeight.ExtraBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                QrCode(found.first.quickConnectPage(it), "QR-Code zum Anmelden mit dem Handy", 170.dp)
+                                Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                                    Words("Scanne den Code mit der Kamera. Melde dich dort bei Jellyfin an und bestätige.", size = 13.sp)
+                                    Words(it, size = 34.sp, weight = FontWeight.Black)
+                                    Words("Oder gib ihn in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 12.sp, opacity = 0.8f)
+                                }
+                            }
+                        } else {
+                            Words("Quick Connect", weight = FontWeight.ExtraBold)
+                            Words(it, size = 38.sp, weight = FontWeight.Black)
+                            Words("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 13.sp, opacity = 0.8f)
+                        }
                     }
                     Words("Mit Passwort", weight = FontWeight.ExtraBold)
                     Field(
