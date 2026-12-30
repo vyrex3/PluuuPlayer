@@ -754,13 +754,18 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
     private var soon: Job? = null
 
-    /** Meldet den Stand gleich. So sieht ein anderes Gerät, das diese App steuert, sofort, was geschehen ist. */
+    /**
+     * Meldet den Stand gleich. So sieht ein anderes Gerät, das diese App steuert, sofort, was geschehen ist. Eine Pause kommt kurz danach noch einmal: Jellyfin
+     * zählt selbst jede Sekunde weiter, und trifft das genau auf die Pause, steht dort bis zur nächsten Meldung wieder „läuft“.
+     */
     fun reportSoon() {
         if (!hasReportedStart) return
         soon?.cancel()
         soon = app.scope.launch {
             delay(350)
             if (hasReportedStart) sendProgress()
+            delay(1500)
+            if (hasReportedStart && isPaused) sendProgress()
         }
     }
 
