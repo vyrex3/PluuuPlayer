@@ -35,6 +35,15 @@ public enum LosslessAudio {
         if pipeline.contains("Atmos →") || pipeline.hasPrefix("DTS:X →") { return .heightChannels }
         return pipeline.contains("EAC3") ? .convertedToDolby : .active
     }
+
+    /// Ob im Player „Lossless“ steht. Auch der Raumklang mit Höhenkanälen zählt dazu, solange er als PCM hinausgeht und nichts mehr zusammengepresst wird.
+    public static func isShown(_ state: State?, pipeline: String) -> Bool {
+        switch state {
+        case .active: true
+        case .heightChannels: pipeline.contains("PCM")
+        case .sourceIsLossy, .convertedToDolby, nil: false
+        }
+    }
 }
 
 /// Was gerade zu hören ist: das Format der Tonspur und das, was wirklich an die Lautsprecher geht.

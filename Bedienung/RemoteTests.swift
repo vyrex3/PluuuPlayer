@@ -54,7 +54,10 @@ final class RemoteTests: XCTestCase {
         walk(.down, to: "Weiter ab")
         remote.press(.select)
         find("Ebbe WEB")
+        sleep(1)
         shot("Quelle bei einer Folge")
+        let frame = elements("Ebbe WEB").map(\.frame).max { $0.width < $1.width } ?? .zero
+        XCTAssertGreaterThan(frame.width, 1200, "Das Fenster ist wieder so schmal wie am iPhone.")
         walk(.down, to: "Ebbe OmU")
         shot("Dritte Quelle")
         remote.press(.menu)
@@ -90,6 +93,16 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(focused.contains("Abbrechen"), "Ausgewählt ist „\(focused)“.")
         remote.press(.select)
         find("Bei AniList anmelden")
+    }
+
+    /// Die Leiste im Player steht unten, auch wenn der Film ruhig läuft.
+    func testPlayerBarAtTheBottom() {
+        launch("controls")
+        find("Sprache, Untertitel und Bild")
+        sleep(1)
+        shot("Player")
+        let frame = elements("Sprache, Untertitel und Bild").map(\.frame).first { !$0.isEmpty } ?? .zero
+        XCTAssertGreaterThan(frame.midY, 880, "Die Leiste steht zu weit oben: \(frame)")
     }
 
     // MARK: - Helfer

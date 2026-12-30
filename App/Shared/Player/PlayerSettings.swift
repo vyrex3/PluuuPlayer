@@ -1,4 +1,5 @@
 import AetherEngine
+import AVFoundation
 import Foundation
 import JellyfinKit
 import Observation
@@ -123,24 +124,66 @@ enum Preferences {
 
 /// Wie der Player Tonspuren ausgibt, die Apple nicht selbst abspielt (TrueHD, DTS, DTS-HD).
 struct AudioOutput: Codable, Equatable {
-    /// An: PCM, verlustfrei bis 7.1. Aus: Dolby Digital Plus 5.1, das fast jeder Receiver versteht.
-    var isLossless = AudioOutput.losslessByDefault
-    /// Höhenkanäle aus TrueHD Atmos und DTS:X. Hat bei solchen Titeln Vorrang vor `isLossless`.
+    var conversion = AudioConversion.automatic
+    /// Höhenkanäle aus TrueHD Atmos und DTS:X.
     var rendersHeightChannels = true
 
-    /// Am Apple TV braucht verlustfreier Ton einen Receiver oder eine Soundbar an HDMI/eARC.
-    /// Über das ältere ARC käme sonst nur Stereo an, deshalb ist es dort anfangs aus.
-    private static var losslessByDefault: Bool {
-        #if os(tvOS)
-        return false
-        #else
-        return true
-        #endif
+    init() {}
+
+    private enum CodingKeys: String, CodingKey { case conversion, rendersHeightChannels, isLossless }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        rendersHeightChannels = try values.decodeIfPresent(Bool.self, forKey: .rendersHeightChannels) ?? true
+        if let saved = try values.decodeIfPresent(AudioConversion.self, forKey: .conversion) {
+            conversion = saved
+        } else if let wasLossless = try values.decodeIfPresent(Bool.self, forKey: .isLossless) {
+            // Bis 0.12.0 gab es nur an und aus. Wer damals etwas anderes als die Vorgabe gewählt hat, behält es.
+            #if os(tvOS)
+            conversion = wasLossless ? .lossless : .automatic
+            #else
+            conversion = wasLossless ? .automatic : .dolby
+            #endif
+        }
     }
 
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(conversion, forKey: .conversion)
+        try values.encode(rendersHeightChannels, forKey: .rendersHeightChannels)
+    }
+
+    func plan(for route: AudioRoute) -> AudioPlan { AudioPlan(conversion, wantsHeights: rendersHeightChannels, route: route) }
+}
+
+extension AudioConversion {
+    var title: String {
+        switch self {
+        case .automatic: "Automatisch"
+        case .lossless: "PCM, ohne Verlust"
+        case .dolby: "Dolby Digital Plus 5.1"
+        }
+    }
+}
+
+extension AudioPlan {
     func apply(to options: inout LoadOptions) {
         options.audioBridgeMode = isLossless ? .lossless : .surroundCompat
-        options.objectAudioRendering = rendersHeightChannels ? .render(.l714) : .off
+        options.objectAudioRendering = rendersHeights ? .render(.l714) : .off
+    }
+}
+
+extension AudioRoute {
+    /// Was das System gerade meldet. Am Apple TV steht die Zahl der Kanäle manchmal erst fest, wenn der Ton läuft.
+    static var current: AudioRoute {
+        let session = AVAudioSession.sharedInstance(), ports = session.currentRoute.outputs.map(\.portType)
+        let kind: Kind = ports.contains(.HDMI) ? .hdmi : ports.contains(.airPlay) ? .airPlay : .other
+        #if os(tvOS)
+        // Ein Apple TV hat keine eigenen Lautsprecher. Nennt er nichts, ist es HDMI.
+        return AudioRoute(kind: ports.isEmpty ? .hdmi : kind, channels: session.maximumOutputNumberOfChannels)
+        #else
+        return AudioRoute(kind: kind, channels: session.maximumOutputNumberOfChannels)
+        #endif
     }
 }
 

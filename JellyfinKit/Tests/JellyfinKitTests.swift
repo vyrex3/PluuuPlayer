@@ -267,21 +267,21 @@ final class JellyfinKitTests: XCTestCase {
                 #""Width":3840,"Height":1600,"VideoRangeType":"DOVIWithHDR10Plus""#,
                 #""Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos","Channels":8"#
             ),
-            ["4K", "Dolby Vision", "HDR10+", "TrueHD Atmos", "7.1"]
+            ["4K", "Dolby Vision", "HDR10+", "TrueHD Atmos", "7.1", "Lossless"]
         )
         XCTAssertEqual(
             try badges(
                 #""Width":1920,"Height":800,"VideoRangeType":"SDR""#,
                 #""Codec":"dts","Profile":"DTS-HD MA + DTS:X","Channels":8"#
             ),
-            ["1080p", "DTS:X", "7.1"]
+            ["1080p", "DTS:X", "7.1", "Lossless"]
         )
         XCTAssertEqual(
             try badges(
                 #""Width":3840,"Height":2160,"VideoRangeType":"HDR10""#,
                 #""Codec":"dts","Profile":"DTS-HD MA","Channels":6"#
             ),
-            ["4K", "HDR10", "DTS-HD MA", "5.1"]
+            ["4K", "HDR10", "DTS-HD MA", "5.1", "Lossless"]
         )
         XCTAssertEqual(
             try badges(#""Width":720,"Height":576"#, #""Codec":"eac3","AudioSpatialFormat":"DolbyAtmos","Channels":6"#),
@@ -294,6 +294,96 @@ final class JellyfinKitTests: XCTestCase {
         let source = try decode(JellyfinMediaSource.self, #"{"Id":"b","Name":"4K kompakt\nNordlicht.2025.2160p.HDR10.HEVC.Atmos.5.1"}"#)
         XCTAssertEqual(MediaBadges.badges(for: source).prefix(2), ["4K", "HDR10"])
         XCTAssertTrue(MediaBadges.badges(for: source).contains { $0.contains("Atmos") }, "\(MediaBadges.badges(for: source))")
+    }
+
+    func testSoundFromTheName() throws {
+        func sound(_ name: String) throws -> [String] { VersionInfo(try decode(JellyfinMediaSource.self, "{\"Id\":\"b\",\"Name\":\"\(name)\"}")).audio }
+        XCTAssertEqual(try sound("Film.2023.German.DL.2160p.UHD.BluRay.TrueHD.7.1.Atmos.HEVC"), ["TrueHD Atmos", "Lossless"])
+        XCTAssertEqual(try sound("Film.TrueHD7.1.x265"), ["Dolby TrueHD", "Lossless"])
+        XCTAssertEqual(try sound("Film.DTS-HD.MA.5.1.x265"), ["DTS-HD MA", "Lossless"])
+        XCTAssertEqual(try sound("Film.DTS-HDMA7.1"), ["DTS-HD MA", "Lossless"])
+        XCTAssertEqual(try sound("Film.DTS-X.7.1"), ["DTS:X", "Lossless"])
+        XCTAssertEqual(try sound("Anime.FLAC2.0.x265"), ["FLAC", "Lossless"])
+        XCTAssertEqual(try sound("Film.DTS-HD.HRA"), ["DTS-HD"])
+        XCTAssertEqual(try sound("Film.DTS.x264"), ["DTS"])
+        XCTAssertEqual(try sound("Film.DDP5.1.Atmos.H.265"), ["Dolby Atmos"])
+        XCTAssertEqual(try sound("Film.DDPA5.1.H.265"), ["Dolby Atmos"])
+        XCTAssertEqual(try sound("Film.DDP5.1.H.265"), ["Dolby Digital+"])
+        XCTAssertEqual(try sound("Film.EAC3.DL"), ["Dolby Digital+"])
+        XCTAssertEqual(try sound("Film.AC3.5.1.x264"), ["Dolby Digital"])
+        XCTAssertEqual(try sound("Film.DD5.1.x264"), ["Dolby Digital"])
+        XCTAssertEqual(try sound("Addendum.2160p.AAC"), [])
+    }
+
+    // MARK: - Tonspur und Ausgang
+
+    func testPlanFollowsTheOutput() {
+        func plan(_ conversion: AudioConversion, _ kind: AudioRoute.Kind, _ channels: Int, heights: Bool = true) -> [Bool] {
+            let plan = AudioPlan(conversion, wantsHeights: heights, route: AudioRoute(kind: kind, channels: channels))
+            return [plan.isLossless, plan.rendersHeights]
+        }
+        // Receiver oder Soundbar an eARC: ohne Verlust und mit Höhen.
+        for channels in [6, 8, 32] { XCTAssertEqual(plan(.automatic, .hdmi, channels), [true, true]) }
+        // Älteres ARC: PCM käme nur in Stereo an, Dolby Digital Plus behält 5.1.
+        XCTAssertEqual(plan(.automatic, .hdmi, 2), [false, false])
+        XCTAssertEqual(plan(.dolby, .hdmi, 2), [false, false])
+        // Wer es ausdrücklich will, bekommt PCM auch dort.
+        XCTAssertEqual(plan(.lossless, .hdmi, 2), [true, true])
+        XCTAssertEqual(plan(.dolby, .hdmi, 8), [false, true])
+        // Noch unbekannt: die sichere Wahl.
+        XCTAssertEqual(plan(.automatic, .hdmi, 0), [false, true])
+        XCTAssertEqual(plan(.automatic, .airPlay, 2), [false, true])
+        XCTAssertEqual(plan(.automatic, .other, 2), [true, true])
+        XCTAssertEqual(plan(.automatic, .hdmi, 8, heights: false), [true, false])
+    }
+
+    private func track(_ id: Int, _ language: String?, _ codec: String, _ profile: String? = nil, _ channels: Int = 6, isDefault: Bool = false, atmos: Bool = false, special: Bool = false) -> AudioTrack {
+        AudioTrack(id: id, language: language, codec: codec, profile: profile, channels: channels, isDefault: isDefault, isAtmos: atmos, isDTSX: profile?.contains("DTS:X") == true, isSpecial: special)
+    }
+
+    func testBestTrackOfTheSameLanguage() {
+        func best(_ tracks: [AudioTrack], from current: Int? = nil, _ language: String = "", lossless: Bool = true) -> Int? {
+            AudioTrack.better(than: current, language: language, in: tracks, isLossless: lossless)
+        }
+        let film = [
+            track(1, "ger", "ac3", isDefault: true), track(2, "deu", "truehd", "Dolby TrueHD + Dolby Atmos", 8, atmos: true), track(3, "eng", "truehd", nil, 8),
+            track(4, "ger", "dts", "DTS-HD MA"), track(5, "ger", "truehd", nil, 8, special: true),
+        ]
+        XCTAssertEqual(best(film), 2, "Neben Dolby Digital liegt TrueHD Atmos in derselben Sprache.")
+        XCTAssertEqual(best(film, from: 1), 2)
+        XCTAssertNil(best(film, from: 2), "Die beste läuft schon.")
+        XCTAssertNil(best(film, "en"), "Englisch hat nur eine Spur, dort gibt es nichts Besseres.")
+        XCTAssertEqual(best(film, from: 5), 2, "Vom Kommentar geht es zum Film.")
+        // Ein verlustfreies Stereo ersetzt kein 5.1.
+        XCTAssertNil(best([track(1, "jpn", "ac3", isDefault: true), track(2, "jpn", "flac", nil, 2)]))
+        XCTAssertEqual(best([track(1, "jpn", "aac", nil, 2, isDefault: true), track(2, "jpn", "flac", nil, 2)]), 2)
+        // DTS:X vor DTS-HD, beides vor Dolby Digital Plus.
+        XCTAssertEqual(best([track(1, "de", "eac3", isDefault: true), track(2, "de", "dca", "DTS-HD MA"), track(3, "de", "dca", "DTS-HD MA + DTS:X", 8)]), 3)
+        // Kommt am Ausgang nur Dolby an, ist fertiges Atmos besser als umgewandeltes TrueHD.
+        let mixed = [track(1, "de", "truehd", nil, 8, isDefault: true), track(2, "de", "eac3", nil, 6, atmos: true)]
+        XCTAssertEqual(best(mixed, lossless: false), 2)
+        XCTAssertNil(best(mixed))
+        // Ohne Angabe der Sprache bleibt es, wie es ist.
+        XCTAssertNil(best([track(1, nil, "ac3", isDefault: true), track(2, nil, "truehd")]))
+        XCTAssertNil(best([track(1, "ger", "ac3", isDefault: true), track(2, nil, "truehd")]))
+        XCTAssertNil(best([]))
+    }
+
+    func testTracksFromTheServer() throws {
+        func track(_ json: String) throws -> AudioTrack? { AudioTrack(try decode(JellyfinStream.self, json)) }
+        let atmos = try track(#"{"Type":"Audio","Index":2,"Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos","Language":"ger","Channels":8,"IsDefault":true}"#)
+        XCTAssertEqual(atmos.map { [$0.isAtmos, $0.isDefault, $0.isSpecial] }, [true, true, false])
+        XCTAssertEqual(try track(#"{"Type":"Audio","Index":3,"Codec":"ac3","Title":"Director's Commentary"}"#)?.isSpecial, true)
+        XCTAssertNil(try track(#"{"Type":"Audio","Index":4,"Codec":"ac3","IsExternal":true}"#))
+        XCTAssertNil(try track(#"{"Type":"Audio","Codec":"ac3"}"#))
+    }
+
+    func testLosslessIsShown() {
+        XCTAssertTrue(LosslessAudio.isShown(.active, pipeline: "TRUEHD → FLAC bridge"))
+        XCTAssertTrue(LosslessAudio.isShown(.heightChannels, pipeline: "TRUEHD Atmos → PCM 7.1.4"))
+        XCTAssertFalse(LosslessAudio.isShown(.heightChannels, pipeline: "TRUEHD Atmos → APAC 7.1.4"))
+        XCTAssertFalse(LosslessAudio.isShown(.convertedToDolby, pipeline: "TRUEHD → EAC3 bridge"))
+        XCTAssertFalse(LosslessAudio.isShown(nil, pipeline: ""))
     }
 
     func testAtmosOfATrack() throws {

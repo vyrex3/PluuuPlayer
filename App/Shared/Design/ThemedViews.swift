@@ -222,7 +222,28 @@ extension View {
     func themedPage() -> some View { modifier(ThemedPage()) }
     /// Farben für die Zeilen einer Liste oder eines Formulars.
     func themedRows() -> some View { modifier(ThemedRows()) }
+
+    /// Ein Fenster über der Seite. Am Apple TV wäre `sheet` nur 620 × 700 groß, dort füllt es den Schirm.
+    func panel<Item: Identifiable, Content: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        #if os(tvOS)
+        fullScreenCover(item: item, onDismiss: onDismiss) { shown in TelevisionPanel { content(shown) } }
+        #else
+        sheet(item: item, onDismiss: onDismiss, content: content)
+        #endif
+    }
 }
+
+#if os(tvOS)
+/// Die Zurück-Taste schließt das Fenster.
+struct TelevisionPanel<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View { content.onExitCommand { dismiss() } }
+}
+#endif
 
 // MARK: - Knöpfe
 

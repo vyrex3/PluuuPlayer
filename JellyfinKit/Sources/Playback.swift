@@ -127,12 +127,20 @@ extension JellyfinClient {
     /// manchen Plugins für Online-Quellen auch sonst, vor allem bei Folgen.
     public func versions(of itemId: String) async throws -> [JellyfinMediaSource] {
         // Auch hier suchen Plugins ihre Quellen erst jetzt.
-        let item: JellyfinItem? = try? await send("GET", "/Items/\(itemId)", query: userQuery, timeout: 90)
-        let listed = item?.mediaSources ?? []
-        if listed.count > 1 { return listed }
+        func listed() async -> [JellyfinMediaSource] {
+            let item: JellyfinItem? = try? await send("GET", "/Items/\(itemId)", query: userQuery, timeout: 90)
+            return item?.mediaSources ?? []
+        }
+        let first = await listed()
+        if first.count > 1 { return first }
         try Task.checkCancellation()
         let offered = try await playbackPlan(itemId: itemId).versions
-        return offered.count < listed.count ? listed : offered
+        // Eine Datei auf dem Server ist wirklich nur eine.
+        guard offered.count < 2, (offered.first ?? first.first)?.protocol != "File" else { return offered.count < first.count ? first : offered }
+        // Hat die Suche des Plugins beim ersten Mal nicht geklappt, holt es sie beim Abspielen nach, nennt dort aber nur eine. Alle stehen erst danach auf der Seite.
+        try Task.checkCancellation()
+        let again = await listed()
+        return again.count > 1 ? again : offered.isEmpty ? first : offered
     }
 
     public func playbackPlan(

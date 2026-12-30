@@ -69,9 +69,8 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
-                Picker("DTS und TrueHD umwandeln in", selection: $settings.values.audioOutput.isLossless) {
-                    Text("PCM, ohne Verlust").tag(true)
-                    Text("Dolby Digital Plus 5.1").tag(false)
+                Picker("DTS und TrueHD umwandeln in", selection: $settings.values.audioOutput.conversion) {
+                    ForEach(AudioConversion.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Toggle(
                     "Höhenkanäle (TrueHD Atmos, DTS:X)",
@@ -82,9 +81,9 @@ struct SettingsView: View {
                 ListNote("Ton")
             } footer: {
                 ListNote("""
-                Apple-Geräte spielen DTS und TrueHD nicht selbst ab, deshalb wandelt die App sie um. PCM behält die volle Qualität. \
-                Am Apple TV braucht es für 5.1 einen Receiver oder eine Soundbar an HDMI oder eARC, sonst kommt nur Stereo an. \
-                Dolby Digital Plus versteht fast jedes Gerät. Über Bluetooth wird jeder Ton komprimiert übertragen.
+                Apple-Geräte spielen DTS und TrueHD nicht selbst ab, deshalb wandelt die App sie um. „Automatisch“ nimmt PCM ohne Verlust, wenn dein Receiver \
+                oder deine Soundbar mehrere Kanäle annimmt, sonst Dolby Digital Plus 5.1. Hast du keine Sprache gewählt, läuft die Standardspur der Datei, \
+                und zwar in der besten Fassung. Über Bluetooth wird jeder Ton komprimiert übertragen.
 
                 Höhenkanäle brauchen iOS oder tvOS 26 und haben bei Atmos und DTS:X Vorrang.
                 """)

@@ -38,7 +38,7 @@ public enum MediaBadges {
     }
 
     static func audio(_ stream: JellyfinStream) -> [String] {
-        [audioFormat(stream), channelLayout(stream.channels ?? 0)].compactMap { $0 }
+        [audioFormat(stream), channelLayout(stream.channels ?? 0), LosslessAudio.isLossless(codec: stream.codec ?? "", profile: stream.profile) ? "Lossless" : nil].compactMap { $0 }
     }
 
     private static func audioFormat(_ stream: JellyfinStream) -> String? {

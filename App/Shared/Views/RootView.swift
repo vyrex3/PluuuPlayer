@@ -17,13 +17,13 @@ struct RootView: View {
                 LoginView()
             }
         }
-        .sheet(item: $app.sourceRequest, onDismiss: { app.startChosenSource() }) { request in
+        .panel(item: $app.sourceRequest, onDismiss: { app.startChosenSource() }) { request in
             if let client = app.client { SourcePicker(client: client, request: request) }
         }
-        .sheet(item: $app.programRequest, onDismiss: { app.startChosenSource() }) { request in
+        .panel(item: $app.programRequest, onDismiss: { app.startChosenSource() }) { request in
             if let client = app.client { ProgramSheet(client: client, request: request) }
         }
-        .sheet(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0) }
+        .panel(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0) }
         #if os(iOS)
         .sheet(item: $app.handover, onDismiss: { app.startChosenSource() }) { HandoverSheet(handover: $0.handover) }
         .onOpenURL { link in

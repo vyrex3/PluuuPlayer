@@ -15,9 +15,12 @@ final class FakeServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var holding: Set<String> = []
     nonisolated(unsafe) private static var held: [(key: String, send: () -> Void)] = []
     nonisolated(unsafe) private static var log: [String] = []
+    nonisolated(unsafe) private static var later: [String: (key: String, answer: Answer)] = [:]
 
-    static func reset() { lock.withLock { (answers, holding, held, log) = ([:], [], [], []) } }
+    static func reset() { lock.withLock { (answers, holding, held, log, later) = ([:], [], [], [], [:]) } }
     static func answer(_ key: String, _ text: String, status: Int = 200) { lock.withLock { answers[key] = Answer(text: text, status: status) } }
+    /// Antwort, die erst gilt, nachdem `trigger` gefragt wurde.
+    static func answer(_ key: String, after trigger: String, _ text: String) { lock.withLock { later[trigger] = (key, Answer(text: text)) } }
     /// Anfragen kommen an, die Antwort von jetzt geht aber erst mit `release` hinaus.
     static func hold(_ key: String) { lock.withLock { _ = holding.insert(key) } }
     static func release(_ key: String) {
@@ -54,6 +57,7 @@ final class FakeServer: URLProtocol, @unchecked Sendable {
         let line = "\(key) ?\(url.query ?? "") \(request.value(forHTTPHeaderField: "Authorization") ?? "") \(url.host ?? "") \(body)"
         let (answer, waits) = Self.lock.withLock {
             Self.log.append(line)
+            if let next = Self.later.removeValue(forKey: key) { Self.answers[next.key] = next.answer }
             return (Self.answers[key] ?? Answer(), Self.holding.contains(key))
         }
         let send = { [self] in
@@ -421,6 +425,16 @@ struct Proben {
         check("Andere Plugins nennen ihre Quellen erst beim Abspielen", await found() == ["x", "y"])
         FakeServer.answer(page, "", status: 500)
         check("Fällt die Seite des Titels aus, geht es trotzdem", await found() == ["x", "y"])
+
+        // So war es bei manchen Anime: Die Suche des Servers klappt erst beim Abspielen, dort nennt er aber nur eine Quelle.
+        FakeServer.answer(page, #"{"Id":"a1","Name":"Folge","Type":"Episode","MediaSources":[{"Id":"a1","Protocol":"Http"}]}"#)
+        FakeServer.answer(play, #"{"MediaSources":[{"Id":"a1","Protocol":"Http"}]}"#)
+        FakeServer.answer(page, after: play, #"{"Id":"a1","Name":"Folge","Type":"Episode","MediaSources":[{"Id":"a1"},{"Id":"b"}]}"#)
+        check("Findet der Server die Quellen erst beim Abspielen, fragt die App noch einmal", await found() == ["a1", "b"])
+        let asked = FakeServer.count(page)
+        FakeServer.answer(page, #"{"Id":"a1","Name":"Folge","Type":"Episode","MediaSources":[{"Id":"a1","Protocol":"File"}]}"#)
+        FakeServer.answer(play, #"{"MediaSources":[{"Id":"a1","Protocol":"File"}]}"#)
+        check("Eine Datei auf dem Server ist nur eine, da reicht eine Frage", await found() == ["a1"] && FakeServer.count(page) == asked + 1)
     }
 
     // MARK: - Meldungen über die Wiedergabe

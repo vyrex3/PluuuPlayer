@@ -46,6 +46,8 @@ struct PlayerControls: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        // Sonst wäre alles nur so hoch wie die Leiste und stünde in der Mitte.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea()
         .onAppear {
             focus = .picture
@@ -66,17 +68,20 @@ struct PlayerControls: View {
             guard !Task.isCancelled, engine.state == .playing, !showsTracks, !showsPanel else { return }
             hide()
         }
-        .sheet(isPresented: $showsTracks, onDismiss: { lastInput = .now }) {
-            TrackPicker(playback: playback, engine: engine)
+        .fullScreenCover(isPresented: $showsTracks, onDismiss: { lastInput = .now }) {
+            TelevisionPanel { TrackPicker(playback: playback, engine: engine) }
         }
-        .sheet(isPresented: $showsPanel, onDismiss: { lastInput = .now }) {
-            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book) }
+        .fullScreenCover(isPresented: $showsPanel, onDismiss: { lastInput = .now }) {
+            if let client = app.client { TelevisionPanel { PlayerPanel(playback: playback, engine: engine, client: client, book: book) } }
         }
     }
 
     private var isBusy: Bool {
         // Während der Fernseher den Bildmodus wechselt, liegt die Pause nicht an der Quelle.
         if engine.isAwaitingDisplaySwitch { return false }
+        #if DEBUG
+        if Demo.screen == .controls { return false }
+        #endif
         switch engine.playbackPhase {
         case .loading, .seeking, .rebuffering, .stalled: return true
         default: return !engine.hasFirstFrameReadyForDisplay

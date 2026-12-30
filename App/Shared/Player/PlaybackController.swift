@@ -67,6 +67,10 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
     @Published private(set) var audioOutput = AudioOutput()
+    /// Wohin der Ton geht. Danach richtet sich, ob TrueHD und DTS ohne Verlust hinausgehen.
+    @Published private(set) var audioRoute = AudioRoute(kind: .other, channels: 0)
+    private var audioPlan: AudioPlan { audioOutput.plan(for: audioRoute) }
+    private var routeChanges: AnyCancellable?
     @Published private(set) var quality = StreamQuality.original
     @Published private(set) var buffer = BufferSize.normal
     /// Lautstärke in der App von 0 bis 100. Die des Geräts darf iOS keiner App überlassen.
@@ -93,6 +97,14 @@ final class PlaybackController: ObservableObject {
 
     init() throws {
         let engine = try AetherEngine()
+        #if os(tvOS)
+        // Erst danach nennt der Apple TV, wie viele Kanäle am Ausgang ankommen. Eingeschaltet wird der Ton erst mit dem Film, das übernimmt die Engine.
+        Task.detached {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .moviePlayback, policy: .default)
+            try? session.setSupportsMultichannelContent(true)
+        }
+        #endif
         // Die App zeigt die Videofläche selbst an, ohne AVPlayerViewController. Tonsitzung und
         // Sperrbildschirm muss deshalb die Engine übernehmen.
         engine.nativeAudioSessionActivationEnabled = true
@@ -126,6 +138,9 @@ final class PlaybackController: ObservableObject {
         engine.$hasFirstFrameReadyForDisplay.removeDuplicates()
             .sink { [weak self] _ in self?.updateChapters() }
             .store(in: &subscriptions)
+        routeChanges = NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.audioRouteMayHaveChanged() }
         engine.liveSourceReset
             .sink { [weak self] in self?.reviveChannel() }
             .store(in: &subscriptions)
@@ -150,6 +165,7 @@ final class PlaybackController: ObservableObject {
         self.settings = settings
         loadDetails(of: item, client: client)
         audioOutput = settings.audioOutput
+        learnRoute()
         quality = settings.quality
         buffer = settings.buffer
         liveRetries = 0
@@ -344,7 +360,11 @@ final class PlaybackController: ObservableObject {
     ) async -> Outcome {
         let options = loadOptions(for: plan, candidate: candidate)
         let start = position > 5 && !plan.source.isLive ? position : nil
-        let loading = Task { [engine] in _ = try await engine.load(url: candidate.url, startPosition: start, options: options) }
+        let choosesAudio = candidate.method != .transcode && !plan.source.isLive
+        let audio = choosesAudio ? bestAudio(than: nil, in: plan.source.audioStreams.compactMap { AudioTrack($0) }) : nil
+        let loading = Task { [engine] in
+            _ = try await engine.load(url: candidate.url, startPosition: start, options: options, audioSourceStreamIndex: audio.map { Int32($0) })
+        }
         // Ein Sender, der nichts schickt, soll nicht ewig aufhalten. Beim Umwandeln braucht der Server für das erste Stück länger.
         let seconds: Double? = plan.source.isLive ? candidate.method == .transcode ? 40 : 15 : nil
         let limit = Task { () -> Bool in
@@ -359,6 +379,8 @@ final class PlaybackController: ObservableObject {
             active = candidate
             UIApplication.shared.isIdleTimerDisabled = true
             startReporting(plan, method: candidate.method, client: client)
+            // Bei Online-Quellen kennt der Server die Spuren oft nicht. Dann zeigt erst die Datei selbst, ob es eine bessere gibt.
+            if choosesAudio, let better = bestAudio(than: engine.activeAudioTrackIndex, in: engine.audioTracks.map(audioTrack)) { engine.selectAudioTrack(index: better) }
             return .running
         } catch {
             limit.cancel()
@@ -541,7 +563,9 @@ final class PlaybackController: ObservableObject {
     }
 
     func setAudioOutput(_ newValue: AudioOutput) async {
-        await change(\.audioOutput, to: newValue) { newValue.apply(to: &$0) }
+        learnRoute()
+        let plan = newValue.plan(for: audioRoute)
+        await change(\.audioOutput, to: newValue) { plan.apply(to: &$0) }
     }
 
     func setBuffer(_ newValue: BufferSize) async {
@@ -568,6 +592,36 @@ final class PlaybackController: ObservableObject {
             // Bei einem Abbruch hat schon die nächste Änderung übernommen.
             if !error.isCancellation { self[keyPath: setting] = previous }
         }
+    }
+
+    // MARK: - Ton
+
+    private func bestAudio(than current: Int?, in tracks: [AudioTrack]) -> Int? {
+        AudioTrack.better(than: current, language: settings.audioLanguage, in: tracks, isLossless: audioPlan.isLossless)
+    }
+
+    private func audioTrack(_ track: TrackInfo) -> AudioTrack {
+        AudioTrack(
+            id: track.id, language: track.language, codec: track.codec, profile: track.profile, channels: track.channels, isDefault: track.isDefault,
+            isAtmos: track.isAtmos || track.profile?.contains("Atmos") == true || plan?.source.hasAtmos(track: track.id, codec: track.codec) == true,
+            isDTSX: track.isDTSX, isSpecial: track.isCommentary || track.isVisualImpaired
+        )
+    }
+
+    /// Am selben Ausgang zählt die höchste Zahl an Kanälen, die der Apple TV je genannt hat. Solange kein Ton läuft, nennt er manchmal zu wenige.
+    private func learnRoute() {
+        let route = AudioRoute.current
+        if route.kind != audioRoute.kind || route.channels > audioRoute.channels { audioRoute = route }
+    }
+
+    /// Ein anderer Ausgang, oder der Apple TV kennt ihn erst jetzt genau. Wird der Ton danach anders umgewandelt, öffnet die Engine den Film an derselben Stelle neu.
+    private func audioRouteMayHaveChanged() {
+        let before = audioPlan
+        learnRoute()
+        let plan = audioPlan
+        // Was unverändert hinausgeht, betrifft das nicht.
+        guard plan != before, active != nil, !isTranscoding, !isLive, engine.activeAudioDecoder?.contains("→") == true else { return }
+        Task { try? await engine.reloadAtCurrentPosition { plan.apply(to: &$0) } }
     }
 
     // MARK: - Was gerade läuft
@@ -607,7 +661,8 @@ final class PlaybackController: ObservableObject {
     /// Kurze Angaben für den Player, zum Beispiel ["Dolby Vision", "Dolby Atmos"].
     var formatLabels: [String] {
         guard engine.hasFirstFrameReadyForDisplay else { return [] }
-        return [videoFormatLabel, audioFormat?.label].compactMap { $0 }
+        let isLossless = LosslessAudio.isShown(losslessState, pipeline: engine.activeAudioDecoder ?? "")
+        return [videoFormatLabel, audioFormat?.label, isLossless ? "Lossless" : nil].compactMap { $0 }
     }
 
     #if os(iOS)
@@ -628,7 +683,7 @@ final class PlaybackController: ObservableObject {
             // So weit lässt sich beim Fernsehen zurückspulen.
             options.dvrWindowSeconds = 600
         }
-        audioOutput.apply(to: &options)
+        audioPlan.apply(to: &options)
         buffer.apply(to: &options)
         options.confirmAtmos = true
         options.preferredAudioLanguages = settings.audioLanguage.isEmpty ? [] : [settings.audioLanguage]
@@ -778,6 +833,7 @@ final class PlaybackController: ObservableObject {
     private func stateChanged(_ state: PlaybackState) {
         passOn(state)
         if state == .playing || state == .paused { reportSoon() }
+        if state == .playing { audioRouteMayHaveChanged() }
         switch state {
         case .playing: track(.start)
         case .paused: if lastTracked == .start { track(.pause) }

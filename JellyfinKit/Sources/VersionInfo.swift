@@ -43,10 +43,13 @@ public struct VersionInfo: Equatable, Sendable {
         if let stream = source.audioStreams.first(where: { $0.isDefault == true }) ?? source.audioStreams.first {
             audio = MediaBadges.audio(stream)
         } else {
-            audio = [first([
-                ("Dolby Atmos", "Atmos"), ("TrueHD", "TrueHD"), ("DTS:X", "DTS[:-]?X"), ("DTS-HD", "DTS-?HD"), ("DTS", "DTS"),
-                ("Dolby Digital+", "DDP(?:5\\.1|7\\.1)?|E-?AC-?3|DD\\+"),
-            ])].compactMap { $0 }
+            let (trueHD, channels) = ("TrueHD(?:[ .]?[57]\\.1)?", "(?:[ .]?[257]\\.[01])?")
+            let isLossless = has("\(trueHD)|DTS-?HD[ .-]?MA\(channels)|DTS[:-]?X\(channels)|FLAC\(channels)|LPCM\(channels)")
+            audio = [has(trueHD) && has("Atmos") ? "TrueHD Atmos" : first([
+                ("Dolby Atmos", "Atmos|DDPA\(channels)"), ("Dolby TrueHD", trueHD), ("DTS:X", "DTS[:-]?X\(channels)"), ("DTS-HD MA", "DTS-?HD[ .-]?MA\(channels)"),
+                ("DTS-HD", "DTS-?HD\(channels)"), ("DTS", "DTS\(channels)"), ("FLAC", "FLAC\(channels)"), ("PCM", "LPCM\(channels)"),
+                ("Dolby Digital+", "DDP\(channels)|E-?AC-?3\(channels)|DD\\+\(channels)"), ("Dolby Digital", "AC-?3\(channels)|DD[ .]?[25]\\.[01]"),
+            ]), isLossless ? "Lossless" : nil].compactMap { $0 }
         }
 
         var found = source.audioStreams.compactMap { $0.language.flatMap(Self.languageCode) }

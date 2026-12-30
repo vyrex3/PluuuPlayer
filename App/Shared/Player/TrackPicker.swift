@@ -102,8 +102,9 @@ struct TrackPicker: View {
 
     private var audioQuality: some View {
         Section {
-            row("PCM, ohne Verlust", isSelected: playback.audioOutput.isLossless) { audioSetting(\.isLossless).wrappedValue = true }
-            row("Dolby Digital Plus 5.1", isSelected: !playback.audioOutput.isLossless) { audioSetting(\.isLossless).wrappedValue = false }
+            ForEach(AudioConversion.allCases, id: \.self) { option in
+                row(option.title, isSelected: playback.audioOutput.conversion == option) { audioSetting(\.conversion).wrappedValue = option }
+            }
             Toggle("Höhenkanäle (TrueHD Atmos, DTS:X)", isOn: audioSetting(\.rendersHeightChannels))
         } header: {
             ListNote("DTS und TrueHD umwandeln in")
@@ -181,6 +182,7 @@ struct TrackPicker: View {
         Section(title: "Wiedergabe") {
             LabeledContent("Bild", value: playback.videoFormatLabel)
             LabeledContent("Ton", value: playback.audioFormat?.label ?? "–")
+            LabeledContent("Tonausgang", value: playback.audioRoute.title)
             LabeledContent("Quelle", value: sourceTitle)
             LabeledContent("Spulen", value: engine.isSourceSeekable == false ? "Nicht möglich" : "Möglich")
         }
@@ -214,12 +216,12 @@ struct TrackPicker: View {
     }
 
     /// Schaltet sofort um und merkt sich die Wahl für den nächsten Film.
-    private func audioSetting(_ setting: WritableKeyPath<AudioOutput, Bool>) -> Binding<Bool> {
+    private func audioSetting<Value>(_ setting: WritableKeyPath<AudioOutput, Value>) -> Binding<Value> {
         Binding {
             playback.audioOutput[keyPath: setting]
-        } set: { isOn in
+        } set: { newValue in
             var output = playback.audioOutput
-            output[keyPath: setting] = isOn
+            output[keyPath: setting] = newValue
             Task {
                 await playback.setAudioOutput(output)
                 app.settings.values.audioOutput = playback.audioOutput
@@ -235,9 +237,11 @@ struct TrackPicker: View {
         case .sourceIsLossy:
             return "Diese Tonspur spielt dein Gerät direkt ab. Hier muss nichts umgewandelt werden."
         case .convertedToDolby:
-            return "Der Ton wird gerade in Dolby Digital Plus 5.1 umgewandelt. Mit PCM bleibt er ohne Verlust."
+            return playback.audioRoute.isStereoOnly
+                ? "Über deinen Tonausgang kommt PCM nur in Stereo an. Deshalb wird der Ton in Dolby Digital Plus 5.1 umgewandelt."
+                : "Der Ton wird gerade in Dolby Digital Plus 5.1 umgewandelt. Mit PCM bleibt er ohne Verlust."
         case .heightChannels:
-            return "Du hörst Raumklang mit Höhenkanälen, berechnet aus der verlustfreien Spur. "
+            return "Du hörst Raumklang mit Höhenkanälen, berechnet aus der verlustfreien Spur und nicht wieder komprimiert. "
                 + "Für das unveränderte 7.1 schalte die Höhenkanäle aus."
         case nil:
             return ""
