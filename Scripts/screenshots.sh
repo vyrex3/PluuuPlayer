@@ -125,8 +125,8 @@ for device in "${devices[@]}"; do
     python3 -I Windows/Scripts/demo_server.py --videos film > film-server.log 2>&1 & server=$!
     sleep 2
     limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
-    limit 130 xcrun simctl launch --console-pty "$udid" "$bundle" -probe http://127.0.0.1:8097 > "screenshots/$name-film.log" 2>&1 & probe=$!
-    for moment in 12 27 43 59 75; do
+    limit 175 xcrun simctl launch --console-pty "$udid" "$bundle" -probe http://127.0.0.1:8097 > "screenshots/$name-film.log" 2>&1 & probe=$!
+    for moment in 12 19 34 57 80 103; do
       sleep $((moment - ${passed:-0})); passed=$moment
       limit 20 xcrun simctl io "$udid" screenshot "screenshots/$name-film-$moment.png" >/dev/null 2>&1 || true
     done

@@ -20,7 +20,7 @@ parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach
 parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
 parser.add_argument("--langsame-anmeldung", action="store_true", help="Anmeldungen bei den Trackern brauchen 25 Sekunden, damit der Code zu sehen ist")
 parser.add_argument("--echter-anime", action="store_true", help="dazu ein echter Anime, für Bilder mit den wirklichen Figuren von AniList")
-parser.add_argument("--wuensche", action="store_true", help="dazu ein nachgespieltes Seerr auf 5055 und Radarr auf 7878, Schlüssel \"demo-key\"")
+parser.add_argument("--wuensche", action="store_true", help="dazu nachgespielt Seerr auf 5055, Radarr auf 7878 und Sonarr auf 8989, Schlüssel \"demo-key\"")
 parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
 TICKS = 10_000_000
@@ -113,6 +113,9 @@ VERSIONS = [
     ("c", 6.4, "Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"), ("d", 2.1, "Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"),
 ]
 REPORTS = []
+FAVORITES = set()
+# Intro und Abspann der zweiten Folge, in Sekunden. Zu allen anderen weiß der Server nichts.
+SEGMENTS = {"x2": (("Intro", 10, 40), ("Outro", 70, 90)), "y1": (("Intro", 5, 20), ("Outro", 60, 80))}
 # Welche Bilder die App geholt hat. So zeigt sich, ob sie mehr lädt, als zu sehen ist.
 PICTURES = set()
 
@@ -296,6 +299,9 @@ class Server(BaseHTTPRequestHandler):
             if id == "m8" and has_video("dts.mkv"):
                 return self.reply({"PlaySessionId": "p", "MediaSources": [{"Id": "dts", "Name": "1080p German DTS", "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "mkv", "RunTimeTicks": 90 * TICKS, **converted,
                     "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080}, {"Index": 1, "Type": "Audio", "Codec": "dts", "Channels": 6, "Language": "ger"}]}]})
+            if id == "m6" and has_video("scheibe.m2ts"):
+                return self.reply({"PlaySessionId": "p", "MediaSources": [{"Id": "scheibe", "Name": "Kometenjahr", "Path": "/filme/Kometenjahr/BDMV/STREAM/00001.m2ts", "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "m2ts", "RunTimeTicks": 90 * TICKS, **converted,
+                    "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1280, "Height": 720}, {"Index": 1, "Type": "Audio", "Codec": "ac3", "Channels": 6, "Language": "ger"}]}]})
             path = os.path.join(options.videos, "film.mkv")
             size = os.path.getsize(path) if os.path.isfile(path) else 0
             source = {"Id": "s", "Name": "1080p German", "Size": size, "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "mkv", "RunTimeTicks": 90 * TICKS, **converted,
@@ -322,8 +328,13 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
 
     def mark(self, is_played):
-        """Merkt sich „gesehen“, wie es ein echter Server tut."""
+        """Merkt sich „gesehen“ und Favoriten, wie es ein echter Server tut."""
         parts = urlparse(self.path).path.strip("/").split("/")
+        if parts[0] == "UserFavoriteItems":
+            (FAVORITES.add if is_played else FAVORITES.discard)(parts[1])
+            for item in MOVIES + SERIES + ANIME:
+                if item["Id"] == parts[1]:
+                    item["UserData"] = {**item.get("UserData", {}), "IsFavorite": is_played}
         for item in MOVIES + SERIES + ANIME + MANY if parts[0] == "UserPlayedItems" else []:
             if item["Id"] == parts[1]:
                 item["UserData"] = {**item.get("UserData", {}), "Played": is_played}
@@ -359,6 +370,8 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({"Secret": secret, "Code": "482913", "Authenticated": time.time() - float(secret) > 25})
         if path == "berichte":
             return self.reply(REPORTS)
+        if path == "favoriten":
+            return self.reply(sorted(FAVORITES))
         if path == "sender-offen":
             return self.reply(list(OPEN.values()))
         if path == "anfragen":
@@ -382,7 +395,7 @@ class Server(BaseHTTPRequestHandler):
             if has_video("sender.ts"):
                 return self.channel("sender.ts")
         if parts[0] == "Videos":
-            return self.video({"dts": "dts.mkv", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
+            return self.video({"dts": "dts.mkv", "scheibe": "scheibe.m2ts", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
         everything = MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES
         if path == "UserViews":
             return self.page(LIBRARIES)
@@ -426,6 +439,9 @@ class Server(BaseHTTPRequestHandler):
             # Der freie Film "Sintel" als Beispiel für eine öffentliche Poster-Adresse
             address = "https://image.tmdb.org/t/p/{}/" + "4BMG9hk9NvSBeQvC82sVmVRK140.jpg"
             return self.reply({"Images": [{"ProviderName": "TheMovieDb", "Url": address.format("original"), "ThumbnailUrl": address.format("w500")}]})
+        if parts[0] == "MediaSegments":
+            found = [{"Id": f"{parts[1]}-{kind}", "ItemId": parts[1], "Type": kind, "StartTicks": start * TICKS, "EndTicks": end * TICKS} for kind, start, end in SEGMENTS.get(parts[1], ())]
+            return self.reply({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
             if parts[1] == "m1":

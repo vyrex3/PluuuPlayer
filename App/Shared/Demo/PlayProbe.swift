@@ -10,6 +10,7 @@ struct PlayProbe: View {
 
     @Environment(AppModel.self) private var app
     @State private var request: PlayRequest?
+    @State private var showsMenu = false
 
     private var client: JellyfinClient {
         JellyfinClient(baseURL: Self.server!, info: app.clientInfo, credentials: Credentials(userId: "u", userName: "Demo", accessToken: "demo"))
@@ -20,6 +21,7 @@ struct PlayProbe: View {
             Color.black.ignoresSafeArea()
             if let request, let playback = app.playback { PlayerScreen(request: request, client: client, playback: playback) }
         }
+        .fullScreenCover(isPresented: $showsMenu) { if let playback = app.playback { TrackPicker(playback: playback, engine: playback.engine) } }
         .task { await run() }
     }
 
@@ -31,8 +33,13 @@ struct PlayProbe: View {
         await watch("Start", 14)
         for (name, upscaling) in [("scharf", Upscaling.sharp), ("aus", .off), ("bis 1080p", .fullHD), ("wieder scharf", .sharp)] {
             Self.say("STELLE UM: \(name)")
-            // So wie im Menü: Der Tipp wartet nicht, bis alles neu geladen ist.
+            // So wie im Menü: Es verdeckt den Film ganz, und der Tipp wartet nicht, bis alles neu geladen ist.
+            showsMenu = true
+            try? await Task.sleep(for: .seconds(2))
             Task { await playback.setUpscaling(upscaling) }
+            try? await Task.sleep(for: .seconds(5))
+            Self.say("Im Menü: \(playback.engine.playbackPhase), Bild \(playback.engine.hasFirstFrameReadyForDisplay)")
+            showsMenu = false
             await watch(name, 16)
         }
         playback.skip(20)

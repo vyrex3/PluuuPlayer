@@ -81,14 +81,16 @@ workflows:
           name: Bilder Apple TV
           system: tvOS
           nur: remote:cartoon remote:dark controls:cartoon
-          filters: &bilder
+          filters:
             branches:
-              only: /bilder\/.*/
+              only: [/bilder\/.*/, /tv\/.*/]
       - bilder:
           name: Bilder iPhone
           system: iOS
           nur: remote:cartoon remote:dark
-          filters: *bilder
+          filters:
+            branches:
+              only: /bilder\/.*/
   bauen:
     jobs:
       - apple:
