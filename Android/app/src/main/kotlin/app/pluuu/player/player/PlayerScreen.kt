@@ -218,7 +218,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                 AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, { showsPanel = true }, ::touch, onClose) }
                 app.zapped?.let { ChannelBanner(app, it, Modifier.align(Alignment.BottomStart)) }
                 // Mit der Bedienung rutscht die Anzeige unter die Angaben zum Format.
-                if (app.songs.state == null) Stats(playback, app.settings.stats, Modifier.align(Alignment.TopEnd).padding(top = if (isShown) 96.dp else 0.dp))
+                if (app.songs.state == null) Stats(playback, app.settings.stats, if (isShown) look else null, Modifier.align(Alignment.TopEnd).padding(top = if (isShown) 96.dp else 0.dp))
                 if (!isShown) offered?.let { part ->
                     Box(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(if (app.codecs.isTv) 40.dp else 22.dp)) {
                         SkipButton(playback.skipLabel(part), app.codecs.isTv) {
@@ -359,9 +359,9 @@ private fun SkipButton(label: String, hasHint: Boolean, onClick: () -> Unit) = P
     }
 }
 
-/** Kleine Anzeige über dem Film: was läuft, in welchem Format und wie schnell es ankommt. */
+/** Kleine Anzeige über dem Film: was läuft, in welchem Format und wie schnell es ankommt. Neben den [buttons] in der Mitte bleibt sie schmal. */
 @Composable
-private fun Stats(playback: PlaybackController, mode: StatsMode, modifier: Modifier) {
+private fun Stats(playback: PlaybackController, mode: StatsMode, buttons: PlayerLook?, modifier: Modifier) {
     if (mode == StatsMode.Off || !playback.hasPicture) return
     // Die Zahlen ändern sich dauernd. Einmal in der Sekunde reicht zum Lesen.
     var facts by remember { mutableStateOf(playback.facts()) }
@@ -371,8 +371,10 @@ private fun Stats(playback: PlaybackController, mode: StatsMode, modifier: Modif
             delay(1000)
         }
     }
+    val margin = if (LocalIsTv.current) 34 else 12
+    val room = buttons?.let { (LocalConfiguration.current.screenWidthDp / 2 - 145 * it.buttonSize.scale).toInt() - 2 * margin - 36 } ?: 430
     Column(
-        modifier.safeDrawingPadding().padding(if (LocalIsTv.current) 34.dp else 12.dp).background(Color.Black.copy(alpha = 0.6f), rounded(12f)).padding(12.dp, 8.dp).widthIn(max = 430.dp).semantics(true) { contentDescription = "Anzeige" },
+        modifier.safeDrawingPadding().padding(margin.dp).background(Color.Black.copy(alpha = 0.6f), rounded(12f)).padding(12.dp, 8.dp).widthIn(max = room.coerceIn(190, 430).dp).semantics(true) { contentDescription = "Anzeige" },
         Arrangement.spacedBy(3.dp),
     ) {
         if (mode == StatsMode.Small) {

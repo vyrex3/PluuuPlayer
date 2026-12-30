@@ -717,6 +717,8 @@ def skipping():
     d.tap("Anzeige: Klein")
     assert {"Bild", "Ton", "Datei"} <= set(d.texts()), f"In der Anzeige fehlt etwas: {d.texts()}"
     d.shot("82 Ausführliche Anzeige")
+    box, button = d.find("Bild")["bounds"], d.find("10 Sekunden vor")["bounds"]
+    assert box[0] >= button[2], f"Die Anzeige verdeckt die Knöpfe in der Mitte: {box} und {button}"
     d.tap("Tonspur")
     d.find("Lautsprecher", 10)
     d.shot("83 Lautsprecher")
