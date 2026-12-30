@@ -18,6 +18,7 @@ struct PlayerControls: View {
     @State private var offersSkip = false
     @State private var book = EpisodeBook()
     @State private var fillsScreen = false
+    @Environment(\.verticalSizeClass) private var height
     /// Jede Bedienung setzt einen neuen Wert und startet damit die Ausblendezeit neu.
     @State private var lastTouch = Date.now
 
@@ -29,7 +30,7 @@ struct PlayerControls: View {
                 tapZone(1)
             }
             .ignoresSafeArea()
-            StatsOverlay(playback: playback, mode: app.settings.values.stats)
+            StatsOverlay(playback: playback, mode: app.settings.values.stats, isNarrow: isVisible && height == .compact)
                 .padding(12).padding(.top, isVisible ? 108 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 

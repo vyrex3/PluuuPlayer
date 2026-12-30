@@ -137,7 +137,7 @@ struct PlayerControls: View {
     private var bar: some View {
         VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(playback.item?.title ?? "").font(.title3.bold())
+                Text(playback.item?.title ?? "").font(.system(.title3, weight: .bold))
                 if let subtitle { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
             }
             if look.showsFormats { FormatLabels(labels: playback.formatLabels) }
@@ -190,6 +190,7 @@ struct PlayerControls: View {
                 .focusSection()
             }
         }
+        .buttonStyle(PlayerButtonStyle())
         .padding(.horizontal, 90)
         .padding(.top, 120)
         .padding(.bottom, 60)
@@ -218,6 +219,31 @@ struct PlayerControls: View {
     }
 }
 
+/// Knöpfe der Leiste. Mit eigenen Farben, denn die des Systems ändern sich mit tvOS.
+private struct PlayerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { PlayerButtonBody(configuration: configuration) }
+}
+
+private struct PlayerButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+
+    @Environment(\.theme) private var theme
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .font(.system(.headline, weight: .bold))
+            .lineLimit(1)
+            .foregroundStyle(isFocused ? theme.palette.accent.text : Color.white)
+            .frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, 26).padding(.vertical, 12)
+            .background(isFocused ? theme.palette.accent.color : Color.white.opacity(0.2), in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .scaleEffect(isFocused ? 1.1 : 1)
+            .animation(.spring(duration: 0.2), value: isFocused)
+    }
+}
+
 private struct InvisibleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -233,7 +259,7 @@ private struct TimeBar: View {
         let duration = max(playback.duration, 1)
         let time = min(max(clock.currentTime, 0), duration)
         VStack(alignment: .leading, spacing: 8) {
-            if let chapter = playback.chapterTitle(at: time) { Text(chapter).font(.callout.bold()).foregroundStyle(.secondary).lineLimit(1) }
+            if let chapter = playback.chapterTitle(at: time) { Text(chapter).font(.system(.callout, weight: .bold)).foregroundStyle(.secondary).lineLimit(1) }
             line(time, duration)
         }
         .font(.callout.monospacedDigit())

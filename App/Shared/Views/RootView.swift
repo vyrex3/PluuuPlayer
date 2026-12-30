@@ -67,7 +67,7 @@ extension RootView {
         case .wishConnect: NavigationStack { WishConnectView() }
         case .keyboard: DemoKeyboard()
         case .panelEpisodes, .panelChapters, .panelInfo, .panelCharacters, .panelSource, .panelChannels, .panelGuide:
-            if let playback = app.playback { PlayerPanel(playback: playback, engine: playback.engine, client: client, book: EpisodeBook(), chosen: Demo.panelTab) }
+            if let playback = app.playback { DemoPanel(playback: playback, client: client) }
         case .program: ProgramSheet(client: client, request: Demo.program)
         case .together where !Self.isTelevision: NavigationStack { TogetherView(client: client).navigationTitle("Verbinden") }
         case .search: NavigationStack { SearchView(client: client, term: "Ne") }
@@ -94,6 +94,14 @@ extension RootView {
 }
 
 #if DEBUG
+private struct DemoPanel: View {
+    let playback: PlaybackController
+    let client: JellyfinClient
+    @State private var book = EpisodeBook()
+
+    var body: some View { PlayerPanel(playback: playback, engine: playback.engine, client: client, book: book, chosen: Demo.panelTab) }
+}
+
 private struct DemoKeyboard: View {
     @State private var text = "nord"
 

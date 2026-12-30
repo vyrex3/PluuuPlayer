@@ -89,8 +89,9 @@ final class RemoteTests: XCTestCase {
         sleep(2)
         shot("QR nach dem Klick")
         // Der QR-Code führt auf eine Seite dieses Apple TV. So sieht sie das Handy.
-        let address = try XCTUnwrap(codes().first { $0.hasPrefix("http://") }, "Gelesen wurde \(codes())")
-        let page = try String(contentsOf: XCTUnwrap(URL(string: address)), encoding: .utf8)
+        let found = try codes()
+        let address = try XCTUnwrap(found.first { $0.hasPrefix("http://") }.flatMap { URL(string: $0) }, "Gelesen wurde \(found)")
+        let page = try String(contentsOf: address, encoding: .utf8)
         XCTAssertTrue(page.contains("AniList auf") && page.contains("pluuuplayer://tv?"), page)
         XCTAssertTrue(focused.contains("Abbrechen"), "Ausgewählt ist „\(focused)“.")
         remote.press(.select)

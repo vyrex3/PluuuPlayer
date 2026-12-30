@@ -57,6 +57,7 @@ for device in "${devices[@]}"; do
   name=${device%%:*}
   udid=$(find_device "${device#*:}")
   say "$name startet ($udid)"
+  xcrun simctl list devices available | awk -v id="$udid" '/^--/ { system = $0 } index($0, id) { print "  " system $0 }'
   limit 300 xcrun simctl bootstatus "$udid" -b | tail -1
   limit 120 xcrun simctl install "$udid" "$app"
   shots=("${few[@]}")

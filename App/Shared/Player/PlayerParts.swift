@@ -37,6 +37,8 @@ struct SkipLabel: View {
 struct StatsOverlay: View {
     let playback: PlaybackController
     let mode: StatsMode
+    /// Neben den großen Knöpfen in der Mitte ist auf dem quer gehaltenen iPhone nur wenig Platz.
+    var isNarrow = false
 
     @Environment(\.theme) private var theme
 
@@ -49,6 +51,11 @@ struct StatsOverlay: View {
                     if mode == .small {
                         Text(playback.formatLabels.joined(separator: " · ")).font(.system(.caption, weight: .bold))
                         if let net = facts.first(where: { $0.name == "Netz" }) { Text(net.value).font(.system(.caption2, weight: .semibold)).opacity(0.85) }
+                    } else if isNarrow {
+                        ForEach(facts) { fact in
+                            (Text(fact.name + "  ").fontWeight(.black).foregroundStyle(theme.palette.highlight.color) + Text(fact.value).fontWeight(.semibold))
+                                .font(.caption2).lineLimit(2)
+                        }
                     } else {
                         ForEach(facts) { fact in
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -65,7 +72,7 @@ struct StatsOverlay: View {
                 .accessibilityLabel("Anzeige")
             }
         }
-        .frame(maxWidth: 460 * Metrics.controlScale, alignment: .leading)
+        .frame(maxWidth: isNarrow ? 205 : 460 * Metrics.controlScale, alignment: .leading)
         .allowsHitTesting(false)
     }
 }
