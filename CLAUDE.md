@@ -3,20 +3,26 @@
 Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#) und Android/Fire TV (Kotlin). Aufbau und Formate stehen in `README.md`,
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
-## Hier geht es weiter (Stand 29.12.2026, nachts)
-**0.11.2** ist die neueste Fassung: alles aus 0.11.0 (im Player Folgen, Kapitel, Info, Charaktere und Quelle in einem Fenster, Wünsche über Seerr und Radarr, schneller), 0.11.1 (Quelle
-wählen beim Steuern eines anderen Geräts, auch während der Film dort läuft) und der abgearbeitete Fehlerbericht von ChatGPT.
+## Hier geht es weiter (Stand 30.12.2026)
+**0.12.0** ist die neueste Fassung: QR-Code neben jeder Anmeldung am Fernseher (Server, Trakt, Simkl, WeTrakr, AniList), Quelle wählen auch bei Folgen und Anime, am Apple TV die Leiste
+links, Zurück verlässt dort die Einstellungen nicht mehr, Dolby Atmos wird auch bei Online-Quellen angezeigt, und eine Pause kommt sicher beim Server an.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.11.2.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.11.2.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | Letzte Datei ist 0.10.0 (`Builds/iPhone`, `Builds/AppleTV`) | 0.11 nur auf Linux (Logik). **Noch von keinem Xcode übersetzt**, Codemagic erst nach Freigabe |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.12.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.12.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.11.2 läuft beim Nutzer am Apple TV. 0.12.0 ist geschrieben und auf Linux geprüft, aber noch von keinem Xcode übersetzt (wartet auf Freigabe für Codemagic) |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
 Tests dazu: `LateAnswerTests.cs` (Windows), `Android/app/src/test` (Lauf „App-Logik testen“), `Scripts/proben/Proben.swift` (Apple-Logik auf Linux). Alle spielen einen Server mit verspäteten
-Antworten nach. `ReportLine` schickt Meldungen über die Wiedergabe der Reihe nach, denn ein altes „läuft“ konnte ein neues „pausiert“ überholen.
+Antworten nach. `ReportLine` schickt Meldungen über die Wiedergabe der Reihe nach, und eine Pause geht zweimal hinaus, denn Jellyfin überschreibt sie sonst manchmal selbst
+(gemessen: 22 von 132, siehe „Meldungen an den Server“ in `Windows/README.md`).
+
+**Quellen:** Alle Quellen eines Titels nennt nur `GET /Items/{id}`. `PlaybackInfo` nennt bei Folgen von Online-Quellen oft nur eine. Dass das beim Nutzer die Ursache war, ist aus dem
+Quelltext eines verbreiteten Plugins (Gelato) erschlossen, aber noch nicht mit seinem Server bestätigt.
+
+**Apple TV mit der Fernbedienung prüfen:** `Bedienung/RemoteTests.swift` drückt im Simulator die Tasten (Leiste, Zurück, Quelle, QR-Codes). Läuft am Ende von `Scripts/screenshots.sh tvOS`.
 
 Aktuell ist nur diese `CLAUDE.md`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
 Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
@@ -31,10 +37,11 @@ Prüf- oder Vorleseprogramm sie ausliest. Ohne das gibt die App sie frei (`PLUUU
 oder Aufnahmen, diese drei laufen lassen.
 
 **Als Nächstes:**
-1. Für iPhone und Apple TV nach Codemagic fragen (etwa 90 von 250 Minuten frei, neue ab 1.1.2027), dann bauen, Bilder und IPAs schicken.
+1. Für jeden weiteren Bau von iPhone und Apple TV nach Codemagic fragen (neue Minuten ab 1.1.2027), vorher bei GitHub versuchen.
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
-3. Rückmeldungen abwarten: Quelle wählen über Remote, Watch Party mit seinem Server und Freunden, Cover in Discord, Atmos am Receiver (auch der Wechsel der Tonspur), Recht zum Aufnehmen,
-   Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste, wenn ein anderes Gerät nach einer Pause weiterschaut?
+3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
+   Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
+   Pause weiterschaut?
 4. Branches und Pull Requests erst zusammenführen, wenn der Nutzer die Fassungen auf seinen Geräten geprüft und zugestimmt hat.
 
 ## Umgang mit dem Nutzer
