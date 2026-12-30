@@ -11,6 +11,7 @@ $failures = @()
 function Use-App { & "$PSScriptRoot\bedienen.ps1" @args }
 function Test-That([string]$what, [bool]$isTrue) { if ($isTrue) { "OK      $what" } else { "FEHLER  $what"; $script:failures += $what } }
 function Get-Names { @(Use-App list | ForEach-Object { ($_ -split ' \| ', 2)[1] }) }
+function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
 # Der Code ist der einzige Text aus fünf solchen Zeichen.
 function Get-Code { @((Get-Names) -cmatch '^[2-9A-HJ-NP-Z]{5}$' | Where-Object { $_ -cne 'LIVE' })[0] }
 function Ask([string]$path) { $answer = Invoke-RestMethod "http://127.0.0.1:8099/$path" -TimeoutSec 60; if ($answer.PSObject.Properties['Fehler'] -and $answer.Fehler) { throw "$path`: $($answer.Fehler)" }; $answer }

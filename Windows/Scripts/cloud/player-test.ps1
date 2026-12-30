@@ -66,11 +66,11 @@ try {
     }
 
     Test-Part 'Intro, Anzeige und Ton' {
-        # Die erste Folge hat ein Intro von 5 bis 20 Sekunden und einen Abspann von 60 bis 80.
-        Use-App 'click:Serien' 'wait:1500' 'click:Hafenviertel, 2024' 'wait:2000' 'click:1. Flut abspielen' 'wait:8000' "shot:$Output\n1 Intro.png"
+        # Die zweite Folge hat ein Intro von 10 bis 40 Sekunden und einen Abspann von 70 bis 90.
+        Use-App 'click:Serien' 'wait:1500' 'click:Hafenviertel, 2024' 'wait:2000' 'click:2. Strandgut abspielen' 'wait:4000' 'key:D1' 'wait:1500' "shot:$Output\n1 Intro.png"
         Test-Shown 'Beim Intro steht der Knopf da' 'Intro überspringen'
         Use-App 'click:Intro überspringen'
-        Wait-Report 'Er springt ans Ende des Intros' { param($last) $last.ItemId -eq 'y1' -and $last.PositionTicks -ge 19.5 * $seconds -and $last.PositionTicks -lt 40 * $seconds }
+        Wait-Report 'Er springt ans Ende des Intros' { param($last) $last.ItemId -eq 'x2' -and $last.PositionTicks -ge 39.5 * $seconds -and $last.PositionTicks -lt 60 * $seconds }
         Test-That 'Danach verschwindet er' ((Get-Names) -notcontains 'Intro überspringen')
         Use-App 'click:Anzeige: Aus' 'wait:1500' 'key:M' 'wait:300' "shot:$Output\n2 Anzeige klein.png" 'click:Anzeige: Klein' 'wait:1500' 'key:M' 'wait:300' "shot:$Output\n3 Anzeige ausführlich.png"
         $names = Get-Names
@@ -79,7 +79,7 @@ try {
         Use-App 'click:Ton und Bild' 'wait:900' 'click:5.1' 'wait:2500' "shot:$Output\n4 Lautsprecher.png"
         Test-That 'Der Ton kommt als 5.1 heraus' (@((Get-Names) -match '→ PCM 5\.1$').Count -ge 1)
         Use-App 'click:Stereo auf alle Lautsprecher verteilen' 'wait:2500'
-        Wait-Report 'Mit Upmix läuft es weiter' { param($last) $last.ItemId -eq 'y1' -and -not $last.IsPaused -and $last.PositionTicks -ge 25 * $seconds }
+        Wait-Report 'Mit Upmix läuft es weiter' { param($last) $last.ItemId -eq 'x2' -and -not $last.IsPaused -and $last.PositionTicks -ge 42 * $seconds }
         Use-App 'click:7.1' 'wait:2500'
         Test-That 'Auch 7.1 geht' (@((Get-Names) -match '→ PCM 7\.1$').Count -ge 1)
         Use-App 'click:Nachtmodus' 'wait:1500' 'click:Filme und Serien, scharf' 'wait:2500' "shot:$Output\n5 Scharf.png"
@@ -88,8 +88,8 @@ try {
         Test-That 'Ohne NVIDIA-Karte sagt die App das' (@((Get-Names) -match 'braucht es eine NVIDIA-Karte').Count -ge 1)
         Use-App 'click:Aus' 'wait:500' 'click:Stereo 2.0' 'wait:800' 'click:Automatisch' 'wait:800' 'click:Stereo auf alle Lautsprecher verteilen' 'wait:500' 'click:Nachtmodus' 'wait:500'
         # Von selbst springen: gilt sofort, auch für den Abspann.
-        Use-App 'pick:Abspann und Vorschau=Automatisch überspringen' 'wait:500' 'click:Kapitel' 'wait:900' 'click:Fertig' 'wait:500' 'key:D5'
-        Wait-Report 'Der Abspann wird von selbst übersprungen' { param($last) $last.ItemId -eq 'y1' -and $last.PositionTicks -ge 79.5 * $seconds }
+        Use-App 'pick:Abspann und Vorschau=Automatisch überspringen' 'wait:500' 'click:Kapitel' 'wait:900' 'click:Fertig' 'wait:500' 'key:D6'
+        Wait-Report 'Der Abspann wird von selbst übersprungen' { param($last) $last.ItemId -eq 'x2' -and $last.PositionTicks -ge 89.5 * $seconds }
         Use-App 'click:Folgen' 'wait:1500' "shot:$Output\n6 Folgen.png"
         Test-Shown 'Der Knopf „Folgen“ zeigt alle Folgen' '1. Flut', '2. Strandgut', 'Staffel 2'
         Use-App 'key:Escape' 'wait:600' 'key:Escape' 'wait:1500'
