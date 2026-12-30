@@ -95,8 +95,8 @@ fun Section(title: String? = null, note: String? = null, modifier: Modifier = Mo
 private fun FormRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), Alignment.CenterStart) { content() }
 
 @Composable
-private fun PressableRow(onClick: () -> Unit, label: String? = null, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Pressable(onClick, modifier.fillMaxWidth().padding(horizontal = 4.dp), label = label, shape = rounded(10f), focusScale = 1.01f) { FormRow(content = content) }
+private fun PressableRow(onClick: () -> Unit, label: String? = null, modifier: Modifier = Modifier, place: String? = label, content: @Composable () -> Unit) =
+    Pressable(onClick, modifier.fillMaxWidth().padding(horizontal = 4.dp), label = label, shape = rounded(10f), focusScale = 1.01f, place = place) { FormRow(content = content) }
 
 @Composable
 private fun Pair(label: String, control: @Composable () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -137,7 +137,7 @@ fun LinkRow(symbol: String?, text: String, isDestructive: Boolean = false, note:
 fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val theme = LocalTheme.current
     val part by animateFloatAsState(if (value) 1f else 0f, label = "Schalter")
-    PressableRow({ onChange(!value) }, modifier = Modifier.semantics { toggleableState = if (value) ToggleableState.On else ToggleableState.Off }) {
+    PressableRow({ onChange(!value) }, modifier = Modifier.semantics { toggleableState = if (value) ToggleableState.On else ToggleableState.Off }, place = label) {
         Pair(label) {
             Box(
                 Modifier.size(50.dp, 30.dp).background(if (value) theme.colors.accent.color else Color.Transparent, Capsule)

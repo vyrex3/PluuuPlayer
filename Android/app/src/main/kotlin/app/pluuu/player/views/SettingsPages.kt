@@ -82,6 +82,7 @@ import app.pluuu.player.design.Label
 import app.pluuu.player.design.Level
 import app.pluuu.player.design.LinkRow
 import app.pluuu.player.design.Liveliness
+import app.pluuu.player.design.LocalFocusMemory
 import app.pluuu.player.design.LocalInk
 import app.pluuu.player.design.LocalIsTv
 import app.pluuu.player.design.LocalTheme
@@ -517,6 +518,10 @@ private fun TrackerPage(service: TrackerService) {
     var job by remember { mutableStateOf<Job?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var hasCopied by remember { mutableStateOf(false) }
+    // Verschwindet der gedrückte Knopf, springt die Auswahl am Fernseher sonst ins Menü, und das verdeckt den QR-Code.
+    val memory = LocalFocusMemory.current
+    fun select(label: String) = memory?.run { wanted = "|$label" }
+    val signInLabel = "Bei ${service.name} anmelden"
     fun launchPage(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     suspend fun copy(text: String) = runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Code", text))) }
 
@@ -548,6 +553,7 @@ private fun TrackerPage(service: TrackerService) {
     }
     fun signIn() {
         failure = null
+        select("Abbrechen")
         job = scope.launch {
             try {
                 if (isTv && !service.usesDeviceCode) waitForPhone() else app.trackers.connect(service, token(app.trackers.client(service)))
@@ -559,6 +565,7 @@ private fun TrackerPage(service: TrackerService) {
             }
             code = null
             job = null
+            select(if (app.trackers.isConnected(service)) "Automatisch eintragen" else signInLabel)
         }
     }
     FormPage {
@@ -569,11 +576,14 @@ private fun TrackerPage(service: TrackerService) {
                     ToggleRow("Automatisch eintragen", app.trackers.account(service).isEnabled) { app.trackers.setEnabled(service, it) }
                     if (TrackerCatalog.keepsPosition(service)) ToggleRow("Weiterschauen, wo ${service.name} aufgehört hat", app.trackers.account(service).resumes) { app.trackers.setResumes(service, it) }
                     app.trackers.messages[service]?.let { TextRow(it) }
-                    LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { app.trackers.disconnect(service) }
+                    LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) {
+                        app.trackers.disconnect(service)
+                        select(signInLabel)
+                    }
                 }
                 !app.trackers.isAvailable(service) -> TextRow("${service.name} ist in dieser Version noch nicht freigeschaltet.")
                 isTv && !service.usesDeviceCode && service != TrackerService.AniList -> TextRow("${service.name} braucht zum Anmelden einen Browser. Das geht am Handy, am Fernseher noch nicht.")
-                job == null -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { ThemedButton("Bei ${service.name} anmelden", ::signIn, isProminent = true, symbol = Symbols.PersonCheck) }
+                job == null -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { ThemedButton(signInLabel, ::signIn, isProminent = true, symbol = Symbols.PersonCheck) }
                 isTv -> Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(26.dp), Alignment.CenterVertically) {
                     val (known, phone) = code to handover
                     (known?.scanUrl ?: phone?.link)?.let { QrCode(it, "QR-Code zum Anmelden bei ${service.name}") }

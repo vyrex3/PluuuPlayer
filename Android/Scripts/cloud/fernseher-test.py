@@ -253,9 +253,12 @@ def trackers():
     d.shot("24 QR AniList")
     found = d.qr()
     assert found.startswith("pluuuplayer://tv?dienst=anilist&geraet=") and "&schluessel=" in found, f"Der QR-Code führt zu {found}"
-    walk("DPAD_DOWN", "Abbrechen", 4)
+    # Sonst läge das Menü über dem QR-Code.
+    assert focused() == "Abbrechen", f"Ausgewählt ist „{focused()}“ statt „Abbrechen“."
     d.key("DPAD_CENTER")
     d.find("Bei AniList anmelden", 10)
+    time.sleep(1)
+    assert focused() == "Bei AniList anmelden", f"Nach dem Abbrechen ist „{focused()}“ ausgewählt."
     d.key("BACK")
     d.find("Omniphile", 10)
     walk("DPAD_UP", "Trakt", 6)
@@ -264,6 +267,7 @@ def trackers():
     walk("DPAD_DOWN", "Bei Trakt anmelden", 3)
     d.key("DPAD_CENTER")
     d.find("PLUUU-42", 10)
+    assert focused() == "Abbrechen", f"Ausgewählt ist „{focused()}“ statt „Abbrechen“."
     d.shot("25 QR Trakt")
     found = d.qr()
     assert found == "https://example.invalid/aktivieren", f"Der QR-Code führt zu {found}"
