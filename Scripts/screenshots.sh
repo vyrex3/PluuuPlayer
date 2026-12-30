@@ -46,7 +46,7 @@ xcodebuild build \
   -destination "generic/platform=$platform Simulator" \
   -derivedDataPath build-simulator \
   -skipMacroValidation -skipPackagePluginValidation \
-  ONLY_ACTIVE_ARCH=NO ARCHS=arm64 CODE_SIGN_IDENTITY=- \
+  ONLY_ACTIVE_ARCH=NO ARCHS=arm64 ANILIST_CLIENT_ID=1 CODE_SIGN_IDENTITY=- \
   > screenshots.log 2>&1 || { grep -E "error:" screenshots.log | sort -u | head -60; tail -20 screenshots.log; exit 1; }
 
 app="build-simulator/Build/Products/Debug-$sdk/PluuuPlayer.app"
@@ -102,7 +102,7 @@ for device in "${devices[@]}"; do
     # Mit der Fernbedienung durch die App. Ein Fehler hier soll die Bilder nicht aufhalten.
     say "Fernbedienung"
     limit 900 xcodebuild test -project PluuuPlayer.xcodeproj -scheme Bedienung-tvOS -configuration Debug -destination "id=$udid" -derivedDataPath build-simulator \
-      -resultBundlePath bedienung.xcresult -skipMacroValidation -skipPackagePluginValidation ONLY_ACTIVE_ARCH=NO ARCHS=arm64 CODE_SIGN_IDENTITY=- > bedienung.log 2>&1 || remoteFailed=1
+      -resultBundlePath bedienung.xcresult -skipMacroValidation -skipPackagePluginValidation ONLY_ACTIVE_ARCH=NO ARCHS=arm64 ANILIST_CLIENT_ID=1 CODE_SIGN_IDENTITY=- > bedienung.log 2>&1 || remoteFailed=1
     grep -E "Test Case .*(passed|failed)|error:" bedienung.log | sort -u | cut -c1-900 || tail -30 bedienung.log
     xcrun xcresulttool export attachments --path bedienung.xcresult --output-path screenshots/bedienung > /dev/null 2>&1 || true
     cp bedienung.log screenshots/ || true

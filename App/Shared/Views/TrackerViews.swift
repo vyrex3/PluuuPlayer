@@ -90,6 +90,8 @@ struct TrackerView: View {
     @State private var hasCopied = false
     @State private var connection: Task<Void, Never>?
     @State private var failure: String?
+    /// Am Apple TV bleibt die Auswahl neben dem QR-Code, wenn der gedrückte Knopf verschwindet. Sonst ginge die Leiste auf und verdeckte ihn.
+    @FocusState private var isCancelSelected: Bool
 
     init(service: TrackerService) {
         self.service = service
@@ -214,7 +216,7 @@ struct TrackerView: View {
         }
     }
 
-    private var cancelButton: some View { Button("Abbrechen") { connection?.cancel() }.buttonStyle(.themed) }
+    private var cancelButton: some View { Button("Abbrechen") { connection?.cancel() }.buttonStyle(.themed).focused($isCancelSelected).onAppear { isCancelSelected = true } }
     #else
     private func waiting(for code: DeviceCode) -> some View {
         VStack(spacing: 12) {

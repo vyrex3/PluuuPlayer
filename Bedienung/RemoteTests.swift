@@ -68,6 +68,23 @@ final class RemoteTests: XCTestCase {
         }
     }
 
+    /// Beim Anmelden bleibt die Auswahl neben dem QR-Code, und die Leiste verdeckt ihn nicht.
+    func testSigningInKeepsTheCodeVisible() {
+        launch("trackers")
+        find("Über Trakt")
+        walk(.down, to: "AniList")
+        remote.press(.select)
+        find("Bei AniList anmelden")
+        walk(.down, to: "Bei AniList anmelden")
+        remote.press(.select)
+        find("Es öffnet sich Pluuu Player")
+        sleep(2)
+        shot("QR nach dem Klick")
+        XCTAssertTrue(focused.contains("Abbrechen"), "Ausgewählt ist „\(focused)“.")
+        remote.press(.select)
+        find("Bei AniList anmelden")
+    }
+
     // MARK: - Helfer
 
     private func launch(_ screen: String) {
