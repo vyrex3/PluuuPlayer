@@ -100,20 +100,30 @@ public struct AudioTrack: Equatable, Sendable {
         return quality + (channels == 0 || channels >= 6 ? 1000 : 0)
     }
 
+    /// Ob beide dieselbe Spur meinen. Server und Player nennen DTS verschieden.
+    public func matches(_ other: AudioTrack) -> Bool {
+        func name(_ codec: String) -> String { codec == "dca" ? "dts" : codec }
+        return id == other.id && name(codec) == name(other.codec) && (tongue == other.tongue || tongue == nil || other.tongue == nil)
+    }
+
+    /// Die beste Spur der gewünschten Sprache, notfalls die Standardspur.
+    public static func best(language: String, in tracks: [AudioTrack], isLossless: Bool) -> Int? {
+        better(than: nil, language: language, in: tracks, isLossless: isLossless) ?? standard(language: language, in: tracks)?.id
+    }
+
+    private static func standard(language: String, in tracks: [AudioTrack]) -> AudioTrack? {
+        let wanted = language.isEmpty ? nil : VersionInfo.languageCode(language)
+        let matching = tracks.filter { !$0.isSpecial && wanted != nil && $0.tongue == wanted }
+        let choice = matching.isEmpty ? tracks : matching
+        return choice.first(where: \.isDefault) ?? choice.first
+    }
+
     /// Die bessere Spur zu der, die sonst laufen würde. nil, wenn es keine gibt.
     /// - Parameter current: Spur, die ohne Zutun läuft. nil: die Standardspur der gewünschten Sprache.
     /// - Parameter language: gewünschte Sprache, leer: die der laufenden Spur.
     public static func better(than current: Int?, language: String, in tracks: [AudioTrack], isLossless: Bool) -> Int? {
-        let wanted = language.isEmpty ? nil : VersionInfo.languageCode(language)
         let spoken = tracks.filter { !$0.isSpecial }
-        let base: AudioTrack?
-        if let current {
-            base = tracks.first { $0.id == current }
-        } else {
-            let matching = wanted.map { wanted in spoken.filter { $0.tongue == wanted } } ?? []
-            let choice = matching.isEmpty ? tracks : matching
-            base = choice.first(where: \.isDefault) ?? choice.first
-        }
+        let base = if let current { tracks.first { $0.id == current } } else { standard(language: language, in: tracks) }
         // Ohne Angabe der Sprache könnte die andere Spur eine andere Sprache sein.
         guard let base, let tongue = base.tongue else { return nil }
         let best = spoken.filter { $0.tongue == tongue }.max {

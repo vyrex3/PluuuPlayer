@@ -367,6 +367,11 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertNil(best([track(1, nil, "ac3", isDefault: true), track(2, nil, "truehd")]))
         XCTAssertNil(best([track(1, "ger", "ac3", isDefault: true), track(2, nil, "truehd")]))
         XCTAssertNil(best([]))
+        XCTAssertEqual(AudioTrack.best(language: "en", in: film, isLossless: true), 3, "Ohne Besseres bleibt die Standardspur der Sprache.")
+        XCTAssertEqual(AudioTrack.best(language: "", in: film, isLossless: true), 2)
+        XCTAssertTrue(track(4, "ger", "dts").matches(track(4, "deu", "dca")))
+        XCTAssertFalse(track(4, "ger", "dts").matches(track(4, "eng", "dts")))
+        XCTAssertFalse(track(4, "ger", "dts").matches(track(4, "ger", "ac3")))
     }
 
     func testTracksFromTheServer() throws {

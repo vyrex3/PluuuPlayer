@@ -361,7 +361,8 @@ final class PlaybackController: ObservableObject {
         let options = loadOptions(for: plan, candidate: candidate)
         let start = position > 5 && !plan.source.isLive ? position : nil
         let choosesAudio = candidate.method != .transcode && !plan.source.isLive
-        let audio = choosesAudio ? bestAudio(than: nil, in: plan.source.audioStreams.compactMap { AudioTrack($0) }) : nil
+        let known = choosesAudio ? plan.source.audioStreams.compactMap { AudioTrack($0) } : []
+        let audio = AudioTrack.better(than: nil, language: settings.audioLanguage, in: known, isLossless: audioPlan.isLossless)
         let loading = Task { [engine] in
             _ = try await engine.load(url: candidate.url, startPosition: start, options: options, audioSourceStreamIndex: audio.map { Int32($0) })
         }
@@ -379,8 +380,7 @@ final class PlaybackController: ObservableObject {
             active = candidate
             UIApplication.shared.isIdleTimerDisabled = true
             startReporting(plan, method: candidate.method, client: client)
-            // Bei Online-Quellen kennt der Server die Spuren oft nicht. Dann zeigt erst die Datei selbst, ob es eine bessere gibt.
-            if choosesAudio, let better = bestAudio(than: engine.activeAudioTrackIndex, in: engine.audioTracks.map(audioTrack)) { engine.selectAudioTrack(index: better) }
+            if choosesAudio { checkAudio(expected: known.first { $0.id == audio }) }
             return .running
         } catch {
             limit.cancel()
@@ -596,8 +596,14 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Ton
 
-    private func bestAudio(than current: Int?, in tracks: [AudioTrack]) -> Int? {
-        AudioTrack.better(than: current, language: settings.audioLanguage, in: tracks, isLossless: audioPlan.isLossless)
+    /// Bei Online-Quellen kennt der Server die Spuren oft nicht oder falsch. Dann zeigt erst die Datei selbst, welche die beste ist.
+    private func checkAudio(expected: AudioTrack?) {
+        guard let active = engine.activeAudioTrackIndex else { return }
+        let tracks = engine.audioTracks.map(audioTrack), language = settings.audioLanguage, isLossless = audioPlan.isLossless
+        let isAsExpected = expected.map { expected in tracks.contains { $0.id == active && $0.matches(expected) } } ?? true
+        let wanted = isAsExpected ? AudioTrack.better(than: active, language: language, in: tracks, isLossless: isLossless)
+            : AudioTrack.best(language: language, in: tracks, isLossless: isLossless)
+        if let wanted, wanted != active { engine.selectAudioTrack(index: wanted) }
     }
 
     private func audioTrack(_ track: TrackInfo) -> AudioTrack {
