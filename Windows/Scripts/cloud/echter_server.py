@@ -36,6 +36,8 @@ def written(time):
 class Device:
     """Ein Gerät, das am Server angemeldet ist."""
 
+    client, version = "Pruefung", "1"
+
     def __init__(self, name, user=None):
         self.name, self.token, self.user_id, self.log, self.lock = name, None, None, [], threading.Lock()
         if user:
@@ -43,7 +45,7 @@ class Device:
 
     def header(self):
         token = f', Token="{self.token}"' if self.token else ""
-        return f'MediaBrowser Client="Pruefung", Device="{urllib.parse.quote(self.name)}", DeviceId="pruefung-{zlib.crc32(self.name.encode())}", Version="1"{token}'
+        return f'MediaBrowser Client="{self.client}", Device="{urllib.parse.quote(self.name)}", DeviceId="pruefung-{zlib.crc32(self.name.encode())}", Version="{self.version}"{token}'
 
     def ask(self, method, path, body=None, **query):
         address = options.jellyfin + path + ("?" + urllib.parse.urlencode(query, doseq=True) if query else "")
@@ -264,13 +266,32 @@ class Friend(Device):
 
 
 class Screen(Device):
-    """Ein Fernseher, der sich steuern lässt und seinen Stand meldet."""
+    """Ein Fernseher mit Pluuu Player, der sich steuern lässt, seinen Stand meldet und auf Nachfrage erzählt, was bei ihm läuft."""
 
+    client, version = "Pluuu Fernseher", "0.15.2"
     item, source, seconds, since, volume = None, None, 0.0, None, 50
+    choices = {"tonspur": "0", "untertitel": "-1", "qualitaet": "Original", "ton": "Automatic"}
+
+    def tell(self, device):
+        """Dieselbe Meldung schickt sonst die App, siehe RemoteReport."""
+        if not self.item:
+            return
+        def tracks(kind, names):
+            return [{"id": key, "name": name, "isOn": key == self.choices[kind]} for key, name in names]
+        report = {
+            "device": f"pruefung-{zlib.crc32(self.name.encode())}", "item": self.item, "labels": ["4K", "Dolby Vision", "Blu-ray Remux", "TrueHD Atmos 7.1", "Lossless", "62 MBit/s"],
+            "picture": "3840 × 2160 · HEVC · Dolby Vision · 23,976 Bilder/s", "sound": "TrueHD Atmos 7.1 → PCM 7.1 · vom Gerät umgewandelt", "file": "Blu-ray Remux · MKV · 62 MBit/s im Schnitt",
+            "way": "Original, direkt" if self.choices["qualitaet"] == "Original" else "Vom Server umgewandelt", "quality": self.choices["qualitaet"], "layout": self.choices["ton"], "chapters": [],
+            "audio": tracks("tonspur", [("0", "Deutsch · TrueHD Atmos · 7.1 · Lossless"), ("1", "Englisch · DTS-HD MA · 5.1 · Lossless"), ("2", "Japanisch · Dolby Digital · 5.1")]),
+            "subtitles": tracks("untertitel", [("-1", "Aus"), ("0", "Deutsch · Erzwungen"), ("1", "Englisch")]),
+        }
+        asker = next((entry for entry in self.ask("GET", "/Sessions") if entry.get("DeviceId") == device), None)
+        if asker:
+            self.ask("POST", f"/Sessions/{asker['Id']}/Command", {"Name": "DisplayMessage", "Arguments": {"Header": "pluuu-antwort", "Text": json.dumps(report), "TimeoutMs": "1000"}})
 
     def start(self):
         self.listen(self.hear)
-        self.ask("POST", "/Sessions/Capabilities/Full", {"PlayableMediaTypes": ["Video"], "SupportsMediaControl": True, "SupportedCommands": ["MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Select", "Back", "GoHome", "SetVolume", "ToggleMute", "ChannelUp", "ChannelDown"]})
+        self.ask("POST", "/Sessions/Capabilities/Full", {"PlayableMediaTypes": ["Video"], "SupportsMediaControl": True, "SupportedCommands": ["MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Select", "Back", "GoHome", "SetVolume", "ToggleMute", "ChannelUp", "ChannelDown", "SetAudioStreamIndex", "SetSubtitleStreamIndex", "DisplayMessage"]})
         threading.Thread(target=self.keep, daemon=True).start()
         return self
 
@@ -305,6 +326,12 @@ class Screen(Device):
             self.report("/Stopped" if command == "Stop" else "/Progress")
             if command == "Stop":
                 self.item = None
+        elif kind == "GeneralCommand" and (data.get("Arguments") or {}).get("Header") == "pluuu-befehl":
+            what, value = data["Arguments"]["Text"].split("=", 1)
+            if what == "frage":
+                return self.tell(value)
+            self.choices = {**self.choices, what: value}
+            self.note("Pluuu", Befehl=what, Wert=value)
         elif kind == "GeneralCommand":
             self.note("Allgemein", Befehl=data["Name"], Angaben=data.get("Arguments"))
             if data["Name"] == "SetVolume":

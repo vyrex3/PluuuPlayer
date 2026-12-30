@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -35,13 +36,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pluuu.kit.Chapters
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.RemoteDevice
+import app.pluuu.kit.RemoteState
 import app.pluuu.kit.TitleQuery
 import app.pluuu.kit.TitleSort
+import app.pluuu.kit.chapters
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.PartyPhase
 import app.pluuu.player.core.attempt
@@ -185,6 +189,16 @@ fun RemotePage() {
         }
     }
     val length = item?.runtimeSeconds ?: 0.0
+    val title = remember(target.id, item?.id) { item?.let(::RemoteTitle) }
+    LaunchedEffect(title) { title?.load(app, client) }
+    DisposableEffect(connect) {
+        connect.wantsReport = true
+        onDispose { connect.wantsReport = false }
+    }
+    val state = RemoteState(target, title?.details, connect.report, Formats::language)
+    val parts = remember(title?.details, connect.report?.chapters, item?.id) {
+        if (item == null || item.kind == ItemKind.Channel) emptyList() else state.chapters(client.chapters(title?.details ?: item, length), length)
+    }
     // Erst wenn der Regler einen Moment ruht, geht der Befehl hinaus. Sonst wären es beim Ziehen Dutzende.
     LaunchedEffect(wanted) {
         val value = wanted ?: return@LaunchedEffect
@@ -207,15 +221,23 @@ fun RemotePage() {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Words("Auf diesem Gerät läuft gerade nichts.", size = 17.sp, weight = FontWeight.Bold)
                 Words("Wähl unten einen Film oder eine Serie aus. Ein Druck, und es läuft auf „${target.name}“.")
+                Words("Sobald etwas läuft, stehen hier Kapitel, Sprache, Untertitel, Tonausgabe, Bildformat, Charaktere und Bewertung.", size = 13.5.sp, opacity = 0.8f)
             }
         } else ThemedPanel(inner.fillMaxWidth()) {
             val isLive = item.kind == ItemKind.Channel
-            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-                RemoteImage(client.imageUrl(item, ImageShape.Poster, 500), Modifier.size(150.dp, if (isLive) 100.dp else 225.dp).clip(rounded(12f)), fits = isLive)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Words(item.seriesName ?: item.title, size = 21.sp, weight = FontWeight.Black, lines = 2)
-                    if (item.seriesName != null) Words(listOfNotNull(item.episodeLabel, item.title).joinToString(" · "), weight = FontWeight.Bold, opacity = 0.8f, lines = 1)
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                // Klein genug, damit auch das Umstellen auf den ersten Blick zu sehen ist.
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+                    RemoteImage(client.imageUrl(item, ImageShape.Poster, 400), Modifier.size(88.dp, if (isLive) 62.dp else 132.dp).clip(rounded(12f)), fits = isLive)
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+                        Words(item.seriesName ?: item.title, size = 20.sp, weight = FontWeight.Black, lines = 2)
+                        if (item.seriesName != null) Words(listOfNotNull(item.episodeLabel, item.title).joinToString(" · "), size = 14.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1)
+                        if (isLive) app.programOn(item)?.let { Words("${it.title} · bis ${Formats.clock(it.end)}", size = 14.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 2) }
+                        parts.getOrNull(Chapters.current(parts, connect.position(now)))?.let { Words("${it.title} · ${parts.indexOf(it) + 1} von ${parts.size}", size = 14.sp, weight = FontWeight.Bold, opacity = 0.85f, lines = 1) }
+                        Words("Auf ${target.name}", size = 12.5.sp, weight = FontWeight.Bold, opacity = 0.7f, lines = 1)
+                    }
                 }
+                if (state.labels.isNotEmpty()) Flow(6.dp, Modifier.fillMaxWidth()) { state.labels.forEach { Sticker(it) } }
                 if (!isLive) {
                     val position = wanted?.let { it * length } ?: connect.position(now)
                     Track(if (length > 0) (position / length).toFloat().coerceIn(0f, 1f) else 0f, { wanted = it }, Modifier.fillMaxWidth(), "Stelle", step = 0.02f)
@@ -237,23 +259,20 @@ fun RemotePage() {
                     Tool(if (target.playState?.isMuted == true) Symbols.Muted else Symbols.Volume, "Stumm") { connect.press("ToggleMute") }
                     Track(wantedVolume ?: ((target.playState?.volumeLevel ?: 50) / 100f), { wantedVolume = it }, Modifier.weight(1f), "Lautstärke")
                 }
-                if (!isLive) Flow(10.dp) {
-                    ThemedButton("Andere Quelle", { app.changeSource(target) }, symbol = Symbols.List)
-                    ThemedButton("Hier weiterschauen", {
-                        // Holt den Film vom anderen Gerät hierher, an derselben Stelle und mit derselben Quelle.
-                        val (position, version) = connect.position() to target.playState?.mediaSourceId
-                        connect.steer("Stop")
-                        connect.release()
-                        app.playHere(item, position, version)
-                    }, symbol = Symbols.Phone)
-                }
             }
         }
         connect.failure?.let { Words(it, inner, weight = FontWeight.Bold) }
-        var similar by remember(item?.id) { mutableStateOf<List<JellyfinItem>>(emptyList()) }
+        if (item?.kind == ItemKind.Channel) RemoteSettings(target, state, inner, null, null)
+        else if (item != null) RemoteSettings(target, state, inner, { app.changeSource(target) }, {
+            // Holt den Film vom anderen Gerät hierher, an derselben Stelle und mit derselben Quelle.
+            val (position, version) = connect.position() to target.playState?.mediaSourceId
+            connect.steer("Stop")
+            connect.release()
+            app.playHere(item, position, version)
+        })
         if (item?.kind == ItemKind.Channel) RemoteChannels(item)
-        else if (item != null) RemoteDetails(target, item, connect.position(now)) { similar = it }
-        RemotePicker(target.name, similar)
+        else if (title != null) RemoteDetails(title, parts, connect.position(now))
+        RemotePicker(target.name, title?.similar.orEmpty())
         // Nur Fernseher kennen Tasten wie auf einer Fernbedienung.
         if (target.can("MoveUp")) ThemedPanel(inner.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {

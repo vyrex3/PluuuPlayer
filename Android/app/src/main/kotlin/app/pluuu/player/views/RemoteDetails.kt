@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,20 +37,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.AnimeCharacter
 import app.pluuu.kit.AudioLayout
+import app.pluuu.kit.Chapter
 import app.pluuu.kit.Chapters
 import app.pluuu.kit.DiscoverItem
 import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
-import app.pluuu.kit.JellyfinStream
-import app.pluuu.kit.LosslessAudio
-import app.pluuu.kit.MediaBadges
+import app.pluuu.kit.PluuuOrder
+import app.pluuu.kit.RemoteChoice
 import app.pluuu.kit.RemoteDevice
+import app.pluuu.kit.RemoteState
+import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerService
 import app.pluuu.kit.TrackerToken
-import app.pluuu.kit.chapters
-import app.pluuu.kit.setAudioLayout
+import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
 import app.pluuu.player.design.BusyRing
@@ -62,7 +65,6 @@ import app.pluuu.player.design.Pressable
 import app.pluuu.player.design.ProgressLine
 import app.pluuu.player.design.SectionTitle
 import app.pluuu.player.design.Sheet
-import app.pluuu.player.design.Sticker
 import app.pluuu.player.design.Symbols
 import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.ThemedPanel
@@ -73,28 +75,29 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class RemoteSheet { Audio, Subtitles, Speakers, Rating }
+private enum class RemoteSheet { Audio, Subtitles, Speakers, Quality, Rating }
 
-/** Alles zum Titel, der auf dem anderen Gerät läuft: Format, Sprache, Kapitel, Figuren, Merken und Bewerten. */
-@Composable
-internal fun RemoteDetails(target: RemoteDevice, item: JellyfinItem, position: Double, onSimilar: (List<JellyfinItem>) -> Unit) {
-    val (app, client) = LocalApp.current to LocalClient.current
-    val scope = rememberCoroutineScope()
-    val connect = app.connect
-    var details by remember(item.id) { mutableStateOf<JellyfinItem?>(null) }
-    // Rollen, Bewertung und Favorit gehören zur Serie, nicht zur einzelnen Folge.
-    var whole by remember(item.id) { mutableStateOf<JellyfinItem?>(null) }
-    var figures by remember(item.id) { mutableStateOf<List<AnimeCharacter>>(emptyList()) }
-    var sheet by remember(item.id) { mutableStateOf<RemoteSheet?>(null) }
-    var figure by remember(item.id) { mutableStateOf<AnimeCharacter?>(null) }
-    var message by remember(item.id) { mutableStateOf<String?>(null) }
-    var stars by remember(item.id) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(item.id) {
+/** Was die Fernbedienung über den Titel nachschlägt, der auf dem anderen Gerät läuft. */
+@Stable
+internal class RemoteTitle(val item: JellyfinItem) {
+    var details by mutableStateOf<JellyfinItem?>(null)
+        private set
+
+    /** Rollen, Bewertung und Favorit gehören zur Serie, nicht zur einzelnen Folge. */
+    var whole by mutableStateOf<JellyfinItem?>(null)
+        private set
+    var figures by mutableStateOf<List<AnimeCharacter>>(emptyList())
+        private set
+    var similar by mutableStateOf<List<JellyfinItem>>(emptyList())
+        private set
+
+    suspend fun load(app: AppModel, client: JellyfinClient) {
+        if (item.kind == ItemKind.Channel) return
         val found = attempt { client.item(item.id) } ?: item
         details = found
         val main = found.seriesId?.let { attempt { client.item(it) } } ?: found
         whole = main
-        onSimilar(attempt { client.similar(main.id) }.orEmpty())
+        similar = attempt { client.similar(main.id) }.orEmpty()
         if (app.isAnime(main)) figures = try {
             app.characters.load(main)
         } catch (error: Exception) {
@@ -102,28 +105,125 @@ internal fun RemoteDetails(target: RemoteDevice, item: JellyfinItem, position: D
             emptyList()
         }
     }
+}
+
+/** Bild und Ton auf dem anderen Gerät: was gerade läuft und was sich umstellen lässt. Jede Zeile steht immer da, notfalls mit dem Grund, warum es nicht geht. */
+@Composable
+internal fun RemoteSettings(target: RemoteDevice, state: RemoteState, modifier: Modifier, onSource: (() -> Unit)?, onFetch: (() -> Unit)?) {
+    val connect = LocalApp.current.connect
+    var sheet by remember(target.nowPlayingItem?.id) { mutableStateOf<RemoteSheet?>(null) }
+    // Was eben gewählt wurde, steht sofort da. Das Gerät braucht ein paar Sekunden, bis es das bestätigt.
+    var chosen by remember(target.nowPlayingItem?.id) { mutableStateOf<Map<RemoteSheet, String>>(emptyMap()) }
+    LaunchedEffect(chosen) {
+        delay(12_000)
+        chosen = emptyMap()
+    }
+    fun name(kind: RemoteSheet, choices: List<RemoteChoice>) = chosen[kind] ?: choices.firstOrNull { it.isOn }?.name
+    ThemedPanel(modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Words("Bild und Ton", Modifier.padding(bottom = 4.dp), 18.sp, FontWeight.Black)
+            for ((name, value) in listOf("Bild" to state.picture, "Ton" to state.sound, "Datei" to state.file, "Weg" to state.way)) if (value != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Words(name, Modifier.width(52.dp), 14.sp, FontWeight.Black, color = LocalTheme.current.colors.highlight.color)
+                Words(value, size = 14.sp, weight = FontWeight.SemiBold)
+            }
+            Setting(Symbols.Volume, "Sprache", name(RemoteSheet.Audio, state.audio) ?: "Auswählen", state.audioNote) { sheet = RemoteSheet.Audio }
+            Setting(Symbols.Subtitles, "Untertitel", name(RemoteSheet.Subtitles, state.subtitles) ?: "Auswählen", state.subtitleNote) { sheet = RemoteSheet.Subtitles }
+            Setting(Symbols.Sliders, "Tonausgabe", chosen[RemoteSheet.Speakers] ?: state.layout?.title ?: "Stereo, 5.1, 7.1 oder Dolby Atmos", state.layoutNote) { sheet = RemoteSheet.Speakers }
+            Setting(Symbols.Monitor, "Umwandeln", chosen[RemoteSheet.Quality] ?: state.quality?.title ?: "Original oder kleiner", state.qualityNote) { sheet = RemoteSheet.Quality }
+            if (onSource != null) Setting(Symbols.List, "Andere Quelle", state.source?.name?.lineSequence()?.first() ?: "Zum Beispiel 4K oder 1080p", null, onSource)
+            if (onFetch != null) Setting(Symbols.Phone, "Hier weiterschauen", "Holt den Film an derselben Stelle auf dieses Gerät", null, onFetch)
+        }
+    }
+    fun keep(kind: RemoteSheet, name: String) { chosen = chosen + (kind to name) }
+    fun track(kind: RemoteSheet, choices: List<RemoteChoice>, place: Int) = choices.getOrNull(place)?.let { choice ->
+        keep(kind, choice.name)
+        val isAudio = kind == RemoteSheet.Audio
+        if (state.report != null) connect.order(if (isAudio) PluuuOrder.Audio(choice.id) else PluuuOrder.Subtitles(choice.id))
+        else connect.press(if (isAudio) "SetAudioStreamIndex" else "SetSubtitleStreamIndex", "Index" to choice.id)
+    }
+    when (sheet) {
+        RemoteSheet.Audio -> Choices("Sprache", state.audio.map { it.name }, state.audio.indexOfFirst { it.isOn }, { sheet = null }) { track(RemoteSheet.Audio, state.audio, it) }
+        RemoteSheet.Subtitles -> Choices("Untertitel", state.subtitles.map { it.name }, state.subtitles.indexOfFirst { it.isOn }, { sheet = null }) { track(RemoteSheet.Subtitles, state.subtitles, it) }
+        RemoteSheet.Speakers -> Choices("Tonausgabe auf „${target.name}“", AudioLayout.entries.map { it.title }, state.layout?.ordinal ?: -1, { sheet = null }) {
+            val layout = AudioLayout.entries[it]
+            keep(RemoteSheet.Speakers, layout.title)
+            connect.order(PluuuOrder.Layout(layout))
+        }
+        RemoteSheet.Quality -> Choices("Umwandeln für „${target.name}“", StreamQuality.entries.map { it.description }, state.quality?.ordinal ?: -1, { sheet = null }) {
+            val quality = StreamQuality.entries[it]
+            keep(RemoteSheet.Quality, quality.title)
+            connect.order(PluuuOrder.Quality(quality))
+        }
+        else -> {}
+    }
+}
+
+@Composable
+private fun Setting(symbol: String, title: String, value: String, note: String?, onClick: () -> Unit) {
+    val color = LocalTheme.current.colors.background
+    val content = @Composable {
+        CompositionLocalProvider(LocalInk provides color.text) {
+            Row(Modifier.fillMaxWidth().background(color.color.copy(alpha = if (note == null) 1f else 0.45f), rounded(12f)).padding(12.dp, 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Icon(symbol, 22.dp)
+                Column(Modifier.weight(1f)) {
+                    Words(title, size = 14.5.sp, weight = FontWeight.ExtraBold)
+                    Words(note ?: value, size = 12.5.sp, weight = FontWeight.SemiBold, opacity = 0.8f, lines = 2)
+                }
+                if (note == null) Icon(Symbols.ChevronRight, 20.dp)
+            }
+        }
+    }
+    if (note == null) Pressable(onClick, Modifier.fillMaxWidth(), label = title, shape = rounded(12f), focusScale = 1.01f) { content() } else content()
+}
+
+/** Alles zum Titel, der auf dem anderen Gerät läuft: Kapitel, Figuren, Merken und Bewerten. */
+@Composable
+internal fun RemoteDetails(title: RemoteTitle, parts: List<Chapter>, position: Double) {
+    val (app, client) = LocalApp.current to LocalClient.current
+    val scope = rememberCoroutineScope()
+    val item = title.item
+    var isRating by remember(item.id) { mutableStateOf(false) }
+    var figure by remember(item.id) { mutableStateOf<AnimeCharacter?>(null) }
+    var message by remember(item.id) { mutableStateOf<String?>(null) }
+    var stars by remember(item.id) { mutableStateOf<Int?>(null) }
     LaunchedEffect(message) {
         if (message == null) return@LaunchedEffect
         delay(6000)
         message = null
     }
-    val known = details ?: item
-    val source = known.mediaSources?.let { all -> all.firstOrNull { it.id == target.playState?.mediaSourceId } ?: all.firstOrNull() }
+    val known = title.details ?: item
     val inner = Modifier.padding(horizontal = metrics.edge).widthIn(max = 760.dp)
-    ThemedPanel(inner.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (source != null) Flow(8.dp) {
-                MediaBadges.line(source, target.playState?.audioStreamIndex).forEach { Sticker(it) }
-                target.transcodingInfo?.takeIf { target.playState?.playMethod == "Transcode" }?.let { change ->
-                    val parts = listOfNotNull(change.videoCodec?.takeIf { change.isVideoDirect != true }?.uppercase(), change.audioCodec?.takeIf { change.isAudioDirect != true }?.uppercase())
-                    Sticker("Umgewandelt" + if (parts.isEmpty()) "" else ": ${parts.joinToString(", ")}")
+    if (parts.isNotEmpty()) RemoteRow("Kapitel") {
+        val current = Chapters.current(parts, position)
+        val list = rememberLazyListState(current.coerceAtLeast(0))
+        LazyRow(state = list, contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(parts, { _, chapter -> chapter.start }) { index, chapter ->
+                Tile(chapter.title, Formats.playbackTime(chapter.start), index == current, { if (chapter.image != null) RemoteImage(chapter.image, Modifier.fillMaxWidth().aspectRatio(16f / 9)) }) { app.connect.seek(chapter.start) }
+            }
+        }
+    }
+    if (title.figures.isNotEmpty()) RemoteRow("Charaktere") {
+        LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(title.figures, { it.id }) { character -> Person(character.name, if (character.isMain) "Hauptfigur" else "Nebenfigur", character.image) { figure = character } }
+        }
+    } else {
+        val people = (title.whole?.people.orEmpty() + known.people.orEmpty()).filter { it.isActor }.distinctBy { it.id to it.role }.take(30)
+        if (people.isNotEmpty()) RemoteRow("Charaktere") {
+            val open = LocalOpen.current
+            LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(people, { index, person -> "${person.id}-$index" }) { _, person ->
+                    val role = person.role?.takeIf { it.isNotEmpty() }
+                    Person(role ?: person.name.orEmpty(), role?.let { person.name }, client.imageUrl(person, 240)) { open(Route.Person(person)) }
                 }
             }
-            Flow(10.dp) {
-                if (source != null && source.audioStreams.isNotEmpty() && target.can("SetAudioStreamIndex")) ThemedButton("Sprache", { sheet = RemoteSheet.Audio }, symbol = Symbols.Volume)
-                if (source != null && source.subtitleStreams.isNotEmpty() && target.can("SetSubtitleStreamIndex")) ThemedButton("Untertitel", { sheet = RemoteSheet.Subtitles }, symbol = Symbols.Subtitles)
-                if (target.isPluuu) ThemedButton("Tonausgabe", { sheet = RemoteSheet.Speakers }, symbol = Symbols.Sliders)
-                whole?.let { main ->
+        }
+    }
+    figure?.let { CharacterSheet(it) { figure = null } }
+    title.whole?.let { main ->
+        ThemedPanel(inner.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Words("Merken und bewerten", size = 18.sp, weight = FontWeight.Black)
+                Flow(10.dp) {
                     var isFavorite by remember(main.id) { mutableStateOf(main.userData?.isFavorite == true) }
                     ThemedButton(if (isFavorite) "Favorit" else "Zu den Favoriten", {
                         val wanted = !isFavorite
@@ -143,77 +243,31 @@ internal fun RemoteDetails(target: RemoteDevice, item: JellyfinItem, position: D
                         val (services, problem) = app.trackers.everywhere(main, if (isOnlyTrakt) setOf(TrackerService.Trakt) else TrackerCatalog.services.toSet(), action)
                         message = if (services.isEmpty()) problem ?: "Melde dich dafür in den Einstellungen bei einem Tracker an." else "$done bei ${services.joinToString(" und ")}."
                     }
-                    if (app.trackers.isConnected(TrackerService.Trakt)) ThemedButton("Zur Trakt-Bibliothek", { work("In deiner Sammlung", isOnlyTrakt = true) { catalog, entry, token -> catalog.setCollection(entry, true, token) } }, symbol = Symbols.Plus)
+                    ThemedButton("Zur Trakt-Bibliothek", {
+                        if (app.trackers.isConnected(TrackerService.Trakt)) work("In deiner Sammlung", isOnlyTrakt = true) { catalog, entry, token -> catalog.setCollection(entry, true, token) }
+                        else message = "Melde dich dafür in den Einstellungen unter „Tracker“ bei Trakt an."
+                    }, symbol = Symbols.Plus)
                     ThemedButton("Merkliste", { work("Auf der Merkliste") { catalog, entry, token -> catalog.setWatchlist(entry, true, token) } }, symbol = Symbols.BookmarkLine)
-                    ThemedButton(stars?.let { "Bewertet: $it" } ?: "Bewerten", { sheet = RemoteSheet.Rating }, symbol = Symbols.Star, place = "bewerten")
-                    if (sheet == RemoteSheet.Rating) Sheet({ sheet = null }) {
+                    ThemedButton(stars?.let { "Bewertet: $it" } ?: "Bewerten", { isRating = true }, symbol = Symbols.Star, place = "bewerten")
+                    if (isRating) Sheet({ isRating = false }) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Words("„${main.title}“ bewerten", size = 19.sp, weight = FontWeight.Black)
                             Flow(8.dp) {
                                 for (value in 1..10) ThemedButton("$value", {
                                     stars = value
-                                    sheet = null
+                                    isRating = false
                                     work("Mit $value von 10 bewertet") { catalog, entry, token -> catalog.rate(entry, value, token) }
                                 }, isProminent = stars == value, label = "Mit $value bewerten")
                             }
                         }
                     }
                 }
-            }
-            message?.let { Words(it, weight = FontWeight.Bold) }
-        }
-    }
-    when (sheet) {
-        RemoteSheet.Audio -> Choices("Sprache", source?.audioStreams.orEmpty().map { it.index to audioName(it) }, target.playState?.audioStreamIndex ?: source?.audioStreams?.firstOrNull { it.isDefault == true }?.index, { sheet = null }) {
-            connect.press("SetAudioStreamIndex", "Index" to "$it")
-        }
-        RemoteSheet.Subtitles -> Choices(
-            "Untertitel", listOf<Pair<Int?, String>>(-1 to "Aus") + source?.subtitleStreams.orEmpty().map { it.index to (it.displayTitle ?: Formats.language(it.language) ?: "Untertitel") }, target.playState?.subtitleStreamIndex ?: -1, { sheet = null },
-        ) { connect.press("SetSubtitleStreamIndex", "Index" to "$it") }
-        RemoteSheet.Speakers -> Choices("Tonausgabe auf „${target.name}“", AudioLayout.entries.map { it.ordinal to it.title }, null, { sheet = null }) { chosen ->
-            AudioLayout.entries.getOrNull(chosen)?.let { layout ->
-                connect.act { client, device -> client.setAudioLayout(device, layout) }
-                message = "„${target.name}“ gibt den Ton jetzt so aus: ${layout.title}"
-            }
-        }
-        else -> {}
-    }
-    figure?.let { CharacterSheet(it) { figure = null } }
-
-    val length = known.runtimeSeconds ?: 0.0
-    val parts = remember(known) { client.chapters(known, length) }
-    if (parts.isNotEmpty()) RemoteRow("Kapitel") {
-        val current = Chapters.current(parts, position)
-        val list = rememberLazyListState(current.coerceAtLeast(0))
-        LazyRow(state = list, contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(parts, { _, chapter -> chapter.start }) { index, chapter ->
-                Tile(chapter.title, Formats.playbackTime(chapter.start), index == current, { if (chapter.image != null) RemoteImage(chapter.image, Modifier.fillMaxWidth().aspectRatio(16f / 9)) }) { connect.seek(chapter.start) }
-            }
-        }
-    }
-    if (figures.isNotEmpty()) RemoteRow("Charaktere") {
-        LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(figures, { it.id }) { character -> Person(character.name, if (character.isMain) "Hauptfigur" else "Nebenfigur", character.image) { figure = character } }
-        }
-    } else {
-        val people = (whole?.people.orEmpty() + known.people.orEmpty()).filter { it.isActor }.distinctBy { it.id to it.role }.take(30)
-        if (people.isNotEmpty()) RemoteRow("Charaktere") {
-            val open = LocalOpen.current
-            LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                itemsIndexed(people, { index, person -> "${person.id}-$index" }) { _, person ->
-                    val role = person.role?.takeIf { it.isNotEmpty() }
-                    Person(role ?: person.name.orEmpty(), role?.let { person.name }, client.imageUrl(person, 240)) { open(Route.Person(person)) }
-                }
+                message?.let { Words(it, weight = FontWeight.Bold) }
             }
         }
     }
     known.overview?.takeIf { it.isNotEmpty() }?.let { ThemedPanel(inner.fillMaxWidth()) { Words(it, size = 14.sp) } }
 }
-
-private fun audioName(stream: JellyfinStream) = listOfNotNull(
-    Formats.language(stream.language) ?: stream.title ?: "Tonspur", MediaBadges.audioName(stream.codec.orEmpty(), stream.profile, stream.audioSpatialFormat == "DolbyAtmos" || stream.profile.orEmpty().contains("Atmos"), stream.audioSpatialFormat == "DTSX"),
-    MediaBadges.channelLayout(stream.channels ?: 0), if (LosslessAudio.isLossless(stream.codec.orEmpty(), stream.profile)) "Lossless" else null,
-).joinToString(" · ")
 
 @Composable
 private fun RemoteRow(title: String, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -222,11 +276,11 @@ private fun RemoteRow(title: String, content: @Composable () -> Unit) = Column(v
 }
 
 @Composable
-private fun Choices(title: String, choices: List<Pair<Int?, String>>, selected: Int?, onClose: () -> Unit, onChoose: (Int) -> Unit) = Sheet(onClose) {
+private fun Choices(title: String, names: List<String>, selected: Int, onClose: () -> Unit, onChoose: (Int) -> Unit) = Sheet(onClose) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Words(title, Modifier.padding(12.dp, 10.dp, 12.dp, 4.dp), 18.sp, FontWeight.Black)
-        for ((index, name) in choices) Pressable({
-            if (index != null) onChoose(index)
+        for ((index, name) in names.withIndex()) Pressable({
+            onChoose(index)
             onClose()
         }, Modifier.fillMaxWidth(), label = name, shape = rounded(10f), focusScale = 1.01f) {
             Row(Modifier.fillMaxWidth().padding(12.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

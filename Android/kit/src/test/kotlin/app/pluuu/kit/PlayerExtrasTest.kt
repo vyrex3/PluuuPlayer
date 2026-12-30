@@ -136,8 +136,8 @@ class PlayerExtrasTest {
 
     @Test
     fun understandsOrdersFromTheRemote() {
-        assertEquals(AudioLayout.Surround51, audioLayoutOf("ton=Surround51"))
-        assertNull(audioLayoutOf("Hallo"))
+        assertEquals(PluuuOrder.Layout(AudioLayout.Surround51), PluuuOrder.read("ton=Surround51"))
+        assertNull(PluuuOrder.read("Hallo"))
         assertTrue(RemoteDevice(client = "Pluuu Player").isPluuu && !RemoteDevice(client = "Jellyfin Web").isPluuu)
     }
 }

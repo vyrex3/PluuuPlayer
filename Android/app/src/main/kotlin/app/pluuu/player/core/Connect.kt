@@ -3,10 +3,13 @@ package app.pluuu.player.core
 import android.view.KeyEvent
 import app.pluuu.kit.Handover
 import app.pluuu.kit.JellyfinClient
+import app.pluuu.kit.PLUUU_ANSWER
 import app.pluuu.kit.PLUUU_ORDER
+import app.pluuu.kit.PluuuOrder
 import app.pluuu.kit.RemoteOrder
 import app.pluuu.kit.ServerSocket
-import app.pluuu.kit.audioLayoutOf
+import app.pluuu.kit.answer
+import app.pluuu.kit.devices
 import app.pluuu.kit.reportCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,6 +53,30 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
 
     // Befehle von anderen Geräten
 
+    private suspend fun obey(order: PluuuOrder, client: JellyfinClient, isWatching: Boolean) {
+        val playback = app.playback
+        when (order) {
+            is PluuuOrder.Layout -> {
+                val shape = app.settings.shape.copy(layout = order.layout)
+                if (shape == app.settings.shape) return
+                app.settings = app.settings.copy(shape = shape)
+                if (isWatching) playback.reopen()
+                app.say("Lautsprecher: ${order.layout.title}")
+            }
+            is PluuuOrder.Quality -> {
+                if (order.quality == app.settings.quality) return
+                if (isWatching) playback.changeQuality(order.quality) else app.settings = app.settings.copy(quality = order.quality)
+                app.say("Qualität: ${order.quality.title}")
+            }
+            is PluuuOrder.Audio -> if (isWatching) playback.selectReported(order.id, isAudio = true)
+            is PluuuOrder.Subtitles -> if (isWatching) playback.selectReported(order.id, isAudio = false)
+            is PluuuOrder.Report -> {
+                val report = playback.takeIf { isWatching }?.report(client.info.deviceId) ?: return
+                attempt { client.devices().firstOrNull { it.deviceId == order.device }?.let { client.answer(it, report) } }
+            }
+        }
+    }
+
     private suspend fun obey(order: RemoteOrder, client: JellyfinClient) {
         val playback = app.playback
         val isWatching = app.playRequest != null
@@ -81,14 +108,8 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
                 "DisplayMessage" -> order.arguments["text"]?.let {
                     when (order.arguments["header"]) {
                         Handover.HEADER -> app.trackers.receive(it)
-                        PLUUU_ORDER -> audioLayoutOf(it)?.let { layout ->
-                            val shape = app.settings.shape.copy(layout = layout)
-                            if (shape != app.settings.shape) {
-                                app.settings = app.settings.copy(shape = shape)
-                                if (isWatching) playback.reopen()
-                                app.say("Lautsprecher: ${layout.title}")
-                            }
-                        }
+                        PLUUU_ORDER -> PluuuOrder.read(it)?.let { wish -> obey(wish, client, isWatching) }
+                        PLUUU_ANSWER -> receive(it)
                         else -> app.say(it)
                     }
                 }

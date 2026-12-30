@@ -205,6 +205,21 @@ def steering():
     d.shot("e4 Fernbedienung leer")
     # Direkt aus der Fernbedienung: erst aus den Reihen, dann über die Suche. Bei einer Serie startet die erste offene Folge.
     up = lambda: d.swipe(d.size()[0] // 2, d.size()[1] * 3 // 5, d.size()[0] // 2, d.size()[1] // 4)
+    def top():
+        for _ in range(6):
+            d.swipe(d.size()[0] // 2, d.size()[1] // 4, d.size()[0] // 2, d.size()[1] * 3 // 4)
+
+    def reach(wanted):
+        """Schiebt die Seite, bis etwas ganz zu sehen ist und nicht hinter den Leisten liegt."""
+        for step in range(16):
+            node = next((node for node in d.nodes() if node["text"].startswith(wanted)), None)
+            if node and node["y"] < d.size()[1] * 0.72:
+                return
+            if step == 8:
+                top()
+            d.swipe(d.size()[0] // 2, d.size()[1] * 3 // 5, d.size()[0] // 2, d.size()[1] * 2 // 5, 500)
+        raise AssertionError(f"„{wanted}“ ist nicht zu finden. Zu sehen: {d.texts()}")
+
     for _ in range(4):
         if any(text.startswith("Das Uhrwerk, 2021, sofort") for text in d.texts()):
             break
@@ -223,6 +238,7 @@ def steering():
     time.sleep(4)
     for _ in range(3):
         d.swipe(d.size()[0] // 2, d.size()[1] // 4, d.size()[0] // 2, d.size()[1] * 3 // 4)
+    reach("Andere Quelle")
     d.tap("Andere Quelle", 15)
     other = wait("Die andere Quelle", lambda: next((text for text in d.texts() if "Uhrwerk (2021)" in text and "Zweite" not in text), None), 15)
     d.shot("e4 Andere Quelle")
@@ -263,11 +279,31 @@ def steering():
     d.tap("Pause", 15)
     wait("Pause kommt beim Fernseher an", lambda: log("Playstate") and log("Playstate")[-1]["Befehl"] == "PlayPause", 6)
     d.tap("Wohnzimmer TV steuern")
-    d.find("Hier weiterschauen", 15)
+    # Bildformat und Ton meldet der Fernseher selbst, der Server weiß davon nichts.
+    d.find("Blu-ray Remux", 20)
     d.shot("e6 Fernbedienung")
+    def choose(row, wanted, order):
+        reach(row)
+        d.tap(row)
+        d.tap(wanted)
+        kind, value = order.split("=")
+        wait(f"{row}: {wanted} kommt beim Fernseher an", lambda: any(entry["Befehl"] == kind and entry["Wert"] == value for entry in log("Pluuu")), 8)
+    choose("Sprache", "Englisch · DTS-HD MA", "tonspur=1")
+    choose("Untertitel", "Deutsch · Erzwungen", "untertitel=0")
+    choose("Tonausgabe", "5.1", "ton=Surround51")
+    d.shot("e6 Bild und Ton")
+    choose("Umwandeln", "720p", "qualitaet=Hd")
+    reach("Hier weiterschauen")
+    wait("Der Fernseher bestätigt alles", lambda: any("Vom Server umgewandelt" in text for text in d.texts()) or "720p · 5 Mbit/s" in d.texts(), 12)
+    d.shot("e6 Umgestellt")
+    reach("Bewerten")
+    assert "Merkliste" in d.texts() and "Zur Trakt-Bibliothek" in d.texts(), f"Zu sehen: {d.texts()}"
+    d.shot("e6 Kapitel und Merken")
+    top()
     d.tap("30 Sekunden vor")
     seek = wait("Springen kommt beim Fernseher an", lambda: [entry for entry in log("Playstate") if entry["Befehl"] == "Seek"], 6)[-1]
     assert 30 <= seek["Sekunden"] < 60, f"Gesprungen ist er auf {seek['Sekunden']}."
+    reach("Hier weiterschauen")
     d.tap("Hier weiterschauen")
     wait("Der Film kommt zurück aufs Handy", lambda: stand()["Titel"] == "Neonregen", 30)
     wait("An derselben Stelle", lambda: stand()["Sekunden"] >= 30, 15)

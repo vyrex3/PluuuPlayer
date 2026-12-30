@@ -47,9 +47,12 @@ import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinMediaSource
+import app.pluuu.kit.JellyfinStream
 import app.pluuu.kit.LosslessAudio
 import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.PlaybackPlan
+import app.pluuu.kit.RemoteChoice
+import app.pluuu.kit.RemoteReport
 import app.pluuu.kit.SharedHttp
 import app.pluuu.kit.SoundClip
 import app.pluuu.kit.StreamCandidate
@@ -828,6 +831,30 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val streams = if (isAudio) plan?.source?.audioStreams else plan?.source?.subtitleStreams
         val place = streams.orEmpty().indexOfFirst { it.index == index }
         (if (isAudio) audioTracks else subtitleTracks).getOrNull(place)?.let(::select)
+    }
+
+    /** Alles über den laufenden Film für die Fernbedienung auf einem anderen Gerät. [device] ist die Kennung dieses Geräts. */
+    fun report(device: String): RemoteReport? {
+        val item = item?.takeIf { hasPicture } ?: return null
+        val facts = facts().toMap()
+        // Wandelt der Server um, kennt nur er die Spuren. Ihre Nummern tragen dann ein „s“.
+        val (sounds, texts) = plan?.source?.audioStreams.orEmpty() to plan?.source?.subtitleStreams.orEmpty()
+        val sound = selection.audioIndex ?: (sounds.firstOrNull { it.isDefault == true } ?: sounds.firstOrNull())?.index
+        fun served(streams: List<JellyfinStream>, active: Int?) = streams.map { RemoteChoice("s${it.index}", it.displayTitle ?: Formats.language(it.language) ?: "Spur ${it.index}", it.index == active) }
+        fun own(tracks: List<PlayerTrack>) = tracks.mapIndexedNotNull { place, track -> RemoteChoice("$place", track.title, track.isSelected).takeIf { track.isSupported } }
+        val subtitles = if (isTranscoding) served(texts, selection.subtitleIndex) else own(subtitleTracks)
+        return RemoteReport(
+            device, item.id, formatLabels, facts["Bild"], facts["Ton"], facts["Datei"], facts["Weg"], if (isTranscoding) served(sounds, sound) else own(audioTracks),
+            if (subtitles.isEmpty()) emptyList() else listOf(RemoteChoice(if (isTranscoding) "s-1" else "-1", "Aus", subtitles.none { it.isOn })) + subtitles,
+            if (isLive) emptyList() else chapters.map { RemoteReport.Part(it.start, it.title) }, app.settings.quality.name, app.settings.shape.layout.name,
+        )
+    }
+
+    /** Eine Spur aus [report]. */
+    fun selectReported(id: String, isAudio: Boolean) {
+        if (id.startsWith("s")) return selectStream(id.drop(1).toIntOrNull() ?: return, isAudio)
+        val place = id.toIntOrNull() ?: return
+        if (!isAudio && place < 0) turnOffSubtitles() else (if (isAudio) audioTracks else subtitleTracks).getOrNull(place)?.let(::select)
     }
 
     /** Gleich beim Öffnen. Später gilt, was jemand selbst gewählt hat. */
