@@ -151,8 +151,10 @@ public sealed class Ratio(Control child, double ratio) : Decorator
 public sealed class ProgressLine : Control
 {
     private readonly double _value;
+    private readonly bool _isOnAccent;
 
-    public ProgressLine(double value, double height = 10) => (_value, Height, IsHitTestVisible) = (Math.Clamp(value, 0, 1), height, false);
+    /// <param name="isOnAccent">Auf einer Zeile in der Akzentfarbe wechselt der Balken die Farbe, sonst sähe man ihn nicht.</param>
+    public ProgressLine(double value, double height = 10, bool isOnAccent = false) => (_value, Height, IsHitTestVisible, _isOnAccent) = (Math.Clamp(value, 0, 1), height, false, isOnAccent);
 
     public override void Render(DrawingContext context)
     {
@@ -162,7 +164,7 @@ public sealed class ProgressLine : Control
         {
             // Die dunklen Stile füllen den Balken fast weiß. Auf weißem Grund sähe man ihn nicht.
             context.DrawRectangle(theme.Spec.IsQuiet ? Avalonia.Media.Colors.Black.Brush(0.65) : Brushes.White, null, area.Rect);
-            context.DrawRectangle(theme.Colors.Accent.Brush, null, new Rect(0, 0, Bounds.Width * _value, Bounds.Height));
+            context.DrawRectangle(_isOnAccent ? theme.Colors.Accent.Text.Brush() : theme.Colors.Accent.Brush, null, new Rect(0, 0, Bounds.Width * _value, Bounds.Height));
         }
         if (Bounds.Height >= 8) context.DrawRectangle(null, new Pen(theme.Outline.Brush(), 2), area);
     }

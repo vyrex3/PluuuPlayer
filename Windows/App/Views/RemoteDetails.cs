@@ -290,7 +290,7 @@ internal sealed class RemoteChannels : View
                 Child = Ui.Columns("Auto,*,Auto", 12, new ChannelLogo(client, channel).Sized(76, 56), Ui.Column(2,
                     Ui.Text(string.Join("  ", new[] { channel.ChannelNumber, channel.Title }.OfType<string>()), 14.5, FontWeight.ExtraBold, lines: 1),
                     Ui.Text(now is null ? model.Programs(channel.Id) is null ? "Programm lädt …" : "Keine Programmdaten" : $"{now.Title} · bis {Formats.Clock(now.End)}", 12.5, FontWeight.SemiBold, 0.85, lines: 1),
-                    now?.Progress(DateTimeOffset.Now) is { } progress ? new ProgressLine(progress, 4) : null,
+                    now?.Progress(DateTimeOffset.Now) is { } progress ? new ProgressLine(progress, 4, isPlaying) : null,
                     next is null ? null : Ui.Text($"{Formats.Clock(next.Start)}  {next.Title}", 12, FontWeight.SemiBold, 0.75, lines: 1)).Align(vertical: VerticalAlignment.Center),
                     new SquishButton(Ui.Icon(Symbols.Info, 22).Center().Margin(6, 6, 6, 6), () => Shell.Of(this)?.Push(new ChannelPage(client, channel))).Named($"Programm von {channel.Title}")),
             };
