@@ -3,6 +3,7 @@ package app.pluuu.player.player
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.net.Uri
 import android.view.SurfaceView
@@ -578,9 +579,16 @@ private fun FullScreen(playback: PlaybackController, matchesFrameRate: Boolean) 
     val window = activity.window
     // Auf dem Handy dreht sich der Player ins Querformat, auch wenn das automatische Drehen aus ist. Tablets bleiben, wie man sie hält.
     val isPhone = LocalConfiguration.current.smallestScreenWidthDp < 600 && !LocalIsTv.current
+    val wasUpright = remember { activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
     DisposableEffect(isPhone) {
         if (isPhone) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        onDispose {
+            // Liegt das Handy flach, weiß Android nicht, wie herum es gehört, und ließe es quer. Deshalb dreht die App erst selbst zurück und gibt es dann frei.
+            activity.requestedOrientation = if (isPhone && wasUpright) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            window.decorView.postDelayed({
+                if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }, 1500)
+        }
     }
     DisposableEffect(Unit) {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
