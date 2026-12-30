@@ -113,7 +113,7 @@ try {
         Use-App 'click:Ton und Bild' 'wait:900' 'click:In 30 Minuten' 'wait:700' "shot:$Output\k2 Timer.png"
         Test-Name 'Der Einschlaf-Timer läuft' '^Noch (29|30) Min\.'
         Use-App 'click:Untertitel später' 'wait:600' 'click:Untertitel später' 'wait:600'
-        Test-Name 'Untertitel lassen sich verschieben' '^\+0,50 s$|^\+0\.50 s$'
+        Test-Name 'Untertitel lassen sich verschieben' '^Untertitel zurücksetzen, jetzt \+0[.,]50 s$'
         Use-App 'click:Deutsch' 'wait:1800' "shot:$Output\k3 Untertitel.png"
         Test-Name 'Der Server findet Untertitel' 'passt genau zu dieser Datei'
         Use-App 'click:Am Ende des Titels' 'wait:500' 'click:Fertig' 'wait:500' 'key:D9' 'wait:1500' 'key:Right' 'wait:16000' "shot:$Output\k4 Gute Nacht.png"

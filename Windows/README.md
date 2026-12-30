@@ -83,6 +83,18 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
   Das verstehen nur Pluuu Player ab 0.15.0.
 - **Trakt-Bibliothek** (`TrackerClient.Library`): Merkliste, Sammlung, Gesehenes, Bewertungen und eigene Listen, nacheinander geladen, denn Trakt begrenzt die Anfragen.
 
+## Neu in 0.16: Komfort im Player (alle Fassungen)
+Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem Vergleich mit anderen Jellyfin-Apps, der Code nicht.
+- **Vorschaubilder beim Spulen:** Jellyfin nennt sie `Trickplay`, viele kleine Bilder liegen als Kacheln in großen. Der Server muss sie erst erzeugen (Einstellungen der Mediathek). Fehlen
+  sie, steht dort nur die Zeit. Die App behält nur wenige große Bilder, entpackt sind es viele Megabyte.
+- **Einschlaf-Timer** und **„Schaust du noch?“** (nach vier Folgen ohne Bedienung, einstellbar). Wird der Abspann von selbst übersprungen, gelten beide trotzdem.
+- **Nach einer Pause** ab 20 Sekunden drei Sekunden zurück, nicht in der Watch Party.
+- **Zeit verschieben:** Plus heißt später, gilt nur für den Titel. Android stellt dafür die Uhr des Tons vor oder zurück (`ListeningSink.delayUs`), Untertitel über `ForwardingRenderer`.
+- **Untertitel im Internet suchen** erledigt der Server. Er braucht ein Plugin wie „Open Subtitles“, der Benutzer das Recht, Untertitel zu verwalten.
+- **Zufällig** holt 100 Titel (`sortBy=Random`) als `Mix`. Wer selbst etwas auswählt, beendet die Reihenfolge.
+- **Konten:** Tokens aller Konten liegen verschlüsselt wie die Anmeldung. „Abmelden“ vergisst das Konto, „Konto wechseln“ nicht. Seerr, Radarr und Sonarr muss man danach neu verbinden,
+  damit niemand mit fremden Zugängen bestellt.
+
 ## Meldungen an den Server
 
 - Sie gehen der Reihe nach hinaus (`Core/ReportLine.cs`), sonst überholt ein altes „läuft“ ein neues „pausiert“.

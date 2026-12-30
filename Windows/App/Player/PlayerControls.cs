@@ -729,9 +729,9 @@ internal sealed class TrackPanel : View
                 Form.Picker("Intro und Rückblick", AppModel.Shared.Settings.Intro, value => value.Title(), value => Save(known => known with { Intro = value })),
                 Form.Picker("Abspann und Vorschau", AppModel.Shared.Settings.Outro, value => value.Title(), value => Save(known => known with { Outro = value }))),
             Form.Section("Anzeige über dem Film", null, Enum.GetValues<StatsMode>().Select(value => Row(value.Title(), value == AppModel.Shared.Settings.Stats, () => Save(known => known with { Stats = value })))),
-            _playback.IsLive ? null : Form.Section("Einschlaf-Timer", _sleep.Current is { } timer ? $"{timer.Title(DateTimeOffset.Now)}. Dann hält der Film an." : "Hält den Film von selbst an, falls du einschläfst.",
+            _playback.IsLive ? null : Form.Section("Einschlaf-Timer", "Hält den Film von selbst an, falls du einschläfst.",
                 SleepTimer.Minutes.Select(minutes => Row($"In {minutes} Minuten", false, () => _sleep.Set(SleepTimer.In(minutes, DateTimeOffset.Now))))
-                    .Prepend(Row("Am Ende des Titels", _sleep.Current is { Until: null }, () => _sleep.Set(new SleepTimer(null)))).Prepend(Row("Aus", _sleep.Current is null, () => _sleep.Set(null)))),
+                    .Prepend(Row("Am Ende des Titels", _sleep.Current is { Until: null }, () => _sleep.Set(new SleepTimer(null)))).Prepend(_sleep.Current is { Until: not null } timer ? Row(timer.Title(DateTimeOffset.Now), true, () => { }) : null).Prepend(Row("Aus", _sleep.Current is null, () => _sleep.Set(null)))),
             _playback.IsLive ? null : Form.Section("Zeit verschieben", "Kommt der Ton oder der Untertitel zu früh, schieb ihn nach hinten (plus). Gilt für diesen Titel.",
                 Shift("Ton", _playback.AudioDelay, 0.05, value => _playback.SetDelays(value, _playback.SubtitleDelay)), Shift("Untertitel", _playback.SubtitleDelay, 0.25, value => _playback.SetDelays(_playback.AudioDelay, value))),
             _playback.IsLive || _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Untertitel im Internet suchen", _search ?? "Dein Server sucht und lädt sie. Dafür braucht er ein Plugin wie „Open Subtitles“ und du das Recht, Untertitel zu verwalten.",
@@ -790,7 +790,7 @@ internal sealed class TrackPanel : View
     {
         ThemedButton Step(string text, double next) => new(text, false, () => change(next)) { Focusable = false };
         return Form.Row(title, Ui.Row(8, Step("−", value - step).Named($"{title} früher"), Ui.Text($"{value:+0.00;−0.00;0} s", 15, FontWeight.Bold).Align(vertical: VerticalAlignment.Center), Step("+", value + step).Named($"{title} später"),
-            value == 0 ? null : Step("0", 0).Named($"{title} zurücksetzen")));
+            value == 0 ? null : Step("0", 0).Named($"{title} zurücksetzen, jetzt {value:+0.00;−0.00} s")));
     }
 
     private static string TrackName(JellyfinStream stream, string fallback) => !string.IsNullOrEmpty(stream.DisplayTitle) ? stream.DisplayTitle
