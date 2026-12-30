@@ -4,13 +4,14 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 30.12.2026)
-**0.12.0** ist die neueste Fassung: QR-Code neben jeder Anmeldung am Fernseher (Server, Trakt, Simkl, WeTrakr, AniList), Quelle wählen auch bei Folgen und Anime, am Apple TV die Leiste
-links, Zurück verlässt dort die Einstellungen nicht mehr, Dolby Atmos wird auch bei Online-Quellen angezeigt, und eine Pause kommt sicher beim Server an.
+**0.13.0** ist die neueste Fassung: am Apple TV verlustfreier Ton von selbst, wenn der Ausgang ihn annimmt, überall die beste Tonspur derselben Sprache, „Lossless“ im Player und in der
+Quellenliste, Player-Leiste am Apple TV unten, große Fenster dort, und Quellen auch dann, wenn der Server sie erst beim Abspielen findet. 0.12.0 brachte QR-Codes bei den Anmeldungen am
+Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.12.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.12.1.apk` (dreht das Handy nach dem Film zurück, sonst wie 0.12.0). Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.13.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.13.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
 | iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.12.0 am 30.12.2026 übergeben. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
@@ -22,9 +23,15 @@ Antworten nach. `ReportLine` schickt Meldungen über die Wiedergabe der Reihe na
 **Quellen:** Alle Quellen eines Titels nennt nur `GET /Items/{id}`. `PlaybackInfo` nennt bei Folgen von Online-Quellen oft nur eine. Dass das beim Nutzer die Ursache war, ist aus dem
 Quelltext eines verbreiteten Plugins (Gelato) erschlossen, aber noch nicht mit seinem Server bestätigt.
 
+**Ton am Apple TV:** Regeln in `JellyfinKit/Sources/AudioChoice.swift` (`AudioRoute`, `AudioPlan`, `AudioTrack`), getestet auf Linux. Ab 6 PCM-Kanälen an HDMI gehen TrueHD, DTS-HD und DTS:X
+ohne Verlust als PCM hinaus, Höhenkanäle als 7.1.4 (kommt am Receiver als Dolby Atmos an). Bei 2 Kanälen (älteres ARC) bleibt Dolby Digital Plus 5.1, sonst käme nur Stereo an. Was der
+Apple TV meldet, steht im Player unter „Wiedergabe“, „Tonausgang“. Die Anlage des Nutzers: Hisense-Fernseher und schwarze Lautsprecher, genaues Modell unbekannt. Ob der Ton jetzt gut
+ist, muss er bestätigen. Die Engine kann nicht erkennen, ob hinter 32 Kanälen (Ununterbrochene Audioverbindung) eARC oder ARC steckt. Kommt dort nur Stereo an, „Dolby Digital Plus 5.1“ wählen.
+Die Auswahl der besten Tonspur gibt es auch als `AudioTrack` in C# und Kotlin.
+
 **Apple TV mit der Fernbedienung prüfen:** `Bedienung/RemoteTests.swift` drückt im Simulator die Tasten (Leiste, Zurück, Quelle, QR-Codes). Läuft am Ende von `Scripts/screenshots.sh tvOS`,
 bei Codemagic im Ablauf „Apple-TV-Bilder“ (`bilder-appletv`, knapp 10 Minuten). Nach dem Start steht die Auswahl in der offenen Leiste, „Zurück“ verlässt von dort die App, wie bei jeder
-Apple-TV-App. Fenster (`.sheet`) sind am Apple TV winzig (620 × 700), `presentationSizing` ändert daran nichts. Offen: dort `fullScreenCover` nehmen.
+Apple-TV-App. Fenster (`.sheet`) sind am Apple TV winzig (620 × 700), `presentationSizing` ändert daran nichts. Deshalb `.panel(item:)` benutzen, dort wird daraus `fullScreenCover`.
 
 Aktuell ist nur diese `CLAUDE.md`, die auf den anderen Branches sind älter. `Builds/Arbeit/…` sind Git-Worktrees. `Builds/Hilfen/` enthält kleine
 Skripte: `b.sh` (Windows bauen, nur Fehler zeigen), `fehler.sh <Run-ID>` (Android), `warte.sh <Job-ID>…` und `lauf.sh <Run-ID>` (warten und zeigen die Prüfungen),
