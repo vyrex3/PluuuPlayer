@@ -156,6 +156,8 @@ extension JellyfinClient {
 
     /// Der Server lädt den Untertitel und legt ihn neben den Film.
     public func addSubtitle(_ subtitleId: String, to itemId: String) async throws {
-        try await sendWithoutResult("POST", "/Items/\(itemId)/RemoteSearch/Subtitles/\(subtitleId)")
+        // Die Kennung kommt vom Plugin und kann alles enthalten, auch Leerzeichen und Schrägstriche.
+        let id = subtitleId.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? subtitleId
+        try await sendWithoutResult("POST", "/Items/\(itemId)/RemoteSearch/Subtitles/\(id)")
     }
 }
