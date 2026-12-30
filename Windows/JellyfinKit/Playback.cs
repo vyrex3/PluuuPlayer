@@ -143,13 +143,21 @@ public sealed partial class JellyfinClient
     /// </summary>
     public async Task<IReadOnlyList<JellyfinMediaSource>> Versions(string itemId)
     {
-        List<JellyfinMediaSource> listed = [];
-        // Auch hier suchen Plugins ihre Quellen erst jetzt.
-        try { listed = (await Send<JellyfinItem>(HttpMethod.Get, $"/Items/{itemId}", UserQuery, timeout: 90)).MediaSources ?? []; }
-        catch (JellyfinException) { }
-        if (listed.Count > 1) return listed;
+        var first = await Listed();
+        if (first.Count > 1) return first;
         var offered = (await PlaybackPlan(itemId)).Versions;
-        return offered.Count < listed.Count ? listed : offered;
+        // Eine Datei auf dem Server ist wirklich nur eine.
+        if (offered.Count > 1 || (offered.FirstOrDefault() ?? first.FirstOrDefault())?.Protocol == "File") return offered.Count < first.Count ? first : offered;
+        // Hat die Suche des Plugins beim ersten Mal nicht geklappt, holt es sie beim Abspielen nach, nennt dort aber nur eine. Alle stehen erst danach auf der Seite.
+        var again = await Listed();
+        return again.Count > 1 ? again : offered.Count == 0 ? first : offered;
+
+        // Auch hier suchen Plugins ihre Quellen erst jetzt.
+        async Task<List<JellyfinMediaSource>> Listed()
+        {
+            try { return (await Send<JellyfinItem>(HttpMethod.Get, $"/Items/{itemId}", UserQuery, timeout: 90)).MediaSources ?? []; }
+            catch (JellyfinException) { return []; }
+        }
     }
 
     public async Task<PlaybackPlan> PlaybackPlan(

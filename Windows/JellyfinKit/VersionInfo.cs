@@ -41,9 +41,13 @@ public sealed class VersionInfo
             Has("DV|DoVi|Dolby ?Vision") ? "Dolby Vision" : null,
             First(("HDR10+", @"HDR10\+|HDR10P|HDR10Plus"), ("HDR10", "HDR10"), ("HDR", "HDR"))).ToList();
 
-        Audio = source.MainAudio is { } stream ? MediaBadges.Audio(stream).ToList() : MediaBadges.Compact(First(
-            ("Dolby Atmos", "Atmos"), ("TrueHD", "TrueHD"), ("DTS:X", "DTS[:-]?X"), ("DTS-HD", "DTS-?HD"), ("DTS", "DTS"),
-            ("Dolby Digital+", @"DDP(?:5\.1|7\.1)?|E-?AC-?3|DD\+"))).ToList();
+        const string trueHd = @"TrueHD(?:[ .]?[57]\.1)?", channels = @"(?:[ .]?[257]\.[01])?";
+        Audio = source.MainAudio is { } stream ? MediaBadges.Audio(stream).ToList() : MediaBadges.Compact(
+            Has(trueHd) && Has("Atmos") ? "TrueHD Atmos" : First(
+                ("Dolby Atmos", $"Atmos|DDPA{channels}"), ("Dolby TrueHD", trueHd), ("DTS:X", $"DTS[:-]?X{channels}"), ("DTS-HD MA", $"DTS-?HD[ .-]?MA{channels}"),
+                ("DTS-HD", $"DTS-?HD{channels}"), ("DTS", $"DTS{channels}"), ("FLAC", $"FLAC{channels}"), ("PCM", $"LPCM{channels}"),
+                ("Dolby Digital+", $@"DDP{channels}|E-?AC-?3{channels}|DD\+{channels}"), ("Dolby Digital", $@"AC-?3{channels}|DD[ .]?[25]\.[01]")),
+            Has($"{trueHd}|DTS-?HD[ .-]?MA{channels}|DTS[:-]?X{channels}|FLAC{channels}|LPCM{channels}") ? "Lossless" : null).ToList();
 
         var found = source.AudioStreams.Select(audio => LanguageCode(audio.Language)).OfType<string>().ToList();
         if (found.Count == 0)

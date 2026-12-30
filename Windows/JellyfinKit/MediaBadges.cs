@@ -39,7 +39,7 @@ public static class MediaBadges
     };
 
     internal static IEnumerable<string> Audio(JellyfinStream stream) =>
-        Compact(AudioFormat(stream), ChannelLayout(stream.Channels ?? 0));
+        Compact(AudioFormat(stream), ChannelLayout(stream.Channels ?? 0), LosslessAudio.IsLossless(stream.Codec ?? "", stream.Profile) ? "Lossless" : null);
 
     private static string? AudioFormat(JellyfinStream stream)
     {

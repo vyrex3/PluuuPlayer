@@ -274,6 +274,17 @@ public class LateAnswerTests
         Assert.Equal(["x", "y"], (await _server.Client().Versions("a1")).Select(source => source.Id));
         _server.Answer(item, "", HttpStatusCode.InternalServerError);
         Assert.Equal(2, (await _server.Client().Versions("a1")).Count);
+        // So war es bei manchen Anime: Die Suche des Servers klappt erst beim Abspielen, dort nennt er aber nur eine Quelle.
+        _server.Answer(item, """{"Id":"a1","Type":"Episode","MediaSources":[{"Id":"a1","Protocol":"Http"}]}""");
+        _server.Answer(play, """{"MediaSources":[{"Id":"a1","Protocol":"Http"}]}""");
+        _server.AnswerAfter(play, item, """{"Id":"a1","Type":"Episode","MediaSources":[{"Id":"a1"},{"Id":"b"}]}""");
+        Assert.Equal(["a1", "b"], (await _server.Client().Versions("a1")).Select(source => source.Id));
+        // Eine Datei auf dem Server ist nur eine, da reicht eine Frage.
+        var asked = _server.Count(item);
+        _server.Answer(item, """{"Id":"a1","Type":"Episode","MediaSources":[{"Id":"a1","Protocol":"File"}]}""");
+        _server.Answer(play, """{"MediaSources":[{"Id":"a1","Protocol":"File"}]}""");
+        Assert.Single(await _server.Client().Versions("a1"));
+        Assert.Equal(asked + 1, _server.Count(item));
     }
 
     // Meldungen über die Wiedergabe

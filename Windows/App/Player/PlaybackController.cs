@@ -436,7 +436,13 @@ public sealed class PlaybackController
         mpv.Set("force-seekable", isLive);
         mpv.Set("alang", Codes(_settings.AudioLanguage));
         mpv.Set("slang", Codes(_settings.SubtitleLanguage));
-        mpv.Set("aid", "auto");
+        // Bei Dateien auf dem Server sind die Spuren sicher bekannt, da läuft gleich die beste. Sonst entscheidet sich das, sobald die Datei offen ist.
+        var known = candidate.Method == StreamMethod.Transcode || plan.Source.Protocol != "File" ? [] : plan.Source.AudioStreams.Where(stream => stream.IsExternal != true).ToList();
+        var better = AudioTrack.Better(null, _settings.AudioLanguage, known.Select((stream, index) => new AudioTrack(
+            index + 1, stream.Language, stream.Codec?.ToLowerInvariant() ?? "", stream.AudioSpatialFormat == "DolbyAtmos" ? "Atmos" : stream.Profile, stream.Channels ?? 0, stream.IsDefault == true,
+            AudioTrack.IsSpecialName(stream.Title) || AudioTrack.IsSpecialName(stream.DisplayTitle))).ToList());
+        mpv.Set("aid", better?.ToString() ?? "auto");
+        _choosesAudio = better is null && candidate.Method != StreamMethod.Transcode && !isLive;
         mpv.Set("sid", "auto");
         mpv.Set("speed", 1);
         mpv.Set("pause", StartsPaused);
@@ -650,6 +656,19 @@ public sealed class PlaybackController
 
     public void ToggleMute() => _mpv?.Set("mute", !IsMuted);
     public void SelectAudio(Track track) => _mpv?.Set("aid", track.Id.ToString());
+
+    /// <summary>Nur beim Öffnen. Später gilt, was jemand selbst gewählt hat.</summary>
+    private bool _choosesAudio;
+
+    /// <summary>Bei Online-Quellen kennt der Server die Spuren oft nicht. Dann zeigt erst die Datei, ob es in derselben Sprache eine bessere gibt.</summary>
+    private void ChooseAudio()
+    {
+        if (!_choosesAudio || ActiveAudio is not { } active) return;
+        _choosesAudio = false;
+        var better = AudioTrack.Better(active.Id, _settings.AudioLanguage, AudioTracks.Select(track => new AudioTrack(
+            track.Id, track.Lang, track.Codec ?? "", track.Profile, track.Channels, false, AudioTrack.IsSpecialName(track.Title))).ToList());
+        if (AudioTracks.FirstOrDefault(track => track.Id == better) is { } best) SelectAudio(best);
+    }
     public void SelectSubtitle(Track? track) => _mpv?.Set("sid", track?.Id.ToString() ?? "no");
     /// <summary>Tonspur nach ihrer Nummer beim Server, so wie andere Geräte sie nennen.</summary>
     public void SelectAudioStream(int index)
@@ -723,6 +742,7 @@ public sealed class PlaybackController
     /// <summary>Welche Tonspur läuft, steht erst nach dem Öffnen fest, und sie kann jederzeit wechseln.</summary>
     private void FitAudio(Mpv mpv)
     {
+        ChooseAudio();
         ApplyAtmos(mpv);
         ApplyDolby(mpv);
     }

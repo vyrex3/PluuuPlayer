@@ -270,15 +270,34 @@ public class JellyfinKitTests
 
     [Theory]
     [InlineData(""" "Width":3840,"Height":1600,"VideoRangeType":"DOVIWithHDR10Plus" """,
-        """ "Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos","Channels":8 """, "4K", "Dolby Vision", "HDR10+", "TrueHD Atmos", "7.1")]
+        """ "Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos","Channels":8 """, "4K", "Dolby Vision", "HDR10+", "TrueHD Atmos", "7.1", "Lossless")]
     [InlineData(""" "Width":1920,"Height":800,"VideoRangeType":"SDR" """,
-        """ "Codec":"dts","Profile":"DTS-HD MA + DTS:X","Channels":8 """, "1080p", "DTS:X", "7.1")]
+        """ "Codec":"dts","Profile":"DTS-HD MA + DTS:X","Channels":8 """, "1080p", "DTS:X", "7.1", "Lossless")]
     [InlineData(""" "Width":3840,"Height":2160,"VideoRangeType":"HDR10" """,
-        """ "Codec":"dts","Profile":"DTS-HD MA","Channels":6 """, "4K", "HDR10", "DTS-HD MA", "5.1")]
+        """ "Codec":"dts","Profile":"DTS-HD MA","Channels":6 """, "4K", "HDR10", "DTS-HD MA", "5.1", "Lossless")]
     [InlineData(""" "Width":720,"Height":576 """,
         """ "Codec":"eac3","AudioSpatialFormat":"DolbyAtmos","Channels":6 """, "SD", "Dolby Atmos", "5.1")]
     public void Badges(string video, string audio, params string[] expected) => Assert.Equal(
         expected, MediaBadges.For(Decode<JellyfinMediaSource>($$"""{"MediaStreams":[{"Type":"Video",{{video}}},{"Type":"Audio",{{audio}}}]}""")));
+
+    [Theory]
+    [InlineData("Film.2023.German.DL.2160p.UHD.BluRay.TrueHD.7.1.Atmos.HEVC", "TrueHD Atmos", "Lossless")]
+    [InlineData("Film.TrueHD7.1.x265", "Dolby TrueHD", "Lossless")]
+    [InlineData("Film.DTS-HD.MA.5.1.x265", "DTS-HD MA", "Lossless")]
+    [InlineData("Film.DTS-HDMA7.1", "DTS-HD MA", "Lossless")]
+    [InlineData("Film.DTS-X.7.1", "DTS:X", "Lossless")]
+    [InlineData("Anime.FLAC2.0.x265", "FLAC", "Lossless")]
+    [InlineData("Film.DTS-HD.HRA", "DTS-HD")]
+    [InlineData("Film.DTS.x264", "DTS")]
+    [InlineData("Film.DDP5.1.Atmos.H.265", "Dolby Atmos")]
+    [InlineData("Film.DDPA5.1.H.265", "Dolby Atmos")]
+    [InlineData("Film.DDP5.1.H.265", "Dolby Digital+")]
+    [InlineData("Film.EAC3.DL", "Dolby Digital+")]
+    [InlineData("Film.AC3.5.1.x264", "Dolby Digital")]
+    [InlineData("Film.DD5.1.x264", "Dolby Digital")]
+    [InlineData("Addendum.2160p.AAC")]
+    public void SoundFromTheName(string name, params string[] expected) =>
+        Assert.Equal(expected, new VersionInfo(Decode<JellyfinMediaSource>($$"""{"Id":"b","Name":"{{name}}"}""")).Audio);
 
     /// <summary>Online-Quellen kennt der Server vor dem Abspielen oft nicht genau. Dann hilft ihr Name.</summary>
     [Fact]

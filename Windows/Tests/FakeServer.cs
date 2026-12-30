@@ -13,6 +13,9 @@ internal sealed class FakeServer : HttpMessageHandler
 
     /// <summary>Antwort zu „GET /Sessions“.</summary>
     public void Answer(string key, string text, HttpStatusCode status = HttpStatusCode.OK) => _answers[key] = (text, status);
+    /// <summary>Antwort, die erst gilt, nachdem nach <paramref name="trigger"/> gefragt wurde.</summary>
+    public void AnswerAfter(string trigger, string key, string text) => _later[trigger] = (key, text);
+    private readonly ConcurrentDictionary<string, (string Key, string Text)> _later = [];
     /// <summary>Anfragen kommen an, die Antwort von jetzt geht aber erst mit <see cref="Release"/> hinaus.</summary>
     public void Hold(string key) => _gates[key] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     public void Release(string key) { if (_gates.TryRemove(key, out var gate)) gate.SetResult(); }
@@ -24,6 +27,7 @@ internal sealed class FakeServer : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
     {
         var key = $"{request.Method} {request.RequestUri!.AbsolutePath}";
+        if (_later.TryRemove(key, out var next)) Answer(next.Key, next.Text);
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancel);
         var (text, status) = _answers.GetValueOrDefault(key, ("{}", HttpStatusCode.OK));
         var gate = _gates.GetValueOrDefault(key);
