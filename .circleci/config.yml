@@ -1,0 +1,48 @@
+# Dritter Weg zum Bauen, falls weder GitHub noch Codemagic einen Mac haben. Kostenlos sind 30.000 Credits im Monat, das sind etwa 150 Minuten.
+# Läuft nur auf Branches, die mit „bau/“ beginnen, damit nicht jede Änderung Credits verbraucht. Braucht ein Konto bei CircleCI, das mit dem Repo verbunden ist.
+version: 2.1
+jobs:
+  apple:
+    macos:
+      xcode: 27.2.0
+    resource_class: m4pro.medium
+    environment:
+      # Öffentliche App-Kennungen, keine Geheimnisse. Sie stecken in jeder IPA.
+      TRAKT_CLIENT_ID: XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs
+      SIMKL_CLIENT_ID: c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7
+      WETRAKR_CLIENT_ID: 3d1f20bd421bcd063b0809a239601283
+      ANILIST_CLIENT_ID: "61885"
+    steps:
+      - checkout
+      - run:
+          name: Xcode-Projekt erzeugen
+          command: |
+            command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            xcodegen generate
+      - run:
+          name: iPhone und Apple TV bauen (unsigniert)
+          command: |
+            # Beide Apps nacheinander. Schlägt eine fehl, baut die andere trotzdem, dann stehen alle Fehler auf einmal da.
+            result=0
+            for entry in "iOS iphoneos" "tvOS appletvos"; do
+              set -- $entry
+              if xcodebuild build -project PluuuPlayer.xcodeproj -scheme "PluuuPlayer-$1" -configuration Release -destination "generic/platform=$1" -derivedDataPath build \
+                -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
+                TRAKT_CLIENT_ID="$TRAKT_CLIENT_ID" SIMKL_CLIENT_ID="$SIMKL_CLIENT_ID" WETRAKR_CLIENT_ID="$WETRAKR_CLIENT_ID" ANILIST_CLIENT_ID="$ANILIST_CLIENT_ID" > "build-$1.log" 2>&1; then
+                rm -rf Payload && mkdir Payload && cp -R "build/Build/Products/Release-$2/PluuuPlayer.app" Payload/ && zip -qry "ergebnis-PluuuPlayer-$1.ipa" Payload
+              else
+                echo "$1 fehlgeschlagen"; grep -E "error:" "build-$1.log" | sed "s#$PWD/##g" | sort -u | tee "ergebnis-fehler-$1.txt" | head -60; result=1
+              fi
+            done
+            mkdir -p ergebnis && mv ergebnis-* ergebnis/ 2> /dev/null || true
+            exit $result
+      - store_artifacts:
+          path: ergebnis
+          when: always
+workflows:
+  bauen:
+    jobs:
+      - apple:
+          filters:
+            branches:
+              only: /bau\/.*/
