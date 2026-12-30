@@ -288,6 +288,8 @@ public sealed class ScrollRow : Panel
     private readonly ArrowButton _left;
     private readonly ArrowButton _right;
 
+    public IReadOnlyList<Control> Items => (_scroll.Content as Panel)?.Children ?? (IReadOnlyList<Control>)[];
+
     public ScrollRow(IEnumerable<Control> items, double spacing, double edge = Metrics.Edge, double arrowOffset = 0) : this(Ui.Row(spacing, items), edge, arrowOffset) { }
 
     public ScrollRow(Control row, double edge = Metrics.Edge, double arrowOffset = 0)

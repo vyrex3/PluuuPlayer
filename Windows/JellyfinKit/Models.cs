@@ -168,6 +168,8 @@ public sealed record JellyfinMediaSource
     [JsonIgnore] public JellyfinStream? VideoStream => MediaStreams?.FirstOrDefault(stream => stream.Type == "Video");
     [JsonIgnore] public IReadOnlyList<JellyfinStream> AudioStreams => Streams("Audio");
     [JsonIgnore] public IReadOnlyList<JellyfinStream> SubtitleStreams => Streams("Subtitle");
+    /// <summary>Datenrate der ganzen Datei in Bit je Sekunde. Nennt der Server sie nicht, ergibt sie sich aus Größe und Länge.</summary>
+    [JsonIgnore] public double? TotalBitrate => Bitrate is > 0 ? Bitrate : Size is > 0 && RunTimeTicks is > 0 ? Size.Value * 8 / Ticks.Seconds(RunTimeTicks.Value) : null;
     [JsonIgnore] internal JellyfinStream? MainAudio => AudioStreams.FirstOrDefault(s => s.IsDefault == true) ?? AudioStreams.FirstOrDefault();
 
     private List<JellyfinStream> Streams(string type) => MediaStreams?.Where(stream => stream.Type == type).ToList() ?? [];
@@ -193,6 +195,8 @@ public sealed record JellyfinStream
     public int? Channels { get; init; }
     public string? VideoRangeType { get; init; }
     public string? AudioSpatialFormat { get; init; }
+    public int? BitRate { get; init; }
+    public double? AverageFrameRate { get; init; }
 }
 
 internal sealed record PlaybackInfoResponse(List<JellyfinMediaSource>? MediaSources, string? PlaySessionId, string? ErrorCode);

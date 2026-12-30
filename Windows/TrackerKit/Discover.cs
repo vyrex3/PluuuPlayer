@@ -284,10 +284,59 @@ public sealed partial class TrackerClient
         return request;
     }
 
+    /// <summary>Nimmt einen Titel in die eigene Sammlung auf oder wieder heraus. Das kennt nur Trakt.</summary>
+    public async Task SetCollection(DiscoverItem item, bool isOn, TrackerToken token)
+    {
+        var (_, code) = await Send(CollectionRequest(item, isOn, token));
+        Check(code);
+    }
+
+    internal HttpRequestMessage CollectionRequest(DiscoverItem item, bool isOn, TrackerToken token) =>
+        Signed(JsonRequest("https://api.trakt.tv/sync/collection" + (isOn ? "" : "/remove"), new JsonObject { [Group(item)] = new JsonArray(new JsonObject { ["ids"] = OwnIds(item) }) }), token);
+
+    /// <summary>Vorsilbe für selbst angelegte Listen.</summary>
+    private const string OwnList = "eigene-";
+
+    /// <summary>Reihen der eigenen Bibliothek. Selbst angelegte Listen kommen mit <see cref="OwnLists"/> dazu.</summary>
+    public static IReadOnlyList<DiscoverRow> Library(TrackerService service) => service != TrackerService.Trakt ? [] :
+    [
+        new(DiscoverRow.Watchlist, "Merkliste", true, false), new("sammlung-filme", "Deine Filme", true, false, true), new("sammlung-serien", "Deine Serien", true, false, false),
+        new("gesehen-filme", "Gesehene Filme", true, false, true), new("gesehen-serien", "Gesehene Serien", true, false, false),
+        new("bewertet-filme", "Bewertete Filme", true, false, true), new("bewertet-serien", "Bewertete Serien", true, false, false),
+    ];
+
+    /// <summary>Eigene Listen, die jemand bei Trakt angelegt hat.</summary>
+    public async Task<List<DiscoverRow>> OwnLists(TrackerToken token, CancellationToken cancel = default) => service != TrackerService.Trakt ? []
+        : ((await GetTrakt("/users/me/lists?page=1&limit=50", token, cancel)).Json as JsonArray ?? []).Select(list =>
+            IdText(Node(list, "ids"), "trakt") is { } id && Number(list, "item_count") > 0 ? new DiscoverRow(OwnList + id, Text(list, "name") ?? "Liste", true, false) : null).OfType<DiscoverRow>().ToList();
+
     // Trakt
+
+    /// <summary>Sammlung, Gesehenes und Bewertungen.</summary>
+    private async Task<DiscoverPage> LoadLibrary(string row, TrackerToken? token, CancellationToken cancel)
+    {
+        var isMovie = row.EndsWith("filme", StringComparison.Ordinal);
+        var type = isMovie ? "movies" : "shows";
+        var (path, moment) = row.Split('-')[0] switch
+        {
+            "sammlung" => ($"/sync/collection/{type}", isMovie ? "collected_at" : "last_collected_at"), "gesehen" => ($"/sync/watched/{type}", "last_watched_at"),
+            "bewertet" => ($"/sync/ratings/{type}", "rated_at"), _ => ($"/users/me/lists/{row[OwnList.Length..]}/items", "listed_at"),
+        };
+        // Bei Serien kämen sonst alle Folgen mit.
+        var extended = !isMovie && !row.StartsWith("bewertet", StringComparison.Ordinal) ? "full,images,noseasons" : "full,images";
+        var found = Items((await GetTrakt($"{path}?extended={extended}&page=1&limit=1000", token, cancel)).Json, entry => Trakt(entry, isMovie ? DiscoverKind.Movie : DiscoverKind.Show) is not { } item ? null : item with
+        {
+            Date = Moment(entry, moment),
+            Note = row.StartsWith("bewertet", StringComparison.Ordinal) && Number(entry, "rating") is { } rating ? $"Deine Wertung: {rating}"
+                : row == "gesehen-filme" && Number(entry, "plays") is > 1 and var plays ? $"{plays}-mal gesehen" : null,
+        });
+        found = [.. found.OrderByDescending(item => item.Date).Select(item => item with { Date = null })];
+        return new DiscoverPage(found, found.Count);
+    }
 
     private async Task<DiscoverPage> LoadTrakt(string row, int page, TrackerToken? token, CancellationToken cancel)
     {
+        if (row.Split('-')[0] is "sammlung" or "gesehen" or "bewertet" or "eigene") return await LoadLibrary(row, token, cancel);
         const string Full = "extended=full,images";
         var kind = row.EndsWith("filme", StringComparison.Ordinal) || row == "kino" ? DiscoverKind.Movie : DiscoverKind.Show;
         var type = kind == DiscoverKind.Movie ? "movies" : "shows";

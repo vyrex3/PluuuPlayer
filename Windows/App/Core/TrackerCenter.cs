@@ -103,6 +103,29 @@ public sealed class TrackerCenter
         Changed?.Invoke();
     }
 
+    /// <summary>Führt etwas mit einem Titel bei allen Diensten aus, bei denen man angemeldet ist, zum Beispiel bewerten.</summary>
+    /// <returns>Wo es geklappt hat, sonst der Grund.</returns>
+    public async Task<(List<TrackerService> Done, string? Problem)> Everywhere(JellyfinItem item, Func<TrackerClient, DiscoverItem, TrackerToken, Task> action, TrackerService? only = null)
+    {
+        List<TrackerService> done = [];
+        string? problem = null;
+        foreach (var service in TrackerClient.DiscoverServices.Where(service => IsConnected(service) && (only is null || only == service)))
+        {
+            try
+            {
+                if (item.AsDiscoverItem(service) is { } entry && await Token(service) is { } token)
+                {
+                    await action(Client(service), entry, token);
+                    done.Add(service);
+                }
+                else problem = $"{service} erkennt diesen Titel nicht.";
+            }
+            catch (TrackerException error) { problem = error.Message; }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException) { problem = $"Keine Verbindung zu {service}."; }
+        }
+        return (done, problem);
+    }
+
     public void Report(TrackingEvent action, JellyfinItem item, double progress, JellyfinClient client)
     {
         var active = TrackerServices.All.Where(service => For(service).IsEnabled && IsConnected(service)).ToList();

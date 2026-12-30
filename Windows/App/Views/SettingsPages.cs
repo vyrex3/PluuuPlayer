@@ -36,7 +36,8 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 + "Ein großer Puffer überbrückt Aussetzer im Netz. Er braucht bis zu 500 MB Arbeitsspeicher, der sehr große bis zu 1 GB, und der Film startet etwas später.",
                 Form.Picker("Qualität beim Schauen", settings.Quality, value => value.Title(), value => Change(known => known with { Quality = value })),
                 Form.Picker("Puffer", settings.Buffer, value => value.Title(), value => Change(known => known with { Buffer = value }))),
-            Form.Section("Bild", "Rechnet niedrig aufgelöste Videos auf die Größe des Bildschirms hoch. Das fordert den Grafikchip. HDR und Dolby Vision bleiben immer unverändert.",
+            Form.Section("Bild", "Rechnet niedrig aufgelöste Videos auf die Größe des Bildschirms hoch. Das fordert den Grafikchip. HDR und Dolby Vision bleiben immer unverändert. "
+                + "„Filme und Serien, scharf“ passt für echte Aufnahmen, Anime4K für Gezeichnetes. NVIDIA RTX Video braucht eine RTX-Karte, Intel Video eine Grafik von Intel.",
                 Form.Picker("Hochskalierung", settings.Upscaling, value => value.Title(), value => Change(known => known with { Upscaling = value })),
                 Form.Toggle("Anime automatisch erkennen", settings.DetectsAnime, value => Change(known => known with { DetectsAnime = value }))),
             Form.Section("Ton",
@@ -46,10 +47,17 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 Form.Toggle("Dolby Atmos automatisch ausgeben", settings.DetectsAtmos, value => Change(known => known with { DetectsAtmos = value })),
                 Form.Toggle("Ton an Receiver durchreichen", settings.PassesAudioThrough, value => Change(known => known with { PassesAudioThrough = value })),
                 Form.Picker("DTS umwandeln in", settings.Dts, value => value.Title(), value => Change(known => known with { Dts = value })),
+                Form.Picker("Lautsprecher", settings.Shape.Layout, value => value.Title(), value => Change(known => known with { Shape = known.Shape with { Layout = value } })),
+                Form.Toggle("Stereo auf alle Lautsprecher verteilen", settings.Shape.Upmixes, value => Change(known => known with { Shape = known.Shape with { Upmixes = value } })),
+                Form.Picker("Stimmen lauter", SettingTitles.DialogSteps, settings.Shape.DialogDecibels, SettingTitles.DialogTitle, value => Change(known => known with { Shape = known.Shape with { DialogDecibels = value } })),
+                Form.Toggle("Nachtmodus", settings.Shape.IsNight, value => Change(known => known with { Shape = known.Shape with { IsNight = value } })),
                 Form.Picker("Sprache", Languages, settings.AudioLanguage, code => LanguageTitle(code, "Standard der Datei"), value => Change(known => known with { AudioLanguage = value }))),
             Form.Section("Untertitel und Wiedergabe", null,
                 Form.Picker("Untertitel", Languages, settings.SubtitleLanguage, code => LanguageTitle(code, "Aus"), value => Change(known => known with { SubtitleLanguage = value })),
-                Form.Toggle("Nächste Folge automatisch abspielen", settings.PlaysNextEpisode, value => Change(known => known with { PlaysNextEpisode = value }))),
+                Form.Toggle("Nächste Folge automatisch abspielen", settings.PlaysNextEpisode, value => Change(known => known with { PlaysNextEpisode = value })),
+                Form.Picker("Intro und Rückblick", settings.Intro, value => value.Title(), value => Change(known => known with { Intro = value })),
+                Form.Picker("Abspann und Vorschau", settings.Outro, value => value.Title(), value => Change(known => known with { Outro = value })),
+                Form.Picker("Anzeige über dem Film", settings.Stats, value => value.Title(), value => Change(known => known with { Stats = value }))),
             Form.Section("Downloads",
                 "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p. Ein neuer Ordner gilt für neue Downloads.",
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
@@ -87,7 +95,7 @@ public sealed class KeysPage(JellyfinClient client) : Page(client)
         {
             ("Leertaste oder K", "Pause und weiter"), ("← und →", "Zurück und vor"), ("Umschalt + ← und →", "Eine Minute springen"), ("↑ und ↓", "Lautstärke, beim Fernsehen voriger und nächster Sender"), ("R", "Sender aufnehmen"), ("M", "Stumm"),
             ("F oder Doppelklick", "Vollbild"), ("Esc", "Vollbild verlassen, dann schließen"), ("A", "Nächste Tonspur"), ("U", "Nächste Untertitel"), ("L", "Welches Lied läuft?"),
-            ("N", "Nächste Folge"), ("Bild ↑ und Bild ↓", "Voriges und nächstes Kapitel"), ("E, C, I und Q", "Folgen, Kapitel, Info und Quelle"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
+            ("N", "Nächste Folge"), ("Eingabe oder S", "Intro oder Abspann überspringen"), ("D", "Anzeige mit Format und Datenrate"), ("Bild ↑ und Bild ↓", "Voriges und nächstes Kapitel"), ("E, C, I und Q", "Folgen, Kapitel, Info und Quelle, beim Fernsehen Sender (E) und Programm (I)"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
         }.Select(entry => Form.Value(entry.Item1, entry.Item2))),
         Form.Section("In der Mediathek", null, new[]
         {

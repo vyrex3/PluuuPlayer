@@ -140,6 +140,7 @@ public sealed class DiscoverPage : Page
         _head.Children.AddRange(new Control?[]
         {
             Ui.Flow(10, DiscoverCenter.Services.Select(service => new ThemedButton($"{service}", service == _model.Service, () => Choose(service)))
+                .Append(App.Trackers.IsConnected(TrackerService.Trakt) ? new ThemedButton("Trakt-Bibliothek", false, () => Open(new TraktLibraryPage(Client)), Symbols.Bookmark) : null)
                 .Append(new ThemedButton("Wünsche", false, () => Open(new WishesPage(Client)), Symbols.Plus))).Margin(Metrics.Edge, 0, Metrics.Edge, 0),
             isSearchable ? box.Within(720).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : null,
             Ui.Flow(10,
@@ -151,6 +152,72 @@ public sealed class DiscoverPage : Page
                 Ui.Text($"Melde dich bei {_model.Service} an, dann siehst du hier auch deine Merkliste und persönliche Vorschläge.", 15, FontWeight.SemiBold),
                 new ThemedButton($"Bei {_model.Service} anmelden", true, () => Open(new TrackerPage(Client, _model.Service)), Symbols.PersonCheck))).Limited(720).Margin(Metrics.Edge, 0, Metrics.Edge, 0),
         }.OfType<Control>());
+    }
+}
+
+/// <summary>Alles, was man bei Trakt gesammelt, gesehen, bewertet und in Listen geordnet hat.</summary>
+public sealed class TraktLibraryPage(JellyfinClient client) : Page(client)
+{
+    private readonly StackPanel _list = new() { Spacing = 24 };
+    private readonly Dictionary<string, (string Shape, Control Row)> _known = [];
+    private DiscoverFilter _filter;
+    private static TrackerLibrary Library => App.Discover.Library;
+
+    public override string Title => "Trakt-Bibliothek";
+
+    protected override async void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Library.Changed += Fill;
+        _ = Library.Load();
+        // Ohne die Titelliste wüsste die App nicht, was davon auf dem eigenen Server liegt.
+        await App.Titles.Open(Client);
+        if (!IsShown) return;
+        _known.Clear();
+        Fill();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Library.Changed -= Fill;
+    }
+
+    protected override Control Build()
+    {
+        (_list.Parent as Panel)?.Children.Remove(_list);
+        _known.Clear();
+        Fill();
+        ThemedButton Kind(string title, DiscoverFilter filter) => new(title, _filter == filter, () =>
+        {
+            _filter = filter;
+            Refresh();
+        });
+        return Ui.Scroll(Ui.Column(22,
+            Ui.Flow(10, Kind("Alles", DiscoverFilter.All), Kind("Filme", DiscoverFilter.Movies), Kind("Serien", DiscoverFilter.Shows),
+                new ThemedButton(Ui.Icon(Symbols.Retry, 20), false, () => _ = Library.Load(isForced: true)).Named("Neu laden")).Margin(Metrics.Edge, 0, Metrics.Edge, 0), _list).Margin(0, 8, 0, 40));
+    }
+
+    private void Fill()
+    {
+        if (!IsShown) return;
+        List<Control> rows = [];
+        foreach (var (row, page) in Library.Rows)
+        {
+            var items = page.Items.Where(item => _filter == DiscoverFilter.All || item.IsMovie == (_filter == DiscoverFilter.Movies)).ToList();
+            if (items.Count == 0) continue;
+            // Unveränderte Reihen bleiben stehen, damit beim Auffrischen nichts springt.
+            var shape = string.Join(",", items.Select(item => item.Key));
+            if (!_known.TryGetValue(row.Id, out var known) || known.Shape != shape)
+                _known[row.Id] = known = (shape, new DiscoverRowView(Client, App.Discover.Model(TrackerService.Trakt), row, items, new Trackers.DiscoverPage(items, items.Count)));
+            rows.Add(known.Row);
+        }
+        _list.Children.Clear();
+        _list.Children.AddRange(rows);
+        if (Library.IsLoading) _list.Children.Add(rows.Count == 0 ? new BusyMascot().Margin(0, 60, 0, 60) : new BusyRing());
+        else if (Library.Failure is { } failure) _list.Children.Add(new FailureView(failure, () => _ = Library.Load(isForced: true)));
+        else if (rows.Count == 0) _list.Children.Add(new EmptyView("In deiner Trakt-Bibliothek ist noch nichts."));
+        _list.Children.Add(Ui.Text(DiscoverTexts.Credit(TrackerService.Trakt), 12.5, FontWeight.SemiBold, 0.7).Margin(Metrics.Edge, 6, Metrics.Edge, 0));
     }
 }
 
@@ -166,7 +233,8 @@ internal static class DiscoverTexts
 
     public static string Symbol(DiscoverRow row) => row.Id switch
     {
-        DiscoverRow.Watchlist => Symbols.Bookmark, DiscoverRow.Upcoming or "naechste" => Symbols.Calendar,
+        DiscoverRow.Watchlist => Symbols.Bookmark, var id when id.StartsWith("sammlung", StringComparison.Ordinal) || id.StartsWith("eigene", StringComparison.Ordinal) => Symbols.Bookmark,
+        var id when id.StartsWith("gesehen", StringComparison.Ordinal) => Symbols.CheckCircle, DiscoverRow.Upcoming or "naechste" => Symbols.Calendar,
         var id when id.StartsWith("empfohlen", StringComparison.Ordinal) || id is "passend" => Symbols.ThumbUp,
         var id when id.StartsWith("angesagt", StringComparison.Ordinal) || id.StartsWith("heute", StringComparison.Ordinal) => Symbols.Trending,
         var id when id.StartsWith("erwartet", StringComparison.Ordinal) || id.StartsWith("vorgemerkt", StringComparison.Ordinal) => Symbols.Calendar,
@@ -420,6 +488,7 @@ public sealed class DiscoverDetailPage(JellyfinClient client, DiscoverModel mode
                 _isRating = !_isRating;
                 Refresh();
             }, Symbols.Star) : null,
+            model.IsConnected && model.Service == TrackerService.Trakt ? new ThemedButton("In die Bibliothek", false, () => Work(() => model.Collect(shown), "Steht jetzt in deiner Trakt-Bibliothek."), Symbols.Plus) : null,
             shown.Trailer is { } trailer ? new ThemedButton("Trailer", false, () => Launch(trailer), Symbols.Trailer) : null,
             shown.Link is { } link ? new ThemedButton($"Bei {model.Service} ansehen", false, () => Launch(link), Symbols.OpenOutside) : null,
             model.IsConnected ? null : new ThemedButton($"Bei {model.Service} anmelden", false, () => Open(new TrackerPage(Client, model.Service)), Symbols.PersonCheck));

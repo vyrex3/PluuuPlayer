@@ -178,7 +178,7 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
     private bool _isSetting;
     private DateTime _touched, _touchedVolume;
     /// <summary>Die Auswahl bleibt stehen, auch wenn sich oben der Film ändert. Sonst verlöre das Suchfeld beim Tippen den Text.</summary>
-    private readonly Decorator _top = new(), _bottom = new();
+    private readonly Decorator _top = new(), _details = new(), _bottom = new();
     private RemotePicker? _picker;
 
     public override string Title => App.Connect.Target?.Name ?? "Fernbedienung";
@@ -230,6 +230,7 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             App.Connect.Do((client, device) => client.Command(device, "SetVolume", ("Volume", $"{volume}")));
         }
         ShowTime();
+        (_details.Child as RemoteDetails)?.Update();
     }
 
     private void ShowTime()
@@ -254,7 +255,29 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             if (target is null || _shown.Length == 0) Refresh();
             else ShowDevice(target);
         }
+        if (target is not null) ShowDetails(target);
         ShowTime();
+    }
+
+    /// <summary>Je nachdem, was dort läuft: Kapitel, Figuren und Sprache, oder die Senderliste.</summary>
+    private void ShowDetails(RemoteDevice target)
+    {
+        if (target.NowPlayingItem is not { } item)
+        {
+            _details.Child = null;
+            _picker?.Suggest([]);
+        }
+        else if (item.Kind == ItemKind.Channel)
+        {
+            if (_details.Child is RemoteChannels channels) channels.Update();
+            else
+            {
+                _picker?.Suggest([]);
+                _details.Child = new RemoteChannels(Client);
+            }
+        }
+        else if (_details.Child is RemoteDetails details && details.ItemId == item.Id) details.Update();
+        else _details.Child = new RemoteDetails(Client, item, found => { if (App.Connect.Target?.NowPlayingItem?.Id == item.Id) _picker?.Suggest(found); });
     }
 
     protected override Control Build()
@@ -265,9 +288,10 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             return new MascotMessage("Nicht mehr verbunden", "Das Gerät ist gerade nicht erreichbar.", new ThemedButton("Geräte zeigen", true, () => Shell.Of(this)?.Open(Area.Together)));
         }
         _picker ??= new RemotePicker(Client);
-        foreach (var part in new Control[] { _top, _bottom, _picker }) (part.Parent as Panel)?.Children.Remove(part);
+        foreach (var part in new Control[] { _top, _details, _bottom, _picker }) (part.Parent as Panel)?.Children.Remove(part);
         ShowDevice(target);
-        return Ui.Scroll(Ui.Column(22, _top.Within(980).Margin(Metrics.Edge, 8, Metrics.Edge, 0), _picker, _bottom.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 40)));
+        ShowDetails(target);
+        return Ui.Scroll(Ui.Column(22, _top.Within(980).Margin(Metrics.Edge, 8, Metrics.Edge, 0), _details, _picker, _bottom.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 40)));
     }
 
     private void ShowDevice(RemoteDevice target)
@@ -337,6 +361,7 @@ internal sealed class RemotePicker : StackPanel
         PlaceholderText = "Film oder Serie suchen", FontSize = 17, MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 8),
     };
     private List<(string Title, List<JellyfinItem> Items, bool IsWide)>? _rows;
+    private List<JellyfinItem> _similar = [];
     private int _run;
 
     private static ConnectCenter Connect => AppModel.Shared.Connect;
@@ -361,10 +386,32 @@ internal sealed class RemotePicker : StackPanel
             Try(_client.Titles(new TitleQuery(["Series"], Sort: TitleSort.Newest), limit: 20)));
         _rows = [("Weiterschauen", await resume, true), ("Nächste Folgen", await next, true), ("Neue Filme", await movies, false), ("Neue Serien", await series, false)];
         if (string.IsNullOrWhiteSpace(_field.Text)) ShowRows();
+        // Trakt und die anderen Dienste brauchen länger. Ihre Reihe kommt dazu, sobald sie da ist.
+        await AppModel.Shared.Resume.Open(_client);
+        if (string.IsNullOrWhiteSpace(_field.Text)) ShowRows();
     }
 
-    private void ShowRows() => _results.Child = Ui.Column(18, (_rows ?? []).Where(row => row.Items.Count > 0)
-        .Select(row => (Control)new ItemRow(_client, _ => row.Title, row.Items, row.IsWide ? ImageShape.Landscape : ImageShape.Poster, Play)));
+    /// <summary>Vorschläge, die zum laufenden Film passen.</summary>
+    public void Suggest(List<JellyfinItem> similar)
+    {
+        if (_similar.Select(item => item.Id).SequenceEqual(similar.Select(item => item.Id))) return;
+        _similar = similar;
+        if (string.IsNullOrWhiteSpace(_field.Text) && _rows is not null) ShowRows();
+    }
+
+    private string _shownRows = "";
+
+    private void ShowRows()
+    {
+        List<(string Title, List<JellyfinItem> Items, bool IsWide)> rows = [("Das könnte dir auch gefallen", _similar, false)];
+        if (AppModel.Shared.Resume.Shelf is { } shelf) rows.Add((shelf.Name, shelf.Items, true));
+        rows.AddRange(_rows ?? []);
+        // Unverändert bleibt alles stehen, sonst spränge die Seite beim Lesen.
+        var state = string.Join("|", rows.Select(row => row.Title + string.Join(",", row.Items.Select(item => item.Id))));
+        if (_shownRows == state && _results.Child is StackPanel) return;
+        _shownRows = state;
+        _results.Child = Ui.Column(18, rows.Where(row => row.Items.Count > 0).Select(row => (Control)new ItemRow(_client, _ => row.Title, row.Items, row.IsWide ? ImageShape.Landscape : ImageShape.Poster, Play)));
+    }
 
     private async void Search()
     {

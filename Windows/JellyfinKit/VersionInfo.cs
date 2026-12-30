@@ -18,6 +18,8 @@ public sealed class VersionInfo
     public IReadOnlyList<string> Languages { get; }
     public string? Codec { get; }
     public double? SizeInGigabytes { get; }
+    /// <summary>Woher die Datei stammt, zum Beispiel „Blu-ray Remux“ oder „WEB-DL“.</summary>
+    public string? Release { get; }
 
     public IReadOnlyList<string> Badges => [.. MediaBadges.Compact(Resolution), .. DynamicRange, .. Audio, .. Languages];
 
@@ -31,6 +33,13 @@ public sealed class VersionInfo
         bool Has(string pattern) => Regex.IsMatch(
             name, $"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9+])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         string? First(params (string Label, string Pattern)[] choices) => choices.FirstOrDefault(choice => Has(choice.Pattern)).Label;
+
+        // Der Dateiname sagt es meistens deutlicher als der Name der Fassung.
+        var file = (source.Path ?? "").Split('?')[0].Split('/', '\\')[^1];
+        bool Names(string pattern) => new[] { name, file }.Any(text => Regex.IsMatch(text, $"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        Release = Names("(?:BD|UHD)?[ ._-]?Remux") ? "Blu-ray Remux"
+            : Names("Blu-?Ray|BD-?Rip|BR-?Rip|BDMV|BD(?:25|50|66|100)") || source.Container?.ToLowerInvariant() is "m2ts" or "bluray" || file.EndsWith(".m2ts", StringComparison.OrdinalIgnoreCase) ? "Blu-ray"
+            : Names("WEB-?Rip") ? "WEBRip" : Names("WEB(?:-?DL)?") ? "WEB-DL" : Names("U?HDTV") ? "HDTV" : Names("DVD(?:-?Rip|5|9)?") ? "DVD" : null;
 
         var video = source.VideoStream;
         Resolution = (video is null ? null : MediaBadges.Resolution(video.Width ?? 0, video.Height ?? 0))

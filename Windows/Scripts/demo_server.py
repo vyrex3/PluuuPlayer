@@ -113,6 +113,9 @@ VERSIONS = [
     ("c", 6.4, "Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"), ("d", 2.1, "Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"),
 ]
 REPORTS = []
+FAVORITES = set()
+# Intro und Abspann der zweiten Folge, in Sekunden. Zu allen anderen weiß der Server nichts.
+SEGMENTS = {"x2": (("Intro", 10, 40), ("Outro", 70, 90)), "y1": (("Intro", 5, 20), ("Outro", 60, 80))}
 # Welche Bilder die App geholt hat. So zeigt sich, ob sie mehr lädt, als zu sehen ist.
 PICTURES = set()
 
@@ -322,8 +325,13 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
 
     def mark(self, is_played):
-        """Merkt sich „gesehen“, wie es ein echter Server tut."""
+        """Merkt sich „gesehen“ und Favoriten, wie es ein echter Server tut."""
         parts = urlparse(self.path).path.strip("/").split("/")
+        if parts[0] == "UserFavoriteItems":
+            (FAVORITES.add if is_played else FAVORITES.discard)(parts[1])
+            for item in MOVIES + SERIES + ANIME:
+                if item["Id"] == parts[1]:
+                    item["UserData"] = {**item.get("UserData", {}), "IsFavorite": is_played}
         for item in MOVIES + SERIES + ANIME + MANY if parts[0] == "UserPlayedItems" else []:
             if item["Id"] == parts[1]:
                 item["UserData"] = {**item.get("UserData", {}), "Played": is_played}
@@ -359,6 +367,8 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({"Secret": secret, "Code": "482913", "Authenticated": time.time() - float(secret) > 25})
         if path == "berichte":
             return self.reply(REPORTS)
+        if path == "favoriten":
+            return self.reply(sorted(FAVORITES))
         if path == "sender-offen":
             return self.reply(list(OPEN.values()))
         if path == "anfragen":
@@ -426,6 +436,9 @@ class Server(BaseHTTPRequestHandler):
             # Der freie Film "Sintel" als Beispiel für eine öffentliche Poster-Adresse
             address = "https://image.tmdb.org/t/p/{}/" + "4BMG9hk9NvSBeQvC82sVmVRK140.jpg"
             return self.reply({"Images": [{"ProviderName": "TheMovieDb", "Url": address.format("original"), "ThumbnailUrl": address.format("w500")}]})
+        if parts[0] == "MediaSegments":
+            found = [{"Id": f"{parts[1]}-{kind}", "ItemId": parts[1], "Type": kind, "StartTicks": start * TICKS, "EndTicks": end * TICKS} for kind, start, end in SEGMENTS.get(parts[1], ())]
+            return self.reply({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
             if parts[1] == "m1":

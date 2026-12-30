@@ -31,6 +31,11 @@ internal sealed class PlayerControls : View
     private Decorator? _failure;
     private Decorator? _menu;
     private Decorator? _song;
+    private Decorator? _skip;
+    private Decorator? _stats;
+    private readonly DispatcherTimer _second;
+    private (SkipPart Part, DateTime Since)? _offered;
+    private string _shownSkip = "", _shownStats = "";
     private BusyRing? _busy;
     private TextBlock? _title;
     private TextBlock? _subtitle;
@@ -47,6 +52,8 @@ internal sealed class PlayerControls : View
     {
         (_player, _playback) = (player, playback);
         _hide = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => Hide());
+        // Die Zahlen ändern sich dauernd. Einmal in der Sekunde reicht zum Lesen.
+        _second = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => ShowStats());
     }
 
     public PlayerLook Look { get; set { if (field == value) return; field = value; Refresh(); } } = new();
@@ -60,6 +67,7 @@ internal sealed class PlayerControls : View
         if (AppModel.Shared.Client is { } client) AppModel.Shared.Recordings(client).Changed += Update;
         AppModel.Shared.Songs.Changed += ShowSong;
         _hide.Start();
+        _second.Start();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -72,6 +80,7 @@ internal sealed class PlayerControls : View
         AppModel.Shared.Songs.Changed -= ShowSong;
         AppModel.Shared.Songs.Close();
         _hide.Stop();
+        _second.Stop();
         _click?.Stop();
     }
 
@@ -99,6 +108,7 @@ internal sealed class PlayerControls : View
         _shade.Opacity = isVisible ? 1 : 0;
         _bars.IsHitTestVisible = isVisible;
         _playback.LiftSubtitles(isVisible && !_isCompact);
+        ShowStats();
         if (TopLevel.GetTopLevel(this) is { } window) window.Cursor = isVisible ? Cursor.Default : new Cursor(StandardCursorType.None);
         Update();
     }
@@ -184,7 +194,8 @@ internal sealed class PlayerControls : View
             _playback.SetVolume(e.NewValue);
             Touch();
         };
-        var bottom = Ui.Column(2, _live is null ? _scrubber : _live, _isCompact ? null : Ui.Row(4, _volumeIcon, _volume)).Align(vertical: VerticalAlignment.Bottom);
+        _shortcuts = new Decorator { VerticalAlignment = VerticalAlignment.Center };
+        var bottom = Ui.Column(2, _live is null ? _scrubber : _live, _isCompact ? null : Ui.Columns("Auto,Auto,*,Auto", 4, _volumeIcon, _volume, new Panel(), _shortcuts)).Align(vertical: VerticalAlignment.Bottom);
 
         _bars = Ui.Layers(top, transport, bottom);
         _bars.Margin = _isCompact ? new Thickness(8, 4, 12, 0) : new Thickness(22, 16, 22, 12);
@@ -194,14 +205,91 @@ internal sealed class PlayerControls : View
         _failure = new Decorator();
         _menu = new Decorator { HorizontalAlignment = HorizontalAlignment.Right };
         _song = new Decorator { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(_isCompact ? 10 : 28, 0, 28, _isCompact ? 60 : 130) };
+        _skip = new Decorator { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(28, 0, _isCompact ? 12 : 30, _isCompact ? 60 : 140) };
+        _stats = new Decorator { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        (_shownSkip, _shownStats) = ("", "");
         ShowSong();
+        ShowSkip();
+        ShowStats();
         _shownVolume = null;
         Dispatcher.UIThread.Post(() => SetVisible(_isVisible));
-        return Ui.Layers(_shade, picture, _busy, _bars, _notice, _song, _menu, _failure);
+        return Ui.Layers(_shade, picture, _busy, _stats, _bars, _notice, _song, _skip, _menu, _failure);
     }
 
+    /// <summary>Knöpfe mit Text unten rechts: Folgen, Kapitel und Ton, beim Fernsehen Sender und Programm.</summary>
+    private Decorator? _shortcuts;
     private Decorator? _volumeIcon;
     private string? _shownVolume;
+
+    private Control Shortcuts()
+    {
+        SquishButton Shortcut(string symbol, string title, PlayerTab tab) =>
+            new SquishButton(Ui.Label(symbol, title, 14.5, FontWeight.ExtraBold).Margin(12, 8, 12, 8), () => ToggleMenu(tab), 1.05) { Focusable = false }.Named(title, showsTip: false);
+        return _playback.IsLive ? Ui.Row(4, Shortcut(Symbols.List, "Sender", PlayerTab.Channels), Shortcut(Symbols.Calendar, "Programm", PlayerTab.Guide))
+            : Ui.Row(4, _playback.Item?.Kind == ItemKind.Episode ? Shortcut(Symbols.List, "Folgen", PlayerTab.Episodes) : null, Shortcut(Symbols.FilmStack, "Kapitel", PlayerTab.Chapters),
+                Shortcut(Symbols.Volume, "Ton und Bild", PlayerTab.Tracks));
+    }
+
+    /// <summary>Der Knopf zum Überspringen bleibt zehn Sekunden von selbst stehen, danach nur mit der Bedienung.</summary>
+    private void ShowSkip()
+    {
+        if (_skip is null) return;
+        var part = _playback.Skippable;
+        if (part != _offered?.Part) _offered = part is null ? null : (part, DateTime.UtcNow);
+        var isShown = _offered is { } offer && (_isVisible || DateTime.UtcNow - offer.Since < TimeSpan.FromSeconds(10));
+        var text = isShown ? _playback.SkipLabel(part!) : "";
+        if (text == _shownSkip) return;
+        _shownSkip = text;
+        _skip.Child = text.Length == 0 ? null : new ThemedButton(text, true, () => _playback.JumpOver(part!), Symbols.Next) { Focusable = false };
+    }
+
+    /// <summary>Überspringt mit der Eingabetaste. false, wenn es gerade nichts zu überspringen gibt.</summary>
+    public bool JumpOver()
+    {
+        if (_playback.Skippable is not { } part) return false;
+        _playback.JumpOver(part);
+        return true;
+    }
+
+    /// <summary>Wechselt zwischen aus, klein und ausführlich.</summary>
+    public void CycleStats()
+    {
+        AppModel.Shared.Settings = AppModel.Shared.Settings with { Stats = AppModel.Shared.Settings.Stats.Next() };
+        ShowStats();
+        Say("Anzeige: " + AppModel.Shared.Settings.Stats.Title());
+        Update();
+    }
+
+    private void ShowStats()
+    {
+        if (_stats is null) return;
+        _stats.Margin = _isCompact ? new Thickness(10, _isVisible ? 60 : 8, 10, 0) : new Thickness(28, _isVisible ? 130 : 22, 28, 0);
+        var mode = AppModel.Shared.Settings.Stats;
+        var facts = mode == StatsMode.Off || _isCompact && mode == StatsMode.Full ? [] : _playback.Facts();
+        var state = $"{mode}{string.Join("|", facts)}{string.Join("|", _playback.FormatLabels)}";
+        if (state == _shownStats) return;
+        _shownStats = state;
+        if (facts.Count == 0)
+        {
+            _stats.Child = null;
+            return;
+        }
+        TextBlock Line(string text, double size, FontWeight weight, double opacity = 1)
+        {
+            var line = Ui.Text(text, size, weight, opacity);
+            line.Foreground = Brushes.White;
+            return line;
+        }
+        Control content = mode == StatsMode.Small
+            ? Ui.Column(2, Line(string.Join(" · ", _playback.FormatLabels), 13.5, FontWeight.Bold), facts.Where(fact => fact.Name == "Netz").Select(fact => Line(fact.Value, 12, FontWeight.SemiBold, 0.85)).FirstOrDefault())
+            : Ui.Column(3, facts.Select(fact =>
+            {
+                var name = Line(fact.Name, 12.5, FontWeight.Black);
+                (name.Width, name.Foreground) = (48, Theme.Colors.Highlight.Brush);
+                return Ui.Columns("Auto,*", 10, name, Line(fact.Value, 12.5, FontWeight.SemiBold));
+            }));
+        _stats.Child = new Border { Background = Avalonia.Media.Colors.Black.Brush(0.62), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 9), MaxWidth = 520, Child = content }.Named("Anzeige", showsTip: false);
+    }
 
     private SquishButton Tool(string symbol, string name, Action action)
     {
@@ -265,10 +353,12 @@ internal sealed class PlayerControls : View
 
         var isEpisode = item?.Kind == ItemKind.Episode;
         var isRecording = _playback.IsLive && item is not null && (_playback.Recording is not null || AppModel.Shared.Client is { } own && AppModel.Shared.Recordings(own).Running(item.Id) is not null);
-        var tools = $"{isEpisode}{_fills}{_player.IsMini}{_player.IsFullScreen}{_playback.IsLive}{isRecording}";
+        var stats = AppModel.Shared.Settings.Stats;
+        var tools = $"{isEpisode}{_fills}{_player.IsMini}{_player.IsFullScreen}{_playback.IsLive}{isRecording}{stats}";
         if (tools != _shownTools)
         {
             _shownTools = tools;
+            if (_shortcuts is not null) _shortcuts.Child = Shortcuts();
             _tools!.Child = Ui.Row(2,
                 isEpisode && !_isCompact ? Tool(Symbols.Next, "Nächste Folge", _player.PlayNext) : null,
                 _playback.IsLive ? Tool(Symbols.ChevronUp, "Voriger Sender", () => _player.Zap(-1)) : null,
@@ -280,6 +370,7 @@ internal sealed class PlayerControls : View
                     Update();
                 }),
                 Tool(Symbols.MiniPlayer, _player.IsMini ? "Großes Fenster" : "Kleines Fenster im Vordergrund", _player.ToggleMini),
+                _isCompact ? null : Tool(Symbols.Info, $"Anzeige: {stats.Title()}", CycleStats),
                 _isCompact ? null : Tool(Symbols.Music, "Welches Lied läuft?", FindSong),
                 _isCompact || _playback.IsLive ? null : Tool(Symbols.List, isEpisode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", () => ToggleMenu(isEpisode ? PlayerTab.Episodes : PlayerTab.Chapters)),
                 _isCompact ? null : Tool(Symbols.Subtitles, "Sprache, Untertitel und Bild", () => ToggleMenu(PlayerTab.Tracks)),
@@ -306,12 +397,14 @@ internal sealed class PlayerControls : View
             Touch();
         }
         if (_menu?.Child is PlayerPanel panel) panel.Update();
+        ShowSkip();
         _scrubber?.ShowChapters();
         UpdateTime();
     }
 
     private void UpdateTime()
     {
+        ShowSkip();
         if (!_isVisible) return;
         _scrubber?.Update();
         _live?.Update();
@@ -522,7 +615,14 @@ internal sealed class TrackPanel : View
 
     private string State => string.Join("|", _playback.AudioTracks.Concat(_playback.SubtitleTracks).Select(track => $"{track.Type}{track.Id}{track.IsSelected}"))
         + _playback.Selection + _playback.Plan?.Source.Id + _playback.Speed + _playback.Upscaling + _playback.PassesAudioThrough + _playback.VideoFormat + _playback.AudioFormat
-        + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable + _playback.Quality + _playback.Dts + _playback.Buffer + _playback.Recording;
+        + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable + _playback.Quality + _playback.Dts + _playback.Buffer + _playback.Recording
+        + _playback.Shape + AppModel.Shared.Settings.Intro + AppModel.Shared.Settings.Outro + AppModel.Shared.Settings.Stats;
+
+    private static void Reshape(Func<AudioShape, AudioShape> change)
+    {
+        var shape = change(AppModel.Shared.Settings.Shape);
+        if (shape != AppModel.Shared.Settings.Shape) Save(known => known with { Shape = shape });
+    }
 
     private static void Save(Func<PlayerSettings, PlayerSettings> change) => AppModel.Shared.Settings = change(AppModel.Shared.Settings);
 
@@ -563,6 +663,12 @@ internal sealed class TrackPanel : View
         var sections = Ui.Column(22,
             Form.Section("Sprache und Ton", null, audio),
             Form.Section("Untertitel", null, subtitles),
+            isTranscoding ? null : Form.Section("Lautsprecher", "„Automatisch“ nimmt, was Windows für deinen Ausgang eingestellt hat. Mit einer festen Auswahl rechnet die App den Ton genau darauf um. Dolby Atmos geht nur unverändert an ein Gerät, das es annimmt.",
+                Enum.GetValues<AudioLayout>().Select(value => Row(value.Title(), value == _playback.Shape.Layout, () => Reshape(shape => shape with { Layout = value })))),
+            isTranscoding ? null : Form.Section("Klang", "Stereo zu verteilen lohnt sich nur mit mehr als zwei Lautsprechern. Der Nachtmodus macht Lautes leiser und Leises lauter.",
+                Form.Toggle("Stereo auf alle Lautsprecher verteilen", _playback.Shape.Upmixes, value => Reshape(shape => shape with { Upmixes = value })),
+                Form.Picker("Stimmen lauter", SettingTitles.DialogSteps, _playback.Shape.DialogDecibels, SettingTitles.DialogTitle, value => Reshape(shape => shape with { DialogDecibels = value })),
+                Form.Toggle("Nachtmodus", _playback.Shape.IsNight, value => Reshape(shape => shape with { IsNight = value }))),
             _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Qualität",
                 "Das Original kommt unverändert an. Alles andere rechnet der Server kleiner, das spart Daten und hilft bei langsamem Internet.",
                 StreamQualities.All.Select(value => Row(value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.##} GB pro Stunde" : value.Title(), value == _playback.Quality, () =>
@@ -594,6 +700,10 @@ internal sealed class TrackPanel : View
                     _playback.SetBuffer(value);
                 }))),
             Form.Section("Hochskalierung", _playback.UpscalingStatus, Enum.GetValues<Upscaling>().Select(value => Row(value.Title(), value == _playback.Upscaling, () => _playback.SetUpscaling(value)))),
+            _playback.IsLive ? null : Form.Section("Intro und Abspann", "Klappt, wenn dein Server die Stellen kennt (zum Beispiel mit dem Plugin „Intro Skipper“) oder die Kapitel passend heißen.",
+                Form.Picker("Intro und Rückblick", AppModel.Shared.Settings.Intro, value => value.Title(), value => Save(known => known with { Intro = value })),
+                Form.Picker("Abspann und Vorschau", AppModel.Shared.Settings.Outro, value => value.Title(), value => Save(known => known with { Outro = value }))),
+            Form.Section("Anzeige über dem Film", null, Enum.GetValues<StatsMode>().Select(value => Row(value.Title(), value == AppModel.Shared.Settings.Stats, () => Save(known => known with { Stats = value })))),
             Form.Section("Tempo", null, Speeds.Select(speed => Row($"{speed:0.##}×", Math.Abs(speed - _playback.Speed) < 0.01, () => _playback.SetSpeed(speed)))),
             Form.Section("Wiedergabe", null, Form.Value("Bild", _playback.VideoFormat), Form.Value("Ton", _playback.AudioFormat ?? "–"),
                 Form.Value("Quelle", _playback.SourceTitle), Form.Value("Spulen", _playback.IsSeekable ? "Möglich" : "Nicht möglich"))).Margin(18, 8, 18, 28);

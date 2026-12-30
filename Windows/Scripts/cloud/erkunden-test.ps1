@@ -38,6 +38,11 @@ try {
     $lists = Get-Lists
     Test-That 'Der Titel ist wieder herunter' ($lists.Listen.trakt -notcontains "('movie', 6)")
     Test-That 'Die Bewertung ist angekommen' ($lists.Bewertungen[-1].trakt.movies[0].rating -eq 8)
+    Use-App 'click:In die Bibliothek' 'wait:1500'
+    Test-That 'Der Titel kommt in die Sammlung' ((Get-Lists).Bewertungen[-1].sammlung.movies.Count -eq 1)
+    Use-App 'click:Zurück' 'wait:900' 'click:Trakt-Bibliothek' 'wait:3500' "shot:$Output\e3 Bibliothek.png"
+    Test-Shown 'Die Trakt-Bibliothek zeigt Sammlung, Gesehenes und eigene Listen' 'Trakt-Bibliothek', 'Deine Filme', 'Gesehene Filme', 'Bewertete Filme', 'Winterabende'
+    Test-That 'Leere Listen bleiben weg' ((Get-Names) -notcontains 'Leer')
     Use-App 'click:Zurück' 'wait:900' 'click:Nordlicht, 2025, auf deinem Server' 'wait:2500'
     Test-Shown 'Die App findet den Titel auf dem Server' 'Auf deinem Server öffnen'
     Use-App 'click:Auf deinem Server öffnen' 'wait:1800'

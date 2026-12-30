@@ -18,6 +18,18 @@ public sealed record RemoteDevice
         public int? VolumeLevel { get; init; }
         /// <summary>Welche Fassung des Titels dort läuft.</summary>
         public string? MediaSourceId { get; init; }
+        public int? AudioStreamIndex { get; init; }
+        public int? SubtitleStreamIndex { get; init; }
+        public string? PlayMethod { get; init; }
+    }
+
+    /// <summary>Was der Server für das Gerät gerade umwandelt.</summary>
+    public sealed record Transcoding
+    {
+        public string? AudioCodec { get; init; }
+        public string? VideoCodec { get; init; }
+        public bool? IsVideoDirect { get; init; }
+        public bool? IsAudioDirect { get; init; }
     }
 
     public required string Id { get; init; }
@@ -29,8 +41,11 @@ public sealed record RemoteDevice
     public List<string>? SupportedCommands { get; init; }
     public JellyfinItem? NowPlayingItem { get; init; }
     public State? PlayState { get; init; }
+    public Transcoding? TranscodingInfo { get; init; }
 
     [JsonIgnore] public string Name => DeviceName is { Length: > 0 } name ? name : Client ?? "Gerät";
+    /// <summary>Pluuu Player versteht mehr als andere Apps, zum Beispiel eine andere Tonausgabe.</summary>
+    [JsonIgnore] public bool IsPluuu => Client?.StartsWith("Pluuu", StringComparison.Ordinal) == true;
     [JsonIgnore] public bool IsPaused => PlayState?.IsPaused == true;
     [JsonIgnore] public double Seconds => Ticks.Seconds(PlayState?.PositionTicks ?? 0);
     public bool Can(string command) => SupportedCommands?.Contains(command) == true;

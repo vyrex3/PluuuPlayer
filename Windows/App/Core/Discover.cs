@@ -19,8 +19,15 @@ public sealed class DiscoverCenter
     public DiscoverCenter(TrackerCenter trackers, TitleIndex titles)
     {
         (_trackers, _titles) = (trackers, titles);
-        trackers.Changed += () => { foreach (var model in _models.Values) model.ConnectionChanged(); };
+        Library = new TrackerLibrary(TrackerService.Trakt, trackers);
+        trackers.Changed += () =>
+        {
+            foreach (var model in _models.Values) model.ConnectionChanged();
+            if (!trackers.IsConnected(TrackerService.Trakt)) Library.Forget();
+        };
     }
+
+    public TrackerLibrary Library { get; }
 
     public static IReadOnlyList<TrackerService> Services { get; } = [.. TrackerClient.DiscoverServices.Where(TrackerCenter.IsAvailable)];
 
@@ -67,6 +74,72 @@ public sealed class DiscoverCenter
         foreach (var title in titles) index.Add(title, title.Title, title.ProductionYear, title.Kind == ItemKind.Movie, title.ProviderIds);
         return index;
     }
+}
+
+public static class DiscoverItems
+{
+    /// <summary>Ein Titel vom eigenen Server, so wie ihn ein Dienst zum Bewerten oder Merken braucht. null, wenn die Kennungen dafür fehlen.</summary>
+    public static DiscoverItem? AsDiscoverItem(this JellyfinItem item, TrackerService service)
+    {
+        var ids = (item.ProviderIds ?? []).Where(id => !string.IsNullOrEmpty(id.Value)).GroupBy(id => id.Key.ToLowerInvariant()).ToDictionary(group => group.Key, group => group.First().Value!);
+        var number = "";
+        if (service == TrackerService.AniList)
+        {
+            if (!ids.TryGetValue("anilist", out number!) || !int.TryParse(number, out _)) return null;
+        }
+        else if (!ids.Keys.Any(name => name is "imdb" or "tmdb" or "tvdb")) return null;
+        return new DiscoverItem
+        {
+            Service = service, Id = number, Kind = item.Kind == ItemKind.Movie ? DiscoverKind.Movie : item.IsAnime && service != TrackerService.Trakt ? DiscoverKind.Anime : DiscoverKind.Show,
+            Title = item.Title, OtherTitle = item.OriginalTitle, Year = item.ProductionYear, Ids = ids,
+        };
+    }
+}
+
+/// <summary>Die eigene Bibliothek bei Trakt: Merkliste, Sammlung, Gesehenes, Bewertungen und selbst angelegte Listen.</summary>
+public sealed class TrackerLibrary(TrackerService service, TrackerCenter trackers)
+{
+    private DateTime _loadedAt;
+
+    public List<(DiscoverRow Row, DiscoverPage Page)> Rows { get; private set; } = [];
+    public bool IsLoading { get; private set; }
+    public string? Failure { get; private set; }
+    public event Action? Changed;
+
+    public async Task Load(bool isForced = false)
+    {
+        if (IsLoading || !isForced && DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(10)) return;
+        (IsLoading, Failure) = (true, null);
+        Changed?.Invoke();
+        try
+        {
+            if (await trackers.Token(service) is { } token)
+            {
+                var client = trackers.Client(service);
+                List<(DiscoverRow, DiscoverPage)> found = [];
+                // Nacheinander, denn Trakt begrenzt, wie oft man fragen darf. Jede Reihe steht da, sobald sie kommt.
+                foreach (var row in TrackerClient.Library(service).Concat(await client.OwnLists(token)))
+                {
+                    var page = await Task.Run(() => client.Load(row, 1, token));
+                    if (page.Items.Count == 0) continue;
+                    found.Add((row, page));
+                    if (Rows.Count >= found.Count) continue;
+                    Rows = [.. found];
+                    Changed?.Invoke();
+                }
+                (Rows, _loadedAt) = (found, DateTime.UtcNow);
+            }
+        }
+        catch (Exception error) when (error is TrackerException or HttpRequestException or OperationCanceledException)
+        {
+            Failure = Formats.TrackerError(error);
+            if (error is TrackerException { Failure: TrackerFailure.SignedOut }) trackers.Expire(service);
+        }
+        IsLoading = false;
+        Changed?.Invoke();
+    }
+
+    public void Forget() => (Rows, _loadedAt) = ([], default);
 }
 
 /// <summary>Reihen eines Dienstes. Bleibt im Speicher, damit der Wechsel zwischen den Diensten sofort geht.</summary>
@@ -179,6 +252,13 @@ public sealed class DiscoverModel
         _pages[DiscoverRow.Watchlist] = new DiscoverPage(items, items.Count);
         Save();
         Changed?.Invoke();
+    }
+
+    /// <summary>In die eigene Sammlung aufnehmen. Das kennt nur Trakt.</summary>
+    public async Task Collect(DiscoverItem item)
+    {
+        if (await _trackers.Token(Service) is not { } token) return;
+        await _trackers.Client(Service).SetCollection(item, true, token);
     }
 
     public async Task Rate(DiscoverItem item, int stars)

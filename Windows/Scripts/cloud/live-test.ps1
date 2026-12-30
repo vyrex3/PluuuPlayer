@@ -63,6 +63,15 @@ try {
         Use-App 'wait:4000' 'key:M' 'wait:500' "shot:$Output\l5 Player.png"
         Test-Shown 'Der Player zeigt den Sender' 'LIVE'
         Test-That 'Im Player steht, was danach kommt' (@((Get-Names) -match '^Danach um ').Count -ge 1)
+        Use-App 'click:Sender' 'wait:2000' "shot:$Output\l5 Senderliste.png"
+        Test-Shown 'Im Player steht die Senderliste mit Programm' '1  Nordfunk 1', '2  Kanal Blau'
+        Test-That 'Dabei steht, was gerade läuft' (@((Get-Names) -match ' · bis \d\d:\d\d$').Count -ge 2)
+        Use-App 'click:Programm' 'wait:1500' "shot:$Output\l5 Programm.png"
+        Test-That 'Das Programm des Senders steht daneben' (@((Get-Names) -match '^\d\d:\d\d  \S').Count -ge 3)
+        Use-App 'click:Sender' 'wait:1200' 'click:2  Kanal Blau'
+        Test-That 'Ein Klick in der Liste schaltet um' (Wait-Until { (Get-Reports | Where-Object { $_.ItemId -eq 'c1' -and $_.Pfad -eq 'Sessions/Playing' }) } 25)
+        Test-That 'Der erste Sender ist wieder frei' (Wait-Until { (Get-Open).Count -eq 1 } 6)
+        Use-App 'click:Fertig' 'wait:500'
         Use-App 'click:Schließen'
         Test-That 'Nach dem Schließen ist der Anschluss frei' (Wait-Until { (Get-Open).Count -eq 0 } 6)
 

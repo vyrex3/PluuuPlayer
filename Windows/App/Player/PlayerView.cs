@@ -99,6 +99,7 @@ public sealed class PlayerView : Panel
         _video.LayoutUpdated += (_, _) => Follow();
         _window.PositionChanged += WindowMoved;
         _playback.Changed += PlaybackChanged;
+        _playback.NextWanted += LeaveCredits;
         AppModel.Shared.DesignChanged += ApplyLook;
         Arrange();
     }
@@ -225,6 +226,23 @@ public sealed class PlayerView : Panel
         connect.Play(item, position, version);
     }
 
+    /// <summary>Statt des Abspanns die nächste Folge. Gibt es keine mehr, geht es ans Ende.</summary>
+    private async void LeaveCredits(SkipPart part)
+    {
+        var item = _playback.Item;
+        if (await _playback.NextEpisode() is not null) PlayNext();
+        else if (!_isClosed && ReferenceEquals(item, _playback.Item)) _playback.SeekTo(part.End);
+    }
+
+    /// <summary>Schaltet auf einen Sender aus der Liste im Player.</summary>
+    public void Tune(JellyfinItem channel)
+    {
+        if (channel.Id == _playback.Item?.Id) return;
+        _zaps++;
+        Play(new PlayRequest(AppModel.Shared.Live(_client).WithProgram(channel), FromBeginning: true));
+        _controls.Touch();
+    }
+
     public async void PlayNext()
     {
         if (_isStartingNext || AppModel.Shared.Party.Next()) return;
@@ -246,6 +264,7 @@ public sealed class PlayerView : Panel
         if (_window.WindowState == WindowState.FullScreen) _window.ToggleFullScreen();
         _window.PositionChanged -= WindowMoved;
         _playback.Changed -= PlaybackChanged;
+        _playback.NextWanted -= LeaveCredits;
         AppModel.Shared.DesignChanged -= ApplyLook;
         AppModel.Shared.Settings = AppModel.Shared.Settings with { Volume = _playback.Volume };
         _playback.Stop();
@@ -319,6 +338,10 @@ public sealed class PlayerView : Panel
             case Key.A: _controls.CycleAudio(); break;
             case Key.U: _controls.CycleSubtitles(); break;
             case Key.L: _controls.FindSong(); break;
+            case Key.D: _controls.CycleStats(); break;
+            case Key.S or Key.Enter: if (!_controls.JumpOver()) return false; break;
+            case Key.E when _playback.IsLive: _controls.ToggleMenu(PlayerTab.Channels); break;
+            case Key.I when _playback.IsLive: _controls.ToggleMenu(PlayerTab.Guide); break;
             case Key.E when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Episodes); break;
             case Key.C when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Chapters); break;
             case Key.I when !_playback.IsLive: _controls.ToggleMenu(PlayerTab.Info); break;

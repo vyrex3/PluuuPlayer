@@ -96,7 +96,14 @@ try {
         Use-App 'wait:2000' 'click:Filme' 'wait:2500' 'click:Neonregen, 2026' 'wait:2500' "shot:$Output\e5 Film mit Ziel.png" 'click:Abspielen auf Wohnzimmer TV'
         Test-That 'Der Film startet auf dem Fernseher' (Wait-Until { (Get-Plays) -eq 4 } 8)
         Test-That 'Hier geht dabei kein Player auf' (-not (Ask 'stand').Titel)
-        Use-App 'wait:3000' 'click:Wohnzimmer TV steuern' 'wait:2500' "shot:$Output\e6 Fernbedienung.png" 'click:Pause' 'wait:1500'
+        Use-App 'wait:3000' 'click:Wohnzimmer TV steuern' 'wait:4000' "shot:$Output\e6 Fernbedienung.png"
+        Test-Shown 'In der Fernbedienung stehen Kapitel und Merken' 'Kapitel', 'Zu den Favoriten', 'Merkliste', 'Bewerten'
+        Use-App 'click:Zu den Favoriten' 'wait:2000'
+        Test-Shown 'Der Film ist jetzt ein Favorit' 'Favorit', '„Neonregen“ ist jetzt ein Favorit.'
+        $part = @((Get-Names) -match '^Kapitel: ')[1]
+        Use-App "click:$part" 'wait:1500'
+        Test-That "Ein Klick auf ein Kapitel springt dorthin ($part)" (@(Get-Log 'fernseher' | Where-Object { $_.Befehl -eq 'Seek' })[-1].Sekunden -ge 5)
+        Use-App "shot:$Output\e6 Kapitel.png" 'click:Pause' 'wait:1500'
         Test-That 'Pause kommt beim Fernseher an' (@(Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Playstate' })[-1].Befehl -eq 'PlayPause')
         Test-That 'Die Fernbedienung zeigt danach „Weiter“' (Wait-Until { (Get-Names) -contains 'Weiter' } 6)
         # Punkt 24 aus dem Fehlerbericht: Mehrmals über die Leiste geöffnet, ist es immer noch dieselbe Seite.

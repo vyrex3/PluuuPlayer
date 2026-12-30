@@ -14,11 +14,26 @@ public static class MediaBadges
         return [.. source.VideoStream is { } video ? Video(video) : [], .. source.MainAudio is { } audio ? Audio(audio) : []];
     }
 
+    /// <summary>Alles Wichtige in einer Zeile, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "TrueHD Atmos 7.1", "Lossless", "62 MBit/s"].</summary>
+    public static List<string> Line(JellyfinMediaSource source, int? audioIndex = null)
+    {
+        var info = new VersionInfo(source);
+        var stream = source.AudioStreams.FirstOrDefault(audio => audioIndex is not null && audio.Index == audioIndex) ?? source.MainAudio;
+        var name = stream is null ? "" : string.Join(" ", Compact(AudioFormat(stream), ChannelLayout(stream.Channels ?? 0)));
+        var sound = stream is null ? info.Audio : Compact(name.Length > 0 ? name : null, LosslessAudio.IsLossless(stream.Codec ?? "", stream.Profile) ? "Lossless" : null);
+        return [.. Compact(info.Resolution), .. info.DynamicRange.Take(1), .. Compact(info.Release), .. sound, .. Compact(Megabits(source.TotalBitrate))];
+    }
+
+    private static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+
+    /// <summary>„62 MBit/s“ oder „4,8 MBit/s“.</summary>
+    public static string? Megabits(double? bitsPerSecond) => bitsPerSecond is { } bits and > 0 ? $"{(bits / 1e6).ToString(bits < 9_950_000 ? "0.0" : "0", German)} MBit/s" : null;
+
     private static IEnumerable<string> Video(JellyfinStream stream) =>
         Compact(Resolution(stream.Width ?? 0, stream.Height ?? 0)).Concat(DynamicRange(stream.VideoRangeType ?? ""));
 
     /// <summary>Prüft Breite und Höhe, weil Kinofilme oft ohne schwarze Balken gespeichert sind (3840x1600).</summary>
-    internal static string? Resolution(int width, int height) => (width, height) switch
+    public static string? Resolution(int width, int height) => (width, height) switch
     {
         ( <= 0, _) or (_, <= 0) => null,
         ( >= 3200, _) or (_, >= 2000) => "4K",

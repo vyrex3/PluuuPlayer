@@ -8,7 +8,10 @@ namespace PluuuPlayer.Core;
 public enum SourceChoice { Always, WhenSeveral, Never }
 
 /// <summary>Hochskalierung auf die Auflösung des Bildschirms. Gilt nur für SDR, HDR bleibt unverändert.</summary>
-public enum Upscaling { Off, LowResolution, FullHd, Anime }
+public enum Upscaling { Off, LowResolution, FullHd, Anime, Sharp, Nvidia, Intel }
+
+/// <summary>Kleine Anzeige über dem Film: Bildformat, Ton, Datenrate.</summary>
+public enum StatsMode { Off, Small, Full }
 
 /// <summary>Welche Fassung ein Download nimmt, wenn der Server mehrere kennt.</summary>
 public enum DownloadQuality { Ask, Best, FullHd, Small }
@@ -33,6 +36,13 @@ public sealed record PlayerSettings
     /// <summary>Gibt Dolby Atmos von selbst unverändert weiter, wenn das Ausgabegerät es annimmt.</summary>
     public bool DetectsAtmos { get; init; } = true;
     public DtsOutput Dts { get; init; } = DtsOutput.Automatic;
+    /// <summary>Lautsprecher, Upmix, Stimmen und Nachtmodus.</summary>
+    public AudioShape Shape { get; init; } = new();
+    /// <summary>Was bei Intro und Rückblick geschieht.</summary>
+    public SkipMode Intro { get; init; } = SkipMode.Button;
+    /// <summary>Was bei Abspann und Vorschau geschieht.</summary>
+    public SkipMode Outro { get; init; } = SkipMode.Button;
+    public StatsMode Stats { get; init; } = StatsMode.Off;
     /// <summary>Kleiner als das Original rechnet der Server den Film vorher um.</summary>
     public StreamQuality Quality { get; init; } = StreamQuality.Original;
     public BufferSize Buffer { get; init; } = BufferSize.Normal;
@@ -62,8 +72,16 @@ public static class SettingTitles
 
     public static string Title(this Upscaling upscaling) => upscaling switch
     {
-        Upscaling.Off => "Aus", Upscaling.LowResolution => "Bis 720p", Upscaling.FullHd => "Bis 1080p", _ => "Anime (Anime4K)",
+        Upscaling.Off => "Aus", Upscaling.LowResolution => "Bis 720p", Upscaling.FullHd => "Bis 1080p", Upscaling.Anime => "Anime (Anime4K)", Upscaling.Sharp => "Filme und Serien, scharf",
+        Upscaling.Nvidia => "NVIDIA RTX Video", _ => "Intel Video",
     };
+
+    public static string Title(this StatsMode mode) => mode switch { StatsMode.Off => "Aus", StatsMode.Small => "Klein", _ => "Ausführlich" };
+    public static StatsMode Next(this StatsMode mode) => mode switch { StatsMode.Off => StatsMode.Small, StatsMode.Small => StatsMode.Full, _ => StatsMode.Off };
+
+    /// <summary>Stufen für lautere Stimmen in Dezibel.</summary>
+    public static readonly int[] DialogSteps = [0, 3, 6, 9];
+    public static string DialogTitle(int decibels) => decibels == 0 ? "Aus" : $"+{decibels} dB";
 
     public static string Title(this BufferSize size) => size switch
     {

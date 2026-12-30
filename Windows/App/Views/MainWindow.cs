@@ -245,6 +245,13 @@ public sealed class MainWindow : Window
                     // Wie CH+ auf einer Fernbedienung: ein Programmplatz höher, also in der Liste eins weiter runter.
                     case "ChannelUp": _player?.Zap(1); break;
                     case "ChannelDown": _player?.Zap(-1); break;
+                    case "DisplayMessage" when general.Arguments.GetValueOrDefault("Header") == JellyfinClient.PluuuOrder:
+                        if (AudioShape.Order(general.Arguments.GetValueOrDefault("Text") ?? "") is { } layout)
+                        {
+                            _app.Settings = _app.Settings with { Shape = _app.Settings.Shape with { Layout = layout } };
+                            playback.Say($"Lautsprecher: {layout.Title()}");
+                        }
+                        break;
                     case "DisplayMessage" when general.Arguments.TryGetValue("Text", out var message): playback.Say(message); break;
                     case "Back" when _player is not null: ClosePlayer(); break;
                     case "Back": _remotePlayOrder++; GoBack(); break;

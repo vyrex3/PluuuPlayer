@@ -149,7 +149,7 @@ def paged(rows, query):
 
 
 def answer_trakt(method, path, query, body, signed):
-    own = path.startswith(("sync/", "recommendations/", "calendars/my"))
+    own = path.startswith(("sync/", "recommendations/", "calendars/my", "users/me"))
     if own and not signed:
         return 401, {}, {}
     parts = path.split("/")
@@ -159,6 +159,22 @@ def answer_trakt(method, path, query, body, signed):
         return 200, [{"type": kind, "listed_at": later(-number), kind: trakt(kind, find(MOVIES if kind == "movie" else SHOWS, number))} for kind, number in sorted(LISTS["trakt"])], {}
     if path.startswith("sync/watchlist"):
         change("trakt", body, not path.endswith("remove"))
+        return 201, {"added": {}}, {}
+    # Eigene Bibliothek: Sammlung, Gesehenes, Bewertungen und zwei Listen
+    if method == "GET" and (path.startswith(("sync/collection/", "sync/watched/", "sync/ratings/")) or parts[:2] == ["users", "me"]):
+        kind = "movie" if parts[-1] == "movies" else "show"
+        rows = MOVIES if kind == "movie" else SHOWS
+        if parts[1] == "collection":
+            return 200, [{"collected_at" if kind == "movie" else "last_collected_at": later(-24 * row[0]), kind: trakt(kind, row)} for row in rows[:5]], {}
+        if parts[1] == "watched":
+            return 200, [{"plays": row[0], "last_watched_at": later(-row[0]), kind: trakt(kind, row)} for row in rows[:4]], {}
+        if parts[1] == "ratings":
+            return 200, [{"rating": 10 - row[0], "rated_at": later(-row[0]), kind: trakt(kind, row)} for row in rows[:3]], {}
+        if parts[-1] == "lists":
+            return 200, [{"name": "Winterabende", "item_count": 3, "ids": {"trakt": 55}}, {"name": "Leer", "item_count": 0, "ids": {"trakt": 56}}], {}
+        return 200, [{"type": "movie", "listed_at": later(-row[0]), "movie": trakt("movie", row)} for row in MOVIES[2:4]] + [{"type": "show", "listed_at": later(-9), "show": trakt("show", SHOWS[1])}], {}
+    if path.startswith("sync/collection"):
+        RATINGS.append({"sammlung": body, "weg": path.endswith("remove")})
         return 201, {"added": {}}, {}
     if path == "sync/ratings":
         RATINGS.append({"trakt": body})

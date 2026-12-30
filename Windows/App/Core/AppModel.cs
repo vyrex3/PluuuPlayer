@@ -88,6 +88,7 @@ public sealed class AppModel
             var allowsControl = field.AllowsControl;
             field = value;
             Preferences.Save("wiedergabe", value);
+            Playback.Adopt(value);
             Presence.Apply();
             if (allowsControl != value.AllowsControl) Connect.Open(Client, value.AllowsControl);
         }

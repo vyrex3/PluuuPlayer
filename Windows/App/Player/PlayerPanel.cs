@@ -12,9 +12,9 @@ using PluuuPlayer.Views;
 
 namespace PluuuPlayer.Player;
 
-internal enum PlayerTab { Episodes, Chapters, Info, Characters, Source, Tracks }
+internal enum PlayerTab { Channels, Guide, Episodes, Chapters, Info, Characters, Source, Tracks }
 
-/// <summary>Seitenfenster im Player: Folgen, Kapitel, Info, Charaktere, Quelle sowie Ton und Bild.</summary>
+/// <summary>Seitenfenster im Player: Folgen, Kapitel, Info, Charaktere, Quelle sowie Ton und Bild. Beim Fernsehen Sender und Programm.</summary>
 internal sealed class PlayerPanel : View
 {
     private readonly PlayerView _player;
@@ -37,6 +37,7 @@ internal sealed class PlayerPanel : View
     {
         List<PlayerTab> tabs = [];
         var (item, isLocal) = (_playback.Item, _playback.Active?.Method == StreamMethod.Local);
+        if (item is { Kind: ItemKind.Channel }) tabs.AddRange([PlayerTab.Channels, PlayerTab.Guide]);
         if (!_playback.IsLive && item is not null)
         {
             if (item is { Kind: ItemKind.Episode, SeriesId: not null }) tabs.Add(PlayerTab.Episodes);
@@ -50,7 +51,7 @@ internal sealed class PlayerPanel : View
 
     private static string Title(PlayerTab tab) => tab switch
     {
-        PlayerTab.Episodes => "Folgen", PlayerTab.Chapters => "Kapitel", PlayerTab.Info => "Info", PlayerTab.Characters => "Charaktere", PlayerTab.Source => "Quelle", _ => "Ton und Bild",
+        PlayerTab.Channels => "Sender", PlayerTab.Guide => "Programm", PlayerTab.Episodes => "Folgen", PlayerTab.Chapters => "Kapitel", PlayerTab.Info => "Info", PlayerTab.Characters => "Charaktere", PlayerTab.Source => "Quelle", _ => "Ton und Bild",
     };
 
     /// <summary>Wechselt den Reiter. Gibt es ihn hier nicht, etwa Folgen bei einem Film, nimmt das Fenster den ersten.</summary>
@@ -65,12 +66,13 @@ internal sealed class PlayerPanel : View
         if (_shown != State(Tabs()))
         {
             // Läuft jetzt eine andere Folge, gehören auch Info und Kapitel zu ihr. Die Folgenliste bleibt stehen.
-            if (_tab != PlayerTab.Episodes) _content = null;
+            if (_tab is not (PlayerTab.Episodes or PlayerTab.Channels)) _content = null;
             Refresh();
         }
         if (_content is TrackPanel tracks) tracks.Update();
         else if (_content is SourceTab source) source.Update();
         else if (_content is EpisodesTab episodes) episodes.Update();
+        else if (_content is ChannelsTab channels) channels.Update();
     }
 
     private string State(List<PlayerTab> tabs) => $"{_playback.Item?.Id}{string.Join(",", tabs)}";
@@ -82,6 +84,8 @@ internal sealed class PlayerPanel : View
         if (!tabs.Contains(_tab)) (_tab, _content) = (tabs[0], null);
         _content ??= _tab switch
         {
+            PlayerTab.Channels => new ChannelsTab(_player, _playback, _client),
+            PlayerTab.Guide => new GuideTab(_playback, _client),
             PlayerTab.Episodes => new EpisodesTab(_player, _playback, _client),
             PlayerTab.Chapters => new ChaptersTab(_playback),
             PlayerTab.Info => new InfoTab(_playback),
@@ -231,6 +235,120 @@ internal sealed class EpisodesTab(PlayerView player, PlaybackController playback
     }
 }
 
+/// <summary>Alle Sender mit dem, was gerade läuft. Ein Klick schaltet um, das Bild läuft daneben weiter.</summary>
+internal sealed class ChannelsTab(PlayerView player, PlaybackController playback, JellyfinClient client) : View
+{
+    private sealed class List(Func<JellyfinItem, LiveRow> make) : TileGrid<JellyfinItem>((channel, _) => make(channel), channel => (channel.Id, channel.ChannelNumber, channel.Title))
+    {
+        protected override double Smallest => double.PositiveInfinity;
+        protected override int FewestColumns => 1;
+        protected override double Gap => 8;
+        protected override double HeightFor(double width) => 84;
+        protected override double SlotFor(double width) => 84;
+
+        public double Top(int index) => index * 92;
+        public void Update() { foreach (var row in Children.OfType<LiveRow>()) row.Update(); }
+    }
+
+    private sealed class Entry(PlayerView player, PlaybackController playback, JellyfinClient client, LiveModel model, JellyfinItem channel) : LiveRow
+    {
+        protected override object State => (model.Current(channel.Id), model.Next(channel.Id), model.Programs(channel.Id) is null, DateTime.Now.Minute, playback.Item?.Id == channel.Id);
+
+        protected override Control Content()
+        {
+            var (now, next) = (model.Current(channel.Id), model.Next(channel.Id));
+            return PlayerPanel.Row(Theme, new ChannelLogo(client, channel).Sized(76, 56), string.Join("  ", new[] { channel.ChannelNumber, channel.Title }.OfType<string>()),
+                now is null ? model.Programs(channel.Id) is null ? "Programm lädt …" : "Keine Programmdaten" : $"{now.Title} · bis {Formats.Clock(now.End)}", playback.Item?.Id == channel.Id, () => player.Tune(channel),
+                next is null ? null : Ui.Text($"{Formats.Clock(next.Start)}  {next.Title}", 11.5, FontWeight.SemiBold, 0.75, lines: 1));
+        }
+    }
+
+    private readonly LiveModel _model = AppModel.Shared.Live(client);
+    private List? _list;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _model.Changed += Fill;
+        _model.ProgramsChanged += Update;
+        _ = _model.Open();
+        Fill();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _model.Changed -= Fill;
+        _model.ProgramsChanged -= Update;
+    }
+
+    public void Update() => _list?.Update();
+
+    private void Fill()
+    {
+        if (_list is null || _model.Channels is not { Count: > 0 } channels) Refresh();
+        else _list.SetItems(channels);
+    }
+
+    protected override Control Build()
+    {
+        if (_model.Channels is not { Count: > 0 } channels)
+        {
+            _list = null;
+            return _model.Failure is { } failure ? new FailureView(failure, () => _ = _model.Open(isForced: true))
+                : _model.IsLoading || _model.Channels is null ? new BusyRing().Margin(0, 40, 0, 0).Align(vertical: VerticalAlignment.Top) : Ui.Text("Dein Server kennt keine Sender.").Margin(30, 10, 26, 0);
+        }
+        _list = new List(channel => new Entry(player, playback, client, _model, channel));
+        _list.RangeChanged += shown => _model.Need(shown.Select(channel => channel.Id), DateTimeOffset.Now, DateTimeOffset.Now.AddHours(3));
+        _list.SetItems(channels);
+        var (scroll, list, start) = (Ui.Scroll(_list.Margin(30, 4, 26, 28)), _list, channels.FindIndex(channel => channel.Id == playback.Item?.Id));
+        // Der laufende Sender steht gleich im Bild.
+        scroll.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => { if (start > 2) scroll.Offset = new Vector(0, list.Top(start) - 92); }, DispatcherPriority.Loaded);
+        return scroll;
+    }
+}
+
+/// <summary>Was auf dem laufenden Sender in den nächsten Stunden kommt.</summary>
+internal sealed class GuideTab(PlaybackController playback, JellyfinClient client) : View
+{
+    private readonly LiveModel _model = AppModel.Shared.Live(client);
+    private int _shown = -1;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _model.ProgramsChanged += Fill;
+        if (playback.Item is { } channel) _model.Need([channel.Id], DateTimeOffset.Now, DateTimeOffset.Now.AddHours(12));
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _model.ProgramsChanged -= Fill;
+    }
+
+    private void Fill()
+    {
+        if (Coming()?.Count != _shown) Refresh();
+    }
+
+    private List<LiveProgram>? Coming() => playback.Item is { } channel ? _model.Programs(channel.Id)?.Where(program => program.End > DateTimeOffset.Now).Take(60).ToList() : null;
+
+    protected override Control Build()
+    {
+        var programs = Coming();
+        _shown = programs?.Count ?? -1;
+        if (programs is null) return _model.ProgramFailure is { } failure ? Ui.Text(failure).Margin(30, 10, 26, 0) : new BusyRing().Margin(0, 40, 0, 0).Align(vertical: VerticalAlignment.Top);
+        if (programs.Count == 0) return Ui.Text("Zu diesem Sender kennt dein Server kein Programm.").Margin(30, 10, 26, 0);
+        return PlayerPanel.List(Ui.Column(9, programs.Select(program =>
+        {
+            var isRunning = program.Start <= DateTimeOffset.Now;
+            var text = string.IsNullOrEmpty(program.Overview) ? null : Ui.Text(program.Overview, 12, opacity: 0.85, lines: 2);
+            return (Control)PlayerPanel.Row(Theme, null, $"{Formats.Clock(program.Start)}  {program.Title}", (isRunning ? "Läuft gerade, bis " : "bis ") + Formats.Clock(program.End), isRunning, () => { if (text is not null) text.MaxLines = text.MaxLines == 2 ? 30 : 2; }, text);
+        })), null);
+    }
+}
+
 /// <summary>Kapitel zum Anspringen. Fehlen sie, helfen feste Abschnitte.</summary>
 internal sealed class ChaptersTab(PlaybackController playback) : View
 {
@@ -306,6 +424,7 @@ internal sealed class InfoTab(PlaybackController playback) : View
             [
                 Form.Value("Bild", playback.VideoFormat), Form.Value("Ton", playback.AudioFormat ?? "–"), Form.Value("Quelle", playback.SourceTitle),
                 playback.Plan?.Source is { } source && new VersionInfo(source).SizeInGigabytes is { } size ? Form.Value("Größe", $"{size:0.##} GB") : null,
+                .. playback.Facts().Where(fact => fact.Name is "Datei" or "Jetzt" or "Weg").Select(fact => Form.Value(fact.Name, fact.Value)),
             ]))).Margin(30, 4, 26, 28));
     }
 }

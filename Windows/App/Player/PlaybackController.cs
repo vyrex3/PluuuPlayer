@@ -91,6 +91,14 @@ public sealed class PlaybackController
     /// <summary>Datei, in die diese App den Sender gerade mitschneidet.</summary>
     public string? Recording { get; private set; }
     public DtsOutput Dts { get; private set; }
+    /// <summary>Lautsprecher, Upmix, Stimmen und Nachtmodus.</summary>
+    public AudioShape Shape => _settings.Shape;
+    /// <summary>Intro, Rückblick und Abspann, vom Server oder aus den Namen der Kapitel.</summary>
+    public IReadOnlyList<SkipPart> Parts { get; private set; } = [];
+    private List<SkipPart> _serverParts = [];
+    private readonly HashSet<SkipPart> _skipped = [];
+    /// <summary>Hinter dem Abspann kommt die nächste Folge.</summary>
+    public event Action<SkipPart>? NextWanted;
     public StreamQuality Quality { get; private set; }
     public BufferSize Buffer { get; private set; } = BufferSize.Normal;
     public double Speed { get; private set; } = 1;
@@ -145,6 +153,13 @@ public sealed class PlaybackController
     private (DateTime Since, double Dropped) _drops;
     private string? _dolbyVision;
     private string? _sourceGamma;
+    /// <summary>Zahlen für die Anzeige über dem Film. Sie ändern sich ständig, deshalb meldet der Player sie nicht eigens.</summary>
+    private readonly Dictionary<string, string> _numbers = [];
+    private static readonly string[] Numbers = ["video-bitrate", "audio-bitrate", "cache-speed", "container-fps", "hwdec-current", "video-format", "demuxer-cache-duration"];
+    /// <summary>Der Ton wird gerade für die gewählten Lautsprecher umgerechnet.</summary>
+    private bool _convertsSound;
+    private string _filters = "";
+    private double _lost;
 
     // Videofläche
 
@@ -198,6 +213,16 @@ public sealed class PlaybackController
         foreach (var name in new[] { "pause", "mute", "seeking", "paused-for-cache", "eof-reached", "seekable" }) mpv.ObserveFlag(name);
         foreach (var name in new[] { "track-list", "video-target-params/gamma", "video-params/gamma", "audio-out-params/format", "audio-out-params/channel-count", "video-params/w", "video-params/h", "osd-width", "osd-height" })
             mpv.ObserveText(name);
+        foreach (var name in Numbers) mpv.ObserveText(name);
+    }
+
+    /// <summary>Geänderte Einstellungen gelten auch für den laufenden Film.</summary>
+    public void Adopt(PlayerSettings settings)
+    {
+        var isNew = settings.Shape != _settings.Shape;
+        _settings = settings;
+        if (isNew && Item is not null && _mpv is { } mpv) ApplyAudio(mpv);
+        if (Item is not null) Changed?.Invoke();
     }
 
     /// <summary>Fertig, sobald libmpv die Videofläche losgelassen hat.</summary>
@@ -223,9 +248,12 @@ public sealed class PlaybackController
         (Position, _engineDuration, HasPicture, IsFinished, Failure, _isTooSlow, _drops) = (0, 0, false, false, null, false, default);
         PassesAudioThrough = settings.PassesAudioThrough;
         (Details, Chapters, HasChapters, _fileChapters) = (null, [], false, []);
+        (Parts, _serverParts) = ([], []);
+        _skipped.Clear();
         Changed?.Invoke();
         LoadDetails(item, client);
-        if (settings.DetectsAtmos && !settings.PassesAudioThrough) _output = await AudioOutput.Ask();
+        LoadParts(item, client);
+        if ((settings.DetectsAtmos || settings.Shape.Layout == AudioLayout.Atmos) && !settings.PassesAudioThrough) _output = await AudioOutput.Ask();
         if (current != _generation) return;
         var local = version is null ? Offline?.Plan(item) : null;
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
@@ -252,6 +280,41 @@ public sealed class PlaybackController
         Changed?.Invoke();
     }
 
+    /// <summary>Intro und Abspann, wie der Server sie kennt.</summary>
+    private async void LoadParts(JellyfinItem item, JellyfinClient client)
+    {
+        if (item.Kind == ItemKind.Channel) return;
+        List<SkipPart> found;
+        try { found = await client.SkipParts(item); }
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException) { return; }
+        if (Item?.Id != item.Id) return;
+        _serverParts = found;
+        ReadParts();
+    }
+
+    private void ReadParts() => Parts = _serverParts.Count > 0 ? _serverParts : HasChapters ? SkipParts.FromChapters(Chapters, Duration) : [];
+
+    private SkipMode Mode(SkipKind kind) => kind is SkipKind.Outro or SkipKind.Preview ? _settings.Outro : _settings.Intro;
+
+    /// <summary>Der Teil, den man gerade überspringen kann.</summary>
+    public SkipPart? Skippable => HasPicture && !IsFinished && SkipParts.Current(Parts, Position) is { } part && Mode(part.Kind) != SkipMode.Off ? part : null;
+
+    private bool LeadsOn(SkipPart part) => part.Kind == SkipKind.Outro && Duration > 0 && part.End > Duration - 20 && Item?.Kind == ItemKind.Episode && _settings.PlaysNextEpisode;
+
+    public string SkipLabel(SkipPart part) => LeadsOn(part) ? "Nächste Folge" : part.Kind.Label();
+
+    public void JumpOver(SkipPart part)
+    {
+        _skipped.Add(part);
+        if (LeadsOn(part) && NextWanted is { } wanted)
+        {
+            wanted(part);
+            return;
+        }
+        if (Mode(part.Kind) == SkipMode.Automatic) Say(part.Kind.Label().Replace("überspringen", "übersprungen"));
+        SeekTo(part.End);
+    }
+
     private void ReadChapters()
     {
         if (IsLive || Item is null || _client is not { } client)
@@ -264,6 +327,7 @@ public sealed class PlaybackController
         HasChapters = found.Count > 0;
         if (!HasChapters) found = JellyfinKit.Chapters.Sections(Duration);
         if (!found.SequenceEqual(Chapters)) Chapters = found;
+        ReadParts();
     }
 
     /// <summary>Ein Kapitel weiter oder zurück.</summary>
@@ -446,7 +510,7 @@ public sealed class PlaybackController
         mpv.Set("sid", "auto");
         mpv.Set("speed", 1);
         mpv.Set("pause", StartsPaused);
-        _dolbyTrack = null;
+        (_dolbyTrack, _filters) = (null, "");
         mpv.Set("af", "");
         ApplyAudio(mpv);
         ApplyUpscaling(mpv);
@@ -734,8 +798,10 @@ public sealed class PlaybackController
     private void ApplyAudio(Mpv mpv)
     {
         // Ein Receiver bekommt den Ton unverändert. Kann das Gerät ein Format nicht, decodiert libmpv es selbst.
-        _atmosCodec = WantedAtmos;
-        mpv.Set("audio-spdif", _atmosCodec is { } codec ? codec : !PassesAudioThrough ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
+        (_atmosCodec, _convertsSound) = (WantedAtmos, ConvertsSound);
+        // Bei „auto-safe“ entscheidet Windows. Eine feste Auswahl rechnet libmpv auf genau diese Lautsprecher um.
+        mpv.Set("audio-channels", Shape.Speakers);
+        mpv.Set("audio-spdif", _atmosCodec is { } codec ? codec : !PassesAudioThrough || _convertsSound ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
         ApplyDolby(mpv, isForced: true);
     }
 
@@ -750,10 +816,23 @@ public sealed class PlaybackController
     private void ApplyAtmos(Mpv mpv)
     {
         // Auch von Dolby Digital Plus zu TrueHD muss libmpv neu Bescheid wissen, sonst reicht es weiter nur das alte Format durch.
-        if (WantedAtmos != _atmosCodec) ApplyAudio(mpv);
+        if (WantedAtmos != _atmosCodec || ConvertsSound != _convertsSound) ApplyAudio(mpv);
+        else ApplyFilters(mpv);
     }
 
-    private string? WantedAtmos => PassesAudioThrough || !_settings.DetectsAtmos ? null : _output.Atmos(ActiveAudio);
+    /// <summary>Solange die Tonspur nicht feststeht, zählt sie als Raumklang.</summary>
+    private bool ConvertsSound => Shape.NeedsPcm(ActiveAudio?.Channels ?? 6);
+
+    private string? WantedAtmos => PassesAudioThrough || ConvertsSound || !_settings.DetectsAtmos && Shape.Layout != AudioLayout.Atmos ? null : _output.Atmos(ActiveAudio);
+
+    /// <summary>Upmix, Stimmen und Nachtmodus, zum Schluss die Umrechnung in Dolby Digital.</summary>
+    private void ApplyFilters(Mpv mpv)
+    {
+        var filters = string.Join(",", new[] { ActiveAudio is { } track ? Shape.Filters(track.Channels) : "", _dolbyTrack is null ? "" : "lavcac3enc=bitrate=640" }.Where(filter => filter.Length > 0));
+        if (filters == _filters) return;
+        _filters = filters;
+        mpv.Set("af", filters);
+    }
 
     private static bool IsDts(Track track) => track.Codec is "dts" or "dca";
 
@@ -766,12 +845,13 @@ public sealed class PlaybackController
             RefuseDolby(mpv, lost);
             return;
         }
-        var wanted = Dts == DtsOutput.DolbyDigital && !_isDolbyRefused && ActiveAudio is { Channels: > 2 } track && IsDts(track) ? track.Id : (int?)null;
+        var wanted = Dts == DtsOutput.DolbyDigital && Shape.Layout is not (AudioLayout.Stereo or AudioLayout.Surround71) && !_isDolbyRefused && ActiveAudio is { Channels: > 2 } track && IsDts(track) ? track.Id : (int?)null;
         if (!isForced && wanted == _dolbyTrack) return;
         var isNew = wanted is not null && wanted != _dolbyTrack;
         _dolbyTrack = wanted;
-        mpv.Set("audio-exclusive", PassesAudioThrough || PassesAtmos || wanted is not null);
-        mpv.Set("af", wanted is null ? "" : "lavcac3enc=bitrate=640");
+        // Fest gewählte Lautsprecher bekommt das Gerät direkt, sonst rechnet Windows sie wieder auf seine Einstellung um.
+        mpv.Set("audio-exclusive", PassesAudioThrough && !_convertsSound || PassesAtmos || wanted is not null || Shape.Layout is AudioLayout.Surround51 or AudioLayout.Surround71);
+        ApplyFilters(mpv);
         if (!isNew) return;
         CheckLater(_generation);
 
@@ -787,7 +867,7 @@ public sealed class PlaybackController
     private void RefuseDolby(Mpv mpv, int track)
     {
         (_isDolbyRefused, _dolbyTrack) = (true, null);
-        mpv.Set("af", "");
+        ApplyFilters(mpv);
         mpv.Set("audio-exclusive", PassesAudioThrough);
         mpv.Set("aid", track.ToString());
         Say("Dein Ausgabegerät nimmt kein Dolby Digital an. Der Ton läuft als PCM.");
@@ -800,23 +880,35 @@ public sealed class PlaybackController
     {
         Upscaling.Off => false,
         Upscaling.LowResolution => _videoSize.Height is > 0 and <= 720 && _videoSize.Width <= 1280,
+        // Die Verfahren im Treiber nehmen auch 1440p an.
+        Upscaling.Nvidia or Upscaling.Intel when Driver is not null => _videoSize.Height is > 0 and <= 1440 && _videoSize.Width <= 2560,
         _ => _videoSize.Height is > 0 and <= 1088 && _videoSize.Width <= 1920,
     };
 
+    /// <summary>Hochrechnen im Treiber der Grafikkarte, falls die passende steckt.</summary>
+    private string? Driver => Upscaling == Upscaling.Nvidia && Graphics.HasNvidia ? "nvidia" : Upscaling == Upscaling.Intel && Graphics.HasIntel ? "intel" : null;
+
     private bool? _appliedUpscaling;
-    private Upscaling _appliedKind;
+    private (Upscaling, string) _appliedKind;
 
     private void ApplyUpscaling(Mpv mpv, bool isForced = true)
     {
         var isOn = UsesUpscaling;
-        if (!isForced && _appliedUpscaling == isOn && _appliedKind == Upscaling) return;
-        (_appliedUpscaling, _appliedKind) = (isOn, Upscaling);
+        // Der Treiber rechnet in festen Schritten. So baut sich der Weg nicht bei jeder kleinen Änderung des Fensters neu auf.
+        var needed = isOn ? Math.Min((double)_screenSize.Width / _videoSize.Width, (double)_screenSize.Height / _videoSize.Height) : 1;
+        var driver = isOn && Driver is { } name ? $"d3d11vpp=scaling-mode={name}:scale={(needed <= 1.5 ? "1.5" : needed <= 2 ? "2" : needed <= 3 ? "3" : "4")}" : "";
+        if (!isForced && _appliedUpscaling == isOn && _appliedKind == (Upscaling, driver)) return;
+        if (_appliedKind.Item2 != driver || isForced) mpv.Set("vf", driver);
+        (_appliedUpscaling, _appliedKind) = (isOn, (Upscaling, driver));
         var folder = Path.Combine(AppContext.BaseDirectory, "Shader");
-        var shaders = isOn && Upscaling == Upscaling.Anime
-            ? new[] { "Anime4K_Clamp_Highlights", "Anime4K_Restore_CNN_S", "Anime4K_Upscale_CNN_x2_S" }.Select(name => Path.Combine(folder, name + ".glsl")) : [];
+        string[] chosen = !isOn ? [] : Upscaling switch
+        {
+            Upscaling.Anime => ["Anime4K_Clamp_Highlights", "Anime4K_Restore_CNN_S", "Anime4K_Upscale_CNN_x2_S"], Upscaling.Sharp => ["Pluuu_Schaerfe"], _ => [],
+        };
+        var shaders = chosen.Select(shader => Path.Combine(folder, shader + ".glsl"));
         mpv.Set("glsl-shaders", string.Join(";", shaders));
         // Ohne Hochskalierung zählt Tempo: Auch ein kleiner Grafikchip soll 4K ohne Ruckeln schaffen.
-        mpv.Set("scale", isOn ? "ewa_lanczossharp" : "bicubic");
+        mpv.Set("scale", !isOn ? "bicubic" : Upscaling == Upscaling.Sharp ? "ewa_lanczos4sharpest" : "ewa_lanczossharp");
         mpv.Set("cscale", "bilinear");
         mpv.Set("dscale", "bilinear");
         mpv.Set("correct-downscaling", false);
@@ -847,7 +939,9 @@ public sealed class PlaybackController
             if (ActiveAudio is not { Codec: { } codec } track) return null;
             var isSurroundFormat = codec is "truehd" or "eac3" or "ac3" or "dts" or "dca";
             if (_dolbyTrack == track.Id && IsPassedThrough) return $"{track.FormatName} → Dolby Digital 5.1";
-            return IsPassedThrough || !isSurroundFormat || _outputChannels == 0 ? track.FormatName
+            // Auch bei gewöhnlichem Ton zeigen, wenn er auf andere Lautsprecher verteilt wird.
+            var isMoved = _outputChannels > 0 && track.Channels > 0 && _outputChannels != track.Channels;
+            return IsPassedThrough || !isSurroundFormat && !isMoved || _outputChannels == 0 ? string.Join(" ", new[] { track.FormatName, MediaBadges.ChannelLayout(track.Channels) }.OfType<string>())
                 : $"{track.FormatName} → PCM {MediaBadges.ChannelLayout(_outputChannels) ?? $"{_outputChannels}.0"}";
         }
     }
@@ -870,6 +964,7 @@ public sealed class PlaybackController
         {
             if (IsTranscoding) return "Der Server wandelt diesen Titel um. Der Originalton ist dabei nicht möglich.";
             if (ActiveAudio is not { } track) return "";
+            if (_convertsSound && Shape != new AudioShape()) return "Der Ton wird für deine Auswahl umgerechnet und geht als PCM hinaus.";
             if (_dolbyTrack is not null && IsPassedThrough) return "DTS wird in Dolby Digital 5.1 umgerechnet, mit 640 kbit/s.";
             if (IsPassedThrough) return track.IsAtmos ? "Dolby Atmos geht unverändert an dein Ausgabegerät, mit allen Höhenkanälen." : "Der Ton geht unverändert an deinen Receiver, samt Atmos oder DTS:X.";
             if (track.IsAtmos) return "Diese Tonspur hat Dolby Atmos. Dein Ausgabegerät nimmt es am PC nicht unverändert an, deshalb läuft sie als mehrkanaliger Ton ohne Höhenkanäle.";
@@ -878,7 +973,16 @@ public sealed class PlaybackController
         }
     }
 
-    public string UpscalingStatus => UsesUpscaling ? $"{_videoSize.Width}×{_videoSize.Height} wird auf {_screenSize.Width}×{_screenSize.Height} hochgerechnet."
+    private string DriverNote => Upscaling switch
+    {
+        Upscaling.Nvidia when Driver is null => $" Für RTX Video braucht es eine NVIDIA-Karte der RTX-Reihe, hier steckt {GraphicsName}. Deshalb läuft das normale Verfahren.",
+        Upscaling.Nvidia => " Das macht deine NVIDIA-Karte. In der NVIDIA App muss dafür unter „Video“ die Super-Auflösung eingeschaltet sein.",
+        Upscaling.Intel when Driver is null => $" Dafür braucht es eine Grafik von Intel, hier steckt {GraphicsName}. Deshalb läuft das normale Verfahren.",
+        Upscaling.Intel => " Das macht deine Grafik von Intel.", _ => "",
+    };
+    private static string GraphicsName => Graphics.Names.Count > 0 ? string.Join(" und ", Graphics.Names) : "eine andere";
+
+    public string UpscalingStatus => UsesUpscaling ? $"{_videoSize.Width}×{_videoSize.Height} wird auf {_screenSize.Width}×{_screenSize.Height} hochgerechnet.{DriverNote}"
         : _isTooSlow && Upscaling != Upscaling.Off ? "Abgeschaltet, weil der PC nicht hinterherkam."
         : "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, die schon groß genug sind.";
 
@@ -888,8 +992,38 @@ public sealed class PlaybackController
         StreamMethod.Local => "Auf diesem PC", _ => "–",
     };
 
-    /// <summary>Kurze Angaben für den Player, zum Beispiel ["Dolby Vision", "Dolby Atmos"].</summary>
-    public IReadOnlyList<string> FormatLabels => HasPicture ? [VideoFormat, .. AudioFormat is { } audio ? new[] { audio } : []] : [];
+    /// <summary>Kurze Angaben für den Player, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "Dolby Atmos", "62 MBit/s"].</summary>
+    public IReadOnlyList<string> FormatLabels => !HasPicture ? [] : new[]
+    {
+        MediaBadges.Resolution(_videoSize.Width, _videoSize.Height), VideoFormat, IsTranscoding || Plan is null ? null : new VersionInfo(Plan.Source).Release, AudioFormat,
+        ActiveAudio?.IsLossless == true && !IsTranscoding ? "Lossless" : null, MediaBadges.Megabits(IsTranscoding ? Rate : Plan?.Source.TotalBitrate ?? Rate),
+    }.OfType<string>().ToList();
+
+    private double Number(string name) => _numbers.GetValueOrDefault(name) is { } text && double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : 0;
+    /// <summary>Datenrate von Bild und Ton an dieser Stelle, in Bit je Sekunde.</summary>
+    private double Rate => Number("video-bitrate") + Number("audio-bitrate");
+
+    private static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+
+    /// <summary>Alles für die ausführliche Anzeige über dem Film.</summary>
+    public IReadOnlyList<(string Name, string Value)> Facts()
+    {
+        if (!HasPicture) return [];
+        var source = Plan?.Source;
+        var (rate, lost) = (Number("container-fps"), _lost);
+        var chip = _numbers.GetValueOrDefault("hwdec-current");
+        var codec = _numbers.GetValueOrDefault("video-format") switch { "hevc" => "HEVC", "h264" => "H.264", "av1" => "AV1", "mpeg2video" => "MPEG-2", "vc1" => "VC-1", { Length: > 0 } other => other.ToUpperInvariant(), _ => null };
+        string Words(params string?[] parts) => string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
+        return new (string Name, string Value)[]
+        {
+            ("Bild", Words(_videoSize.Width > 0 ? $"{_videoSize.Width} × {_videoSize.Height}" : null, codec, VideoFormat, rate > 0 ? $"{rate.ToString("0.###", German)} Bilder/s" : null)),
+            ("Ton", Words(AudioFormat, IsPassedThrough ? "unverändert an den Ausgang" : _filters.Length > 0 ? "vom PC umgerechnet" : null)),
+            ("Datei", Words(source is null ? null : new VersionInfo(source).Release, source?.Container?.Split(',')[0].ToUpperInvariant(), MediaBadges.Megabits(source?.TotalBitrate) is { } average ? $"{average} im Schnitt" : null)),
+            ("Jetzt", Words(MediaBadges.Megabits(Rate))),
+            ("Netz", Words(MediaBadges.Megabits(Number("cache-speed") * 8) is { } speed ? $"{speed} kommen an" : null, $"{Math.Max(Number("demuxer-cache-duration"), 0).ToString("0", German)} Sekunden im Voraus")),
+            ("Weg", Words(SourceTitle, chip is null or "" or "no" ? "Prozessor" : "Grafikchip", UsesUpscaling ? $"hochgerechnet ({Upscaling.Title()})" : null, lost > 0 ? $"{lost:0} Bilder verloren" : null)),
+        }.Where(fact => fact.Value.Length > 0).ToList();
+    }
 
     // Meldungen von libmpv
 
@@ -902,13 +1036,21 @@ public sealed class PlaybackController
                 Position = time;
                 // Läuft es wieder eine Weile, darf die nächste Störung von vorn zählen.
                 if (_retries > 0 && DateTime.UtcNow - _retriedAt > TimeSpan.FromMinutes(1)) _retries = 0;
+                // In der Watch Party springt niemand von selbst.
+                if (Wishes is null && !IsPaused && Skippable is { } part && Mode(part.Kind) == SkipMode.Automatic && !_skipped.Contains(part)) JumpOver(part);
                 TimeChanged?.Invoke();
+                return;
+            case "video-bitrate" or "audio-bitrate" or "cache-speed" or "container-fps" or "hwdec-current" or "video-format" or "demuxer-cache-duration":
+                _numbers[name] = value as string ?? "";
                 return;
             case "duration":
                 _engineDuration = value as double? ?? 0;
                 ReadChapters();
                 break;
-            case "frame-drop-count": WatchDrops(value as double? ?? 0); return;
+            case "frame-drop-count":
+                _lost = value as double? ?? 0;
+                WatchDrops(_lost);
+                return;
             case "demuxer-cache-time": _cacheEnd = value as double? ?? 0; return;
             case "volume": Volume = value as double? ?? Volume; ReportSoon(); break;
             case "speed": Speed = value as double? ?? 1; break;
