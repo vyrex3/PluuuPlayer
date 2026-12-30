@@ -429,7 +429,7 @@ class Server(BaseHTTPRequestHandler):
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
             if parts[1] == "m1":
-                found = [found[0] | {"MediaSources": [found[0]["MediaSources"][0] | {"Id": key, "Name": name, "Size": int(size * 1e9)} for key, size, name in VERSIONS]}]
+                found = [found[0] | {"MediaSources": [found[0]["MediaSources"][0] | {"Id": key, "Name": name, "Size": int(size * 1e9)} | ({} if key == "a" else {"MediaStreams": []}) for key, size, name in VERSIONS]}]
             if parts[1] in ("z1", "z2"):
                 found = [found[0] | {"MediaSources": anime_versions(parts[1])}]
             return self.reply(found[0] if found else {}, 200 if found else 404)
