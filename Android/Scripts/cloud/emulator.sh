@@ -52,7 +52,7 @@ echo no | avdmanager create avd -n pluuu -k "$image" -d "$profile" --force > /de
 adb start-server
 emulator -avd pluuu -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics > "$output/emulator.txt" 2>&1 &
 timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
-timeout 60 adb shell 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82' || true
+timeout 60 adb shell 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; settings put system accelerometer_rotation 0; settings put system user_rotation 0; input keyevent 82' || true
 wait $filming
 ls -la "$RUNNER_TEMP/videos"
 scripts="$here/../../../Windows/Scripts"

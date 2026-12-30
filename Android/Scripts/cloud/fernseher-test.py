@@ -164,7 +164,7 @@ def broken_channel():
     d.find("Kino Eins einschalten", 20)
     walk("DPAD_DOWN", "Kino Eins einschalten", 8)
     d.key("DPAD_CENTER")
-    d.watch()
+    d.moves()
     # „Sport Direkt“ lässt sich beim Beispielserver nie öffnen.
     d.key("CHANNEL_UP")
     d.find("Erneut versuchen", 90)
@@ -175,7 +175,7 @@ def broken_channel():
     time.sleep(1)
     d.find("Erneut versuchen", 90)
     d.key("CHANNEL_DOWN")
-    d.watch()
+    d.moves()
     assert "Erneut versuchen" not in d.texts(), "Die Fehlermeldung steht nach dem Umschalten noch da."
     d.shot("23 Zurückgeschaltet")
     for _ in range(3):
