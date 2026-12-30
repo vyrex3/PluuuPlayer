@@ -38,6 +38,14 @@ public struct DiscoverItem: Codable, Hashable, Identifiable, Sendable {
     public var id: String { "\(service.rawValue)-\(isMovie ? "film" : "serie")-\(number)" }
 }
 
+extension DiscoverItem {
+    /// Ein Titel vom eigenen Server, der bei einem Dienst bewertet oder gemerkt werden soll.
+    public init(_ service: TrackerService, number: String, kind: DiscoverKind, title: String, year: Int?, ids: [String: String]) {
+        self.init(service: service, number: number, kind: kind, title: title)
+        (self.year, self.ids) = (year, ids)
+    }
+}
+
 /// Eine Reihe im Bereich „Erkunden“.
 public struct DiscoverRow: Hashable, Identifiable, Sendable {
     public static let watchlist = "merkliste"

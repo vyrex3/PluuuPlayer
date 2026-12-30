@@ -29,9 +29,7 @@ extension JellyfinItem {
             return nil
         }
         let form: DiscoverKind = kind == .movie ? .movie : isAnime && service != .trakt ? .anime : .show
-        var item = DiscoverItem(service: service, number: number, kind: form, title: title)
-        (item.year, item.ids) = (productionYear, ids)
-        return item
+        return DiscoverItem(service, number: number, kind: form, title: title, year: productionYear, ids: ids)
     }
 }
 
