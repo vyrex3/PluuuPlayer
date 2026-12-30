@@ -17,6 +17,8 @@ import app.pluuu.kit.timers
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Geplante, laufende und fertige Aufnahmen auf dem Server. */
 class RecordingCenter(private val client: JellyfinClient) {
@@ -27,17 +29,25 @@ class RecordingCenter(private val client: JellyfinClient) {
     var failure by mutableStateOf<String?>(null)
         private set
     private var loadedAt = 0L
+    private val loading = Mutex()
+
+    /** Sender, für die gerade ein Auftrag unterwegs ist. */
+    private val busy = mutableSetOf<String>()
 
     suspend fun open(isForced: Boolean = false) {
-        if (!isForced && System.currentTimeMillis() - loadedAt < 60_000) return
-        try {
-            timers = client.timers()
-            finished = client.recordings()
-            failure = null
-            loadedAt = System.currentTimeMillis()
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            failure = Formats.errorText(error)
+        if (!isForced && (loading.isLocked || System.currentTimeMillis() - loadedAt < 60_000)) return
+        // Nach einer Änderung lädt die App auch hinter einer laufenden Abfrage noch einmal. Deren Antwort kann noch der alte Stand sein.
+        loading.withLock {
+            try {
+                val (planned, done) = client.timers() to client.recordings()
+                timers = planned
+                finished = done
+                failure = null
+                loadedAt = System.currentTimeMillis()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                failure = Formats.errorText(error)
+            }
         }
     }
 
@@ -58,11 +68,31 @@ class RecordingCenter(private val client: JellyfinClient) {
         return if (program != null) record(program) else work { client.record(channel, Instant.now(), Instant.now().plusSeconds(7200)) }
     }
 
-    suspend fun cancel(timer: RecordingTimer) = work { client.cancel(timer) }
-    suspend fun cancelSeries(id: String) = work { client.cancelSeries(id) }
+    suspend fun cancel(timer: RecordingTimer) = work({ it.id == timer.id }) { client.cancel(timer) }
+    suspend fun cancelSeries(id: String) = work({ it.seriesTimerId == id }) { client.cancelSeries(id) }
+
+    /**
+     * Beginnt oder beendet die Aufnahme eines Senders.
+     * @return Was dabei herauskam, oder null, wenn für diesen Sender noch ein Auftrag läuft.
+     */
+    suspend fun toggle(channel: JellyfinItem): String? {
+        if (!busy.add(channel.id)) return null
+        try {
+            // Eine unbekannte Liste heißt nicht, dass nichts läuft.
+            if (timers == null) open(isForced = true)
+            if (timers == null) return failure
+            val running = running(channel.id)
+            val failure = if (running != null) cancel(running) else record(channel)
+            return failure ?: if (running != null) "Aufnahme beendet. Du findest sie unter Live-TV, „Aufnahmen“." else "Der Server nimmt auf."
+        } finally {
+            busy.remove(channel.id)
+        }
+    }
+
     suspend fun delete(recording: JellyfinItem) = work { client.deleteRecording(recording.id) }
 
-    private suspend fun work(action: suspend () -> Unit): String? {
+    /** @param isGone Was danach nicht mehr in der Liste stehen darf, auch wenn sie sich gerade nicht neu laden lässt. */
+    private suspend fun work(isGone: (RecordingTimer) -> Boolean = { false }, action: suspend () -> Unit): String? {
         try {
             action()
         } catch (error: Exception) {
@@ -70,6 +100,8 @@ class RecordingCenter(private val client: JellyfinClient) {
             return if (error is JellyfinException && error.status == 403) "Dein Benutzer darf auf diesem Server nicht aufnehmen. Der Verwalter kann es in Jellyfin bei deinem Benutzer unter „Live-TV“ erlauben."
             else Formats.errorText(error)
         }
+        loadedAt = 0
+        timers = timers?.filterNot(isGone)
         // Der Server legt die Aufnahme einen Augenblick später an.
         delay(400)
         open(isForced = true)

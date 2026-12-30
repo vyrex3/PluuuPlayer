@@ -149,7 +149,9 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         val focus = remember { FocusRequester() }
         Box(
             Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || playback.failure != null) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Bei einer Fehlermeldung gehören die Tasten ihren Knöpfen. Nur auf einen anderen Sender kommt man auch von dort.
+                if (playback.failure != null && !(playback.isLive && event.key in setOf(Key.ChannelUp, Key.ChannelDown, Key.PageUp, Key.PageDown))) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.MediaPlayPause, Key.Spacebar -> playback.togglePause()
                     Key.MediaPlay -> playback.switchPause(false)
@@ -190,13 +192,19 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                     Words(it, Modifier.align(Alignment.Center).padding(top = 180.dp).background(Color.Black.copy(alpha = 0.7f), rounded(12f)).padding(16.dp, 10.dp), color = Color.White, weight = FontWeight.Bold)
                 }
                 app.songs.state?.let { SongCard(app, playback, it, Modifier.align(Alignment.TopEnd)) }
+                val retry = remember { FocusRequester() }
                 playback.failure?.let { message ->
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), Alignment.Center) {
-                        CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message, retry = playback::retry) }
+                        CompositionLocalProvider(LocalInk provides Color.White) { FailureView(message, button = Modifier.focusRequester(retry), retry = playback::retry) }
                     }
                 }
-                // Ohne sichtbare Knöpfe braucht die Fernbedienung trotzdem ein Ziel.
-                LaunchedEffect(isShown) { if (!isShown) runCatching { focus.requestFocus() } }
+                // Ohne sichtbare Knöpfe braucht die Fernbedienung trotzdem ein Ziel. Geht etwas nicht, ist es „Erneut versuchen“, von selbst führt kein Pfeil dorthin.
+                LaunchedEffect(isShown, playback.failure) {
+                    if (app.codecs.isTv && playback.failure != null) {
+                        isShown = false
+                        runCatching { retry.requestFocus() }
+                    } else if (!isShown) runCatching { focus.requestFocus() }
+                }
             }
         }
         menu?.let { TrackMenu(app, playback, it) { menu = null } }
@@ -293,10 +301,7 @@ private fun RecordButton(app: AppModel, playback: PlaybackController) {
     val running = center.running(item.id)
     Pressable(
         {
-            app.scope.launch {
-                val failure = if (running != null) center.cancel(running) else center.record(app.live(client).withProgram(item))
-                playback.say(failure ?: if (running != null) "Aufnahme beendet. Du findest sie unter Live-TV, „Aufnahmen“." else "Der Server nimmt auf.")
-            }
+            app.scope.launch { center.toggle(app.live(client).withProgram(item))?.let(playback::say) }
         },
         label = if (running != null) "Aufnahme beenden" else "Aufnehmen", shape = Capsule, place = "aufnehmen",
     ) {

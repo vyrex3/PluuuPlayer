@@ -64,9 +64,11 @@ import app.pluuu.player.BuildConfig
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.DtsOutput
 import app.pluuu.player.core.Formats
+import app.pluuu.player.core.ReportLine
 import app.pluuu.player.core.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -274,7 +276,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         position = 0.0
         engineDuration = 0.0
         val local = if (version == null) app.downloads.plan(item) else null
-        val resume = (if (local != null) app.downloads[item.id]?.position else null) ?: item.resumeSeconds
+        val resume = (if (local != null) app.downloads.offline.position(item.id) else null) ?: item.resumeSeconds
         open(version, previous, TranscodeSelection(), if (fromBeginning) 0.0 else resume, local)
     }
 
@@ -727,25 +729,43 @@ class PlaybackController(private val context: Context, private val app: AppModel
         // Ab jetzt gibt der Server den Sender mit der letzten Meldung selbst frei.
         openChannel = null
         reporting = app.scope.launch {
-            // Ohne Verbindung läuft der Film trotzdem weiter.
-            attempt { client.reportStart(plan, method, position) }
             while (true) {
                 delay(10_000)
-                attempt { client.reportProgress(plan, method, position, isPaused, app.volume, app.isMuted) }
+                sendProgress()
             }
+        }
+        // Ohne Verbindung läuft der Film trotzdem weiter.
+        reports.send {
+            client.reportStart(plan, method, position)
+            // Der Start sagt immer „läuft“. Wer vorher schon angehalten hat, meldet es gleich hinterher.
+            if (isPaused) sendProgress()
+        }
+    }
+
+    private val reports = ReportLine(app.scope)
+
+    private fun sendProgress() {
+        val plan = plan
+        reports.update {
+            val (client, active) = (client ?: return@update) to (active ?: return@update)
+            if (hasReportedStart && plan != null && plan === this.plan) client.reportProgress(plan, active.method, position, isPaused, app.volume, app.isMuted)
         }
     }
 
     private var soon: Job? = null
 
-    /** Meldet den Stand gleich. So sieht ein anderes Gerät, das diese App steuert, sofort, was geschehen ist. */
+    /**
+     * Meldet den Stand gleich. So sieht ein anderes Gerät, das diese App steuert, sofort, was geschehen ist. Eine Pause kommt kurz danach noch einmal: Jellyfin
+     * zählt selbst jede Sekunde weiter, und trifft das genau auf die Pause, steht dort bis zur nächsten Meldung wieder „läuft“.
+     */
     fun reportSoon() {
         if (!hasReportedStart) return
         soon?.cancel()
         soon = app.scope.launch {
             delay(350)
-            val (plan, client, active) = Triple(plan ?: return@launch, client ?: return@launch, active ?: return@launch)
-            if (hasReportedStart) attempt { client.reportProgress(plan, active.method, position, isPaused, app.volume, app.isMuted) }
+            if (hasReportedStart) sendProgress()
+            delay(1500)
+            if (hasReportedStart && isPaused) sendProgress()
         }
     }
 
@@ -757,10 +777,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
         hasReportedStart = false
         val at = if (isFinished) duration else position
         val isLocal = active.method == StreamMethod.Local
-        item?.let { if (isLocal) app.downloads.remember(at, duration, it) }
-        released = app.scope.launch {
-            val isKnown = attempt { client.reportStop(plan, active.method, at) } != null
-            if (isKnown && isLocal) app.downloads.markSynced(plan.itemId)
+        val revision = item?.takeIf { isLocal }?.let { app.downloads.offline.remember(at, duration, it, client) }
+        released = app.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val isKnown = reports.send { client.reportStop(plan, active.method, at) }.await()
+            if (isKnown && isLocal) app.downloads.offline.markSynced(plan.itemId, client, revision)
             if (!plan.source.isLive) app.libraryChanged()
         }
     }

@@ -152,6 +152,40 @@ def live():
     time.sleep(1)
 
 
+def broken_channel():
+    """Punkt 25 aus dem Fehlerbericht: Auch wenn ein Sender nicht geht, schalten die Kanaltasten weiter."""
+    for _ in range(12):
+        if focused() in ("Jetzt", "Programm", "Lieblingssender"):
+            break
+        d.key("DPAD_UP")
+    if focused() != "Jetzt":
+        walk("DPAD_LEFT", "Jetzt", 2)
+    d.key("DPAD_CENTER")
+    d.find("Kino Eins einschalten", 20)
+    walk("DPAD_DOWN", "Kino Eins einschalten", 8)
+    d.key("DPAD_CENTER")
+    d.moves()
+    # „Sport Direkt“ lässt sich beim Beispielserver nie öffnen.
+    d.key("CHANNEL_UP")
+    d.find("Erneut versuchen", 90)
+    d.shot("22 Sender geht nicht")
+    # Die Auswahl steht schon auf dem Knopf, mit den Pfeilen käme man dort nicht hin.
+    assert focused() == "Erneut versuchen", f"Ausgewählt ist „{focused()}“ statt „Erneut versuchen“."
+    d.key("DPAD_CENTER")
+    time.sleep(1)
+    d.find("Erneut versuchen", 90)
+    d.key("CHANNEL_DOWN")
+    d.moves()
+    assert "Erneut versuchen" not in d.texts(), "Die Fehlermeldung steht nach dem Umschalten noch da."
+    d.shot("23 Zurückgeschaltet")
+    for _ in range(3):
+        d.key("BACK")
+        time.sleep(2)
+        if not d.player()[0]:
+            break
+    assert not d.player()[0], "Der Player ist nach „Zurück“ noch offen."
+
+
 def discover():
     """Ohne Anmeldung: Dienst wechseln, eine Reihe durchgehen, Titel öffnen und wieder zurück."""
     area("Erkunden")
@@ -203,6 +237,7 @@ d.check("Filme und Filmseite", film)
 d.check("Suchen und abspielen", play)
 d.check("Fernbedienung im Player", remote)
 d.check("Live-TV", live)
+d.check("Kanaltasten nach einem Senderfehler", broken_channel)
 d.check("Erkunden", discover)
 d.check("Einstellungen und Figur", settings)
 d.finish()

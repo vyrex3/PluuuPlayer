@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.ImageShape
 import app.pluuu.kit.ItemKind
+import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.RemoteDevice
 import app.pluuu.kit.TitleQuery
@@ -122,6 +123,7 @@ private fun PartyContent() {
                 }, symbol = Symbols.OpenOutside)
                 ThemedButton("Party verlassen", party::leave, symbol = Symbols.Logout)
             }
+            party.failure?.let { Words(it, weight = FontWeight.Bold) }
         }
         PartyPhase.None -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Words("Schaut zusammen, jeder auf seinem Gerät. Pause und Spulen gelten für alle. Alle müssen am selben Jellyfin-Server angemeldet sein.")
@@ -224,9 +226,9 @@ fun RemotePage() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!isLive) Tool(Symbols.Back10, "10 Sekunden zurück") { connect.seek((connect.position() - 10).coerceAtLeast(0.0)) }
-                    if (isLive && target.can("ChannelUp")) Tool(Symbols.ChevronUp, "Voriger Sender") { connect.press("ChannelDown") }
+                    if (isLive) target.zap(-1)?.let { command -> Tool(Symbols.ChevronUp, "Voriger Sender") { connect.press(command) } }
                     Tool(if (target.isPaused) Symbols.Play else Symbols.Pause, if (target.isPaused) "Weiter" else "Pause", isBig = true) { connect.steer("PlayPause") }
-                    if (isLive && target.can("ChannelDown")) Tool(Symbols.ChevronDown, "Nächster Sender") { connect.press("ChannelUp") }
+                    if (isLive) target.zap(1)?.let { command -> Tool(Symbols.ChevronDown, "Nächster Sender") { connect.press(command) } }
                     if (!isLive) Tool(Symbols.Forward30, "30 Sekunden vor") { connect.seek(connect.position() + 30) }
                     if (item.kind == ItemKind.Episode) Tool(Symbols.Next, "Nächste Folge") { connect.steer("NextTrack") }
                     Tool(Symbols.Close, "Beenden") { connect.steer("Stop") }
@@ -273,6 +275,7 @@ private fun RemotePicker(name: String) {
     val input = rememberTextFieldState()
     var rows by remember { mutableStateOf<List<Triple<String, List<JellyfinItem>, Boolean>>?>(null) }
     var hits by remember { mutableStateOf<List<JellyfinItem>?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf<String?>(null) }
     val term = input.text.toString().trim()
     LaunchedEffect(client) {
@@ -290,10 +293,15 @@ private fun RemotePicker(name: String) {
     }
     LaunchedEffect(term) {
         hits = null
+        failure = null
         if (term.isEmpty()) return@LaunchedEffect
         // Erst wenn man kurz innehält, fragt die App. Sonst wäre es bei jedem Buchstaben eine Anfrage.
         delay(320)
-        hits = attempt { client.items(types = listOf("Movie", "Series"), searchTerm = term, limit = 24).items }.orEmpty()
+        try {
+            hits = client.items(types = listOf("Movie", "Series"), searchTerm = term, limit = 24).items
+        } catch (error: JellyfinException) {
+            failure = Formats.errorText(error)
+        }
     }
     LaunchedEffect(state) {
         if (state == null) return@LaunchedEffect
@@ -301,14 +309,12 @@ private fun RemotePicker(name: String) {
         state = null
     }
     val choose: (JellyfinItem) -> Unit = { item ->
-        app.scope.launch {
-            // Bei einer Serie die nächste offene Folge
-            val title = (if (item.kind == ItemKind.Series) attempt { client.episodeToPlay(item.id) } else item)?.let(app.resume::apply)
-            if (title == null) state = "Zu „${item.title}“ gibt es noch keine Folgen."
-            else {
-                state = "„${title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title}“ startet auf „$name“ …"
-                app.connect.play(title, title.resumeSeconds)
-            }
+        // Bei einer Serie die nächste offene Folge
+        app.connect.pick({ (if (item.kind == ItemKind.Series) client.episodeToPlay(item.id) else item)?.let(app.resume::apply) }) { found ->
+            state = found.fold(
+                { title -> if (title == null) "Zu „${item.title}“ gibt es noch keine Folgen." else "„${title.seriesName?.let { "$it, ${title.episodeLabel}" } ?: title.title}“ startet auf „$name“ …" },
+                { Formats.errorText(it as Exception) },
+            )
         }
     }
     val inner = Modifier.padding(horizontal = metrics.edge)
@@ -318,7 +324,9 @@ private fun RemotePicker(name: String) {
         state?.let { Words(it, inner, weight = FontWeight.Bold) }
         val found = hits
         if (term.isNotEmpty()) {
-            if (found == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
+            val problem = failure
+            if (problem != null) Words(problem, inner, weight = FontWeight.Bold)
+            else if (found == null) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
             else if (found.isEmpty()) Words("Zu „$term“ gibt es auf dem Server nichts.", inner)
             else ItemRow("Treffer", found, onChoose = choose)
         } else rows?.forEach { (title, items, isWide) -> if (items.isNotEmpty()) ItemRow(title, items, isWide, choose) } ?: Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }

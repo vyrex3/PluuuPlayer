@@ -77,11 +77,27 @@ suspend fun JellyfinClient.channels(startIndex: Int, limit: Int = CHANNEL_PAGE):
     userQuery + listOf("addCurrentProgram" to "false", "enableImageTypes" to "Primary", "imageTypeLimit" to "1", "startIndex" to "$startIndex", "limit" to "$limit"), timeout = 60,
 )
 
-/** Was auf einem Sender läuft und danach kommt, mit Beschreibung. */
-suspend fun JellyfinClient.programs(channelId: String, from: Instant = Instant.now(), limit: Int = 600): List<LiveProgram> = send<ProgramPage>(
-    "GET", "/LiveTv/Programs",
-    userQuery + listOf("channelIds" to channelId, "minEndDate" to moment(from), "sortBy" to "StartDate", "enableTotalRecordCount" to "false", "fields" to "Overview", "limit" to "$limit"),
-).items
+/** So viele Sendungen holt eine Anfrage. Zwei Wochen mit lauter halben Stunden sind 672. */
+const val PROGRAM_PAGE = 600
+
+/** Was auf einem Sender läuft und danach kommt, mit Beschreibung. Ohne [limit] alles, was der Server kennt, notfalls in mehreren Teilen. */
+suspend fun JellyfinClient.programs(channelId: String, from: Instant = Instant.now(), limit: Int? = null): List<LiveProgram> {
+    val all = LinkedHashMap<String, LiveProgram>()
+    while (all.size < 10 * PROGRAM_PAGE) {
+        val before = all.size
+        val page = send<ProgramPage>(
+            "GET", "/LiveTv/Programs",
+            userQuery + listOf(
+                "channelIds" to channelId, "minEndDate" to moment(from), "sortBy" to "StartDate", "enableTotalRecordCount" to "false", "fields" to "Overview", "limit" to "${limit ?: PROGRAM_PAGE}",
+                "startIndex" to before.takeIf { it > 0 }?.toString(),
+            ),
+        ).items
+        page.forEach { all.putIfAbsent(it.id, it) }
+        // Mancher Server kennt keine Seiten und schickt immer dasselbe.
+        if (limit != null || page.size < PROGRAM_PAGE || all.size == before) break
+    }
+    return all.values.toList()
+}
 
 /** Programm mehrerer Sender in einem Zeitraum. Höchstens vierzig Sender je Anfrage, denn die Kennungen stehen in der Adresse. */
 suspend fun JellyfinClient.programs(channelIds: List<String>, from: Instant, to: Instant): List<LiveProgram> = send<ProgramPage>(

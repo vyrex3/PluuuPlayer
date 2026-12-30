@@ -34,7 +34,6 @@ import app.pluuu.kit.VersionInfo
 import app.pluuu.kit.await
 import app.pluuu.kit.closeLater
 import app.pluuu.kit.playbackPlan
-import app.pluuu.kit.reportOffline
 import app.pluuu.player.MainActivity
 import app.pluuu.player.PluuuApp
 import app.pluuu.player.R
@@ -74,9 +73,10 @@ data class Download(
     val expected: Long = 0,
     /** Prüfsumme des Servers zur Datei. Hat sie sich geändert, beginnt der Download von vorn. */
     val tag: String? = null,
-    /** Zuletzt geschaute Stelle, solange der Server sie noch nicht kennt. */
+    /** Was der Server noch nicht kennt, getrennt nach Konto. */
+    val marks: Map<String, OfflineMark> = emptyMap(),
+    /** Aus Fassungen vor 0.11, ohne Angabe, welchem Konto es gehört. Wird nicht mehr gesendet. */
     val position: Double? = null,
-    /** Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht. */
     val isWatched: Boolean = false,
 ) {
     @Serializable
@@ -357,31 +357,13 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
         )
     }
 
-    /** Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn. */
-    fun remember(position: Double, duration: Double, item: JellyfinItem) {
-        val isWatched = duration > 0 && position / duration > 0.92
-        update(item.id) { it.copy(position = if (isWatched) 0.0 else position, isWatched = isWatched) }
-    }
-
-    fun markSynced(itemId: String) = update(itemId) { it.copy(position = null, isWatched = false) }
+    /** Was ohne Verbindung geschaut wurde. */
+    val offline = OfflineProgress({ all }, ::update) { app.client }
 
     fun episodeAfter(item: JellyfinItem): JellyfinItem? {
         fun order(item: JellyfinItem) = (item.parentIndexNumber ?: 0) * 10_000 + (item.indexNumber ?: 0)
         return if (item.seriesId == null || item.kind != ItemKind.Episode) null
         else all.filter { it.state == DownloadState.Finished && it.item.seriesId == item.seriesId }.map { it.item }.filter { order(it) > order(item) }.minByOrNull(::order)
-    }
-
-    /** Meldet dem Server nach, was ohne Verbindung geschaut wurde. */
-    suspend fun syncPositions() {
-        val client = app.client ?: return
-        for (download in all.filter { (it.position ?: 0.0) > 0 || it.isWatched }) {
-            try {
-                if (download.isWatched) client.setPlayed(true, download.id) else client.reportOffline(download.id, download.sourceId, download.position ?: 0.0)
-            } catch (_: JellyfinException) {
-                return
-            }
-            markSynced(download.id)
-        }
     }
 
     private companion object {
