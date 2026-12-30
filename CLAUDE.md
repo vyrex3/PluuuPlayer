@@ -4,10 +4,14 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 30.12.2026)
-**0.15.0** ist der neueste Stand im Code: Intro und Abspann überspringen, Anzeige mit Format und MBit/s über dem Film, Lautsprecher (2.0, 5.1, 7.1, Atmos), Upmix, Stimmen, Nachtmodus, mehr
+**0.15.1** ist der neueste Stand. 0.15.0 brachte: Intro und Abspann überspringen, Anzeige mit Format und MBit/s über dem Film, Lautsprecher (2.0, 5.1, 7.1, Atmos), Upmix, Stimmen, Nachtmodus, mehr
 Hochskalieren, Senderliste im Player, viel mehr in der Fernbedienung, Trakt-Bibliothek, eigene Tastatur, AniList am Fernseher ohne App. 0.14.0 brachte Sonarr direkt.
-Fertig sind davon Windows und Android. **Die Apple-Fassungen 0.14.0 und 0.15.0 sind noch nie übersetzt worden**, nur die Logik ist auf Linux geprüft. Beim ersten Bau auf einem Mac mit
-Fehlern in den Ansichten rechnen (`RemoteDetails.swift`, `AppKeyboard.swift`, `PlayerPanel.swift`, `SignInServer.swift`, `TrackerViews.swift`).
+Fertig in allen drei Fassungen. **0.15.1** behebt Fehler, die erst die Bilder gezeigt haben: Am Apple TV waren die Knöpfe im Player leere gelbe Flächen, die ausführliche Anzeige lag auf dem Handy
+über dem Play-Knopf, und beim laufenden Sender war der Fortschritt gelb auf Gelb.
+
+**Aussehen am Apple TV:** tvOS 26.5 (Simulator bei CircleCI) zeichnet Standard-Knöpfe ganz in der Farbe von `.tint`, samt Schrift, und beachtet `.tint(nil)` nicht. Der Simulator bei Codemagic tat das
+nicht. Deshalb gibt es dort kein `.tint` mehr für die ganze App, die Player-Leiste hat eigene Knöpfe (`PlayerButtonStyle`), Balken zeichnet `ThemedProgress`. Neue Knöpfe am Apple TV immer mit eigenem
+Stil anlegen und im Bild ansehen.
 
 0.13.0 für iPhone und Apple TV: am Apple TV verlustfreier Ton von selbst, wenn der Ausgang ihn annimmt, überall die beste Tonspur derselben Sprache, „Lossless“ im Player und in der
 Quellenliste, Player-Leiste am Apple TV unten, große Fenster dort, und Quellen auch dann, wenn der Server sie erst beim Abspielen findet. 0.12.0 brachte QR-Codes bei den Anmeldungen am
@@ -15,9 +19,9 @@ Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.15.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.15.0.apk` (`versionCode` 150). Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.13.0 am 30.12.2026 übergeben, 0.15.0 nur als Code. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.15.1.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.15.1.apk` (`versionCode` 151), am 30.12.2026 übergeben. Öffentlich (Release `apk`) ist noch 0.9.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.15.1 (30.12.2026). Im Simulator: Bilder auf iPhone, iPad und Apple TV, dazu acht Prüfungen mit der Fernbedienung. Mit echten Filmen noch nicht |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -57,12 +61,12 @@ Heimnetz an (QR-Code, Adresse und vierstelliger Code). Ganz ohne App geht es ers
 **Android schnell bauen:** `Builds/Hilfen/and.sh "Titel"` sichert, schiebt hoch und zeigt nur Fehler, danach `lauf.sh <Run-ID>` für die Prüfungen im Emulator.
 
 **iPhone und Apple TV bauen (seit 30.12.2026 der übliche Weg): CircleCI.** Konto und Verbindung zum Repo stehen, mit Zugriff nur auf dieses Repo. Kostenlos sind etwa 150 Minuten im Monat, ein Lauf
-baut beide Apps. Er startet nur auf Branches `bau/…` und nur, wenn im Titel des Commits kein `[skip ci]` steht:
-`C=$(git commit-tree HEAD^{tree} -p HEAD -m "0.15.0 bauen"); git push origin $C:refs/heads/bau/apple-0.15.0`, danach `bash Builds/Hilfen/cci.sh warten` im Hintergrund. Das Skript braucht keine Anmeldung
-und legt IPAs und Fehler in `Builds/CircleCI/<Nummer>`.
+baut beide Apps (etwa 8 Minuten). Branches `bau/…` bauen die IPAs, `bilder/…` macht Bilder im Simulator und drückt am Apple TV die Tasten der Fernbedienung (zwei Läufe, je 6 bis 10 Minuten).
+`bash Builds/Hilfen/apple.sh "Titel" [bau|bilder]` im Hintergrund erledigt alles: sichern, hochschieben, warten. Dateien, Bilder und Fehler liegen danach in `Builds/CircleCI/<Nummer>`. `cci.sh` zeigt den
+Stand, eine Anmeldung ist nicht nötig. Welche Ansichten fotografiert werden, steht unter `nur:` in `.circleci/config.yml`.
 
 **Als Nächstes:**
-1. iPhone und Apple TV über CircleCI bauen. Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
+1. Rückmeldung zu 0.15.1 abwarten. Gebaut wird über CircleCI (am 30.12.2026 etwa 55 von 150 Minuten verbraucht). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
