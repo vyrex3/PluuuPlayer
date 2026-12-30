@@ -67,6 +67,19 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
 - **Alle Quellen** stehen nur auf der Seite des Titels (`GET /Items/{id}`). `PlaybackInfo` nennt mit `MediaSourceId` immer nur diese eine, und manche Plugins für
   Online-Quellen nennen bei Folgen auch sonst nur die erste. Deshalb fragt die App zuerst dort (`JellyfinClient.Versions`), in allen drei Fassungen.
 
+## Intro, Anzeige, Ton und Hochskalieren
+
+- **Intro und Abspann:** `GET /MediaSegments/{id}` ab Jellyfin 10.10 (braucht ein Plugin, das die Stellen findet), davor `/Episode/{id}/IntroSkipperSegments`. Weiß der Server nichts, helfen die
+  Namen der Kapitel (`JellyfinKit/Skip.cs`). Reicht der Abspann bis ans Ende, heißt der Knopf „Nächste Folge“. In der Watch Party springt nichts von selbst.
+- **Anzeige über dem Film** (Taste D, klein oder ausführlich): Bild, Ton, Datei, Datenrate, Netz und Weg. Die Zahlen kommen aus libmpv (`PlaybackController.Facts`), einmal in der Sekunde.
+- **Lautsprecher und Klang** (`JellyfinKit/AudioShape.cs`): 2.0, 5.1 und 7.1 über `audio-channels`, Upmix mit dem Filter `surround`, Stimmen lauter über den Center, Nachtmodus mit `acompressor`.
+  Dafür muss die App den Ton als PCM haben, durchreichen geht dann nicht.
+- **Hochskalieren:** Lanczos, Anime4K, „Filme und Serien, scharf“ (`ewa_lanczos4sharpest` und der eigene Shader `Pluuu_Schaerfe.glsl`). NVIDIA RTX Video und Intel Video rechnen im Treiber
+  (`d3d11vpp`). Fehlt die Karte, sagt die App das und nimmt Lanczos. Mit einer echten RTX-Karte ist das noch nicht geprüft, die Rechner bei GitHub haben keine.
+- **Tonausgabe aus der Ferne:** Eigene Befehle lässt Jellyfin nicht durch. Deshalb schickt die Fernbedienung eine `DisplayMessage` mit dem Kopf `pluuu-befehl` und dem Text `ton=Surround51`.
+  Das verstehen nur Pluuu Player ab 0.15.0.
+- **Trakt-Bibliothek** (`TrackerClient.Library`): Merkliste, Sammlung, Gesehenes, Bewertungen und eigene Listen, nacheinander geladen, denn Trakt begrenzt die Anfragen.
+
 ## Meldungen an den Server
 
 - Sie gehen der Reihe nach hinaus (`Core/ReportLine.cs`), sonst überholt ein altes „läuft“ ein neues „pausiert“.
@@ -170,7 +183,8 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
 | TrueHD, DTS-HD, DTS:X | Mit „Ton an Receiver durchreichen“ unverändert über HDMI. Sonst decodiert, ohne Höhenkanäle |
 | DTS für Geräte, die es nicht verstehen | Wahl „DTS umwandeln in“: PCM oder Dolby Digital 5.1 (640 kbit/s, rechnet der PC) |
 | Untertitel | SRT, ASS mit freier Position und Animation, PGS, DVD, WebVTT |
-| Hochskalierung | Nur SDR und nur, wenn das Video kleiner als der Bildschirm ist: Lanczos oder Anime4K |
+| Blu-ray-Remux | MKV und m2ts mit TrueHD, DTS-HD und PGS spielt libmpv direkt |
+| Hochskalierung | Nur SDR und nur, wenn das Video kleiner als der Bildschirm ist: Lanczos, scharf, Anime4K, NVIDIA RTX Video, Intel Video |
 
 ## Daten auf dem PC
 
