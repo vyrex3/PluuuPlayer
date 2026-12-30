@@ -137,6 +137,21 @@ internal static class DeviceProfile
 
 public sealed partial class JellyfinClient
 {
+    /// <summary>
+    /// Alle Fassungen eines Titels, wie sie auf seiner Seite stehen. Beim Abspielen nennt der Server manchmal nur eine: immer, wenn schon eine gewählt ist, und bei
+    /// manchen Plugins für Online-Quellen auch sonst, vor allem bei Folgen.
+    /// </summary>
+    public async Task<IReadOnlyList<JellyfinMediaSource>> Versions(string itemId)
+    {
+        List<JellyfinMediaSource> listed = [];
+        // Auch hier suchen Plugins ihre Quellen erst jetzt.
+        try { listed = (await Send<JellyfinItem>(HttpMethod.Get, $"/Items/{itemId}", UserQuery, timeout: 90)).MediaSources ?? []; }
+        catch (JellyfinException) { }
+        if (listed.Count > 1) return listed;
+        var offered = (await PlaybackPlan(itemId)).Versions;
+        return offered.Count < listed.Count ? listed : offered;
+    }
+
     public async Task<PlaybackPlan> PlaybackPlan(
         string itemId, string? mediaSourceId = null, JellyfinMediaSource? like = null, TranscodeSelection? selection = null, StreamOptions? options = null,
         CancellationToken cancel = default)

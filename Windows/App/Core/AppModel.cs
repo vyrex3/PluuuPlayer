@@ -242,15 +242,13 @@ public sealed class AppModel
     {
         if (Client is not { } client || _isPreparing) return;
         _isPreparing = true;
-        var versions = Load();
+        var versions = client.Versions(item.Id);
         // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
         await Task.WhenAny(versions, Task.Delay(600));
         _isPreparing = false;
         var request = new SourceRequest(item, fromBeginning, isDownload, versions) { Device = device, IsRunning = isRunning, Started = started };
         if (versions.IsCompletedSuccessfully && versions.Result.Count < 2 && !isAlways) Choose(versions.Result.FirstOrDefault(), request);
         else SourceRequested?.Invoke(request);
-
-        async Task<IReadOnlyList<JellyfinMediaSource>> Load() => (await client.PlaybackPlan(item.Id)).Versions;
     }
 
     public void Choose(JellyfinMediaSource? version, SourceRequest request)

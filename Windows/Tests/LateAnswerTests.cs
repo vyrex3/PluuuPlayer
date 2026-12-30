@@ -257,6 +257,25 @@ public class LateAnswerTests
         }
     }
 
+    // Quellen
+
+    [Fact(DisplayName = "Nennt der Server beim Abspielen nur eine Quelle, stehen trotzdem alle zur Wahl")]
+    public async Task ListsEverySource()
+    {
+        const string item = "GET /Items/a1", play = "POST /Items/a1/PlaybackInfo";
+        _server.Answer(item, """{"Id":"a1","Type":"Episode","MediaSources":[{"Id":"a1","Name":"1080p"},{"Id":"b","Name":"4K"},{"Id":"c","Name":"720p"}]}""");
+        _server.Answer(play, """{"MediaSources":[{"Id":"a1","Name":"1080p"}]}""");
+        Assert.Equal(["a1", "b", "c"], (await _server.Client().Versions("a1")).Select(source => source.Id));
+        // Der Server soll die eine Quelle nicht schon vorbereiten, bevor eine gewählt ist.
+        Assert.Equal(0, _server.Count(play));
+        // Andere Plugins nennen ihre Quellen erst beim Abspielen.
+        _server.Answer(item, """{"Id":"a1","Type":"Episode","MediaSources":[{"Id":"a1"}]}""");
+        _server.Answer(play, """{"MediaSources":[{"Id":"x"},{"Id":"y"}]}""");
+        Assert.Equal(["x", "y"], (await _server.Client().Versions("a1")).Select(source => source.Id));
+        _server.Answer(item, "", HttpStatusCode.InternalServerError);
+        Assert.Equal(2, (await _server.Client().Versions("a1")).Count);
+    }
+
     // Meldungen über die Wiedergabe
 
     [Fact(DisplayName = "27: Ein altes „läuft“ überholt kein neues „pausiert“")]

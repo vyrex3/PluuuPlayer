@@ -39,6 +39,8 @@ GENRES = ["drama", "science-fiction", "mystery"]
 LISTS = {service: {("movie", 4), ("show", 2)} for service in ("trakt", "simkl", "wetrakr")} | {"anilist": {4, 6}}
 RATINGS = []
 POLLS = {}
+# So oft muss die App nachfragen, bis die Anmeldung bestätigt ist.
+WAITS = 2
 
 
 def picture(kind, number, shape="Primary"):
@@ -93,7 +95,7 @@ def device(path, body):
         POLLS.clear()
         return 200, {"device_code": "geraet", "user_code": "PLUUU-42", "verification_url": "https://example.invalid/aktivieren", "verification_uri": "https://example.invalid/aktivieren", "expires_in": 600, "interval": 1}
     POLLS[code] = POLLS.get(code, 0) + 1
-    if POLLS[code] < 2:
+    if POLLS[code] < WAITS:
         return 400, {"error": "authorization_pending"}
     return 200, {"access_token": "demo-tracker", "refresh_token": "neu", "expires_in": 604800}
 

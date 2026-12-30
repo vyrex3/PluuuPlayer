@@ -399,7 +399,7 @@ internal sealed class SourceTab(PlaybackController playback) : View
     private string _shown = "";
     private ScrollViewer? _scroll;
 
-    private string State => $"{playback.Plan?.Source.Id}{playback.Plan?.Versions.Count}{playback.HasPicture}{playback.Failure}";
+    private string State => $"{playback.Plan?.Source.Id}{playback.Versions.Count}{playback.HasPicture}{playback.Failure}";
 
     public void Update()
     {
@@ -411,12 +411,12 @@ internal sealed class SourceTab(PlaybackController playback) : View
         var offset = _scroll?.Offset;
         _shown = State;
         if (playback.Plan is not { } plan) return new BusyRing().Margin(0, 40, 0, 0).Align(vertical: VerticalAlignment.Top);
-        var resolutions = plan.Versions.Select(version => new VersionInfo(version).Resolution).OfType<string>().Distinct().ToList();
+        var resolutions = playback.Versions.Select(version => new VersionInfo(version).Resolution).OfType<string>().Distinct().ToList();
         if (_resolution is not null && !resolutions.Contains(_resolution)) _resolution = null;
-        var shown = plan.Versions.Where(version => _resolution is null || new VersionInfo(version).Resolution == _resolution);
+        var shown = playback.Versions.Where(version => _resolution is null || new VersionInfo(version).Resolution == _resolution);
         return _scroll = PlayerPanel.List(Ui.Column(12,
         [
-            Ui.Text(plan.Versions.Count < 2 ? "Dieser Titel hat auf deinem Server nur eine Quelle. Kleiner rechnen kann der Server ihn unter „Ton und Bild“." : "Es geht an derselben Stelle weiter.", 13.5, FontWeight.SemiBold, 0.8),
+            Ui.Text(playback.Versions.Count < 2 ? "Dieser Titel hat auf deinem Server nur eine Quelle. Kleiner rechnen kann der Server ihn unter „Ton und Bild“." : "Es geht an derselben Stelle weiter.", 13.5, FontWeight.SemiBold, 0.8),
             resolutions.Count < 2 ? null : Ui.Flow(8, resolutions.Prepend(null).Select(value => new ThemedButton(Ui.Text(value ?? "Alle", 13, FontWeight.ExtraBold), _resolution == value, () =>
             {
                 _resolution = value;

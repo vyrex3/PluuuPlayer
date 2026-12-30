@@ -18,10 +18,13 @@ parser.add_argument("--videos", default="")
 parser.add_argument("--langsam", type=float, default=0, help="Sekunden, die jede Antwort später kommt")
 parser.add_argument("--bremse", type=float, default=0, help="Sekunden Pause nach je 256 KB Video, um eine langsame Leitung nachzustellen")
 parser.add_argument("--reihen", type=int, default=0, help="so viele zusätzliche Mediatheken mit je 20 Titeln, wie bei Servern mit vielen Katalogen")
+parser.add_argument("--langsame-anmeldung", action="store_true", help="Anmeldungen bei den Trackern brauchen 25 Sekunden, damit der Code zu sehen ist")
 parser.add_argument("--echter-anime", action="store_true", help="dazu ein echter Anime, für Bilder mit den wirklichen Figuren von AniList")
 parser.add_argument("--wuensche", action="store_true", help="dazu ein nachgespieltes Seerr auf 5055 und Radarr auf 7878, Schlüssel \"demo-key\"")
 parser.add_argument("--sender", type=int, default=0, help="so viele zusätzliche Sender, wie bei großen Senderlisten")
 options = parser.parse_args()
+if options.langsame_anmeldung:
+    tracker.WAITS = 25
 TICKS = 10_000_000
 # Die nachgespielten Tracker liegen in der Datei daneben.
 def beside(name):
@@ -78,6 +81,14 @@ ANIME = [title(f"a{n + 1}", name, year, "Series", Genres=["Anime"]) for n, (name
 if options.echter_anime:
     ANIME.append(title("a9", "Frieren: Nach dem Ende der Reise", 2023, "Series", Genres=["Anime"], ProviderIds={"AniList": "154587"}))
 ANIME_EPISODES = [title(f"z{n + 1}", name, 2025, "Episode", SeriesName="Klingen im Nebel", SeriesId="a1", ParentIndexNumber=1, IndexNumber=n + 1, RunTimeTicks=90 * TICKS) for n, name in enumerate(["Nebelklinge", "Das Nordtor"])]
+
+
+def anime_versions(id):
+    """Wie manche Plugins bei Folgen: Die Seite der Folge nennt alle Quellen, beim Abspielen kommt nur die, die das Plugin selbst nähme."""
+    return [{"Id": id + key, "Name": name, "Size": int(size * 1e9), "Protocol": "File", "Container": "mkv", "MediaStreams": []}
+            for key, size, name in (("", 1.4, "Nebel WEB\n1080p German AAC"), ("b", 6.8, "Nebel UHD\n2160p HDR10 German DDP5.1 Atmos"), ("c", 0.6, "Nebel OmU\n720p Japanisch"))]
+
+
 MANY = [title(f"v{n}", f"{word} {n // 24 + 1}", 1980 + n % 45) for n, word in enumerate(
     ["Aurora", "Bernstein", "Chronik", "Dämmerung", "Echo", "Flutlicht", "Gezeiten", "Horizont", "Inselnacht", "Jahrhundert", "Kaleidoskop", "Leuchtfeuer",
      "Mondfahrt", "Nebelhorn", "Ozean", "Polarstern", "Quelle", "Rückkehr", "Sturmflut", "Taucher", "Uferlos", "Vulkan", "Wanderer", "Zenit"] * 40)]
@@ -259,6 +270,8 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({}, 401)
         if path.endswith("/PlaybackInfo"):
             id = path.split("/")[1]
+            # Wer eine Quelle nennt, bekommt wie bei Jellyfin nur diese zurück.
+            named = data.get("MediaSourceId")
             isDirect = data.get("EnableDirectPlay", True)
             profile = data.get("DeviceProfile") or {}
             WANTED.append({"Id": id, "Direkt": isDirect, "Bitrate": data.get("MaxStreamingBitrate"), "Umwandeln": ((profile.get("TranscodingProfiles") or [{}])[0]).get("Container"),
@@ -275,7 +288,11 @@ class Server(BaseHTTPRequestHandler):
             if id == "m1":
                 return self.reply({"PlaySessionId": "p", "MediaSources": [
                     {"Id": key, "Name": name, "Size": int(size * 1e9), "Protocol": "File", "SupportsDirectPlay": isDirect, "RunTimeTicks": 90 * TICKS,
-                     "MediaStreams": [subtitle], **converted} for key, size, name in VERSIONS]})
+                     "MediaStreams": [subtitle], **converted} for key, size, name in VERSIONS if not named or key == named]})
+            if id in ("z1", "z2"):
+                # Ohne Angabe kommt nur die Quelle, die das Plugin selbst nähme.
+                found = [source for source in anime_versions(id) if source["Id"] == (named or id)]
+                return self.reply({"PlaySessionId": "p", "MediaSources": [source | {"SupportsDirectPlay": isDirect, "RunTimeTicks": 90 * TICKS, **converted} for source in found]})
             if id == "m8" and has_video("dts.mkv"):
                 return self.reply({"PlaySessionId": "p", "MediaSources": [{"Id": "dts", "Name": "1080p German DTS", "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "mkv", "RunTimeTicks": 90 * TICKS, **converted,
                     "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080}, {"Index": 1, "Type": "Audio", "Codec": "dts", "Channels": 6, "Language": "ger"}]}]})
@@ -411,6 +428,10 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({"Images": [{"ProviderName": "TheMovieDb", "Url": address.format("original"), "ThumbnailUrl": address.format("w500")}]})
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
+            if parts[1] == "m1":
+                found = [found[0] | {"MediaSources": [found[0]["MediaSources"][0] | {"Id": key, "Name": name, "Size": int(size * 1e9)} for key, size, name in VERSIONS]}]
+            if parts[1] in ("z1", "z2"):
+                found = [found[0] | {"MediaSources": anime_versions(parts[1])}]
             return self.reply(found[0] if found else {}, 200 if found else 404)
         if path == "Items":
             if "ids" in query:

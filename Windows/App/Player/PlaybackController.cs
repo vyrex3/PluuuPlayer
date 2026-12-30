@@ -71,6 +71,8 @@ public sealed class PlaybackController
     /// <summary>Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start.</summary>
     public JellyfinItem? Details { get; private set; }
     public event Action? DetailsLoaded;
+    /// <summary>Alle Quellen des Titels. Ist eine gewählt, nennt der Server beim Abspielen nur noch diese, die ganze Liste steht dann in den Angaben zum Titel.</summary>
+    public IReadOnlyList<JellyfinMediaSource> Versions => Details?.MediaSources is { } all && all.Count > (Plan?.Versions.Count ?? 0) ? all : Plan?.Versions ?? [];
     /// <summary>Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte.</summary>
     public IReadOnlyList<Chapter> Chapters { get; private set; } = [];
     public bool HasChapters { get; private set; }

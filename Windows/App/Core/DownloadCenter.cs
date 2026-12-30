@@ -244,9 +244,7 @@ public sealed class DownloadCenter : IOfflineLibrary
             var download = this[id] ?? throw new OperationCanceledException();
             _isAllowed ??= await client.AllowsDownloads();
             if (_isAllowed == false) throw new DownloadException("Dein Server erlaubt diesem Benutzer keine Downloads.");
-            var plan = await client.PlaybackPlan(id, download.SourceId, cancel: cancel);
-            if (download.SourceId is null && _settings().DownloadQuality.Pick(plan.Versions) is { } pick && pick.Id != plan.Source.Id)
-                plan = await client.PlaybackPlan(id, pick.Id, cancel: cancel);
+            var plan = await client.PlaybackPlan(id, download.SourceId ?? _settings().DownloadQuality.Pick(await client.Versions(id))?.Id, cancel: cancel);
             var ways = plan.Candidates.Where(way => way.Method != StreamMethod.Transcode && !way.IsPlaylist).ToList();
             if (ways.Count == 0) throw new DownloadException("Diese Quelle gibt es nur als Stream. Wähle eine andere.");
             Directory.CreateDirectory(download.Folder);
