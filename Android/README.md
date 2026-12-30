@@ -88,10 +88,19 @@ Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und S
 Abfragen liegen in `kit/…/Discover.kt`, der Zustand in `core/Discover.kt`, die Seiten in `views/DiscoverPages.kt`. Im Emulator spielt der Beispielserver die
 Dienste nach: Heißt der Benutzer „demo“ und läuft der Server auf 127.0.0.1, gehen alle Anfragen dorthin, nie mit einem echten Token (`TrackerCenter.stage`).
 
+## Anmelden am Fernseher
+
+- Neben jedem Code steht ein QR-Code (`design/QrCode.kt`, ZXing). Beim Server führt er zu `/web/#/quickconnect?code=…`, dort steht der Code schon im Feld. Trakt nimmt ihn am Ende
+  der Adresse an, Simkl und WeTrakr liefern die Adresse fertig (`DeviceCode.scanUrl`).
+- AniList braucht einen Browser. Deshalb öffnet der QR-Code Pluuu Player auf dem Handy (`pluuuplayer://tv?…`), dort meldet man sich an, und die App schickt das Token über den
+  Jellyfin-Server als `DisplayMessage` an den Fernseher. Es ist mit einem Schlüssel verschlüsselt, der nur im QR-Code steht (`kit/…/Handover.kt`, AES-256-GCM).
+  Die Apple-Fassung benutzt dasselbe Format, ein festes Beispiel in den Tests beider Fassungen hält es gleich.
+- Der Fernseher muss sich dafür steuern lassen dürfen, sonst bietet die Seite an, das einzuschalten.
+
 ## Noch offen
 
 - Auf keinem echten Gerät gelaufen. Zu prüfen: eigener Server mit Online-Quellen, Dolby Vision und HDR, Durchreichen an einen Receiver,
   Tempo der bewegten Hintergründe auf älteren Fire TV Sticks (lassen sich unter „Aussehen“ abschalten)
-- Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende. AniList geht am Fernseher nicht, dort fehlt der Browser
+- Anmeldung bei Trakt, Simkl, WeTrakr und AniList bis zum Ende, auch mit dem QR-Code
 - Live-TV mit einem echten Anbieter
 - Lossless-Schalter, Hochskalierung und Discord gibt es hier nicht
