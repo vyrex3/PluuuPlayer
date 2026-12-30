@@ -67,10 +67,10 @@ struct PlayerControls: View {
             hide()
         }
         .sheet(isPresented: $showsTracks, onDismiss: { lastInput = .now }) {
-            TrackPicker(playback: playback, engine: engine)
+            TrackPicker(playback: playback, engine: engine).televisionSheet()
         }
         .sheet(isPresented: $showsPanel, onDismiss: { lastInput = .now }) {
-            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book) }
+            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book).televisionSheet() }
         }
     }
 

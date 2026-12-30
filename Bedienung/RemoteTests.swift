@@ -28,6 +28,9 @@ final class RemoteTests: XCTestCase {
     func testAreasOnTheLeft() {
         launch("home")
         find("Nordlicht")
+        // Nach dem Start ist die Leiste offen. Rechts davon liegen die Filme, dort klappt sie zu.
+        walk(.right, to: "Nordlicht", first: .down)
+        sleep(1)
         shot("Startseite")
         openSidebar()
         shot("Leiste links")
@@ -50,9 +53,13 @@ final class RemoteTests: XCTestCase {
         find("Weiter ab")
         walk(.down, to: "Weiter ab")
         remote.press(.select)
-        find("Ebbe OmU")
+        find("Ebbe WEB")
         shot("Quelle bei einer Folge")
-        XCTAssertFalse(elements("Ebbe WEB").isEmpty, "Die erste Quelle fehlt.")
+        walk(.down, to: "Ebbe OmU")
+        shot("Dritte Quelle")
+        remote.press(.menu)
+        find("Weiter ab")
+        XCTAssertEqual(app.state, .runningForeground)
     }
 
     /// Neben den Anmeldungen steht ein QR-Code, den eine Kamera lesen kann.

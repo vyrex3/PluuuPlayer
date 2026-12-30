@@ -18,12 +18,12 @@ struct RootView: View {
             }
         }
         .sheet(item: $app.sourceRequest, onDismiss: { app.startChosenSource() }) { request in
-            if let client = app.client { SourcePicker(client: client, request: request) }
+            if let client = app.client { SourcePicker(client: client, request: request).televisionSheet() }
         }
         .sheet(item: $app.programRequest, onDismiss: { app.startChosenSource() }) { request in
-            if let client = app.client { ProgramSheet(client: client, request: request) }
+            if let client = app.client { ProgramSheet(client: client, request: request).televisionSheet() }
         }
-        .sheet(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0) }
+        .sheet(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0).televisionSheet() }
         #if os(iOS)
         .sheet(item: $app.handover, onDismiss: { app.startChosenSource() }) { HandoverSheet(handover: $0.handover) }
         .onOpenURL { link in

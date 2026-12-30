@@ -34,8 +34,8 @@ struct HomeView: View {
             }
             .padding(.vertical)
             #if os(tvOS)
-            // Links neben der Leiste mit den Bereichen ist noch Platz. So rücken die Filme nicht nach unten.
-            .overlay(alignment: .topLeading) { MascotCorner(size: 130).offset(x: 10, y: -128) }
+            // Ganz links steht der Knopf der Leiste, aufgeklappt reicht sie bis hierher. Daneben ist noch Platz, so rücken die Filme nicht nach unten.
+            .overlay(alignment: .topLeading) { MascotCorner(size: 130).offset(x: 320, y: -128) }
             #endif
         }
         .themedPage()
