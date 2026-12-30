@@ -14,7 +14,7 @@ struct MascotDesignView: View {
                 .listRowInsets(EdgeInsets())
 
             Section(title: "Name") {
-                TextField("Name der Figur", text: $design.mascot.name).autocorrectionDisabled()
+                AppTextField("Name der Figur", text: $design.mascot.name).autocorrectionDisabled()
             }
             .themedRows()
 

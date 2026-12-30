@@ -1,5 +1,6 @@
 import AetherEngine
 import AVFoundation
+import JellyfinKit
 import SwiftUI
 
 /// Bedienung per Touch. Einmal tippen blendet die Leisten ein und aus, doppelt tippen links oder rechts springt.
@@ -12,7 +13,9 @@ struct PlayerControls: View {
     @Environment(AppModel.self) private var app
     @State private var isVisible = true
     @State private var showsTracks = false
-    @State private var showsPanel = false
+    @State private var panel: PlayerTab?
+    /// Der Knopf zum Überspringen bleibt zehn Sekunden von selbst stehen, danach nur mit der Bedienung.
+    @State private var offersSkip = false
     @State private var book = EpisodeBook()
     @State private var fillsScreen = false
     /// Jede Bedienung setzt einen neuen Wert und startet damit die Ausblendezeit neu.
@@ -26,6 +29,9 @@ struct PlayerControls: View {
                 tapZone(1)
             }
             .ignoresSafeArea()
+            StatsOverlay(playback: playback, mode: app.settings.values.stats)
+                .padding(12).padding(.top, isVisible ? 108 : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
             if isVisible {
                 TransportButtons(
@@ -45,18 +51,22 @@ struct PlayerControls: View {
                             }
                             .buttonStyle(SquishButtonStyle())
                         }
+                        button("Anzeige: \(app.settings.values.stats.title)", "info.circle") { app.settings.values.stats = app.settings.values.stats.next }
                         button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
                     }
                     Spacer()
+                    if let part = playback.skippable { skipButton(part) }
                     if playback.isLive {
                         LiveBar(item: playback.item, clock: engine.clock) { Task { await engine.seekToLiveEdge() } }
                     } else {
                         Scrubber(playback: playback, clock: engine.clock, look: look, touched: touched)
                     }
+                    shortcuts
                 }
                 .padding()
-            } else if isBusy {
-                ProgressView().controlSize(.large).tint(look.controlColor)
+            } else {
+                if isBusy { ProgressView().controlSize(.large).tint(look.controlColor) }
+                if offersSkip, let part = playback.skippable { skipButton(part).padding(24).frame(maxHeight: .infinity, alignment: .bottom) }
             }
 
             if let notice = playback.notice {
@@ -72,14 +82,19 @@ struct PlayerControls: View {
         .persistentSystemOverlays(.hidden)
         .task(id: lastTouch) {
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, engine.state == .playing, !showsTracks, !showsPanel else { return }
+            guard !Task.isCancelled, engine.state == .playing, !showsTracks, panel == nil else { return }
             withAnimation(.easeInOut(duration: 0.3)) { isVisible = false }
         }
         .sheet(isPresented: $showsTracks, onDismiss: touched) {
             TrackPicker(playback: playback, engine: engine).presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showsPanel, onDismiss: touched) {
-            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book).presentationDetents([.medium, .large]) }
+        .sheet(item: $panel, onDismiss: touched) { tab in
+            if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book, chosen: tab).presentationDetents([.medium, .large]) }
+        }
+        .task(id: playback.skippable) {
+            offersSkip = playback.skippable != nil
+            guard offersSkip, (try? await Task.sleep(for: .seconds(10))) != nil else { return }
+            offersSkip = false
         }
         .onDisappear { engine.videoGravity = .resizeAspect }
         .task { await app.connect.look() }
@@ -144,10 +159,35 @@ struct PlayerControls: View {
                 fillsScreen.toggle()
                 engine.videoGravity = fillsScreen ? .resizeAspectFill : .resizeAspect
             }
-            if !playback.isLive {
-                button(playback.item?.kind == .episode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", "list.bullet") { showsPanel = true }
-            }
             button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
+        }
+    }
+
+    private func skipButton(_ part: SkipPart) -> some View {
+        Button {
+            touched()
+            playback.jumpOver(part)
+        } label: { SkipLabel(text: playback.skipLabel(part)) }
+        .buttonStyle(SquishButtonStyle())
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    /// Knöpfe mit Text unter der Zeitleiste: Folgen, Kapitel, Info und Quelle, beim Fernsehen Sender und Programm.
+    private var shortcuts: some View {
+        let tabs: [(PlayerTab, String)] = playback.item?.kind == .channel ? [(.channels, "list.bullet"), (.guide, "calendar")]
+            : (playback.item?.kind == .episode ? [(.episodes, "list.bullet")] : []) + [(.chapters, "film.stack"), (.info, "info.circle.fill"), (.source, "server.rack")]
+        return HStack(spacing: 4) {
+            ForEach(tabs, id: \.0) { tab, symbol in
+                Button {
+                    touched()
+                    panel = tab
+                } label: {
+                    Label(tab.title, systemImage: symbol).font(.system(.footnote, weight: .heavy)).lineLimit(1)
+                        .padding(.horizontal, 8).frame(minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(SquishButtonStyle())
+            }
+            Spacer(minLength: 0)
         }
     }
 

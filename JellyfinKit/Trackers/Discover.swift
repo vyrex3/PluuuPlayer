@@ -600,6 +600,11 @@ extension TrackerClient {
     startDate { year } format genres description(asHtml:false) trailer { id site } siteUrl nextAiringEpisode { airingAt episode }
     """
 
+    /// Ob der Dienst dieses Token annimmt. Nur für AniList, dort setzt es jemand von Hand ein.
+    public func accepts(_ token: TrackerToken) async throws -> Bool {
+        do { return try await graphQLNode("{ Viewer { id } }", token: token)["Viewer"].isObject } catch is TrackerError { return false }
+    }
+
     private func graphQLNode(_ query: String, _ variables: [String: JSONValue] = [:], token: TrackerToken? = nil) async throws -> JSONNode {
         try await graphQLData(query, variables, token: token).map { try JSONNode(data: $0)["data"] } ?? JSONNode(nil)
     }

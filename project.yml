@@ -12,7 +12,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.14.0"
+    MARKETING_VERSION: "0.15.0"
     CURRENT_PROJECT_VERSION: "1"
     PRODUCT_NAME: PluuuPlayer
     # Vor TestFlight durch eine eigene, eindeutige Kennung ersetzen.
@@ -22,6 +22,7 @@ settings:
     SIMKL_CLIENT_ID: ""
     WETRAKR_CLIENT_ID: ""
     ANILIST_CLIENT_ID: ""
+    ANILIST_PAGE_ID: ""
     MAL_CLIENT_ID: ""
 
 packages:
@@ -66,6 +67,7 @@ targets:
         UILaunchScreen:
           UIColorName: Launch
         ITSAppUsesNonExemptEncryption: false
+        AniListPageID: $(ANILIST_PAGE_ID)
         TrackerClientIDs:
           trakt: $(TRAKT_CLIENT_ID)
           simkl: $(SIMKL_CLIENT_ID)
@@ -113,6 +115,7 @@ targets:
         UILaunchScreen:
           UIColorName: Launch
         ITSAppUsesNonExemptEncryption: false
+        AniListPageID: $(ANILIST_PAGE_ID)
         TrackerClientIDs:
           trakt: $(TRAKT_CLIENT_ID)
           simkl: $(SIMKL_CLIENT_ID)

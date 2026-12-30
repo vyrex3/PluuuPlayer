@@ -1,8 +1,9 @@
 import JellyfinKit
 import SwiftUI
+import TrackerKit
 
 /// Seiten, die sich von überall öffnen lassen.
-enum AppRoute: Hashable { case together, remote(RemoteDevice?), recordings, wishes }
+enum AppRoute: Hashable { case together, remote(RemoteDevice?), recordings, wishes, traktLibrary }
 
 extension RemoteDevice {
     var symbol: String {
@@ -77,14 +78,13 @@ struct TogetherView: View {
                 Button { Task { await center.start(client) } } label: { Label("Watch Party eröffnen", systemImage: "person.3.fill") }.buttonStyle(.themedProminent)
                 Text("Oder tritt mit einem Code bei:").font(.callout.bold())
                 FlowLayout(spacing: 12 * Metrics.gapScale) {
-                    TextField("Code", text: $code)
+                    AppTextField("Code", text: $code, submit: join)
                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
                         .font(.title2.weight(.black).monospaced())
                         #if os(iOS)
                         .padding(.horizontal, 14).frame(minHeight: 46).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
                         #endif
                         .frame(width: 170 * Metrics.controlScale)
-                        .onSubmit(join)
                         .accessibilityLabel("Code der Watch Party")
                     Button("Beitreten", action: join).buttonStyle(.themed)
                 }
@@ -177,6 +177,8 @@ struct RemoteView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// Vorschläge, die zum laufenden Film passen.
+    @State private var similar: [JellyfinItem] = []
     #if os(iOS)
     @State private var volume: Double?
     @State private var dragged: Double?
@@ -196,7 +198,8 @@ struct RemoteView: View {
                         if let failure = connect.failure { Label(failure, systemImage: "exclamationmark.triangle.fill").themedPanel() }
                     }
                     .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
-                    RemotePicker(client: client, name: target.name)
+                    if let item = target.nowPlayingItem, item.kind != .channel { RemoteDetails(client: client, target: target, item: item, similar: $similar).id(item.id) }
+                    RemotePicker(client: client, name: target.name, similar: target.nowPlayingItem == nil ? [] : similar)
                     VStack(alignment: .leading, spacing: 20) {
                         // Nur Android und Fire TV lassen sich mit Tasten wie auf einer Fernbedienung steuern.
                         if target.can("MoveUp") { pad.frame(maxWidth: .infinity).themedPanel() }
@@ -206,6 +209,7 @@ struct RemoteView: View {
                         } label: { Label("Trennen", systemImage: "xmark.circle") }.buttonStyle(.themed)
                     }
                     .frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
+                    if let item = target.nowPlayingItem, item.kind == .channel { RemoteChannels(client: client, playing: item) }
                 } else {
                     MascotMessage(title: "Nicht mehr verbunden", message: "Das Gerät ist gerade nicht erreichbar.") {
                         Button("Geräte zeigen") { dismiss() }.buttonStyle(.themedProminent)
@@ -341,6 +345,7 @@ struct RemoteView: View {
 private struct RemotePicker: View {
     let client: JellyfinClient
     let name: String
+    let similar: [JellyfinItem]
 
     private struct Row: Identifiable {
         let title: String
@@ -362,7 +367,7 @@ private struct RemotePicker: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle("Etwas abspielen")
-                TextField("Film oder Serie suchen", text: $term)
+                AppTextField("Film oder Serie suchen", text: $term)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -382,12 +387,16 @@ private struct RemotePicker: View {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
             } else if let rows {
+                if !similar.isEmpty { ItemRow(client: client, title: "Das könnte dir auch gefallen", items: similar, choose: play) }
+                // Was bei Trakt, Simkl oder WeTrakr angefangen ist
+                if let shelf = app.resume.shelf, case .named(let title) = shelf.kind { ItemRow(client: client, title: title, items: shelf.items, shape: .landscape, choose: play) }
                 ForEach(rows) { ItemRow(client: client, title: $0.title, items: $0.items, shape: $0.shape, choose: play) }
             } else {
                 ProgressView().frame(maxWidth: .infinity).padding()
             }
         }
         .task { if rows == nil { await load() } }
+        .task { await app.resume.load(client, version: app.libraryVersion) }
         .task(id: query) { await search() }
         .task(id: status) {
             guard status != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }

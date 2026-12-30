@@ -69,7 +69,19 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var audioOutput = AudioOutput()
     /// Wohin der Ton geht. Danach richtet sich, ob TrueHD und DTS ohne Verlust hinausgehen.
     @Published private(set) var audioRoute = AudioRoute(kind: .other, channels: 0)
-    private var audioPlan: AudioPlan { audioOutput.plan(for: audioRoute) }
+    private var audioPlan: AudioPlan { shape.adjust(audioOutput).plan(for: audioRoute) }
+    /// Lautsprecher, Stimmen und Nachtmodus.
+    @Published private(set) var shape = AudioShape()
+    @Published private(set) var passthrough = Passthrough.off
+    /// Intro, Rückblick und Abspann, vom Server oder aus den Namen der Kapitel.
+    private var parts: [SkipPart] = []
+    private var serverParts: [SkipPart] = []
+    private var skipped: Set<SkipPart> = []
+    private var skipWatch: Task<Void, Never>?
+    /// Der Teil, den man gerade überspringen kann.
+    @Published private(set) var skippable: SkipPart?
+    /// Hinter dem Abspann kommt die nächste Folge.
+    var onNextWanted: ((SkipPart) -> Void)?
     private var routeChanges: AnyCancellable?
     @Published private(set) var quality = StreamQuality.original
     @Published private(set) var buffer = BufferSize.normal
@@ -165,6 +177,7 @@ final class PlaybackController: ObservableObject {
         self.settings = settings
         loadDetails(of: item, client: client)
         audioOutput = settings.audioOutput
+        (shape, passthrough) = (settings.shape, settings.passthrough)
         learnRoute()
         quality = settings.quality
         buffer = settings.buffer
@@ -186,7 +199,22 @@ final class PlaybackController: ObservableObject {
     /// Beschreibung, Rollen und Kapitel. Listen liefern das nicht mit, und der Film soll nicht darauf warten.
     private func loadDetails(of item: JellyfinItem, client: JellyfinClient) {
         (details, chapters, hasChapters, fileChapters) = (nil, [], false, [])
+        (parts, serverParts, skipped, skippable) = ([], [], [], nil)
         guard item.kind != .channel else { return }
+        Task {
+            let found = await client.skipParts(of: item)
+            guard self.item?.id == item.id else { return }
+            serverParts = found
+            updateParts()
+        }
+        skipWatch?.cancel()
+        skipWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self else { return }
+                self.watchParts()
+            }
+        }
         Task {
             guard let found = try? await client.item(item.id), self.item?.id == item.id else { return }
             details = found
@@ -205,6 +233,40 @@ final class PlaybackController: ObservableObject {
         if !isReal { found = Chapters.sections(duration: duration) }
         if found != chapters { chapters = found }
         if isReal != hasChapters { hasChapters = isReal }
+        updateParts()
+    }
+
+    // MARK: - Intro und Abspann
+
+    private func updateParts() { parts = !serverParts.isEmpty ? serverParts : hasChapters ? SkipParts.from(chapters: chapters, duration: duration) : [] }
+
+    private func mode(of kind: SkipKind) -> SkipMode { kind.isAtEnd ? settings.outro : settings.intro }
+
+    private func watchParts() {
+        var part: SkipPart?
+        if item != nil, !isFinished, !isOpening, engine.hasFirstFrameReadyForDisplay { part = SkipParts.current(parts, at: engine.clock.currentTime) }
+        if let found = part, mode(of: found.kind) == .off { part = nil }
+        if part != skippable { skippable = part }
+        // In der Watch Party springt niemand von selbst.
+        guard let part, wishes == nil, engine.state == .playing, !engine.isSeeking, mode(of: part.kind) == .automatic, !skipped.contains(part) else { return }
+        jumpOver(part)
+    }
+
+    private func leadsOn(_ part: SkipPart) -> Bool { part.kind == .outro && duration > 0 && part.end > duration - 20 && item?.kind == .episode && settings.playsNextEpisode }
+
+    func skipLabel(_ part: SkipPart) -> String { leadsOn(part) ? "Nächste Folge" : part.kind.label }
+
+    func jumpOver(_ part: SkipPart) {
+        skipped.insert(part)
+        if leadsOn(part), let onNextWanted { return onNextWanted(part) }
+        if mode(of: part.kind) == .automatic { say(part.kind.label.replacingOccurrences(of: "überspringen", with: "übersprungen")) }
+        seek(to: part.end)
+    }
+
+    /// Geänderte Einstellungen gelten auch für den laufenden Film.
+    func adopt(_ values: PlayerSettings.Values) {
+        settings = values
+        if item != nil, values.shape != shape { Task { await setShape(values.shape) } }
     }
 
     /// Wo auf der Zeitleiste Kapitel beginnen, von 0 bis 1.
@@ -411,6 +473,8 @@ final class PlaybackController: ObservableObject {
         item = nil
         plan = nil
         (details, chapters, hasChapters, fileChapters) = (nil, [], false, [])
+        skipWatch?.cancel()
+        (parts, serverParts, skippable) = ([], [], nil)
         active = nil
         failure = nil
         notice = nil
@@ -564,9 +628,28 @@ final class PlaybackController: ObservableObject {
 
     func setAudioOutput(_ newValue: AudioOutput) async {
         learnRoute()
-        let plan = newValue.plan(for: audioRoute)
+        let plan = shape.adjust(newValue).plan(for: audioRoute)
         await change(\.audioOutput, to: newValue) { plan.apply(to: &$0) }
     }
+
+    /// Andere Lautsprecher, lautere Stimmen oder Nachtmodus. Die Engine öffnet den Film dafür an derselben Stelle neu, das dauert keine halbe Sekunde.
+    func setShape(_ newValue: AudioShape) async {
+        guard newValue != shape else { return }
+        shape = newValue
+        guard active != nil, !isTranscoding else { return }
+        let plan = audioPlan
+        do {
+            try await engine.reloadAtCurrentPosition {
+                plan.apply(to: &$0)
+                $0.audioShaping = newValue.shaping
+            }
+        } catch {
+            // Bei einem Sender ohne Zwischenspeicher geht das nicht. Dann gilt es ab dem nächsten Titel.
+            if !error.isCancellation { say("Das gilt ab dem nächsten Titel.") }
+        }
+    }
+
+    func setPassthrough(_ newValue: Passthrough) async { await change(\.passthrough, to: newValue) { newValue.apply(to: &$0) } }
 
     func setBuffer(_ newValue: BufferSize) async {
         // Bei Sendern und bei umgewandelten Filmen bestimmt der Server, wie weit es im Voraus geht. Dann gilt die Wahl ab dem nächsten Titel.
@@ -664,11 +747,57 @@ final class PlaybackController: ObservableObject {
         return "\(best) → \(output)"
     }
 
-    /// Kurze Angaben für den Player, zum Beispiel ["Dolby Vision", "Dolby Atmos"].
+    private var pictureSize: (width: Int, height: Int) {
+        let known = (Int(engine.sourceVideoWidth), Int(engine.sourceVideoHeight)), stream = plan?.source.videoStream
+        return known.0 > 0 ? known : (stream?.width ?? 0, stream?.height ?? 0)
+    }
+
+    /// Kurze Angaben für den Player, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "Dolby Atmos", "Lossless", "62 MBit/s"].
     var formatLabels: [String] {
         guard engine.hasFirstFrameReadyForDisplay else { return [] }
-        let isLossless = LosslessAudio.isShown(losslessState, pipeline: engine.activeAudioDecoder ?? "")
-        return [videoFormatLabel, audioFormat?.label, isLossless ? "Lossless" : nil].compactMap { $0 }
+        let isLossless = LosslessAudio.isShown(losslessState, pipeline: engine.activeAudioDecoder ?? ""), size = pictureSize
+        let source = isTranscoding ? nil : plan?.source
+        let measured = engine.liveTelemetry?.averageBitrateMbps.map { $0 * 1_000_000 }
+        return [
+            MediaBadges.resolution(width: size.width, height: size.height), videoFormatLabel, source.flatMap { VersionInfo($0).release }, audioFormat?.label,
+            isLossless ? "Lossless" : nil, MediaBadges.megabits(source?.totalBitrate ?? measured),
+        ].compactMap { $0 }
+    }
+
+    struct Fact: Identifiable, Equatable {
+        let name: String
+        let value: String
+        var id: String { name }
+    }
+
+    /// Alles für die ausführliche Anzeige über dem Film.
+    var facts: [Fact] {
+        guard engine.hasFirstFrameReadyForDisplay else { return [] }
+        let source = plan?.source, stream = source?.videoStream, now = engine.liveTelemetry, size = pictureSize
+        func words(_ parts: String?...) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+        func rate(_ megabits: Double?) -> String? { MediaBadges.megabits(megabits.map { $0 * 1_000_000 }) }
+        let frames = (stream?.averageFrameRate ?? now?.observedFps).flatMap { $0 > 0 ? "\($0.formatted(.number.precision(.fractionLength(0 ... 3)))) Bilder/s" : nil }
+        let pipeline = engine.activeAudioDecoder ?? ""
+        let known = [
+            Fact(name: "Bild", value: words(size.width > 0 ? "\(size.width) × \(size.height)" : nil, stream?.codec?.uppercased(), videoFormatLabel, frames)),
+            Fact(name: "Ton", value: words(audioFormat?.label, activeAudioTrack.flatMap { MediaBadges.channelLayout($0.channels) }, pipeline.isEmpty ? nil : pipeline.contains("→") ? "vom Gerät umgewandelt" : "unverändert")),
+            Fact(name: "Datei", value: words(source.flatMap { VersionInfo($0).release }, source?.container?.split(separator: ",").first?.uppercased(), MediaBadges.megabits(source?.totalBitrate).map { "\($0) im Schnitt" })),
+            Fact(name: "Jetzt", value: words(rate(now?.instantBitrateMbps))),
+            Fact(name: "Netz", value: words(rate(now?.networkThroughputMbps).map { "\($0) kommen an" }, now?.forwardBufferSeconds.map { "\(Int($0)) Sekunden im Voraus" })),
+            Fact(name: "Puffer", value: words(now?.cachedBytes.flatMap { $0 > 0 ? "\((Double($0) / 1_000_000).formatted(.number.precision(.fractionLength(0)))) MB geladen" : nil })),
+            Fact(name: "Weg", value: words(sourceTitle, engine.activeVideoDecoder, now?.droppedFrameCount.flatMap { $0 > 0 ? "\($0) Bilder verloren" : nil })),
+        ]
+        return known.filter { !$0.value.isEmpty }
+    }
+
+    var sourceTitle: String {
+        switch active?.method {
+        case .remote: "Original, direkt"
+        case .server: "Original vom Server"
+        case .transcode: "Vom Server umgewandelt"
+        case .local: "Auf diesem Gerät"
+        case nil: "–"
+        }
     }
 
     #if os(iOS)
@@ -690,6 +819,10 @@ final class PlaybackController: ObservableObject {
             options.dvrWindowSeconds = 600
         }
         audioPlan.apply(to: &options)
+        options.audioShaping = shape.shaping
+        #if os(tvOS)
+        passthrough.apply(to: &options)
+        #endif
         buffer.apply(to: &options)
         options.confirmAtmos = true
         options.preferredAudioLanguages = settings.audioLanguage.isEmpty ? [] : [settings.audioLanguage]
@@ -738,7 +871,7 @@ final class PlaybackController: ObservableObject {
             genres += (try? await client.item(seriesId))?.genres ?? []
         }
         let isAnime = genres.contains { $0.localizedCaseInsensitiveContains("anime") }
-        return isAnime ? .anime : settings.upscaling
+        return isAnime && !settings.upscaling.isAnime ? .anime : settings.upscaling
     }
 
     private func nowPlayingInfo(for item: JellyfinItem) -> [String: Any] {

@@ -16,6 +16,73 @@ enum DiscoverFilter: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+extension JellyfinItem {
+    /// Ein Titel vom eigenen Server, so wie ihn ein Dienst zum Bewerten oder Merken braucht. nil, wenn die Kennungen dafür fehlen.
+    func asDiscoverItem(for service: TrackerService) -> DiscoverItem? {
+        var ids: [String: String] = [:]
+        for (name, value) in providerIds ?? [:] { if let value, !value.isEmpty { ids[name.lowercased()] = value } }
+        var number = ""
+        if service == .aniList {
+            guard let known = ids["anilist"], Int(known) != nil else { return nil }
+            number = known
+        } else if ids.keys.allSatisfy({ !["imdb", "tmdb", "tvdb"].contains($0) }) {
+            return nil
+        }
+        let form: DiscoverKind = kind == .movie ? .movie : isAnime && service != .trakt ? .anime : .show
+        var item = DiscoverItem(service: service, number: number, kind: form, title: title)
+        (item.year, item.ids) = (productionYear, ids)
+        return item
+    }
+}
+
+/// Die eigene Bibliothek bei Trakt: Merkliste, Sammlung, Gesehenes, Bewertungen und selbst angelegte Listen.
+@MainActor
+@Observable
+final class TrackerLibrary {
+    struct Row: Identifiable {
+        let row: DiscoverRow
+        let page: DiscoverPage
+        var id: String { row.id }
+    }
+
+    private(set) var rows: [Row] = []
+    private(set) var isLoading = false
+    private(set) var failure: String?
+    @ObservationIgnored private var loadedAt = Date.distantPast
+    @ObservationIgnored private let service: TrackerService
+    @ObservationIgnored private let trackers: TrackerCenter
+
+    init(service: TrackerService, trackers: TrackerCenter) {
+        self.service = service
+        self.trackers = trackers
+    }
+
+    func load(isForced: Bool = false) async {
+        guard !isLoading, isForced || -loadedAt.timeIntervalSinceNow > 600 else { return }
+        (isLoading, failure) = (true, nil)
+        defer { isLoading = false }
+        do {
+            guard let token = try await trackers.token(for: service) else { return }
+            let client = trackers.client(for: service)
+            var found: [Row] = []
+            // Nacheinander, denn Trakt begrenzt, wie oft man fragen darf. Jede Reihe steht da, sobald sie kommt.
+            for row in try await DiscoverRow.library(for: service) + client.ownLists(token: token) {
+                let page = try await client.load(row, token: token)
+                guard !page.items.isEmpty else { continue }
+                found.append(Row(row: row, page: page))
+                if rows.count < found.count { rows = found }
+            }
+            (rows, loadedAt) = (found, .now)
+        } catch {
+            guard !error.isCancellation else { return }
+            failure = error.localizedDescription
+            if error as? TrackerError == .signedOut { trackers.expire(service) }
+        }
+    }
+
+    func forget() { (rows, loadedAt) = ([], .distantPast) }
+}
+
 /// Bereich „Erkunden“: die Kataloge der Tracker und was davon auf dem eigenen Server liegt.
 @MainActor
 @Observable
@@ -43,8 +110,14 @@ final class DiscoverCenter {
     init(trackers: TrackerCenter, titles: TitleIndex) {
         self.trackers = trackers
         self.titles = titles
-        trackers.onSession = { [weak self] service in self?.model(for: service).sessionChanged() }
+        ownLibrary = TrackerLibrary(service: .trakt, trackers: trackers)
+        trackers.onSession = { [weak self] service in
+            self?.model(for: service).sessionChanged()
+            if service == .trakt { self?.ownLibrary.forget() }
+        }
     }
+
+    let ownLibrary: TrackerLibrary
 
     private static func savedChoice() -> Choice {
         guard let data = UserDefaults.standard.data(forKey: key) else { return Choice() }
@@ -232,6 +305,11 @@ final class DiscoverModel {
         }
         pages[DiscoverRow.watchlist] = DiscoverPage(items, total: items.count)
         save()
+    }
+
+    /// In die eigene Sammlung aufnehmen. Das kennt nur Trakt.
+    func collect(_ item: DiscoverItem) async throws {
+        if let token = try await trackers.token(for: service) { try await client.setCollection(item, true, token: token) }
     }
 
     func rate(_ item: DiscoverItem, stars: Int) async throws {

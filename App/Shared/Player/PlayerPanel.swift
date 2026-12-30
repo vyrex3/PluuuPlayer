@@ -4,12 +4,14 @@ import SwiftUI
 import TrackerKit
 
 enum PlayerTab: String, CaseIterable, Identifiable {
-    case episodes, chapters, info, characters, source
+    case channels, guide, episodes, chapters, info, characters, source
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .channels: "Sender"
+        case .guide: "Programm"
         case .episodes: "Folgen"
         case .chapters: "Kapitel"
         case .info: "Info"
@@ -19,19 +21,23 @@ enum PlayerTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Fenster im Player: Folgen, Kapitel, Info, Charaktere und Quelle.
+/// Fenster im Player: Folgen, Kapitel, Info, Charaktere und Quelle, beim Fernsehen Sender und Programm.
 struct PlayerPanel: View {
     @ObservedObject var playback: PlaybackController
     @ObservedObject var engine: AetherEngine
     let client: JellyfinClient
     let book: EpisodeBook
 
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var chosen: PlayerTab?
 
     private var tabs: [PlayerTab] {
-        PlayerTab.allCases.filter { tab in
+        let isChannel = playback.item?.kind == .channel
+        return PlayerTab.allCases.filter { tab in
             switch tab {
+            case .channels, .guide: isChannel
+            case _ where isChannel: false
             case .episodes: playback.item?.kind == .episode && playback.item?.seriesId != nil
             case .chapters: !playback.chapters.isEmpty
             case .source: playback.active?.method != .local
@@ -80,6 +86,8 @@ struct PlayerPanel: View {
     @ViewBuilder
     private func content(_ tab: PlayerTab) -> some View {
         switch tab {
+        case .channels: PanelChannels(playback: playback, client: client, model: app.live(for: client))
+        case .guide: PanelGuide(playback: playback, model: app.live(for: client))
         case .episodes: PanelEpisodes(playback: playback, client: client, book: book)
         case .chapters: PanelChapters(playback: playback, clock: engine.clock)
         case .info: PanelInfo(playback: playback)
@@ -219,6 +227,80 @@ private struct PanelHint: View {
     var body: some View { Text(text).font(.footnote.weight(.semibold)).opacity(0.8) }
 }
 
+// MARK: - Fernsehen
+
+/// Alle Sender mit dem, was gerade läuft. Ein Tipp schaltet um.
+private struct PanelChannels: View {
+    @ObservedObject var playback: PlaybackController
+    let client: JellyfinClient
+    let model: LiveModel
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let playing = playback.item?.id
+        TimelineView(.everyMinute) { timeline in
+            PanelList(current: model.channels?.contains { $0.id == playing } == true ? playing : nil) {
+                if let channels = model.channels {
+                    ForEach(channels) { row($0, isPlaying: $0.id == playing, at: timeline.date) }
+                    if channels.isEmpty { PanelHint("Dein Server kennt keine Sender.") }
+                } else if let failure = model.failure {
+                    PanelHint(failure)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                }
+            }
+        }
+        .onAppear { model.open() }
+    }
+
+    private func row(_ channel: JellyfinItem, isPlaying: Bool, at now: Date) -> some View {
+        let program = model.current(on: channel.id, at: now), next = model.next(on: channel.id, after: now)
+        let line = program.map { [$0.title, $0.end.map { "bis \($0.clock)" }].compactMap { $0 }.joined(separator: " · ") }
+        return PanelRow(title: [channel.channelNumber, channel.title].compactMap { $0 }.joined(separator: "  "), details: line ?? (model.programs(on: channel.id) == nil ? "Programm lädt …" : "Keine Programmdaten"), isCurrent: isPlaying) {
+            app.tune(channel)
+        } picture: {
+            ChannelLogo(client: client, channel: channel).frame(width: 70 * Metrics.controlScale, height: 50 * Metrics.controlScale)
+        } more: {
+            if let progress = program?.progress(at: now) { ProgressView(value: progress) }
+            if let next, let start = next.start { Text("\(start.clock)  \(next.title)").font(.caption2.weight(.semibold)).opacity(0.8).lineLimit(1) }
+        }
+        .id(channel.id)
+        .onAppear { model.need([channel.id], from: .now, to: .now.addingTimeInterval(10_800)) }
+    }
+}
+
+/// Was auf dem laufenden Sender in den nächsten Stunden kommt.
+private struct PanelGuide: View {
+    @ObservedObject var playback: PlaybackController
+    let model: LiveModel
+
+    @State private var opened: String?
+
+    var body: some View {
+        let channel = playback.item?.id ?? "", now = Date.now
+        let programs = model.programs(on: channel)?.filter { ($0.end ?? .distantPast) > now }.prefix(60)
+        PanelList {
+            if let programs {
+                ForEach(Array(programs.enumerated()), id: \.offset) { index, program in
+                    let isRunning = (program.start ?? now) <= now, id = "\(program.id)-\(index)"
+                    PanelRow(title: [program.start?.clock, program.title].compactMap { $0 }.joined(separator: "  "), details: (isRunning ? "Läuft gerade, bis " : "bis ") + (program.end?.clock ?? ""), isCurrent: isRunning) {
+                        opened = opened == id ? nil : id
+                    } picture: {} more: {
+                        if let text = program.overview, !text.isEmpty { Text(text).font(.caption).opacity(0.85).lineLimit(opened == id ? 20 : 2) }
+                    }
+                }
+                if programs.isEmpty { PanelHint("Zu diesem Sender kennt dein Server kein Programm.") }
+            } else if let failure = model.programFailure {
+                PanelHint(failure)
+            } else {
+                ProgressView().frame(maxWidth: .infinity).padding()
+            }
+        }
+        .task(id: channel) { model.need([channel], from: .now, to: .now.addingTimeInterval(43_200)) }
+    }
+}
+
 // MARK: - Folgen
 
 /// Ein Tipp wechselt sofort zur Folge.
@@ -349,7 +431,7 @@ private struct PanelInfo: View {
         let known: [(String, String?)] = [
             ("Regie", names("Director")), ("Drehbuch", names("Writer")), ("Läuft als", formats.isEmpty ? nil : formats.joined(separator: " · ")), ("Version", info?.title),
             ("Größe", info?.sizeInGigabytes.map { "\($0.formatted(.number.precision(.fractionLength(0 ... 1)))) GB" }),
-        ]
+        ] + playback.facts.filter { ["Bild", "Ton", "Datei"].contains($0.name) }.map { ($0.name, $0.value) }
         return known.compactMap { name, value in value.map { (name, $0) } }
     }
 }

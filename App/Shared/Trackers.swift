@@ -113,6 +113,9 @@ final class TrackerCenter {
         Keychain.save(accounts, Self.storageKey)
     }
 
+    /// Zweite Kennung bei AniList, deren Anmeldung mit einem Text zum Kopieren endet. Damit geht es am Fernseher ohne App auf dem Handy. Leer: noch nicht eingerichtet.
+    static var aniListPageID: String? { (Bundle.main.infoDictionary?["AniListPageID"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+
     /// Kennung, unter der Pluuu Player beim Dienst registriert ist. Kommt beim Bauen aus den Repository-Variablen.
     /// Sie ist öffentlich und kein Geheimnis. Fehlt sie, ist der Dienst in dieser Fassung nicht verfügbar.
     static func clientID(_ service: TrackerService) -> String? {
@@ -122,6 +125,27 @@ final class TrackerCenter {
 
     private static var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+
+    /// Führt etwas mit einem Titel bei allen Diensten aus, bei denen man angemeldet ist, zum Beispiel bewerten.
+    /// - Returns: Wo es geklappt hat, sonst der Grund.
+    func everywhere(
+        _ item: JellyfinItem, only: TrackerService? = nil, _ action: (TrackerClient, DiscoverItem, TrackerToken) async throws -> Void
+    ) async -> (done: [TrackerService], problem: String?) {
+        var done: [TrackerService] = [], problem: String?
+        for service in DiscoverRow.services where isConnected(service) && (only == nil || only == service) {
+            do {
+                if let entry = item.asDiscoverItem(for: service), let token = try await token(for: service) {
+                    try await action(client(for: service), entry, token)
+                    done.append(service)
+                } else {
+                    problem = "\(service.title) erkennt diesen Titel nicht."
+                }
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+        return (done, problem)
     }
 
     // MARK: - Melden

@@ -22,6 +22,25 @@ final class SearchHistory {
     }
 }
 
+/// Das Suchfeld des Systems, außer man möchte die Tastatur der App.
+private struct SystemSearch: ViewModifier {
+    let isOn: Bool
+    let prompt: String
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if !isOn {
+            content
+        } else {
+            #if os(iOS)
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
+            #else
+            content.searchable(text: $text, prompt: prompt)
+            #endif
+        }
+    }
+}
+
 /// Suche in drei Stufen: ohne Eingabe Ideen, beim Tippen Vorschläge, nach dem Absenden alle Treffer.
 struct SearchView: View {
     let client: JellyfinClient
@@ -39,11 +58,20 @@ struct SearchView: View {
     @State private var correction: String?
     @State private var failure: String?
 
+    private static let prompt = "Filme, Serien, Schauspieler, Genres"
+    private var usesOwnKeyboard: Bool { app.settings.values.usesOwnKeyboard && AppTextField.isOffered }
     private var query: String { term.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                if usesOwnKeyboard {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                        AppTextField(Self.prompt, text: $term, submit: showAll)
+                    }
+                    .themedPanel()
+                }
                 if query.isEmpty {
                     recentSearches
                     genreChips(app.titles.genres, title: "Stöbern")
@@ -72,11 +100,7 @@ struct SearchView: View {
                 }
             }
         }
-        #if os(iOS)
-        .searchable(text: $term, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filme, Serien, Schauspieler, Genres")
-        #else
-        .searchable(text: $term, prompt: "Filme, Serien, Schauspieler, Genres")
-        #endif
+        .modifier(SystemSearch(isOn: !usesOwnKeyboard, prompt: Self.prompt, text: $term))
         .onSubmit(of: .search) { showAll() }
         .onChange(of: term) { showsAllHits = false }
         .task(id: query) { await search() }

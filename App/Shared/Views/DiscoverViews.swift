@@ -84,6 +84,7 @@ struct DiscoverView: View {
             ForEach(DiscoverCenter.services) { service in
                 chip(service.title, isOn: service == model.service) { center.choice.service = service }
             }
+            if app.trackers.isConnected(.trakt) { NavigationLink(value: AppRoute.traktLibrary) { Label("Trakt-Bibliothek", systemImage: "bookmark.fill") }.buttonStyle(.themed) }
             NavigationLink(value: AppRoute.wishes) { Label("Wünsche", systemImage: "plus") }.buttonStyle(.themed)
         }
     }
@@ -124,13 +125,12 @@ struct DiscoverView: View {
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").accessibilityHidden(true)
-            TextField("\(model.service.title) durchsuchen", text: $term)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onSubmit {
-                    let wanted = term.trimmingCharacters(in: .whitespaces)
-                    if !wanted.isEmpty { target = .list(DiscoverList(service: model.service, term: wanted)) }
-                }
+            AppTextField("\(model.service.title) durchsuchen", text: $term) {
+                let wanted = term.trimmingCharacters(in: .whitespaces)
+                if !wanted.isEmpty { target = .list(DiscoverList(service: model.service, term: wanted)) }
+            }
+            .submitLabel(.search)
+            .autocorrectionDisabled()
         }
         .themedPanel()
         .frame(maxWidth: 720 * Metrics.controlScale)
@@ -168,6 +168,50 @@ struct DiscoverView: View {
     }
 }
 
+/// Alles, was man bei Trakt gesammelt, gesehen, bewertet und in Listen geordnet hat.
+struct TraktLibraryView: View {
+    let client: JellyfinClient
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.theme) private var theme
+    @State private var filter = DiscoverFilter.all
+
+    var body: some View {
+        let library = app.discover.ownLibrary
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 10 * Metrics.gapScale) {
+                    ForEach(DiscoverFilter.allCases) { choice in
+                        Button(choice.title) { filter = choice }.buttonStyle(ThemedButtonStyle(isProminent: choice == filter)).accessibilityAddTraits(choice == filter ? .isSelected : [])
+                    }
+                    Button { Task { await library.load(isForced: true) } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.themed).accessibilityLabel("Neu laden")
+                }
+                .padding(.horizontal).padding(.vertical, Metrics.ringInset)
+                ForEach(library.rows) { entry in
+                    let items = entry.page.items.filter { filter == .all || $0.isMovie == (filter == .movies) }
+                    if !items.isEmpty { DiscoverRowView(service: .trakt, row: entry.row, page: DiscoverPage(items, total: items.count), items: items) }
+                }
+                Group {
+                    if library.isLoading {
+                        if library.rows.isEmpty { BusyMascot() } else { ProgressView() }
+                    } else if let failure = library.failure {
+                        FailureView(message: failure) { Task { await library.load(isForced: true) } }
+                    } else if library.rows.isEmpty {
+                        MascotMessage(title: theme.style.spec.words.empty, message: "In deiner Trakt-Bibliothek ist noch nichts.")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                DiscoverCredit(service: .trakt)
+            }
+            .padding(.vertical)
+        }
+        .themedPage()
+        .navigationTitle("Trakt-Bibliothek")
+        .task { await app.discover.prepare(client) }
+        .task { await library.load() }
+    }
+}
+
 /// Jeder Dienst schreibt vor, wie die App ihn nennen muss.
 private struct DiscoverCredit: View {
     let service: TrackerService
@@ -188,7 +232,8 @@ private struct DiscoverCredit: View {
 private extension DiscoverRow {
     var symbol: String {
         switch String(id.prefix { $0 != "-" }) {
-        case Self.watchlist: "bookmark.fill"
+        case Self.watchlist, "sammlung", "eigene": "bookmark.fill"
+        case "gesehen": "checkmark.circle.fill"
         case Self.upcoming, "naechste", "erwartet", "vorgemerkt": "calendar"
         case "empfohlen", "passend": "hand.thumbsup.fill"
         case "angesagt", "heute": "chart.line.uptrend.xyaxis"
@@ -505,6 +550,9 @@ struct DiscoverDetailView: View {
                 .disabled(isWorking)
                 Button { isRating.toggle() } label: { Label(stars.map { "Bewertet: \($0)" } ?? "Bewerten", systemImage: "star.fill") }
                     .buttonStyle(ThemedButtonStyle(isProminent: isRating))
+                if item.service == .trakt {
+                    Button { work("Steht jetzt in deiner Trakt-Bibliothek.") { try await model.collect(shown) } } label: { Label("In die Bibliothek", systemImage: "plus") }.buttonStyle(.themed).disabled(isWorking)
+                }
             } else {
                 NavigationLink { TrackerView(service: item.service) } label: {
                     Label("Bei \(item.service.title) anmelden", systemImage: "person.crop.circle.badge.checkmark")

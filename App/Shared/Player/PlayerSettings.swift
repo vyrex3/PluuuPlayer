@@ -7,7 +7,7 @@ import Observation
 /// Hochskalierung auf die Auflösung des Displays. Gilt nur für SDR: HDR und Dolby Vision gibt die
 /// Engine immer unverändert aus. Braucht iOS/tvOS 26.
 enum Upscaling: String, Codable, CaseIterable, Identifiable {
-    case off, lowResolution, fullHD, anime
+    case off, lowResolution, fullHD, sharp, anime, animeStrong
 
     var id: Self { self }
 
@@ -16,20 +16,36 @@ enum Upscaling: String, Codable, CaseIterable, Identifiable {
         case .off: "Aus"
         case .lowResolution: "Bis 720p"
         case .fullHD: "Bis 1080p"
+        case .sharp: "Filme und Serien, scharf"
         case .anime: "Anime (Anime4K)"
+        case .animeStrong: "Anime, kräftig (Anime4K)"
         }
     }
 
+    var isAnime: Bool { self == .anime || self == .animeStrong }
+
     func apply(to options: inout LoadOptions) {
         options.upscalesLowResolutionVideo = self != .off
-        options.upscalesFullHDVideo = self == .fullHD
-        options.upscaleScaler = self == .anime ? .lineArt : .automatic
+        options.upscalesFullHDVideo = self == .fullHD || self == .sharp
+        options.upscaleScaler = isAnime ? .lineArt : self == .sharp ? .lanczos : .automatic
+        // Kommt das Gerät nicht hinterher, schaltet die Engine von selbst eine Stufe zurück.
+        options.lineArt = LineArtSettings(size: self == .animeStrong ? .medium : .small)
+        options.ewaLanczos = self == .sharp ? EWALanczosSettings(filter: .ewaLanczosSharp, sigmoid: true) : nil
     }
 }
 
 /// Wie viel vom Film im Voraus geladen wird. Das überbrückt Aussetzer im Netz.
 enum BufferSize: String, Codable, CaseIterable, Identifiable {
-    case small, normal, large, huge
+    case small, normal, large, huge, whole
+
+    /// Den ganzen Film im Voraus laden lohnt sich nur am Apple TV. Handys haben dafür zu wenig Platz.
+    static var allCases: [BufferSize] {
+        #if os(tvOS)
+        [.small, .normal, .large, .huge, .whole]
+        #else
+        [.small, .normal, .large, .huge]
+        #endif
+    }
 
     var id: Self { self }
 
@@ -39,6 +55,7 @@ enum BufferSize: String, Codable, CaseIterable, Identifiable {
         case .normal: "Normal, etwa 40 Sekunden"
         case .large: "Groß, etwa 3 Minuten"
         case .huge: "Sehr groß, etwa 10 Minuten"
+        case .whole: "So viel wie möglich"
         }
     }
 
@@ -49,7 +66,66 @@ enum BufferSize: String, Codable, CaseIterable, Identifiable {
         case .normal: nil
         case .large: 45
         case .huge: 150
+        case .whole: .max
         }
+    }
+}
+
+/// Kleine Anzeige über dem Film: Bildformat, Ton, Datenrate.
+enum StatsMode: String, Codable, CaseIterable, Identifiable {
+    case off, small, full
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .off: "Aus"
+        case .small: "Klein"
+        case .full: "Ausführlich"
+        }
+    }
+
+    var next: StatsMode { self == .off ? .small : self == .small ? .full : .off }
+}
+
+/// Was unverändert an einen Receiver am HDMI-Anschluss geht. Nur am Apple TV.
+enum Passthrough: String, Codable, CaseIterable, Identifiable {
+    case off, dolby, dolbyAndDTS
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .off: "Aus"
+        case .dolby: "Dolby Digital und Plus"
+        case .dolbyAndDTS: "Dolby und DTS-HD"
+        }
+    }
+
+    func apply(to options: inout LoadOptions) {
+        options.audioBitstreamPassthroughCodecs = switch self {
+        case .off: []
+        case .dolby: [.ac3, .eac3]
+        case .dolbyAndDTS: [.ac3, .eac3, .dts, .dtsHD]
+        }
+        // DTS:X passt nicht immer ganz durch die Leitung, dann setzt der Ton aus. Entpackt bleibt es ohne Verlust und behält die Höhen.
+        options.audioBitstreamDecodesDTSX = true
+    }
+}
+
+extension AudioShape {
+    /// Das Gleiche in der Sprache der Engine. 7.1 und Atmos entstehen schon bei der Umwandlung, nicht hier.
+    var shaping: AudioShaping {
+        AudioShaping(maxChannels: layout == .surround71 ? nil : maxChannels, dialogueGainDB: Double(dialogDecibels), compressor: isNight ? .night : nil, binaural: isForHeadphones)
+    }
+
+    /// Was „7.1“ und „Dolby Atmos“ an der Umwandlung ändern.
+    func adjust(_ output: AudioOutput) -> AudioOutput {
+        var output = output
+        switch layout {
+        case .surround71: (output.conversion, output.rendersHeightChannels) = (.lossless, false)
+        case .atmos: output.rendersHeightChannels = true
+        case .automatic, .stereo, .surround51: break
+        }
+        return output
     }
 }
 
@@ -196,6 +272,15 @@ final class PlayerSettings {
         /// Wählt für Titel mit dem Genre "Anime" automatisch Anime4K.
         var detectsAnime = true
         var audioOutput = AudioOutput()
+        /// Lautsprecher, Stimmen und Nachtmodus.
+        var shape = AudioShape()
+        var passthrough = Passthrough.off
+        /// Was bei Intro und Rückblick geschieht, und was bei Abspann und Vorschau.
+        var intro = SkipMode.button
+        var outro = SkipMode.button
+        var stats = StatsMode.off
+        /// Textfelder öffnen die Tastatur der App statt der des Geräts. Nicht auf dem iPad.
+        var usesOwnKeyboard = false
         /// Alles außer dem Original rechnet der Server vorher kleiner.
         var quality = StreamQuality.original
         var buffer = BufferSize.normal
@@ -215,8 +300,12 @@ final class PlayerSettings {
     var values: Values {
         didSet {
             Preferences.save(values, Self.key)
+            changed?(values)
         }
     }
+
+    /// Der laufende Film soll neue Einstellungen gleich kennen.
+    @ObservationIgnored var changed: ((Values) -> Void)?
 
     init() {
         values = Preferences.load(Self.key, default: Values())

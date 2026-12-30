@@ -17,6 +17,59 @@ struct FormatLabels: View {
     }
 }
 
+/// Überspringt Intro, Rückblick oder Abspann.
+struct SkipLabel: View {
+    let text: String
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Label(text, systemImage: "forward.end.fill")
+            .font(.system(.callout, weight: .heavy)).lineLimit(1)
+            .padding(.horizontal, 18 * Metrics.controlScale).padding(.vertical, 10 * Metrics.controlScale)
+            .foregroundStyle(theme.palette.accent.text)
+            .background(theme.palette.accent.color, in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+/// Kleine Anzeige über dem Film: was läuft, in welchem Format und wie schnell es ankommt.
+struct StatsOverlay: View {
+    let playback: PlaybackController
+    let mode: StatsMode
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        // Die Zahlen ändern sich dauernd. Einmal in der Sekunde reicht zum Lesen.
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let facts = playback.facts
+            if mode != .off, !facts.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    if mode == .small {
+                        Text(playback.formatLabels.joined(separator: " · ")).font(.system(.caption, weight: .bold))
+                        if let net = facts.first(where: { $0.name == "Netz" }) { Text(net.value).font(.system(.caption2, weight: .semibold)).opacity(0.85) }
+                    } else {
+                        ForEach(facts) { fact in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(fact.name).font(.system(.caption2, weight: .black)).foregroundStyle(theme.palette.highlight.color).frame(width: 46 * Metrics.controlScale, alignment: .leading)
+                                Text(fact.value).font(.system(.caption2, weight: .semibold))
+                            }
+                        }
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Anzeige")
+            }
+        }
+        .frame(maxWidth: 460 * Metrics.controlScale, alignment: .leading)
+        .allowsHitTesting(false)
+    }
+}
+
 /// Hintergrund des großen Play-Knopfs, passend zum Stil.
 struct PlayDisc: View {
     @Environment(\.theme) private var theme

@@ -1,4 +1,5 @@
 import AetherEngine
+import JellyfinKit
 import SwiftUI
 
 /// Bedienung mit der Siri Remote.
@@ -9,14 +10,16 @@ struct PlayerControls: View {
     let look: PlayerLook
     let close: () -> Void
 
-    private enum Field { case picture, back, playPause, forward, record, song, panel, tracks }
+    private enum Field { case picture, skip, back, playPause, forward, record, song, panel, tracks, stats }
 
     @Environment(AppModel.self) private var app
     @State private var showsBar = false
     /// Zeigt nach einem Sprung kurz die Zeitleiste, ohne den Fokus zu verschieben.
     @State private var showsTime = false
     @State private var showsTracks = false
-    @State private var showsPanel = false
+    @State private var panel: PlayerTab?
+    /// Beim Intro genügt fünfzehn Sekunden lang die Auswahltaste, ohne die Leiste zu öffnen.
+    @State private var offersSkip = false
     @State private var book = EpisodeBook()
     @State private var lastInput = Date.now
     @FocusState private var focus: Field?
@@ -25,6 +28,7 @@ struct PlayerControls: View {
         ZStack(alignment: .bottom) {
             if !showsBar {
                 Button {
+                    if offersSkip, let part = playback.skippable { return playback.jumpOver(part) }
                     if !isChannel { playback.togglePause() }
                     show()
                 } label: {
@@ -45,6 +49,10 @@ struct PlayerControls: View {
             if isBusy {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if !showsBar, !showsTime, offersSkip, let part = playback.skippable {
+                SkipLabel(text: playback.skipLabel(part)).padding(80).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            StatsOverlay(playback: playback, mode: app.settings.values.stats).padding(60).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         // Sonst wäre alles nur so hoch wie die Leiste und stünde in der Mitte.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -56,6 +64,11 @@ struct PlayerControls: View {
             #endif
         }
         .onChange(of: focus) { lastInput = .now }
+        .task(id: playback.skippable) {
+            offersSkip = playback.skippable != nil
+            guard offersSkip, (try? await Task.sleep(for: .seconds(15))) != nil else { return }
+            offersSkip = false
+        }
         .onPlayPauseCommand {
             playback.togglePause()
             show()
@@ -65,14 +78,14 @@ struct PlayerControls: View {
         }
         .task(id: lastInput) {
             try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, engine.state == .playing, !showsTracks, !showsPanel else { return }
+            guard !Task.isCancelled, engine.state == .playing, !showsTracks, panel == nil else { return }
             hide()
         }
         .fullScreenCover(isPresented: $showsTracks, onDismiss: { lastInput = .now }) {
             TelevisionPanel { TrackPicker(playback: playback, engine: engine) }
         }
-        .fullScreenCover(isPresented: $showsPanel, onDismiss: { lastInput = .now }) {
-            if let client = app.client { TelevisionPanel { PlayerPanel(playback: playback, engine: engine, client: client, book: book) } }
+        .fullScreenCover(item: $panel, onDismiss: { lastInput = .now }) { tab in
+            if let client = app.client { TelevisionPanel { PlayerPanel(playback: playback, engine: engine, client: client, book: book, chosen: tab) } }
         }
     }
 
@@ -134,6 +147,13 @@ struct PlayerControls: View {
             } else {
                 TimeBar(playback: playback, clock: engine.clock, bar: look.bar)
             }
+            if showsBar, let part = playback.skippable {
+                HStack {
+                    Spacer()
+                    Button { playback.jumpOver(part) } label: { Label(playback.skipLabel(part), systemImage: "forward.end.fill") }.focused($focus, equals: .skip)
+                }
+                .focusSection()
+            }
             if showsBar {
                 HStack(spacing: 32) {
                     button("\(look.skipSeconds) Sekunden zurück", "gobackward.\(look.skipSeconds)") { skip(-Double(look.skipSeconds)) }
@@ -156,10 +176,14 @@ struct PlayerControls: View {
                     }
                     button("Welches Lied läuft gerade?", "music.note") { app.songs.listen(to: engine) }
                         .focused($focus, equals: .song)
-                    if !playback.isLive {
-                        button(playback.item?.kind == .episode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", "list.bullet") { showsPanel = true }
-                            .focused($focus, equals: .panel)
-                    }
+                    button("Anzeige: \(app.settings.values.stats.title)", "info.circle") { app.settings.values.stats = app.settings.values.stats.next }
+                        .focused($focus, equals: .stats)
+                    // Mit Text, damit man die Folgen gleich findet.
+                    Button {
+                        lastInput = .now
+                        panel = firstTab
+                    } label: { Label(firstTab.title, systemImage: "list.bullet") }
+                        .focused($focus, equals: .panel)
                     button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
                         .focused($focus, equals: .tracks)
                 }
@@ -173,6 +197,8 @@ struct PlayerControls: View {
             LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .center)
         }
     }
+
+    private var firstTab: PlayerTab { isChannel ? .channels : playback.item?.kind == .episode ? .episodes : .chapters }
 
     private var subtitle: String? {
         guard let item = playback.item else { return nil }

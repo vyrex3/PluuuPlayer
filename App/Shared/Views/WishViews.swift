@@ -62,13 +62,12 @@ struct WishesView: View {
         HStack(spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").accessibilityHidden(true)
-                TextField("Film oder Serie suchen", text: $term)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .onSubmit {
-                        let wanted = term.trimmingCharacters(in: .whitespaces)
-                        if !wanted.isEmpty { found = .search(wanted) }
-                    }
+                AppTextField("Film oder Serie suchen", text: $term) {
+                    let wanted = term.trimmingCharacters(in: .whitespaces)
+                    if !wanted.isEmpty { found = .search(wanted) }
+                }
+                .submitLabel(.search)
+                .autocorrectionDisabled()
             }
             .themedPanel()
             NavigationLink { WishConnectView() } label: { Image(systemName: "gearshape.fill") }.buttonStyle(.themed).accessibilityLabel("Verbindung einstellen")
@@ -459,7 +458,7 @@ struct WishConnectView: View {
     private func connectSeerr(_ wishes: WishCenter) -> some View {
         Section {
             address("Adresse von Seerr", $seerrAddress)
-            if usesKey { SecureField("API-Schlüssel von Seerr", text: $seerrKey) }
+            if usesKey { AppTextField("API-Schlüssel von Seerr", text: $seerrKey, isSecret: true) }
             Button(usesKey ? "Verbinden" : "Mit Jellyfin verbinden") {
                 work { seerrFailure = $0 } action: { try await wishes.connectSeerr(seerrAddress, key: usesKey ? seerrKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil) }
             }
@@ -503,7 +502,7 @@ struct WishConnectView: View {
         let shown = form.wrappedValue
         return Section {
             address("Adresse von \(name)", form.address)
-            SecureField("API-Schlüssel von \(name)", text: form.key)
+            AppTextField("API-Schlüssel von \(name)", text: form.key, isSecret: true)
             Button("\(name) verbinden") { work { form.wrappedValue.failure = $0 } action: { try await action(shown.address, shown.key) } }
                 .disabled(isWorking || shown.address.isEmpty)
             if let failure = shown.failure { Label(failure, systemImage: "exclamationmark.triangle.fill") }
@@ -513,7 +512,7 @@ struct WishConnectView: View {
     }
 
     private func address(_ title: String, _ text: Binding<String>) -> some View {
-        TextField(title, text: text).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+        AppTextField(title, text: text).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
     }
 
     private func work(_ fail: @escaping @MainActor (String?) -> Void, action: @escaping @MainActor () async throws -> Void) {

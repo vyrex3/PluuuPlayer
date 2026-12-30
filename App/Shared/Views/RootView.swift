@@ -246,6 +246,7 @@ struct MainView: View {
                 case .remote(let device): RemoteView(client: client, device: device)
                 case .recordings: RecordingsView(client: client)
                 case .wishes: WishesView(client: client)
+                case .traktLibrary: TraktLibraryView(client: client)
                 }
             }
             .navigationDestination(for: JellyfinPerson.self) { PersonView(client: client, person: $0) }

@@ -17,10 +17,14 @@ struct TrackPicker: View {
                 Group {
                     audioTracks
                     subtitleTracks
+                    speakers
+                    sound
                     quality
                     audioQuality
                     buffer
                     upscaling
+                    if !playback.isLive { skipping }
+                    stats
                     speed
                     details
                 }
@@ -114,6 +118,70 @@ struct TrackPicker: View {
         .disabled(isTranscoding)
     }
 
+    private var speakers: some View {
+        Section {
+            ForEach(AudioLayout.allCases) { option in
+                row(option.title, isSelected: option == app.settings.values.shape.layout) { app.settings.values.shape.layout = option }
+            }
+        } header: {
+            ListNote("Lautsprecher")
+        } footer: {
+            ListNote("""
+            „Automatisch“ lässt den Ton, wie er ist. 2.0, 5.1 und 7.1 rechnen ihn auf genau so viele Lautsprecher um. „Dolby Atmos“ gibt Höhenkanäle aus, wenn die Tonspur sie hat. \
+            Stereo auf mehr Lautsprecher verteilen kann hier nur dein Receiver, bei ihm heißt das „Dolby Surround“ oder „Neural:X“.
+            """)
+        }
+        .disabled(isTranscoding)
+    }
+
+    private var sound: some View {
+        @Bindable var settings = app.settings
+        return Section {
+            Picker("Stimmen lauter", selection: $settings.values.shape.dialogDecibels) {
+                ForEach(AudioShape.dialogSteps, id: \.self) { Text(AudioShape.dialogTitle($0)).tag($0) }
+            }
+            Toggle("Nachtmodus", isOn: $settings.values.shape.isNight)
+            Toggle("Raumklang für Kopfhörer", isOn: $settings.values.shape.isForHeadphones)
+            #if os(tvOS)
+            Picker("An Receiver durchreichen", selection: Binding { playback.passthrough } set: { newValue in
+                settings.values.passthrough = newValue
+                Task { await playback.setPassthrough(newValue) }
+            }) {
+                ForEach(Passthrough.allCases) { Text($0.title).tag($0) }
+            }
+            #endif
+        } header: {
+            ListNote("Klang")
+        } footer: {
+            #if os(tvOS)
+            ListNote("Der Nachtmodus macht Lautes leiser und Leises lauter. Durchreichen ist ein Versuch und braucht einen Receiver am HDMI-Anschluss. Bleibt es dort still oder rauscht es, schalte es wieder aus.")
+            #else
+            ListNote("Der Nachtmodus macht Lautes leiser und Leises lauter.")
+            #endif
+        }
+        .disabled(isTranscoding)
+    }
+
+    private var skipping: some View {
+        @Bindable var settings = app.settings
+        return Section {
+            Picker("Intro und Rückblick", selection: $settings.values.intro) { ForEach(SkipMode.allCases) { Text($0.title).tag($0) } }
+            Picker("Abspann und Vorschau", selection: $settings.values.outro) { ForEach(SkipMode.allCases) { Text($0.title).tag($0) } }
+        } header: {
+            ListNote("Intro und Abspann")
+        } footer: {
+            ListNote("Klappt, wenn dein Server die Stellen kennt (zum Beispiel mit dem Plugin „Intro Skipper“) oder die Kapitel passend heißen.")
+        }
+    }
+
+    private var stats: some View {
+        Section(title: "Anzeige über dem Film") {
+            ForEach(StatsMode.allCases) { option in
+                row(option.title, isSelected: option == app.settings.values.stats) { app.settings.values.stats = option }
+            }
+        }
+    }
+
     @ViewBuilder
     private var subtitleTracks: some View {
         Section(title: "Untertitel") {
@@ -183,7 +251,7 @@ struct TrackPicker: View {
             LabeledContent("Bild", value: playback.videoFormatLabel)
             LabeledContent("Ton", value: playback.audioFormat?.label ?? "–")
             LabeledContent("Tonausgang", value: playback.audioRoute.title)
-            LabeledContent("Quelle", value: sourceTitle)
+            LabeledContent("Quelle", value: playback.sourceTitle)
             LabeledContent("Spulen", value: engine.isSourceSeekable == false ? "Nicht möglich" : "Möglich")
         }
     }
@@ -204,16 +272,6 @@ struct TrackPicker: View {
     }
 
     private var isTranscoding: Bool { playback.isTranscoding }
-
-    private var sourceTitle: String {
-        switch playback.active?.method {
-        case .remote: "Original, direkt"
-        case .server: "Original vom Server"
-        case .transcode: "Vom Server umgewandelt"
-        case .local: "Auf diesem Gerät"
-        case nil: "–"
-        }
-    }
 
     /// Schaltet sofort um und merkt sich die Wahl für den nächsten Film.
     private func audioSetting<Value>(_ setting: WritableKeyPath<AudioOutput, Value>) -> Binding<Value> {

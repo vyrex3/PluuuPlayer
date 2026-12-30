@@ -86,6 +86,10 @@ struct TrackerView: View {
     @State private var code: DeviceCode?
     /// Am Fernseher für Dienste ohne Code: Das Handy meldet sich an und schickt es her.
     @State private var handover: Handover?
+    #if os(tvOS)
+    /// Seite dieses Apple TV im Heimnetz. Sie braucht auf dem Handy keine App.
+    @State private var page: (address: String, code: String)?
+    #endif
     @State private var showsPage = false
     @State private var hasCopied = false
     @State private var connection: Task<Void, Never>?
@@ -186,21 +190,28 @@ struct TrackerView: View {
 
     private func waiting(for handover: Handover) -> some View {
         HStack(spacing: 60) {
-            QRCode(text: handover.link.absoluteString, label: "QR-Code zum Anmelden bei \(service.title)", size: 440)
+            QRCode(text: page.map { "http://\($0.address)/?code=\($0.code)" } ?? handover.link.absoluteString, label: "QR-Code zum Anmelden bei \(service.title)", size: 440)
             VStack(alignment: .leading, spacing: 18) {
-                Text("Scanne den Code mit der Kamera deines Handys.").font(.headline)
-                Text("Es öffnet sich Pluuu Player auf dem Handy. Dort meldest du dich bei \(service.title) an, und der Apple TV übernimmt es.")
-                Text("Pluuu Player muss auf dem Handy installiert und am selben Jellyfin-Server angemeldet sein.").font(.callout).opacity(0.8)
-                if app.settings.values.allowsControl {
+                if let page {
+                    Text("Scanne den Code mit der Kamera deines Handys. Handy und Apple TV müssen im selben WLAN sein.").font(.headline)
+                    Text("Oder öffne am Handy \(page.address) und gib ein:")
+                    Text(page.code).font(.largeTitle.monospaced().weight(.black))
                     waitingRow
                 } else {
-                    Text("Dafür müssen andere Geräte diesen Apple TV steuern dürfen.").font(.callout.bold())
-                    Button("Erlauben") {
-                        app.settings.values.allowsControl = true
-                        app.openConnection()
+                    Text("Scanne den Code mit der Kamera deines Handys.").font(.headline)
+                    Text("Es öffnet sich Pluuu Player auf dem Handy. Dort meldest du dich bei \(service.title) an, und der Apple TV übernimmt es.")
+                    Text("Pluuu Player muss auf dem Handy installiert und am selben Jellyfin-Server angemeldet sein.").font(.callout).opacity(0.8)
+                    if app.settings.values.allowsControl {
+                        waitingRow
+                    } else {
+                        Text("Dafür müssen andere Geräte diesen Apple TV steuern dürfen.").font(.callout.bold())
+                        Button("Erlauben") {
+                            app.settings.values.allowsControl = true
+                            app.openConnection()
+                        }
+                        .buttonStyle(.themedProminent)
+                        cancelButton
                     }
-                    .buttonStyle(.themedProminent)
-                    cancelButton
                 }
             }
         }
@@ -287,6 +298,11 @@ struct TrackerView: View {
         return try await webAuthenticationSession.signIn(to: client)
         #else
         let handover = Handover(service: service, deviceId: app.clientInfo.deviceId, deviceName: app.clientInfo.device)
+        let server = await openPage(client, handover)
+        defer {
+            server?.stop()
+            page = nil
+        }
         (self.handover, app.trackers.handover) = (handover, handover)
         // Die Anmeldung kommt als Nachricht vom Handy, siehe `TrackerCenter.receive`.
         let end = Date.now.addingTimeInterval(900)
@@ -297,6 +313,27 @@ struct TrackerView: View {
         return nil
         #endif
     }
+
+    #if os(tvOS)
+    /// Das Handy öffnet eine Seite dieses Apple TV. Dort meldet man sich beim Dienst an und setzt den Text ein, den er zeigt.
+    private func openPage(_ client: TrackerClient, _ handover: Handover) async -> SignInServer? {
+        guard service == .aniList else { return nil }
+        let signIn = TrackerCenter.aniListPageID.map { "https://anilist.co/api/v2/oauth/authorize?client_id=\($0)&response_type=token" }
+        let own = SignInPage(service: service.title, deviceName: app.clientInfo.device, signIn: signIn, appLink: handover.link.absoluteString) { [trackers = app.trackers, title = service.title, service] text in
+            let token = TrackerToken(accessToken: text)
+            do {
+                guard try await client.accepts(token) else { return "\(title) nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz." }
+                await trackers.connect(service, with: token)
+                return nil
+            } catch {
+                return "Der Apple TV erreicht \(title) gerade nicht."
+            }
+        }
+        guard let server = await SignInServer.start(own) else { return nil }
+        page = (server.address, own.code)
+        return server
+    }
+    #endif
 
     private static func isCancellation(_ error: Error) -> Bool {
         #if os(iOS)

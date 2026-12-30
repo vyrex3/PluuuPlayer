@@ -141,7 +141,7 @@ final class ConnectCenter {
         }
     }
 
-    private func act(_ action: @escaping (JellyfinClient, RemoteDevice) async throws -> Void) {
+    func act(_ action: @escaping (JellyfinClient, RemoteDevice) async throws -> Void) {
         guard let client, let target else { return }
         let selection = selection
         Task {

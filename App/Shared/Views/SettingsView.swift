@@ -63,7 +63,8 @@ struct SettingsView: View {
             } footer: {
                 ListNote("""
                 Rechnet niedrig aufgelöste Videos auf die Auflösung des Displays hoch. Braucht iOS oder tvOS 26 \
-                und mehr Akku. HDR und Dolby Vision bleiben immer unverändert.
+                und mehr Akku. HDR und Dolby Vision bleiben immer unverändert. „Filme und Serien, scharf“ passt für echte Aufnahmen, Anime4K für Gezeichnetes. \
+                NVIDIA RTX Video gibt es nur am PC.
                 """)
             }
             .themedRows()
@@ -96,11 +97,52 @@ struct SettingsView: View {
             }
             .themedRows()
 
-            Section(title: "Untertitel und Wiedergabe") {
-                languagePicker("Untertitel", none: "Aus", selection: $settings.values.subtitleLanguage)
-                Toggle("Nächste Folge automatisch abspielen", isOn: $settings.values.playsNextEpisode)
+            Section {
+                Picker("Lautsprecher", selection: $settings.values.shape.layout) { ForEach(AudioLayout.allCases) { Text($0.title).tag($0) } }
+                Picker("Stimmen lauter", selection: $settings.values.shape.dialogDecibels) {
+                    ForEach(AudioShape.dialogSteps, id: \.self) { Text(AudioShape.dialogTitle($0)).tag($0) }
+                }
+                Toggle("Nachtmodus", isOn: $settings.values.shape.isNight)
+                Toggle("Raumklang für Kopfhörer", isOn: $settings.values.shape.isForHeadphones)
+                #if os(tvOS)
+                Picker("An Receiver durchreichen", selection: $settings.values.passthrough) { ForEach(Passthrough.allCases) { Text($0.title).tag($0) } }
+                #endif
+            } header: {
+                ListNote("Lautsprecher und Klang")
+            } footer: {
+                ListNote("""
+                „Automatisch“ lässt den Ton, wie er ist. Mit 2.0, 5.1 oder 7.1 rechnet die App ihn auf genau so viele Lautsprecher um. \
+                Der Nachtmodus macht Lautes leiser und Leises lauter.
+                """)
+                #if os(tvOS)
+                ListNote("Durchreichen ist ein Versuch: Der Receiver bekommt Dolby oder DTS unverändert und entpackt es selbst. Dafür muss am Apple TV „Ununterbrochene Audioverbindung“ aus sein.")
+                #endif
             }
             .themedRows()
+
+            Section {
+                languagePicker("Untertitel", none: "Aus", selection: $settings.values.subtitleLanguage)
+                Toggle("Nächste Folge automatisch abspielen", isOn: $settings.values.playsNextEpisode)
+                Picker("Intro und Rückblick", selection: $settings.values.intro) { ForEach(SkipMode.allCases) { Text($0.title).tag($0) } }
+                Picker("Abspann und Vorschau", selection: $settings.values.outro) { ForEach(SkipMode.allCases) { Text($0.title).tag($0) } }
+                Picker("Anzeige über dem Film", selection: $settings.values.stats) { ForEach(StatsMode.allCases) { Text($0.title).tag($0) } }
+            } header: {
+                ListNote("Untertitel und Wiedergabe")
+            } footer: {
+                ListNote("Intro und Abspann findet die App, wenn dein Server die Stellen kennt (zum Beispiel mit dem Plugin „Intro Skipper“) oder die Kapitel passend heißen.")
+            }
+            .themedRows()
+
+            if AppTextField.isOffered {
+                Section {
+                    Toggle("Tastatur der App benutzen", isOn: $settings.values.usesOwnKeyboard)
+                } header: {
+                    ListNote("Tastatur")
+                } footer: {
+                    ListNote("Die Tastatur der App zeigt alle Buchstaben auf einmal, mit Umlauten. Ausgeschaltet öffnet sich die von Apple, damit geht auch Diktieren und die Eingabe über ein anderes Gerät.")
+                }
+                .themedRows()
+            }
 
             #if os(iOS)
             Section {
@@ -202,7 +244,7 @@ struct SongSettingsView: View {
             }
             .themedRows()
             Section {
-                SecureField("Leer: zehn Lieder am Tag", text: $songs.key)
+                AppTextField("Leer: zehn Lieder am Tag", text: $songs.key, isSecret: true)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #if os(iOS)
                 Link("Schlüssel bei AudD holen", destination: URL(string: "https://dashboard.audd.io/")!)

@@ -120,6 +120,8 @@ final class AppModel {
         playback?.onTracking = { [trackers] event, item, progress, client in
             trackers.report(event, item: item, progress: progress, client: client)
         }
+        playback?.onNextWanted = { [weak self] in self?.leaveCredits($0) }
+        settings.changed = { [weak playback] in playback?.adopt($0) }
         party.opened = { [weak self] in self?.playHere($0, from: $1) }
         party.said = { [weak self] in self?.say($0) }
         connect.ordered = { [weak self] in self?.obey($0) }
@@ -211,7 +213,15 @@ final class AppModel {
             case "ChannelDown": zap(-1)
             case "DisplayMessage":
                 guard let text = arguments["text"] else { return }
-                if arguments["header"] == Handover.header { trackers.receive(text) } else { say(text) }
+                if arguments["header"] == Handover.header {
+                    trackers.receive(text)
+                } else if arguments["header"] == JellyfinClient.pluuuOrder {
+                    guard let layout = AudioLayout.order(text) else { return }
+                    settings.values.shape.layout = layout
+                    say("Lautsprecher: \(layout.title)")
+                } else {
+                    say(text)
+                }
             case "Back":
                 turns += 1
                 playRequest = nil
@@ -263,6 +273,23 @@ final class AppModel {
             guard let next = await playback?.nextEpisode(), turn == turns, playRequest != nil else { return }
             present(PlayRequest(item: resume.apply(to: next), fromBeginning: false))
         }
+    }
+
+    /// Statt des Abspanns die nächste Folge. Gibt es keine mehr, geht es ans Ende.
+    private func leaveCredits(_ part: SkipPart) {
+        let item = playback?.item?.id
+        Task {
+            if await playback?.nextEpisode() != nil { playNext() } else if playback?.item?.id == item { playback?.seek(to: part.end) }
+        }
+    }
+
+    /// Schaltet auf einen Sender aus der Liste im Player.
+    func tune(_ channel: JellyfinItem) {
+        guard let client, channel.id != playback?.item?.id else { return }
+        zaps += 1
+        zapped = nil
+        needProgram(on: channel)
+        present(PlayRequest(item: live(for: client).withProgram(channel), fromBeginning: true))
     }
 
     /// Wechselt im Player zu einer Folge, in der Watch Party für alle.

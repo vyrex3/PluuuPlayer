@@ -148,7 +148,7 @@ struct LiveTVView: View {
                     chip("Lieblingssender", "star.fill", isOn: choice.onlyFavorites) { choice.onlyFavorites.toggle() }
                 }
             }
-            TextField("Sender suchen", text: $term)
+            AppTextField("Sender suchen", text: $term)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #if os(iOS)
                 .padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))

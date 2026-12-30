@@ -60,11 +60,10 @@ struct LoginView: View {
 
     private var serverSection: some View {
         Section {
-            TextField("Adresse", text: $address, prompt: prompt("Adresse, z. B. 192.168.1.5:8096"))
+            AppTextField("Adresse", text: $address, prompt: prompt("Adresse, z. B. 192.168.1.5:8096"), submit: connect)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .onSubmit(connect)
             Button("Verbinden", action: connect)
                 .buttonStyle(.themedProminent)
                 .disabled(address.isEmpty)
@@ -122,13 +121,12 @@ struct LoginView: View {
             .themedRows()
         }
         Section(title: "Mit Passwort") {
-            TextField("Benutzername", text: $userName, prompt: prompt("Benutzername"))
+            AppTextField("Benutzername", text: $userName, prompt: prompt("Benutzername"))
                 .textContentType(.username)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            SecureField("Passwort", text: $password, prompt: prompt("Passwort"))
+            AppTextField("Passwort", text: $password, prompt: prompt("Passwort"), isSecret: true) { signIn(server) }
                 .textContentType(.password)
-                .onSubmit { signIn(server) }
             Button("Anmelden") { signIn(server) }
                 .buttonStyle(.themedProminent)
                 .disabled(userName.isEmpty)
