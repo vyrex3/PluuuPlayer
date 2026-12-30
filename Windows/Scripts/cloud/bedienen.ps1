@@ -61,7 +61,8 @@ function Get-Everything($root) {
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     # Woran es liegt, zeigt der Weg vom Fenster bis zur Stelle, samt den Namen der Klassen.
     function Write-Trouble([string]$what, $item, $trouble) {
-        $way = for ($i = 0; $item -and $i -lt 9; $i++) { "$($item.Current.ClassName) '$($item.Current.Name)' $($item.Current.BoundingRectangle)"; $item = $walker.GetParent($item) }
+        # Ist das Element inzwischen weg, lässt sich auch sein Weg nicht mehr lesen. Der Hinweis darf die Prüfung nie abbrechen.
+        $way = try { for ($i = 0; $item -and $i -lt 9; $i++) { "$($item.Current.ClassName) '$($item.Current.Name)' $($item.Current.BoundingRectangle)"; $item = $walker.GetParent($item) } } catch { 'schon weg' }
         Write-Host "HINWEIS nicht lesbar $what`: $($way -join ' < ') [$($trouble.Exception.GetBaseException().Message)]"
     }
     $open = New-Object System.Collections.Stack; $open.Push($root)
