@@ -102,7 +102,7 @@ try {
     }
 
     Test-Part 'Neu in 0.16' {
-        Use-App 'click:Serien' 'wait:1500' 'click:Hafenviertel, 2025' 'wait:2500' "shot:$Output\k1 Serie.png"
+        Use-App 'click:Serien' 'wait:1500' 'click:Hafenviertel, 2024' 'wait:2500' "shot:$Output\k1 Serie.png"
         Test-Shown 'Trailer, Extras und Zufällig stehen bei der Serie' 'Trailer', 'Zufällig', 'Trailer und Extras'
         Use-App 'click:Zufällig' 'wait:6000'
         $first = (Get-Reports)[-1].ItemId

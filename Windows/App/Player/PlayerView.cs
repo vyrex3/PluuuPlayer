@@ -290,7 +290,9 @@ public sealed class PlayerView : Panel
     private async void LeaveCredits(SkipPart part)
     {
         var item = _playback.Item;
-        if (await _playback.NextEpisode() is not null) PlayNext();
+        // Von selbst übersprungen gilt am Ende dasselbe wie sonst: Einschlaf-Timer und die Frage, ob noch jemand zuschaut.
+        var waits = !AppModel.Shared.Party.IsActive && (SleepClock.Shared.Current is { Until: null } || AppModel.Shared.Settings.Outro == SkipMode.Automatic);
+        if (!waits && await _playback.NextEpisode() is not null) PlayNext();
         else if (!_isClosed && ReferenceEquals(item, _playback.Item)) _playback.SeekTo(part.End);
     }
 
@@ -309,7 +311,7 @@ public sealed class PlayerView : Panel
         _isStartingNext = true;
         var item = _playback.Item;
         // Wer inzwischen etwas anderes gewählt hat, will die nächste Folge nicht mehr.
-        if (await _playback.NextEpisode() is { } next && !_isClosed && ReferenceEquals(item, _playback.Item)) await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
+        if (await _playback.NextEpisode() is { } next && !_isClosed && ReferenceEquals(item, _playback.Item)) await StartNext(next);
         _isStartingNext = false;
     }
 

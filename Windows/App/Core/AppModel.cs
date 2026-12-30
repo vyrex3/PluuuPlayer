@@ -207,6 +207,7 @@ public sealed class AppModel
         Vault.Delete("anmeldung");
         DiskCache.Clear();
         ForgetLibrary();
+        Mix = null;
         Wishes.Forget();
         (Client, ServerName) = (null, "");
         _ = Party.Leave();
@@ -238,6 +239,8 @@ public sealed class AppModel
 
     public void Play(JellyfinItem item, bool fromBeginning = false)
     {
+        // Wer selbst etwas auswählt, will die zufällige Reihenfolge nicht mehr.
+        if (Mix is { } mix && !ReferenceEquals(mix.Items[0], item)) Mix = null;
         item = Resume.Apply(item);
         // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
         if (Connect.Target is { } device)

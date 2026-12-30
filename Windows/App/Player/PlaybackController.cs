@@ -627,7 +627,7 @@ public sealed class PlaybackController
     public async Task<JellyfinItem?> NextEpisode()
     {
         if (Item is not { } item || _client is not { } client) return null;
-        if (AppModel.Shared.Mix?.After(item.Id) is { } mixed) return mixed;
+        if (AppModel.Shared.Mix is { } mix && mix.Contains(item.Id)) return mix.After(item.Id);
         try { return await client.NextEpisode(item); }
         catch (JellyfinException) { return Offline?.EpisodeAfter(item); }
     }
