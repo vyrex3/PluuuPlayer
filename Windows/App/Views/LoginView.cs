@@ -34,7 +34,18 @@ public sealed class LoginView : View
         var logo = Ui.Column(8,
             new Mascot().Sized(height: 170), new Lettering(() => Ui.Text("Pluuu Player", 38, FontWeight.Black)).Align(HorizontalAlignment.Center));
         List<Control?> sections = [logo];
-        if (_server is null) sections.Add(ServerSection());
+        if (_server is null)
+        {
+            var accounts = AppModel.Accounts;
+            if (accounts.Count > 0) sections.Add(Form.Section("Gemerkte Konten", "Ein Klick genügt.", accounts.Select(account => (Control?)Ui.Columns("*,Auto", 8,
+                Form.Link(Symbols.Person, account.Name, account.Use, note: account.Server),
+                new SquishButton(Ui.Icon(Symbols.Close, 18).Margin(8, 8, 8, 8), () =>
+                {
+                    account.Forget();
+                    Refresh();
+                }).Named($"{account.Name} vergessen")))));
+            sections.Add(ServerSection());
+        }
         else sections.AddRange(SignInSections(_server));
         if (_failure is not null) sections.Add(Form.Section(null, null, Form.Message(Symbols.Warning, _failure)));
         var page = Ui.Column(26, sections);

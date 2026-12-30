@@ -163,16 +163,47 @@ public sealed class AppModel
     {
         if (client.Credentials is not { } credentials) return;
         ForgetLibrary();
-        Vault.Save("anmeldung", new SavedSession(client.BaseUrl, serverName, credentials));
+        var session = new SavedSession(client.BaseUrl, serverName, credentials);
+        Vault.Save("anmeldung", session);
+        Vault.Save("konten", new SavedAccounts([session, .. Known.Where(other => !IsSame(other, session))]));
         (Client, ServerName) = (client, serverName);
         Downloads.SessionChanged();
         Connect.Open(client, Settings.AllowsControl);
         SessionChanged?.Invoke();
     }
 
+    private sealed record SavedAccounts(List<SavedSession> Sessions);
+    private static List<SavedSession> Known => Vault.Load<SavedAccounts>("konten")?.Sessions ?? [];
+    private static bool IsSame(SavedSession one, SavedSession other) => one.BaseUrl == other.BaseUrl && one.Credentials.UserId == other.Credentials.UserId;
+
+    /// <summary>Alle Konten, die schon einmal angemeldet waren. Zum Wechseln genügt ein Klick.</summary>
+    public static IReadOnlyList<(string Name, string Server, Action Use, Action Forget)> Accounts => Known.Select(session => (session.Credentials.UserName, session.ServerName,
+        (Action)(() => Shared.SignedIn(new JellyfinClient(session.BaseUrl, Shared.Info, session.Credentials), session.ServerName)),
+        (Action)(() => Vault.Save("konten", new SavedAccounts([.. Known.Where(other => !IsSame(other, session))]))))).ToList();
+
+    /// <summary>Zur Auswahl der Konten. Dieses bleibt gemerkt und auf dem Server angemeldet.</summary>
+    public void ChangeAccount()
+    {
+        // Wer sich vor dieser Fassung angemeldet hat, steht noch nicht in der Liste.
+        if (Client is { Credentials: { } credentials } client)
+        {
+            var session = new SavedSession(client.BaseUrl, ServerName, credentials);
+            Vault.Save("konten", new SavedAccounts([session, .. Known.Where(other => !IsSame(other, session))]));
+        }
+        Leave();
+    }
+
     public async void SignOut()
     {
         var old = Client;
+        if (old?.Credentials is { } credentials) Vault.Save("konten", new SavedAccounts([.. Known.Where(other => other.BaseUrl != old.BaseUrl || other.Credentials.UserId != credentials.UserId)]));
+        Leave();
+        try { await (old?.SignOut() ?? Task.CompletedTask); }
+        catch (JellyfinException) { }
+    }
+
+    private void Leave()
+    {
         Vault.Delete("anmeldung");
         DiskCache.Clear();
         ForgetLibrary();
@@ -181,8 +212,26 @@ public sealed class AppModel
         _ = Party.Leave();
         Connect.Open(null, false);
         SessionChanged?.Invoke();
-        try { await (old?.SignOut() ?? Task.CompletedTask); }
-        catch (JellyfinException) { }
+    }
+
+    /// <summary>Was beim zufälligen Abspielen noch kommt.</summary>
+    public Mix? Mix { get; private set; }
+
+    /// <summary>Spielt eine ganze Serie oder Mediathek in zufälliger Reihenfolge.</summary>
+    /// <returns>null, oder warum es nicht ging.</returns>
+    public async Task<string?> Shuffle(string? parentId, params string[] types)
+    {
+        if (Client is not { } client) return null;
+        try
+        {
+            var found = await client.Shuffled(parentId, types);
+            if (found.Count == 0) return "Hier gibt es nichts zum Abspielen.";
+            if (!ReferenceEquals(client, Client)) return null;
+            Mix = new Mix(found);
+            Play(found[0], fromBeginning: true);
+            return null;
+        }
+        catch (JellyfinException error) { return Formats.ErrorText(error); }
     }
 
     // Abspielen und laden

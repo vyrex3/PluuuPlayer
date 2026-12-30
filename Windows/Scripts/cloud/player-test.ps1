@@ -101,6 +101,31 @@ try {
         Use-App 'key:Escape' 'wait:600' 'key:Escape' 'wait:1500'
     }
 
+    Test-Part 'Neu in 0.16' {
+        Use-App 'click:Serien' 'wait:1500' 'click:Hafenviertel, 2025' 'wait:2500' "shot:$Output\k1 Serie.png"
+        Test-Shown 'Trailer, Extras und Zufällig stehen bei der Serie' 'Trailer', 'Zufällig', 'Trailer und Extras'
+        Use-App 'click:Zufällig' 'wait:6000'
+        $first = (Get-Reports)[-1].ItemId
+        Test-That "Zufällig startet eine Folge von vorn ($first)" ($first -like 'x*' -or $first -like 'y*')
+        Use-App 'key:N' 'wait:5000'
+        $second = (Get-Reports)[-1].ItemId
+        Test-That "Danach kommt die nächste aus der Mischung ($second)" ($second -ne $first -and $second)
+        Use-App 'click:Ton und Bild' 'wait:900' 'click:In 30 Minuten' 'wait:700' "shot:$Output\k2 Timer.png"
+        Test-Name 'Der Einschlaf-Timer läuft' '^Noch (29|30) Min\.'
+        Use-App 'click:Untertitel später' 'wait:600' 'click:Untertitel später' 'wait:600'
+        Test-Name 'Untertitel lassen sich verschieben' '^\+0,50 s$|^\+0\.50 s$'
+        Use-App 'click:Deutsch' 'wait:1800' "shot:$Output\k3 Untertitel.png"
+        Test-Name 'Der Server findet Untertitel' 'passt genau zu dieser Datei'
+        Use-App 'click:Am Ende des Titels' 'wait:500' 'click:Fertig' 'wait:500' 'key:D9' 'wait:1500' 'key:Right' 'wait:16000' "shot:$Output\k4 Gute Nacht.png"
+        Test-Name 'Am Ende des Titels ist Schluss' 'Gute Nacht!'
+        Use-App 'click:Schließen' 'wait:1500'
+        # Konten: wechseln und mit einem Klick zurück.
+        Use-App 'click:Einstellungen' 'wait:1200' 'click:Konto wechseln oder hinzufügen' 'wait:1500' "shot:$Output\k5 Konten.png"
+        Test-Shown 'Das Konto bleibt gemerkt' 'Gemerkte Konten'
+        Use-App 'click:demo' 'wait:2500'
+        Test-Shown 'Ein Klick meldet wieder an' 'Filme', 'Serien'
+    }
+
     Test-Part 'Anime' {
         Use-App 'click:Anime' 'wait:1500' 'click:Klingen im Nebel, 2025' 'wait:2500' 'click:1. Nebelklinge abspielen' 'wait:2500' "shot:$Output\a0 Quelle wählen.png"
         # Beim Abspielen nennt der Server hier nur eine Quelle, auf der Seite der Folge stehen drei.

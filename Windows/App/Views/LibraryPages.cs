@@ -66,7 +66,7 @@ public sealed class CategoryPage : Page
         sort.Flyout = Menus.Choice(Enum.GetValues<TitleSort>(), _model.Sort, choice => choice.Title(), choice => _model.Show(_model.Genre, choice));
         sort.Named("Sortieren nach");
         Control Chip(string title, string? genre) => new ThemedButton(title, _model.Genre == genre, () => _model.Show(genre, _model.Sort));
-        _head.Children.Add(new ScrollRow([sort, Chip("Alle", null), .. _model.Genres.Select(genre => Chip(genre, genre))], 10));
+        _head.Children.Add(new ScrollRow([sort, new ShuffleButton(null, [_model.Category == Category.Series ? "Episode" : "Movie"]) { IsVisible = _model.Category is Category.Movies or Category.Series }, Chip("Alle", null), .. _model.Genres.Select(genre => Chip(genre, genre))], 10));
         if (_model.Genre is null) _head.Children.AddRange(_shelves.Rows(_model.Shelves));
         _head.Children.Add(new SectionTitle(_model.Genre ?? $"Alle {_model.Category.Title()}").Margin(Metrics.Edge, 0, Metrics.Edge, 0));
     }
@@ -118,6 +118,8 @@ public abstract class GridPage : Page
     }
 
     protected abstract string EmptyMessage { get; }
+    /// <summary>Knöpfe über dem Raster.</summary>
+    protected virtual Control? Tools => null;
     /// <summary>Holt die nächsten Titel. Leer, wenn es keine mehr gibt.</summary>
     protected abstract Task<List<JellyfinItem>> Next(int count);
 
@@ -148,7 +150,7 @@ public abstract class GridPage : Page
 
     protected override Control Build()
     {
-        _scroll ??= Ui.Scroll(Ui.Column(20, _grid, _state).Margin(0, 0, 0, 40));
+        _scroll ??= Ui.Scroll(Ui.Column(20, Tools?.Margin(Metrics.Edge, 6, Metrics.Edge, 0), _grid, _state).Margin(0, 0, 0, 40));
         (_scroll.Parent as Panel)?.Children.Remove(_scroll);
         ShowState();
         return Ui.Layers(_scroll);
@@ -188,6 +190,7 @@ public sealed class FolderPage(JellyfinClient client, JellyfinItem folder) : Gri
 {
     public override string Title => folder.Title;
     protected override string EmptyMessage => "Dieser Ordner ist leer.";
+    protected override Control? Tools => new ShuffleButton(folder.Id, ["Movie", "Episode", "Video"]);
     protected override async Task<List<JellyfinItem>> Next(int count) => (await Client.Titles(folder, count)).Items;
 }
 

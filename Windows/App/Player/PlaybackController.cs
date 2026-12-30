@@ -250,7 +250,8 @@ public sealed class PlaybackController
         (Details, Chapters, HasChapters, _fileChapters) = (null, [], false, []);
         (Parts, _serverParts) = ([], []);
         _skipped.Clear();
-        Changed?.Invoke();
+        _pausedAt = 0;
+        SetDelays(0, 0);
         LoadDetails(item, client);
         LoadParts(item, client);
         if ((settings.DetectsAtmos || settings.Shape.Layout == AudioLayout.Atmos) && !settings.PassesAudioThrough) _output = await AudioOutput.Ask();
@@ -626,6 +627,7 @@ public sealed class PlaybackController
     public async Task<JellyfinItem?> NextEpisode()
     {
         if (Item is not { } item || _client is not { } client) return null;
+        if (AppModel.Shared.Mix?.After(item.Id) is { } mixed) return mixed;
         try { return await client.NextEpisode(item); }
         catch (JellyfinException) { return Offline?.EpisodeAfter(item); }
     }
@@ -652,6 +654,32 @@ public sealed class PlaybackController
         if (!isPaused && IsFinished) ApplySeek(0);
         _mpv?.Set("pause", isPaused);
     }
+
+    private long _pausedAt;
+
+    /// <summary>Nach einer längeren Pause ein Stück zurück, damit man wieder hineinfindet. In der Watch Party bestimmt das die Gruppe.</summary>
+    private void NotePause(bool isPaused)
+    {
+        var since = _pausedAt;
+        _pausedAt = isPaused ? Environment.TickCount64 : 0;
+        if (isPaused || since == 0 || Environment.TickCount64 - since < 20_000 || _settings.RewindsAfterPause == 0 || IsLive || IsFinished || !IsSeekable || AppModel.Shared.Party.IsActive) return;
+        ApplySeek(Math.Max(Position - _settings.RewindsAfterPause, 0));
+    }
+
+    /// <summary>Verschiebt Ton oder Untertitel gegen das Bild, in Sekunden. Gilt für diesen Titel.</summary>
+    public double AudioDelay { get; private set; }
+    public double SubtitleDelay { get; private set; }
+
+    public void SetDelays(double audio, double subtitles)
+    {
+        (AudioDelay, SubtitleDelay) = (Math.Round(Math.Clamp(audio, -10, 10), 2), Math.Round(Math.Clamp(subtitles, -60, 60), 2));
+        _mpv?.Set("audio-delay", AudioDelay);
+        _mpv?.Set("sub-delay", SubtitleDelay);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Öffnet den Titel an derselben Stelle neu, zum Beispiel weil der Server einen Untertitel dazubekommen hat.</summary>
+    public Task Reload() => Open(Plan?.Source.Id, null, Selection, Position);
 
     public void Skip(double seconds)
     {
@@ -1103,7 +1131,11 @@ public sealed class PlaybackController
                 var wasPaused = IsPaused;
                 IsPaused = value is true;
                 if (wasPaused != IsPaused && !_isOpening && !IsFinished && Active is not null) Track(IsPaused ? TrackingEvent.Pause : TrackingEvent.Start);
-                if (wasPaused != IsPaused) ReportSoon();
+                if (wasPaused != IsPaused)
+                {
+                    ReportSoon();
+                    if (!_isOpening && Active is not null) NotePause(IsPaused);
+                }
                 break;
             case "eof-reached": if (value is true && !_isOpening && Item is not null) Interrupted(); return;
             case "track-list":

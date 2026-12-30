@@ -55,6 +55,8 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
             Form.Section("Untertitel und Wiedergabe", null,
                 Form.Picker("Untertitel", Languages, settings.SubtitleLanguage, code => LanguageTitle(code, "Aus"), value => Change(known => known with { SubtitleLanguage = value })),
                 Form.Toggle("Nächste Folge automatisch abspielen", settings.PlaysNextEpisode, value => Change(known => known with { PlaysNextEpisode = value })),
+                Form.Picker("„Schaust du noch?“ fragen", SettingTitles.AskSteps, settings.AsksAfter, SettingTitles.AskTitle, value => Change(known => known with { AsksAfter = value })),
+                Form.Picker("Nach einer Pause zurückspringen", SettingTitles.RewindSteps, settings.RewindsAfterPause, SettingTitles.RewindTitle, value => Change(known => known with { RewindsAfterPause = value })),
                 Form.Picker("Intro und Rückblick", settings.Intro, value => value.Title(), value => Change(known => known with { Intro = value })),
                 Form.Picker("Abspann und Vorschau", settings.Outro, value => value.Title(), value => Change(known => known with { Outro = value })),
                 Form.Picker("Anzeige über dem Film", settings.Stats, value => value.Title(), value => Change(known => known with { Stats = value }))),
@@ -70,6 +72,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 Form.Link(Symbols.Chat, "Discord", () => Open(new DiscordPage(Client)))),
             Form.Section("Konto", null,
                 Form.Value("Server", App.ServerName), Form.Value("Benutzer", Client.Credentials?.UserName),
+                Form.Link(Symbols.People, "Konto wechseln oder hinzufügen", App.ChangeAccount, note: "Dieses bleibt gemerkt"),
                 Form.Link(Symbols.Logout, "Abmelden", () => MainWindow.Of(this)?.Ask("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem PC.", "Abmelden", App.SignOut), isDestructive: true)),
             Form.Section(null, $"Pluuu Player {AppInfo.Version} für Windows",
                 Form.Link(Symbols.Keyboard, "Tastenkürzel", () => Open(new KeysPage(Client))),
@@ -95,7 +98,7 @@ public sealed class KeysPage(JellyfinClient client) : Page(client)
         {
             ("Leertaste oder K", "Pause und weiter"), ("← und →", "Zurück und vor"), ("Umschalt + ← und →", "Eine Minute springen"), ("↑ und ↓", "Lautstärke, beim Fernsehen voriger und nächster Sender"), ("R", "Sender aufnehmen"), ("M", "Stumm"),
             ("F oder Doppelklick", "Vollbild"), ("Esc", "Vollbild verlassen, dann schließen"), ("A", "Nächste Tonspur"), ("U", "Nächste Untertitel"), ("L", "Welches Lied läuft?"),
-            ("N", "Nächste Folge"), ("Eingabe oder S", "Intro oder Abspann überspringen"), ("D", "Anzeige mit Format und Datenrate"), ("Bild ↑ und Bild ↓", "Voriges und nächstes Kapitel"), ("E, C, I und Q", "Folgen, Kapitel, Info und Quelle, beim Fernsehen Sender (E) und Programm (I)"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
+            ("N", "Nächste Folge"), ("Eingabe oder S", "Intro oder Abspann überspringen"), ("D", "Anzeige mit Format und Datenrate"), ("T", "Einschlaf-Timer"), ("Bild ↑ und Bild ↓", "Voriges und nächstes Kapitel"), ("E, C, I und Q", "Folgen, Kapitel, Info und Quelle, beim Fernsehen Sender (E) und Programm (I)"), ("P", "Kleines Fenster im Vordergrund"), ("0 bis 9", "Zu 0 bis 90 % springen"), ("+ und −", "Schneller und langsamer"),
         }.Select(entry => Form.Value(entry.Item1, entry.Item2))),
         Form.Section("In der Mediathek", null, new[]
         {

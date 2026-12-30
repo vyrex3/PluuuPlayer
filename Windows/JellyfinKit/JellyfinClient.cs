@@ -380,6 +380,12 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
     internal async Task SendWithoutResult(HttpMethod method, string path, IEnumerable<(string, string?)>? query = null, object? body = null) =>
         (await Perform(method, path, query, body, 30, default)).Dispose();
 
+    internal async Task<byte[]> Bytes(string path, IEnumerable<(string, string?)>? query = null)
+    {
+        using var response = await Perform(HttpMethod.Get, path, query, null, 20, default);
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
     private async Task<HttpResponseMessage> Perform(
         HttpMethod method, string path, IEnumerable<(string, string?)>? query, object? body, int timeout, CancellationToken cancel)
     {

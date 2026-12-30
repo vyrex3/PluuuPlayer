@@ -51,6 +51,10 @@ public sealed record PlayerSettings
     /// <summary>Leer: keine Untertitel.</summary>
     public string SubtitleLanguage { get; init; } = "";
     public bool PlaysNextEpisode { get; init; } = true;
+    /// <summary>Nach so vielen Folgen hintereinander fragt der Player, ob noch jemand zuschaut. 0: nie.</summary>
+    public int AsksAfter { get; init; } = 4;
+    /// <summary>So viele Sekunden springt er nach einer längeren Pause zurück.</summary>
+    public int RewindsAfterPause { get; init; } = 3;
     public DownloadQuality DownloadQuality { get; init; } = DownloadQuality.Ask;
     /// <summary>Leer: Ordner „Videos".</summary>
     public string DownloadFolder { get; init; } = "";
@@ -65,6 +69,9 @@ public sealed record PlayerSettings
 
 public static class SettingTitles
 {
+    public static readonly int[] AskSteps = [0, 3, 4, 6, 10], RewindSteps = [0, 3, 5, 10, 20];
+    public static string AskTitle(int episodes) => episodes == 0 ? "Nie" : $"Nach {episodes} Folgen";
+    public static string RewindTitle(int seconds) => seconds == 0 ? "Aus" : $"{seconds} Sekunden";
     public static string Title(this SourceChoice choice) => choice switch
     {
         SourceChoice.Always => "Immer", SourceChoice.WhenSeveral => "Bei mehreren", _ => "Nie",

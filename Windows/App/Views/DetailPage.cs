@@ -14,6 +14,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
 {
     private JellyfinItem? _details;
     private List<JellyfinItem> _similar = [];
+    private List<JellyfinItem>? _bonus;
     private string? _failure;
     private int? _version;
     private SeriesSection? _series;
@@ -69,6 +70,11 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         try { _details = await Client.Item(item.Id); }
         catch (Exception error) { _failure = Formats.ErrorText(error); }
         Refresh();
+        if (_bonus is null && item.Kind is ItemKind.Movie or ItemKind.Series)
+        {
+            _bonus = await Client.Bonus(item.Id);
+            if (_bonus.Count > 0) Refresh();
+        }
         try
         {
             var found = await similar;
@@ -97,13 +103,14 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         T First<T>(T control, int order) where T : Control => _hasEntered ? control : control.Entering(order);
         var info = Ui.Column(20,
             Ui.Flow(8, Facts(shown).Concat(shown.MediaSources?.FirstOrDefault() is { } source ? MediaBadges.For(source) : []).Select((fact, index) => First(new Sticker(fact), index))),
-            shown.IsPlayable ? First(PlayButtons(shown), 3) : null,
+            shown.IsPlayable ? First(PlayButtons(shown), 3) : shown.Kind == ItemKind.Series ? First(Ui.Flow(12, new ShuffleButton(shown.Id, ["Episode"]), Trailer(shown)), 3) : null,
             string.IsNullOrEmpty(shown.Overview) ? null : First(new ThemedPanel(Ui.Text(shown.Overview, 15.5)).Limited(), 5),
             _failure is null ? null : new ThemedPanel(Form.Message(Symbols.Warning, _failure)).Limited(),
             _sections is null ? _series : _sections, _characters).Margin(Metrics.Edge, 22, Metrics.Edge, 0);
 
         _scroll = Ui.Scroll(Ui.Column(26, Header(shown), info,
             cast.Count == 0 ? null : new CastRow(Client, cast),
+            _bonus is not { Count: > 0 } bonus ? null : new ItemRow(Client, _ => "Trailer und Extras", bonus),
             _similar.Count == 0 ? null : new ItemRow(Client, words => words.Similar, _similar)).Margin(0, 0, 0, 40));
         _hasEntered = true;
         var scroll = _scroll;
@@ -173,10 +180,14 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
             new ThemedButton((resume > 5 ? $"Weiter ab {Formats.PlaybackTime(resume)}" : "Abspielen") + (App.Connect.Target is { } target ? $" auf {target.Name}" : App.Party.IsActive ? " für alle" : ""), true, () => App.Play(shown),
                 App.Connect.Target is not null ? Symbols.Cast : App.Party.IsActive ? Symbols.People : Symbols.Play),
             resume > 5 ? new ThemedButton("Von vorn", false, () => App.Play(shown, fromBeginning: true)) : null,
-            quality,
+            quality, Trailer(shown),
             new ThemedButton(Ui.Icon(isPlayed ? Symbols.Eye : Symbols.EyeLine, 22), false, () => SetPlayed(!isPlayed)).Named(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren"),
             new DownloadButton(shown));
     }
+
+    /// <summary>Der Trailer im Internet. Liegt einer auf dem Server, steht er weiter unten.</summary>
+    private Control? Trailer(JellyfinItem shown) => shown.RemoteTrailers?.Select(trailer => Uri.TryCreate(trailer.Url, UriKind.Absolute, out var url) && url.Scheme is "https" or "http" ? url : null).FirstOrDefault(url => url is not null) is { } address
+        ? new ThemedButton("Trailer", false, () => TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(address), Symbols.Trailer) : null;
 
     private async void SetPlayed(bool isPlayed)
     {
@@ -191,6 +202,15 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
             Refresh();
         }
     }
+}
+
+/// <summary>Spielt eine Serie oder Mediathek in zufälliger Reihenfolge.</summary>
+internal sealed class ShuffleButton : Decorator
+{
+    public ShuffleButton(string? parentId, string[] types) => Child = new ThemedButton("Zufällig", false, async () =>
+    {
+        if (await AppModel.Shared.Shuffle(parentId, types) is { } failure) MainWindow.Of(this)?.Ask("Zufällig abspielen", failure, "Gut", () => { });
+    }, Symbols.Wand);
 }
 
 /// <summary>Staffeln einer Serie mit ihren Folgen. Ein Klick spielt die Folge ab, das Info-Zeichen öffnet ihre Seite.</summary>

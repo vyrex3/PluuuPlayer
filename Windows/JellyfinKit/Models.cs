@@ -70,6 +70,10 @@ public sealed record JellyfinItem
     public List<JellyfinChapter>? Chapters { get; init; }
     /// <summary>Nur beim laufenden Titel eines anderen Geräts: die Spuren der Quelle, die dort läuft.</summary>
     public List<JellyfinStream>? MediaStreams { get; init; }
+    /// <summary>Vorschaubilder zum Spulen, je Fassung und Breite.</summary>
+    public Dictionary<string, Dictionary<string, TrickplayInfo>>? Trickplay { get; init; }
+    /// <summary>Trailer im Internet, meistens bei YouTube.</summary>
+    public List<RemoteTrailer>? RemoteTrailers { get; init; }
     /// <summary>Kennungen bei Datenbanken wie IMDb und TMDB. Der Name der Datenbank ist der Schlüssel.</summary>
     public Dictionary<string, string?>? ProviderIds { get; init; }
     /// <summary>Nur bei Sendern: Programmplatz und laufende Sendung.</summary>

@@ -131,6 +131,7 @@ internal sealed class PlayerControls : View
         var position = e.GetPosition(this);
         if (Math.Abs(position.X - _lastPointer.X) + Math.Abs(position.Y - _lastPointer.Y) < 3) return;
         _lastPointer = position;
+        _player.Seen();
         Touch();
     }
 
@@ -204,6 +205,7 @@ internal sealed class PlayerControls : View
         _busy = new BusyRing(64) { Brush = Look.ControlColor.Brush(), IsHitTestVisible = false };
         _notice = new Decorator { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(40, 0, 40, 130) };
         _failure = new Decorator();
+        _question = new Decorator { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 520 };
         _menu = new Decorator { HorizontalAlignment = HorizontalAlignment.Right };
         _song = new Decorator { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(_isCompact ? 10 : 28, 0, 28, _isCompact ? 60 : 130) };
         _skip = new Decorator { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(28, 0, _isCompact ? 12 : 30, _isCompact ? 60 : 140) };
@@ -214,7 +216,7 @@ internal sealed class PlayerControls : View
         ShowStats();
         _shownVolume = null;
         Dispatcher.UIThread.Post(() => SetVisible(_isVisible));
-        return Ui.Layers(_shade, picture, _busy, _stats, _bars, _notice, _song, _skip, _menu, _failure);
+        return Ui.Layers(_shade, picture, _busy, _stats, _bars, _notice, _song, _skip, _menu, _question, _failure);
     }
 
     /// <summary>Knöpfe mit Text unten rechts: Folgen, Kapitel und Ton, beim Fernsehen Sender und Programm.</summary>
@@ -485,6 +487,27 @@ internal sealed class PlayerControls : View
         }, TimeSpan.FromSeconds(2));
     }
 
+    private Decorator? _question;
+
+    /// <summary>Fragt mitten im Bild. Geschlossen wird mit einem der Knöpfe.</summary>
+    public void Ask(string title, string message, params (string Title, Action Choose)[] choices)
+    {
+        if (_question is null) return;
+        _question.Child = new ThemedPanel(Ui.Column(14, Ui.Text(title, 24, FontWeight.Black), Ui.Text(message, 15), Ui.Flow(12, choices.Select((choice, index) => new ThemedButton(choice.Title, index == 0, () =>
+        {
+            CloseQuestion();
+            choice.Choose();
+        }) { Focusable = false }))));
+        Touch();
+    }
+
+    public bool CloseQuestion()
+    {
+        if (_question?.Child is null) return false;
+        _question.Child = null;
+        return true;
+    }
+
     private void ShowNotice()
     {
         var text = _playback.Notice ?? _said;
@@ -706,6 +729,14 @@ internal sealed class TrackPanel : View
                 Form.Picker("Intro und Rückblick", AppModel.Shared.Settings.Intro, value => value.Title(), value => Save(known => known with { Intro = value })),
                 Form.Picker("Abspann und Vorschau", AppModel.Shared.Settings.Outro, value => value.Title(), value => Save(known => known with { Outro = value }))),
             Form.Section("Anzeige über dem Film", null, Enum.GetValues<StatsMode>().Select(value => Row(value.Title(), value == AppModel.Shared.Settings.Stats, () => Save(known => known with { Stats = value })))),
+            _playback.IsLive ? null : Form.Section("Einschlaf-Timer", _sleep.Current is { } timer ? $"{timer.Title(DateTimeOffset.Now)}. Dann hält der Film an." : "Hält den Film von selbst an, falls du einschläfst.",
+                SleepTimer.Minutes.Select(minutes => Row($"In {minutes} Minuten", false, () => _sleep.Set(SleepTimer.In(minutes, DateTimeOffset.Now))))
+                    .Prepend(Row("Am Ende des Titels", _sleep.Current is { Until: null }, () => _sleep.Set(new SleepTimer(null)))).Prepend(Row("Aus", _sleep.Current is null, () => _sleep.Set(null)))),
+            _playback.IsLive ? null : Form.Section("Zeit verschieben", "Kommt der Ton oder der Untertitel zu früh, schieb ihn nach hinten (plus). Gilt für diesen Titel.",
+                Shift("Ton", _playback.AudioDelay, 0.05, value => _playback.SetDelays(value, _playback.SubtitleDelay)), Shift("Untertitel", _playback.SubtitleDelay, 0.25, value => _playback.SetDelays(_playback.AudioDelay, value))),
+            _playback.IsLive || _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Untertitel im Internet suchen", _search ?? "Dein Server sucht und lädt sie. Dafür braucht er ein Plugin wie „Open Subtitles“ und du das Recht, Untertitel zu verwalten.",
+                _found is null ? new[] { ("Deutsch", "ger"), ("Englisch", "eng"), ("Japanisch", "jpn") }.Select(language => Row(language.Item1, false, () => Search(language.Item2)))
+                    : _found.Take(15).Select(found => Row($"{found.Name}\n{found.Details}", false, () => Add(found))).Append(Row("Andere Sprache", false, () => { _found = null; _search = null; Refresh(); }))),
             Form.Section("Tempo", null, Speeds.Select(speed => Row($"{speed:0.##}×", Math.Abs(speed - _playback.Speed) < 0.01, () => _playback.SetSpeed(speed)))),
             Form.Section("Wiedergabe", null, Form.Value("Bild", _playback.VideoFormat), Form.Value("Ton", _playback.AudioFormat ?? "–"),
                 Form.Value("Quelle", _playback.SourceTitle), Form.Value("Spulen", _playback.IsSeekable ? "Möglich" : "Nicht möglich"))).Margin(18, 8, 18, 28);
@@ -718,6 +749,48 @@ internal sealed class TrackPanel : View
             scroll.ScrollChanged += (_, _) => _offset = scroll.Offset;
         }, DispatcherPriority.Loaded);
         return scroll;
+    }
+
+    private static SleepClock _sleep => SleepClock.Shared;
+    private string? _search;
+    private List<RemoteSubtitle>? _found;
+
+    private async void Search(string language)
+    {
+        if (_playback.Item is not { } item || AppModel.Shared.Client is not { } client) return;
+        _search = "Der Server sucht …";
+        Refresh();
+        try
+        {
+            _found = await client.SearchSubtitles(item.Id, language);
+            _search = _found.Count == 0 ? "Nichts gefunden." : "Klick einen an, dann lädt ihn der Server.";
+        }
+        catch (JellyfinException error) { _search = $"Das ging nicht: {Formats.ErrorText(error)} Vielleicht fehlt das Plugin oder das Recht dazu."; }
+        Refresh();
+    }
+
+    private async void Add(RemoteSubtitle found)
+    {
+        if (_playback.Item is not { } item || AppModel.Shared.Client is not { } client) return;
+        _search = "Der Untertitel wird geladen …";
+        Refresh();
+        try
+        {
+            await client.AddSubtitle(item.Id, found.Id);
+            // Der Server liest den Ordner danach neu ein.
+            await Task.Delay(3000);
+            (_found, _search) = (null, "Geladen. Er steht jetzt oben unter „Untertitel“.");
+            if (_playback.Item?.Id == item.Id) await _playback.Reload();
+        }
+        catch (JellyfinException error) { _search = $"Das ging nicht: {Formats.ErrorText(error)}"; }
+        Refresh();
+    }
+
+    private static Control Shift(string title, double value, double step, Action<double> change)
+    {
+        ThemedButton Step(string text, double next) => new(text, false, () => change(next)) { Focusable = false };
+        return Form.Row(title, Ui.Row(8, Step("−", value - step).Named($"{title} früher"), Ui.Text($"{value:+0.00;−0.00;0} s", 15, FontWeight.Bold).Align(vertical: VerticalAlignment.Center), Step("+", value + step).Named($"{title} später"),
+            value == 0 ? null : Step("0", 0).Named($"{title} zurücksetzen")));
     }
 
     private static string TrackName(JellyfinStream stream, string fallback) => !string.IsNullOrEmpty(stream.DisplayTitle) ? stream.DisplayTitle

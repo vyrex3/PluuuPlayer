@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using PluuuPlayer.Core;
 using PluuuPlayer.Design;
+using PluuuPlayer.JellyfinKit;
 
 namespace PluuuPlayer.Player;
 
@@ -228,6 +229,55 @@ internal sealed class SeekTrack : Control
 }
 
 /// <summary>Zeitleiste zum Klicken und Ziehen. Beim Darüberfahren zeigt sie die Zeit an dieser Stelle.</summary>
+/// <summary>Holt die Vorschaubilder des Servers. Die letzten großen Bilder bleiben da, solange der Player offen ist.</summary>
+internal sealed class PreviewSheets
+{
+    private readonly Dictionary<string, Avalonia.Media.Imaging.Bitmap?> _known = [];
+    private readonly List<string> _order = [];
+    private Action? _waiting;
+
+    /// <summary>null: Zu diesem Titel gibt es keine.</summary>
+    public (double Width, double Height)? Size { get; private set; }
+
+    public IImage? Picture(PlaybackController playback, double seconds, Action? loaded)
+    {
+        var source = playback.Plan?.Source.Id;
+        var info = playback.IsLive ? null : TrickplayInfo.Best(playback.Details?.Trickplay, source);
+        Size = info is null ? null : (info.Width, info.Height);
+        if (info?.At(seconds) is not { } place || playback.Item is not { } item || AppModel.Shared.Client is not { } client) return null;
+        var key = $"{item.Id} {info.Width} {place.Sheet}";
+        if (loaded is not null) _waiting = loaded;
+        if (!_known.TryGetValue(key, out var sheet))
+        {
+            _known[key] = null;
+            _order.Add(key);
+            // Ein großes Bild braucht entpackt einige Megabyte, deshalb bleiben nur wenige.
+            while (_order.Count > 6)
+            {
+                _known.Remove(_order[0]);
+                _order.RemoveAt(0);
+            }
+            Load(client, item.Id, info.Width, place.Sheet, source, key);
+        }
+        if (sheet is null) return null;
+        var area = new PixelRect(place.Column * info.Width, place.Row * info.Height, info.Width, info.Height);
+        return area.Right <= sheet.PixelSize.Width && area.Bottom <= sheet.PixelSize.Height ? new Avalonia.Media.Imaging.CroppedBitmap(sheet, area) : null;
+    }
+
+    private async void Load(JellyfinClient client, string itemId, int width, int number, string? source, string key)
+    {
+        try
+        {
+            var data = await client.TrickplaySheet(itemId, width, number, source);
+            var sheet = await Task.Run(() => new Avalonia.Media.Imaging.Bitmap(new MemoryStream(data)));
+            if (_known.ContainsKey(key)) _known[key] = sheet;
+            _waiting?.Invoke();
+        }
+        // Fehlt ein Bild, steht dort nur die Zeit.
+        catch (Exception error) when (error is JellyfinException or ArgumentException or InvalidOperationException or OperationCanceledException or IOException) { }
+    }
+}
+
 internal sealed class Scrubber : Panel
 {
     private readonly PlaybackController _playback;
@@ -239,6 +289,9 @@ internal sealed class Scrubber : Panel
     private double? _target;
     private bool _isDragging;
     private DateTime _lastSeek;
+    private readonly Image _preview = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _label = new() { FontSize = 15, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly PreviewSheets _sheets = new();
 
     public Scrubber(PlaybackController playback, PlayerLook look, Action touched)
     {
@@ -274,6 +327,7 @@ internal sealed class Scrubber : Panel
             _target = null;
             Update();
         };
+        _bubble.Child = Ui.Column(4, _preview, _label);
         _track.PointerExited += (_, _) => { if (!_isDragging) _bubble.IsVisible = _track.IsActive = false; };
         Update();
     }
@@ -301,11 +355,14 @@ internal sealed class Scrubber : Panel
         _bubble.IsVisible = _track.IsActive = true;
         var (time, chapters) = (At(e), _playback.Chapters);
         var number = _playback.HasChapters ? JellyfinKit.Chapters.Current(chapters, time) : -1;
-        ((TextBlock)_bubble.Child!).Text = number < 0 ? Formats.PlaybackTime(time) : $"{Formats.PlaybackTime(time)} · {chapters[number].Title}";
+        _label.Text = number < 0 ? Formats.PlaybackTime(time) : $"{Formats.PlaybackTime(time)} · {chapters[number].Title}";
+        _preview.Source = _sheets.Picture(_playback, time, () => _preview.Source = _sheets.Picture(_playback, time, null));
+        _preview.IsVisible = _sheets.Size is not null;
+        if (_sheets.Size is { } size) (_preview.Width, _preview.Height) = (240, 240 * size.Height / size.Width);
         _bubble.Measure(Size.Infinity);
         var width = _bubble.DesiredSize.Width - _bubble.Margin.Left - _bubble.Margin.Right;
         var x = _track.Bounds.X + e.GetPosition(_track).X - width / 2;
-        _bubble.Margin = new Thickness(Math.Clamp(x, 0, Math.Max(Bounds.Width - width, 0)), -30, 0, 0);
+        _bubble.Margin = new Thickness(Math.Clamp(x, 0, Math.Max(Bounds.Width - width, 0)), -(_bubble.DesiredSize.Height - _bubble.Margin.Top - _bubble.Margin.Bottom) + 6, 0, 0);
         _touched();
     }
 

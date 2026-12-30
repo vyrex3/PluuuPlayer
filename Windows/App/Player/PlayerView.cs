@@ -25,6 +25,31 @@ internal sealed class VideoHost : NativeControlHost
     }
 }
 
+/// <summary>Der Einschlaf-Timer. Er gilt über mehrere Folgen hinweg, bis er abläuft oder der Player zugeht.</summary>
+internal sealed class SleepClock
+{
+    public static SleepClock Shared { get; } = new();
+    public SleepTimer? Current { get; private set; }
+    public event Action? Changed;
+
+    public void Set(SleepTimer? timer)
+    {
+        Current = timer;
+        Changed?.Invoke();
+    }
+
+    private static readonly SleepTimer?[] Steps = [null, .. SleepTimer.Minutes.Select(minutes => SleepTimer.In(minutes, DateTimeOffset.MinValue)), new SleepTimer(null)];
+    private int _step;
+
+    /// <summary>Weiter zur nächsten Dauer, für die Taste T.</summary>
+    public string Next()
+    {
+        _step = Current is null ? 1 : (_step + 1) % (SleepTimer.Minutes.Length + 2);
+        Set(_step == 0 ? null : _step <= SleepTimer.Minutes.Length ? SleepTimer.In(SleepTimer.Minutes[_step - 1], DateTimeOffset.Now) : new SleepTimer(null));
+        return "Einschlaf-Timer: " + (Current?.Title(DateTimeOffset.Now) ?? "Aus");
+    }
+}
+
 /// <summary>Mitschnitte von Sendern auf diesem PC.</summary>
 internal static class LocalRecordings
 {
@@ -101,8 +126,30 @@ public sealed class PlayerView : Panel
         _playback.Changed += PlaybackChanged;
         _playback.NextWanted += LeaveCredits;
         AppModel.Shared.DesignChanged += ApplyLook;
+        _there = new StillThere(AppModel.Shared.Settings.AsksAfter);
+        _sleep = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            if (SleepClock.Shared.Current?.IsOver(DateTimeOffset.Now) != true) return;
+            SleepClock.Shared.Set(null);
+            FallAsleep();
+        });
+        _sleep.Start();
         Arrange();
     }
+
+    private readonly StillThere _there;
+    private readonly DispatcherTimer _sleep;
+
+    /// <summary>Jemand bedient den Player.</summary>
+    public void Seen() => _there.Seen();
+
+    private void FallAsleep()
+    {
+        if (!_playback.IsPaused) _playback.ApplyPause(true);
+        _controls.Ask("Gute Nacht!", "Der Einschlaf-Timer hat den Film angehalten.", ("Weiterschauen", () => _playback.SetPaused(false)), ("Schließen", _close));
+    }
+
+    private async Task StartNext(JellyfinItem next) => await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: AppModel.Shared.Mix?.Contains(next.Id) == true);
 
     private void ApplyLook()
     {
@@ -139,12 +186,25 @@ public sealed class PlayerView : Panel
             _isStartingNext = false;
             return;
         }
-        var next = AppModel.Shared.Settings.PlaysNextEpisode ? await _playback.NextEpisode() : null;
+        var next = AppModel.Shared.Settings.PlaysNextEpisode || AppModel.Shared.Mix?.After(_playback.Item?.Id ?? "") is not null ? await _playback.NextEpisode() : null;
         // Wurde der Player inzwischen geschlossen oder zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!_isClosed && _playback.IsFinished)
         {
             if (next is null) _close();
-            else await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
+            else if (SleepClock.Shared.Current is { Until: null })
+            {
+                SleepClock.Shared.Set(null);
+                _controls.Ask("Gute Nacht!", "Der Einschlaf-Timer hat hier angehalten.", ("Nächste Folge", () => _ = StartNext(next)), ("Schließen", _close));
+            }
+            else if (_there.AsksBeforeNext())
+            {
+                _controls.Ask("Schaust du noch?", $"Als Nächstes kommt „{next.Title}“.", ("Ja, weiter", () =>
+                {
+                    _there.Seen();
+                    _ = StartNext(next);
+                }), ("Schließen", _close));
+            }
+            else await StartNext(next);
         }
         _isStartingNext = false;
     }
@@ -260,6 +320,8 @@ public sealed class PlayerView : Panel
     {
         if (_isClosed) return;
         _isClosed = true;
+        _sleep.Stop();
+        SleepClock.Shared.Set(null);
         if (IsMini) ToggleMini();
         if (_window.WindowState == WindowState.FullScreen) _window.ToggleFullScreen();
         _window.PositionChanged -= WindowMoved;
@@ -316,6 +378,7 @@ public sealed class PlayerView : Panel
 
     public bool HandleKey(KeyEventArgs e)
     {
+        Seen();
         var skip = AppModel.Shared.PlayerLook.SkipSeconds;
         var isShift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return false;
@@ -339,6 +402,7 @@ public sealed class PlayerView : Panel
             case Key.U: _controls.CycleSubtitles(); break;
             case Key.L: _controls.FindSong(); break;
             case Key.D: _controls.CycleStats(); break;
+            case Key.T when !_playback.IsLive: _playback.Say(SleepClock.Shared.Next()); break;
             case Key.S or Key.Enter: if (!_controls.JumpOver()) return false; break;
             case Key.E when _playback.IsLive: _controls.ToggleMenu(PlayerTab.Channels); break;
             case Key.I when _playback.IsLive: _controls.ToggleMenu(PlayerTab.Guide); break;
@@ -352,7 +416,7 @@ public sealed class PlayerView : Panel
             case >= Key.D0 and <= Key.D9: _playback.SeekTo(_playback.Duration * (e.Key - Key.D0) / 10); break;
             case >= Key.NumPad0 and <= Key.NumPad9: _playback.SeekTo(_playback.Duration * (e.Key - Key.NumPad0) / 10); break;
             case Key.Escape:
-                if (_controls.CloseMenu() || _controls.CloseSong()) break;
+                if (_controls.CloseQuestion() || _controls.CloseMenu() || _controls.CloseSong()) break;
                 if (IsMini) ToggleMini();
                 else if (IsFullScreen) ToggleFullScreen();
                 else _close();
