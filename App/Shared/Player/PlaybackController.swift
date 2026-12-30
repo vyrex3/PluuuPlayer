@@ -66,6 +66,9 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var notice: String?
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
+    /// Warum das gewählte Hochskalieren zurückgenommen wurde.
+    @Published private(set) var upscalingProblem: String?
+    private var upscalingGuard: Task<Void, Never>?
     @Published private(set) var audioOutput = AudioOutput()
     /// Wohin der Ton geht. Danach richtet sich, ob TrueHD und DTS ohne Verlust hinausgehen.
     @Published private(set) var audioRoute = AudioRoute(kind: .other, channels: 0)
@@ -172,6 +175,8 @@ final class PlaybackController: ObservableObject {
         generation += 1
         let current = generation
         isFinished = false
+        upscalingProblem = nil
+        EngineNotes.shared.start()
         self.client = client
         self.item = item
         self.settings = settings
@@ -338,6 +343,8 @@ final class PlaybackController: ObservableObject {
             guard current == generation, !Task.isCancelled else { return }
             self.plan = plan
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))
+            upscalingGuard?.cancel()
+            if upscaling != .off, upscaling != .lowResolution { guardUpscaling(fallback: .off, seconds: 30) }
 
             var candidates = plan.ordered(by: support)
             // Eine Auswahl für den Server gilt nur in dessen umgewandelter Fassung.
@@ -474,6 +481,7 @@ final class PlaybackController: ObservableObject {
         plan = nil
         (details, chapters, hasChapters, fileChapters) = (nil, [], false, [])
         skipWatch?.cancel()
+        upscalingGuard?.cancel()
         (parts, serverParts, skippable) = ([], [], nil)
         active = nil
         failure = nil
@@ -654,7 +662,41 @@ final class PlaybackController: ObservableObject {
     }
 
     func setUpscaling(_ newValue: Upscaling) async {
+        guard newValue != upscaling else { return }
+        let before = upscaling
+        upscalingProblem = nil
+        guardUpscaling(fallback: before == .sharp || before == .fullHD ? .off : before, seconds: 15)
         await change(\.upscaling, to: newValue) { newValue.apply(to: &$0) }
+    }
+
+    /// Zum Hochrechnen wechselt die Engine auf einen anderen Weg. Kommt der Film dort nicht in Gang, läuft er ohne weiter, statt ewig zu laden.
+    private func guardUpscaling(fallback: Upscaling, seconds: Int) {
+        upscalingGuard?.cancel()
+        guard item != nil, !isLive, !isTranscoding else { return }
+        let position = reportedPosition, title = item?.id
+        upscalingGuard = Task { [weak self] in
+            var good = 0, last = -1.0, waited = 0
+            while waited < seconds, good < 3 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, self.item?.id == title, self.failure == nil else { return }
+                let now = self.engine.clock.currentTime
+                // Angehalten mit Bild ist auch in Ordnung.
+                let isFine = self.engine.hasFirstFrameReadyForDisplay && (self.engine.playbackPhase == .paused || self.engine.playbackPhase == .playing && now > last + 0.3)
+                good = isFine ? good + 1 : 0
+                last = now
+                waited += 1
+            }
+            guard good < 3, !Task.isCancelled, let self, self.item?.id == title, self.upscaling != fallback else { return }
+            self.upscalingProblem = "Mit „\(self.upscaling.title)“ kam der Film nicht in Gang, deshalb läuft er ohne. "
+                + "Stand: \(self.engine.playbackPhase), Weg \(self.engine.playbackBackend), Bild \(self.engine.hasFirstFrameReadyForDisplay ? "ja" : "nein"). \(EngineNotes.shared.last)"
+            self.upscaling = fallback
+            let version = self.currentVersion, choice = self.selection
+            // Eine eigene Aufgabe: Das Öffnen beendet diese Wache.
+            Task {
+                await self.open(version: version, selection: choice, at: max(position, 0))
+                self.say("Dieses Hochskalieren klappt bei diesem Film nicht. Er läuft jetzt ohne weiter.")
+            }
+        }
     }
 
     func setAudioOutput(_ newValue: AudioOutput) async {
@@ -1022,6 +1064,27 @@ final class PlaybackController: ObservableObject {
             isFinished = true
         case .error(let message): if !isOpening { failure = message }
         default: break
+        }
+    }
+}
+
+/// Merkt sich, was die Engine zuletzt über das Hochrechnen gesagt hat. Zeilen mit Adressen bleiben draußen.
+final class EngineNotes: @unchecked Sendable {
+    static let shared = EngineNotes()
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    var last: String { lock.withLock { lines.suffix(3).joined(separator: " | ") } }
+
+    func start() {
+        lock.withLock { lines = [] }
+        guard EngineLog.structuredHandler == nil else { return }
+        EngineLog.structuredHandler = { [weak self] line, _, _ in
+            guard let self, line.contains("[Upscale]") || line.contains("[SWHost]") || line.contains("VideoToolbox"), !line.contains("://") else { return }
+            self.lock.withLock {
+                self.lines.append(String(line.prefix(160)))
+                if self.lines.count > 12 { self.lines.removeFirst() }
+            }
         }
     }
 }

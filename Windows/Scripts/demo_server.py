@@ -12,6 +12,7 @@ import argparse, colorsys, datetime, functools, importlib.util, json, os, re, st
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+HANGS = {"bis": 0}
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
@@ -200,6 +201,7 @@ class Server(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length) or "{}") if length else {}
 
     def video(self, name):
+        time.sleep(max(0, HANGS["bis"] - time.time()))
         path = os.path.join(options.videos, name)
         if not options.videos or not os.path.isfile(path):
             return self.reply({}, 404)
@@ -380,6 +382,10 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({}, 401)
         if path.endswith("Stream.srt"):
             return self.reply(SUBTITLE.encode(), kind="application/x-subrip")
+        if path == "haengen":
+            # /haengen?sekunden=20: So lange kommt vom Film nichts mehr an.
+            HANGS["bis"] = time.time() + float(parse_qs(url.query).get("sekunden", ["20"])[0])
+            return self.reply({})
         if parts[0] == "videos":
             # Umgewandelte Fassung: Playlist und Stücke liegen fertig im Ordner.
             name = "klein.m3u8" if parts[-1] == "master.m3u8" else os.path.basename(parts[-1])

@@ -307,6 +307,7 @@ struct TrackPicker: View {
     }
 
     private var upscalingStatus: String {
+        if let problem = playback.upscalingProblem { return problem }
         guard let status = engine.activeUpscale else {
             return "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, "
                 + "die schon so groß wie das Display sind."

@@ -42,6 +42,14 @@ struct PlayProbe: View {
             showsMenu = false
             await watch(name, 16)
         }
+        // Der Film kommt nach dem Umstellen nicht in Gang. Dann muss die App von selbst zurückgehen.
+        await playback.setUpscaling(.off)
+        await watch("wieder aus", 8)
+        Self.say("STELLE UM: scharf, aber es hängt")
+        _ = try? await URLSession.shared.data(from: Self.server!.appending(path: "haengen").appending(queryItems: [URLQueryItem(name: "sekunden", value: "17")]))
+        Task { await playback.setUpscaling(.sharp) }
+        await watch("Hänger", 32)
+        Self.say("\(playback.upscaling == .off && playback.upscalingProblem != nil ? "OK" : "FEHLER") Von selbst zurück: \(playback.upscalingProblem ?? "nein")")
         playback.skip(20)
         await watch("gesprungen", 10)
         Self.say("PROBE ENDE")
