@@ -156,6 +156,8 @@ workflows:
       xcode: 27.2
       vars:
         SYSTEM: tvOS
-        NUR: "home:cartoon home:dark trackerCode:cartoon"
+        NUR: "controls:cartoon"
+        # Nur diese Prüfungen mit der Fernbedienung. Leer: alle.
+        PRUEFUNGEN: "testPlayerBarAtTheBottom testSourcesOfAnEpisode testAreasOnTheLeft"
         WARTEN: "8"
         HOMEBREW_NO_AUTO_UPDATE: "1"

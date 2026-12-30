@@ -101,8 +101,10 @@ for device in "${devices[@]}"; do
   if [ "$name" = AppleTV ]; then
     # Mit der Fernbedienung durch die App. Ein Fehler hier soll die Bilder nicht aufhalten.
     say "Fernbedienung"
+    only=()
+    for test in ${PRUEFUNGEN:-}; do only+=("-only-testing:Bedienung-tvOS/RemoteTests/$test"); done
     limit 900 xcodebuild test -project PluuuPlayer.xcodeproj -scheme Bedienung-tvOS -configuration Debug -destination "id=$udid" -derivedDataPath build-simulator \
-      -resultBundlePath bedienung.xcresult -skipMacroValidation -skipPackagePluginValidation ONLY_ACTIVE_ARCH=NO ARCHS=arm64 TRAKT_CLIENT_ID=1 ANILIST_CLIENT_ID=1 CODE_SIGN_IDENTITY=- > bedienung.log 2>&1 || remoteFailed=1
+      -resultBundlePath bedienung.xcresult -skipMacroValidation -skipPackagePluginValidation ONLY_ACTIVE_ARCH=NO ARCHS=arm64 TRAKT_CLIENT_ID=1 ANILIST_CLIENT_ID=1 CODE_SIGN_IDENTITY=- ${only[@]+"${only[@]}"} > bedienung.log 2>&1 || remoteFailed=1
     grep -E "Test Case .*(passed|failed)|error:" bedienung.log | sort -u | cut -c1-900 || tail -30 bedienung.log
     xcrun xcresulttool export attachments --path bedienung.xcresult --output-path screenshots/bedienung > /dev/null 2>&1 || true
     cp bedienung.log screenshots/ || true
