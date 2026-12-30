@@ -11,6 +11,7 @@ enum Demo {
         case login, home, libraries, detail, series, search, design, player, sources, trackers, settings, controls, menu
         case movies, series2, anime, live, guide, folders, downloads, motion, figure, discover
         case characters, character, together, remote, remoteSource, recordings, program
+        case trackerCode, trackerPhone, loginCode
         case wishes, wish, wishConnect, panelEpisodes, panelChapters, panelInfo, panelCharacters, panelSource
 
         var area: AppArea {
@@ -309,6 +310,16 @@ private final class DemoServer: URLProtocol {
              {"Id":"c","Size":6400000000,"Name":"Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"},
              {"Id":"d","Size":2100000000,"Name":"Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"}]}
             """#.utf8)
+        // Beim Abspielen einer Folge nennt der Server nur eine Quelle, die anderen stehen auf ihrer Seite.
+        case "Items/e1":
+            return Data(DemoTitle(id: "e1", name: "Ebbe", year: 2025, type: "Episode", extra: #"""
+            ,"SeriesName":"Hafenviertel","ParentIndexNumber":1,"IndexNumber":4,"RunTimeTicks":27600000000,"UserData":{"PlayedPercentage":61,"PlaybackPositionTicks":16800000000},"MediaSources":[
+             {"Id":"e1","Size":4100000000,"Name":"Ebbe WEB\nHafenviertel.S01E04.1080p.German.DDP5.1.Atmos\n🗣️ 🇩🇪"},
+             {"Id":"e1b","Size":9800000000,"Name":"Ebbe UHD\nHafenviertel.S01E04.2160p.German.DL.DV\n🗣️ 🇩🇪 🇬🇧"},
+             {"Id":"e1c","Size":1900000000,"Name":"Ebbe OmU\nHafenviertel.S01E04.720p.English\n🗣️ 🇬🇧"}]
+            """#).json.utf8)
+        case "Items/e1/PlaybackInfo":
+            return Data(#"{"PlaySessionId":"p","MediaSources":[{"Id":"e1","Name":"Ebbe WEB"}]}"#.utf8)
         case "Users/Me":
             return Data(#"{"Policy":{"EnableContentDownloading":true}}"#.utf8)
         case "Genres":

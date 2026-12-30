@@ -123,6 +123,18 @@ struct PlaybackReport: Encodable {
 }
 
 extension JellyfinClient {
+    /// Alle Fassungen eines Titels, wie sie auf seiner Seite stehen. Beim Abspielen nennt der Server manchmal nur eine: immer, wenn schon eine gewählt ist, und bei
+    /// manchen Plugins für Online-Quellen auch sonst, vor allem bei Folgen.
+    public func versions(of itemId: String) async throws -> [JellyfinMediaSource] {
+        // Auch hier suchen Plugins ihre Quellen erst jetzt.
+        let item: JellyfinItem? = try? await send("GET", "/Items/\(itemId)", query: userQuery, timeout: 90)
+        let listed = item?.mediaSources ?? []
+        if listed.count > 1 { return listed }
+        try Task.checkCancellation()
+        let offered = try await playbackPlan(itemId: itemId).versions
+        return offered.count < listed.count ? listed : offered
+    }
+
     public func playbackPlan(
         itemId: String, mediaSourceId: String? = nil, like previous: JellyfinMediaSource? = nil,
         selection: TranscodeSelection = TranscodeSelection(), options: StreamOptions = StreamOptions()

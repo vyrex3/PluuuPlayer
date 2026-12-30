@@ -59,6 +59,19 @@ final class TrackerCenter {
         onSession(service)
     }
 
+    /// Der QR-Code, den der Fernseher gerade zeigt.
+    @ObservationIgnored var handover: Handover?
+
+    /// Das Handy hat die Anmeldung geschickt.
+    /// - Returns: false, wenn sie nicht zu dem Code gehört, der gerade zu sehen ist.
+    @discardableResult
+    func receive(_ message: String) -> Bool {
+        guard let handover, let token = handover.open(message) else { return false }
+        self.handover = nil
+        connect(handover.service, with: token)
+        return true
+    }
+
     func disconnect(_ service: TrackerService) {
         update(service) { $0.token = nil }
         messages[service] = nil

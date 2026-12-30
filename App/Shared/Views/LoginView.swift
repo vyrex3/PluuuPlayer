@@ -19,6 +19,16 @@ struct LoginView: View {
         let offersQuickConnect: Bool
     }
 
+    init() {}
+
+    #if DEBUG
+    /// Beispiel für Bilder: Der Server ist gefunden, und der Code steht da.
+    init(demo client: JellyfinClient) {
+        _server = State(initialValue: Server(client: client, name: "Wohnzimmer", offersQuickConnect: true))
+        _quickConnectCode = State(initialValue: "482913")
+    }
+    #endif
+
     var body: some View {
         NavigationStack {
             Form {
@@ -84,17 +94,30 @@ struct LoginView: View {
         if server.offersQuickConnect {
             Section {
                 if let quickConnectCode {
-                    Text(quickConnectCode)
-                        .font(.system(.largeTitle, design: .monospaced).bold())
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel(quickConnectCode.map(String.init).joined(separator: " "))
+                    #if os(tvOS)
+                    HStack(spacing: 50) {
+                        if let page = server.client.quickConnectPage(code: quickConnectCode) { QRCode(text: page.absoluteString, label: "QR-Code zum Anmelden mit dem Handy") }
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Mit dem Handy anmelden").font(.headline)
+                            Text("Scanne den Code mit der Kamera. Melde dich dort bei Jellyfin an und bestätige, dann geht es hier von selbst weiter.").font(.callout)
+                            code(quickConnectCode)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    #else
+                    code(quickConnectCode).frame(maxWidth: .infinity)
+                    #endif
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
                 }
             } header: {
                 ListNote("Quick Connect")
             } footer: {
+                #if os(tvOS)
+                ListNote("Oder gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.")
+                #else
                 ListNote("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.")
+                #endif
             }
             .themedRows()
         }
@@ -112,6 +135,10 @@ struct LoginView: View {
                 .frame(maxWidth: .infinity)
         }
         .themedRows()
+    }
+
+    private func code(_ code: String) -> some View {
+        Text(code).font(.system(.largeTitle, design: .monospaced).bold()).accessibilityLabel(code.map(String.init).joined(separator: " "))
     }
 
     /// Die Standardfarbe für Hinweise ist auf farbigen Flächen kaum lesbar.
@@ -155,6 +182,9 @@ struct LoginView: View {
     /// Fragt alle paar Sekunden, ob der Code bestätigt wurde. Läuft ein Code ab, holt es einen neuen.
     private func runQuickConnect() async {
         guard let server, server.offersQuickConnect else { return }
+        #if DEBUG
+        if Demo.screen != nil { return }
+        #endif
         while !Task.isCancelled {
             do {
                 let request = try await server.client.startQuickConnect()

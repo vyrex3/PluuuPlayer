@@ -451,7 +451,7 @@ private struct PanelSources: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let versions = playback.plan?.versions ?? []
+        let versions = playback.versions
         PanelList {
             PanelHint(versions.count < 2 ? "Dieser Titel hat auf deinem Server nur eine Quelle. Kleiner rechnen kann der Server ihn unter „Sprache, Untertitel und Bild“." : "Es geht an derselben Stelle weiter.")
             ForEach(versions, id: \.self) { version in

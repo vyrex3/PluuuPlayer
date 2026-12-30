@@ -112,7 +112,7 @@ struct Proben {
             ("01 Fortschritt je Konto", accounts), ("33 Alte Bestätigung", lateConfirmation), ("02 Zielgerät", targets), ("19 Späte Auswahl", latePick),
             ("32 Fehlermeldung", failureStays), ("10 Wiedereinstieg", comeBack), ("11 Später Wunsch", lateWish), ("12 Abgebrochener Beitritt", abandonedJoin),
             ("16 Abgebrochenes Neuladen", cancelledReload), ("17 Gestrichene Aufnahme", removedTimer), ("18 Doppelter Druck", doublePress),
-            ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder),
+            ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder), ("Alle Quellen", everySource),
         ] as [(String, () async -> Void)] {
             print("\n== \(name)")
             FakeServer.reset()
@@ -405,6 +405,22 @@ struct Proben {
         await leaving.value
         await settle(0.2)
         check("Wer beim Wiedereinsteigen verlässt, ist draußen", !party.isActive && FakeServer.count(join) == 1 && FakeServer.count("POST /SyncPlay/Leave") == 1)
+    }
+
+    // MARK: - Quellen
+
+    private static func everySource() async {
+        let page = "GET /Items/a1", play = "POST /Items/a1/PlaybackInfo", client = FakeServer.client()
+        func found() async -> [String] { ((try? await client.versions(of: "a1")) ?? []).compactMap(\.id) }
+        FakeServer.answer(page, #"{"Id":"a1","Name":"Folge","Type":"Episode","MediaSources":[{"Id":"a1"},{"Id":"b"},{"Id":"c"}]}"#)
+        FakeServer.answer(play, #"{"MediaSources":[{"Id":"a1"}]}"#)
+        check("Nennt der Server beim Abspielen nur eine, stehen trotzdem alle zur Wahl", await found() == ["a1", "b", "c"])
+        check("Und er bereitet vorher keine vor", FakeServer.count(play) == 0)
+        FakeServer.answer(page, #"{"Id":"a1","Name":"Folge","Type":"Episode","MediaSources":[{"Id":"a1"}]}"#)
+        FakeServer.answer(play, #"{"MediaSources":[{"Id":"x"},{"Id":"y"}]}"#)
+        check("Andere Plugins nennen ihre Quellen erst beim Abspielen", await found() == ["x", "y"])
+        FakeServer.answer(page, "", status: 500)
+        check("Fällt die Seite des Titels aus, geht es trotzdem", await found() == ["x", "y"])
     }
 
     // MARK: - Meldungen über die Wiedergabe

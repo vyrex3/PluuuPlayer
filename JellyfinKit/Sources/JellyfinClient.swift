@@ -134,6 +134,13 @@ public struct JellyfinClient: Sendable {
         (try? await send("GET", "/QuickConnect/Enabled")) ?? false
     }
 
+    /// Seite im Browser, auf der man eine Anmeldung bestätigt. Der Code steht dort schon im Feld.
+    public func quickConnectPage(code: String) -> URL? {
+        var address = baseURL.absoluteString
+        while address.hasSuffix("/") { address.removeLast() }
+        return URL(string: "\(address)/web/#/quickconnect?code=\(code)")
+    }
+
     public func startQuickConnect() async throws -> QuickConnectState {
         try await send("POST", "/QuickConnect/Initiate")
     }

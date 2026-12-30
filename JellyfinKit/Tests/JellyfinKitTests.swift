@@ -233,6 +233,8 @@ final class JellyfinKitTests: XCTestCase {
             AudioFormat(codec: codec, profile: profile, isAtmos: atmos, isDTSX: false, pipeline: pipeline).label
         }
         XCTAssertEqual(label("eac3", nil, "Stream-copy (EAC3+JOC Atmos)", atmos: true), "Dolby Atmos")
+        XCTAssertEqual(label("eac3", nil, "Stream-copy (EAC3+JOC Atmos)"), "Dolby Atmos")
+        XCTAssertEqual(label("eac3", nil, "Stream-copy (EAC3)"), "Dolby Digital+")
         XCTAssertEqual(label("ac3", nil, "Stream-copy (AC3)"), "Dolby Digital")
         XCTAssertEqual(label("dts", "DTS-HD MA", "DTS → FLAC bridge"), "DTS-HD MA → PCM")
         XCTAssertEqual(label("dts", nil, "DTS → EAC3 bridge"), "DTS → Dolby Digital+")
@@ -285,6 +287,28 @@ final class JellyfinKitTests: XCTestCase {
             try badges(#""Width":720,"Height":576"#, #""Codec":"eac3","AudioSpatialFormat":"DolbyAtmos","Channels":6"#),
             ["SD", "Dolby Atmos", "5.1"]
         )
+    }
+
+    /// Online-Quellen kennt der Server vor dem Abspielen oft nicht genau. Dann hilft ihr Name.
+    func testBadgesFromTheName() throws {
+        let source = try decode(JellyfinMediaSource.self, #"{"Id":"b","Name":"4K kompakt\nNordlicht.2025.2160p.HDR10.HEVC.Atmos.5.1"}"#)
+        XCTAssertEqual(MediaBadges.badges(for: source).prefix(2), ["4K", "HDR10"])
+        XCTAssertTrue(MediaBadges.badges(for: source).contains { $0.contains("Atmos") }, "\(MediaBadges.badges(for: source))")
+    }
+
+    func testAtmosOfATrack() throws {
+        func atmos(_ name: String, _ streams: String, _ index: Int = 1, _ codec: String = "eac3") throws -> Bool {
+            try decode(JellyfinMediaSource.self, "{\"Id\":\"b\",\"Name\":\"\(name)\",\"MediaStreams\":[\(streams)]}").hasAtmos(track: index, codec: codec)
+        }
+        let plain = #"{"Type":"Audio","Index":1,"Codec":"eac3"}"#, second = #"{"Type":"Audio","Index":2,"Codec":"eac3"}"#
+        XCTAssertTrue(try atmos("Film", #"{"Type":"Audio","Index":1,"Codec":"eac3","AudioSpatialFormat":"DolbyAtmos"}"#))
+        XCTAssertTrue(try atmos("Film", #"{"Type":"Audio","Index":1,"Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos"}"#, 1, "truehd"))
+        XCTAssertTrue(try atmos("Film.2160p.DDP5.1.Atmos", ""))
+        XCTAssertTrue(try atmos("Film.2160p.DDP5.1.Atmos", plain + "," + second))
+        XCTAssertFalse(try atmos("Film.2160p.DDP5.1.Atmos", plain + "," + second, 2), "Der Name gilt nur für die erste Spur.")
+        XCTAssertFalse(try atmos("Film.2160p.DDP5.1", plain))
+        XCTAssertFalse(try atmos("Atmosphere.2160p", plain))
+        XCTAssertFalse(try atmos("Film.Atmos", #"{"Type":"Audio","Index":1,"Codec":"aac"}"#, 1, "aac"))
     }
 
     // MARK: - Lossless

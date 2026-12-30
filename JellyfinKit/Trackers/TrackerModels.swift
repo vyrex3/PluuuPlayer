@@ -56,6 +56,22 @@ public struct DeviceCode: Equatable, Sendable {
     public let verificationURL: URL
     public let expiresIn: Int
     public let interval: Int
+
+    public init(deviceCode: String, userCode: String, verificationURL: URL, expiresIn: Int, interval: Int) {
+        (self.deviceCode, self.userCode, self.verificationURL, self.expiresIn, self.interval) = (deviceCode, userCode, verificationURL, expiresIn, interval)
+    }
+
+    /// Adresse für den QR-Code, möglichst mit ausgefülltem Code. Trakt nimmt ihn am Ende der Adresse an, andere Dienste liefern sie schon fertig.
+    public var scanURL: URL {
+        guard let host = verificationURL.host(), host == "trakt.tv" || host.hasSuffix(".trakt.tv"), !verificationURL.path().contains(userCode) else { return verificationURL }
+        return verificationURL.appending(path: userCode)
+    }
+
+    /// Adresse zum Abtippen, ohne alles, was dabei stört.
+    public var shortAddress: String {
+        let path = verificationURL.path().replacingOccurrences(of: "/\(userCode)", with: "")
+        return (verificationURL.host() ?? "") + (path == "/" ? "" : path)
+    }
 }
 
 public enum TrackerError: LocalizedError, Equatable {

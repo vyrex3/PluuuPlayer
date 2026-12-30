@@ -3,6 +3,11 @@ import Foundation
 /// Kurze Qualitätsangaben für die Detailseite, zum Beispiel ["4K", "Dolby Vision", "TrueHD Atmos", "7.1"].
 public enum MediaBadges {
     public static func badges(for source: JellyfinMediaSource) -> [String] {
+        // Kennt der Server die Datei noch nicht, steht das Wichtigste meistens in ihrem Namen.
+        if source.mediaStreams?.contains(where: { $0.type != "Subtitle" }) != true {
+            let info = VersionInfo(source)
+            return [info.resolution].compactMap { $0 } + info.dynamicRange + info.audio
+        }
         let audio = source.audioStreams.first { $0.isDefault == true } ?? source.audioStreams.first
         return (source.videoStream.map(video) ?? []) + (audio.map(self.audio) ?? [])
     }
@@ -38,7 +43,7 @@ public enum MediaBadges {
 
     private static func audioFormat(_ stream: JellyfinStream) -> String? {
         let profile = (stream.profile ?? "").lowercased()
-        let isAtmos = stream.audioSpatialFormat == "DolbyAtmos" || profile.contains("atmos")
+        let isAtmos = stream.isAtmos
         let isDTSX = stream.audioSpatialFormat == "DTSX" || profile.contains("dts:x")
 
         guard let codec = stream.codec?.lowercased() else { return nil }

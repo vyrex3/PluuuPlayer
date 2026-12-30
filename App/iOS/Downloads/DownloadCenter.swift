@@ -215,10 +215,9 @@ final class DownloadCenter: NSObject {
             if isAllowed == nil { isAllowed = try? await client.allowsDownloads() }
             if isAllowed == false { throw DownloadError.forbidden }
 
-            var plan = try await client.playbackPlan(itemId: id, mediaSourceId: download.sourceID)
-            if download.sourceID == nil, let pick = settings().downloadQuality.pick(from: plan.versions), pick.id != plan.source.id {
-                plan = try await client.playbackPlan(itemId: id, mediaSourceId: pick.id)
-            }
+            var wanted = download.sourceID
+            if wanted == nil { wanted = settings().downloadQuality.pick(from: try await client.versions(of: id))?.id }
+            let plan = try await client.playbackPlan(itemId: id, mediaSourceId: wanted)
             let ways = plan.candidates.filter { $0.method != .transcode && !$0.isPlaylist }
             guard let first = ways.first else { throw DownloadError.onlyStream }
             // Ein halbes Gigabyte bleibt frei, sonst wird das Gerät träge.

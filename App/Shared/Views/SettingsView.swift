@@ -88,6 +88,12 @@ struct SettingsView: View {
 
                 Höhenkanäle brauchen iOS oder tvOS 26 und haben bei Atmos und DTS:X Vorrang.
                 """)
+                #if os(tvOS)
+                ListNote("""
+                Zeigt dein Fernseher oder Receiver kein Dolby Atmos an? Öffne die Einstellungen des Apple TV, dort „Video und Audio“ und „Audioformat“. \
+                „Format ändern“ muss aus sein und Dolby Atmos eingeschaltet.
+                """)
+                #endif
             }
             .themedRows()
 

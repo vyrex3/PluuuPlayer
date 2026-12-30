@@ -211,6 +211,18 @@ public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     public var isLive: Bool { liveStreamId != nil || isInfiniteStream == true }
 
     public var videoStream: JellyfinStream? { mediaStreams?.first { $0.type == "Video" } }
+    /// Ob diese Tonspur Dolby Atmos hat. Kennt der Server die Datei nicht genau, wie oft bei Online-Quellen, steht es meistens in ihrem Namen.
+    /// - Parameter index: Nummer der Spur in der Datei.
+    public func hasAtmos(track index: Int, codec: String) -> Bool {
+        let codec = codec.lowercased()
+        guard ["eac3", "truehd"].contains(codec) else { return false }
+        if let stream = audioStreams.first(where: { $0.index == index }), stream.isAtmos { return true }
+        let sameCodec = audioStreams.filter { $0.codec?.lowercased() == codec }
+        // Bei mehreren Spuren gilt der Name für die erste mit diesem Format.
+        guard sameCodec.isEmpty || sameCodec.first?.index == index else { return false }
+        return [name, path].contains { $0?.range(of: "(?<![A-Za-z0-9])Atmos(?![A-Za-z0-9])", options: [.regularExpression, .caseInsensitive]) != nil }
+    }
+
     public var audioStreams: [JellyfinStream] { mediaStreams?.filter { $0.type == "Audio" } ?? [] }
     public var subtitleStreams: [JellyfinStream] { mediaStreams?.filter { $0.type == "Subtitle" } ?? [] }
 }
@@ -234,6 +246,8 @@ public struct JellyfinStream: Codable, Hashable, Sendable {
     public let channels: Int?
     public let videoRangeType: String?
     public let audioSpatialFormat: String?
+
+    public var isAtmos: Bool { audioSpatialFormat == "DolbyAtmos" || profile?.lowercased().contains("atmos") == true }
 }
 
 struct PlaybackInfoResponse: Decodable {

@@ -1,3 +1,4 @@
+import JellyfinKit
 import SwiftUI
 import TrackerKit
 #if os(iOS)
@@ -83,10 +84,22 @@ struct TrackerView: View {
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     #endif
     @State private var code: DeviceCode?
+    /// Am Fernseher für Dienste ohne Code: Das Handy meldet sich an und schickt es her.
+    @State private var handover: Handover?
     @State private var showsPage = false
     @State private var hasCopied = false
     @State private var connection: Task<Void, Never>?
     @State private var failure: String?
+
+    init(service: TrackerService) {
+        self.service = service
+        #if DEBUG
+        if Demo.screen == .trackerCode {
+            _code = State(initialValue: DeviceCode(deviceCode: "", userCode: "7F3K9Q2M", verificationURL: URL(string: "https://trakt.tv/activate")!, expiresIn: 600, interval: 5))
+        }
+        if Demo.screen == .trackerPhone { _handover = State(initialValue: Handover(service: service, deviceId: "demo", deviceName: "Wohnzimmer")) }
+        #endif
+    }
 
     var body: some View {
         Form {
@@ -97,7 +110,11 @@ struct TrackerView: View {
                     Text("\(service.title) ist in dieser Version noch nicht freigeschaltet.")
                 } else if let code {
                     waiting(for: code)
-                } else if service.usesDeviceCode || Self.hasBrowser {
+                } else if let handover {
+                    #if os(tvOS)
+                    waiting(for: handover)
+                    #endif
+                } else if service.usesDeviceCode || Self.hasBrowser || service == .aniList {
                     Button(action: signIn) {
                         Label("Bei \(service.title) anmelden", systemImage: "person.crop.circle.badge.checkmark")
                     }
@@ -105,7 +122,7 @@ struct TrackerView: View {
                     .disabled(connection != nil)
                     .frame(maxWidth: .infinity)
                 } else {
-                    Text("Melde dich auf dem iPhone oder iPad bei \(service.title) an.")
+                    Text("Das geht am Apple TV noch nicht.")
                 }
             } footer: {
                 ListNote(service.tracksOnlyAnime
@@ -150,11 +167,59 @@ struct TrackerView: View {
         Button("Abmelden", role: .destructive) { app.trackers.disconnect(service) }
     }
 
+    #if os(tvOS)
+    private func waiting(for code: DeviceCode) -> some View {
+        HStack(spacing: 60) {
+            QRCode(text: code.scanURL.absoluteString, label: "QR-Code zum Anmelden bei \(service.title)", size: 400)
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Scanne den Code mit der Kamera deines Handys und bestätige dort die Anmeldung.").font(.headline)
+                Text("Oder öffne \(code.shortAddress) und gib ein:")
+                Text(code.userCode).font(.largeTitle.monospaced().weight(.black))
+                waitingRow
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
+    }
+
+    private func waiting(for handover: Handover) -> some View {
+        HStack(spacing: 60) {
+            QRCode(text: handover.link.absoluteString, label: "QR-Code zum Anmelden bei \(service.title)", size: 440)
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Scanne den Code mit der Kamera deines Handys.").font(.headline)
+                Text("Es öffnet sich Pluuu Player auf dem Handy. Dort meldest du dich bei \(service.title) an, und der Apple TV übernimmt es.")
+                Text("Pluuu Player muss auf dem Handy installiert und am selben Jellyfin-Server angemeldet sein.").font(.callout).opacity(0.8)
+                if app.settings.values.allowsControl {
+                    waitingRow
+                } else {
+                    Text("Dafür müssen andere Geräte diesen Apple TV steuern dürfen.").font(.callout.bold())
+                    Button("Erlauben") {
+                        app.settings.values.allowsControl = true
+                        app.openConnection()
+                    }
+                    .buttonStyle(.themedProminent)
+                    cancelButton
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
+    }
+
+    private var waitingRow: some View {
+        HStack(spacing: 30) {
+            ProgressView()
+            Text("Warte auf deine Anmeldung …").font(.callout)
+            cancelButton
+        }
+    }
+
+    private var cancelButton: some View { Button("Abbrechen") { connection?.cancel() }.buttonStyle(.themed) }
+    #else
     private func waiting(for code: DeviceCode) -> some View {
         VStack(spacing: 12) {
-            Text(Self.hasBrowser ? "Falls die Seite nach einem Code fragt:" : "Öffne \(code.verificationURL.absoluteString) und gib ein:")
-            Text(code.userCode).font(.largeTitle.monospaced().weight(.black)).textSelectable()
-            #if os(iOS)
+            Text("Falls die Seite nach einem Code fragt:")
+            Text(code.userCode).font(.largeTitle.monospaced().weight(.black)).textSelection(.enabled)
             Button {
                 UIPasteboard.general.string = code.userCode
                 hasCopied = true
@@ -167,18 +232,18 @@ struct TrackerView: View {
                 try? await Task.sleep(for: .seconds(2))
                 hasCopied = false
             }
-            #endif
             HStack {
                 ProgressView()
                 Text("Warte auf deine Anmeldung …").font(.callout)
             }
-            if Self.hasBrowser { Button("Anmeldeseite öffnen") { showsPage = true }.buttonStyle(.themedProminent) }
+            Button("Anmeldeseite öffnen") { showsPage = true }.buttonStyle(.themedProminent)
             Button("Abbrechen") { connection?.cancel() }.buttonStyle(.themed)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
     }
+    #endif
 
     private static var hasBrowser: Bool {
         #if os(iOS)
@@ -193,18 +258,19 @@ struct TrackerView: View {
         failure = nil
         connection = Task {
             do {
-                let token = try await token(from: app.trackers.client(for: service))
-                app.trackers.connect(service, with: token)
+                if let token = try await token(from: app.trackers.client(for: service)) { app.trackers.connect(service, with: token) }
             } catch {
                 if !Self.isCancellation(error) { failure = error.localizedDescription }
             }
             showsPage = false
             code = nil
+            (handover, app.trackers.handover) = (nil, nil)
             connection = nil
         }
     }
 
-    private func token(from client: TrackerClient) async throws -> TrackerToken {
+    /// - Returns: nil, wenn die Anmeldung schon auf anderem Weg angekommen ist.
+    private func token(from client: TrackerClient) async throws -> TrackerToken? {
         if service.usesDeviceCode {
             let code = try await client.requestDeviceCode()
             self.code = code
@@ -216,15 +282,17 @@ struct TrackerView: View {
             return try await client.waitForApproval(of: code)
         }
         #if os(iOS)
-        let verifier = TrackerClient.makeVerifier()
-        let state = UUID().uuidString
-        let callback = try await webAuthenticationSession.authenticate(
-            using: client.authorizationURL(verifier: verifier, state: state),
-            callbackURLScheme: TrackerService.callbackScheme
-        )
-        return try await client.token(fromCallback: callback, verifier: verifier, state: state)
+        return try await webAuthenticationSession.signIn(to: client)
         #else
-        throw TrackerError.signedOut
+        let handover = Handover(service: service, deviceId: app.clientInfo.deviceId, deviceName: app.clientInfo.device)
+        (self.handover, app.trackers.handover) = (handover, handover)
+        // Die Anmeldung kommt als Nachricht vom Handy, siehe `TrackerCenter.receive`.
+        let end = Date.now.addingTimeInterval(900)
+        while !app.trackers.isConnected(service) {
+            guard Date.now < end else { throw TrackerError.expired }
+            try await Task.sleep(for: .seconds(1))
+        }
+        return nil
         #endif
     }
 
@@ -236,16 +304,77 @@ struct TrackerView: View {
     }
 }
 
-private extension View {
-    @ViewBuilder
-    func textSelectable() -> some View {
-        #if os(iOS)
-        textSelection(.enabled)
-        #else
-        self
-        #endif
+#if os(iOS)
+extension WebAuthenticationSession {
+    /// Für Dienste, die nach der Anmeldung selbst zur App zurückkehren.
+    @MainActor
+    func signIn(to client: TrackerClient) async throws -> TrackerToken {
+        let verifier = TrackerClient.makeVerifier(), state = UUID().uuidString
+        let callback = try await authenticate(using: client.authorizationURL(verifier: verifier, state: state), callbackURLScheme: TrackerService.callbackScheme)
+        return try await client.token(fromCallback: callback, verifier: verifier, state: state)
     }
 }
+
+/// Erscheint auf dem Handy, nachdem die Kamera den QR-Code eines Fernsehers gelesen hat.
+struct HandoverSheet: View {
+    let handover: Handover
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @State private var isWorking = false
+    @State private var isDone = false
+    @State private var failure: String?
+
+    private var service: String { handover.service.title }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: isDone ? "checkmark.circle.fill" : "tv.fill").font(.system(size: 60, weight: .black)).contentTransition(.symbolEffect(.replace))
+            Text(isDone ? "Fertig" : "Am Fernseher anmelden").font(.system(.title, weight: .black)).themedLettering()
+            Text(isDone ? "„\(handover.deviceName)“ ist jetzt bei \(service) angemeldet."
+                : app.trackers.isConnected(handover.service) ? "Deine Anmeldung bei \(service) von diesem Handy auf „\(handover.deviceName)“ übernehmen?"
+                : "Melde dich hier bei \(service) an. „\(handover.deviceName)“ übernimmt es dann.")
+            if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").font(.callout.bold()) }
+            if isDone {
+                Button("Schließen") { dismiss() }.buttonStyle(.themedProminent)
+            } else if app.client == nil {
+                Text("Melde dich dafür zuerst in dieser App bei deinem Jellyfin-Server an.").font(.callout.bold())
+            } else {
+                Button(app.trackers.isConnected(handover.service) ? "Übernehmen" : "Bei \(service) anmelden", action: send).buttonStyle(.themedProminent).disabled(isWorking)
+                if isWorking { ProgressView() }
+                Button("Abbrechen") { dismiss() }.buttonStyle(.themed)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .themedPage()
+        .presentationDetents([.medium, .large])
+    }
+
+    private func send() {
+        guard let client = app.client else { return }
+        (isWorking, failure) = (true, nil)
+        Task {
+            do {
+                if !app.trackers.isConnected(handover.service) {
+                    app.trackers.connect(handover.service, with: try await webAuthenticationSession.signIn(to: app.trackers.client(for: handover.service)))
+                }
+                guard let token = try await app.trackers.token(for: handover.service) else { throw TrackerError.signedOut }
+                guard let device = try await client.devices().first(where: { $0.deviceId == handover.deviceId }) else {
+                    throw PartyError("Der Fernseher ist gerade nicht erreichbar. Er muss am selben Jellyfin-Server angemeldet sein und den Code noch zeigen.")
+                }
+                try await client.command(device, "DisplayMessage", ["Header": Handover.header, "Text": try handover.seal(token), "TimeoutMs": "1000"])
+                isDone = true
+            } catch {
+                if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin, !error.isCancellation { failure = error.localizedDescription }
+            }
+            isWorking = false
+        }
+    }
+}
+#endif
 
 #if os(iOS)
 /// Safari innerhalb der App. Bereits gespeicherte Passwörter lassen sich dort wie gewohnt einsetzen.

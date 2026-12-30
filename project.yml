@@ -12,7 +12,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.11.2"
+    MARKETING_VERSION: "0.12.0"
     CURRENT_PROJECT_VERSION: "1"
     PRODUCT_NAME: PluuuPlayer
     # Vor TestFlight durch eine eigene, eindeutige Kennung ersetzen.
@@ -56,6 +56,10 @@ targets:
       path: Generated/iOS-Info.plist
       properties:
         CFBundleDisplayName: Pluuu Player
+        # Der QR-Code am Fernseher öffnet damit die App auf dem Handy.
+        CFBundleURLTypes:
+          - CFBundleURLName: Pluuu Player
+            CFBundleURLSchemes: [pluuuplayer]
         CFBundleLocalizations: [de]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -121,7 +125,29 @@ targets:
         UIBackgroundModes:
           - audio
 
+  # Drückt im Simulator die Tasten der Fernbedienung, siehe Scripts/screenshots.sh.
+  Bedienung-tvOS:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [Bedienung]
+    dependencies:
+      - target: PluuuPlayer-tvOS
+    settings:
+      base:
+        TEST_TARGET_NAME: PluuuPlayer-tvOS
+        PRODUCT_NAME: Bedienung
+        PRODUCT_BUNDLE_IDENTIFIER: app.pluuu.bedienung
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
+  Bedienung-tvOS:
+    build:
+      targets:
+        PluuuPlayer-tvOS: all
+        Bedienung-tvOS: [test]
+    test:
+      config: Debug
+      targets: [Bedienung-tvOS]
   PluuuPlayer-iOS:
     build:
       targets:

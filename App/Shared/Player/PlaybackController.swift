@@ -49,6 +49,11 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var plan: PlaybackPlan?
     /// Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start.
     @Published private(set) var details: JellyfinItem?
+    /// Alle Quellen des Titels. Ist eine gewählt, nennt der Server beim Abspielen nur noch diese, die ganze Liste steht dann in den Angaben zum Titel.
+    var versions: [JellyfinMediaSource] {
+        let offered = plan?.versions ?? [], all = details?.mediaSources ?? []
+        return all.count > offered.count ? all : offered
+    }
     /// Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte.
     @Published private(set) var chapters: [Chapter] = []
     @Published private(set) var hasChapters = false
@@ -584,7 +589,9 @@ final class PlaybackController: ObservableObject {
         guard let track = activeAudioTrack else { return nil }
         return AudioFormat(
             codec: track.codec, profile: track.profile,
-            isAtmos: track.isAtmos || track.trueHDAtmos == .atmos, isDTSX: track.isDTSX,
+            // Bei Online-Quellen sieht die Engine nicht nach, dafür müsste sie die Datei ein zweites Mal öffnen. Der Server weiß es meistens.
+            isAtmos: track.isAtmos || track.trueHDAtmos == .atmos || !isTranscoding && plan?.source.hasAtmos(track: track.id, codec: track.codec) == true,
+            isDTSX: track.isDTSX,
             pipeline: engine.activeAudioDecoder ?? ""
         )
     }
@@ -640,6 +647,8 @@ final class PlaybackController: ObservableObject {
         upscaling.apply(to: &options)
         #if os(tvOS)
         options.matchContentEnabled = Self.isMatchContentEnabled
+        // Atmos ist wichtiger als Hochrechnen. Beides zugleich kann der Apple TV nicht immer.
+        options.upscaleYieldsToAtmos = true
         #endif
         return options
     }

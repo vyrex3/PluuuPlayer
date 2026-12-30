@@ -48,7 +48,8 @@ public struct AudioFormat: Equatable, Sendable {
     /// - Parameter pipeline: siehe `LosslessAudio.state`.
     public init(codec: String, profile: String?, isAtmos: Bool, isDTSX: Bool, pipeline: String) {
         let profile = (profile ?? "").lowercased()
-        let hasAtmos = isAtmos || profile.contains("atmos")
+        // Die Engine nennt den Weg des Tons, zum Beispiel „Stream-copy (EAC3+JOC Atmos)“. Auch daran ist Atmos zu erkennen.
+        let hasAtmos = isAtmos || profile.contains("atmos") || pipeline.contains("Atmos")
         source = switch codec.lowercased() {
         case "truehd": hasAtmos ? "TrueHD Atmos" : "Dolby TrueHD"
         case "eac3": hasAtmos ? "Dolby Atmos" : "Dolby Digital+"

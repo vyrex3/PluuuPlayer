@@ -32,6 +32,12 @@ struct SourceRequest: Identifiable {
     var playing: String? { isRunning ? device?.playState?.mediaSourceId : nil }
 }
 
+/// QR-Code eines Fernsehers, der gerade mit der Kamera geöffnet wurde.
+struct HandoverRequest: Identifiable {
+    let id = UUID()
+    let handover: Handover
+}
+
 /// Eine Sendung aus dem Programm, die gerade groß gezeigt wird.
 struct ProgramRequest: Identifiable {
     let channel: JellyfinItem
@@ -57,6 +63,8 @@ final class AppModel {
     var sourceRequest: SourceRequest?
     var programRequest: ProgramRequest?
     var character: AnimeCharacter?
+    /// Ein Fernseher möchte sich mit diesem Handy bei einem Dienst anmelden.
+    var handover: HandoverRequest?
     /// Neuer Titel für den Player, der schon offen ist.
     private(set) var switchRequest: PlayRequest?
     /// Sender, auf den gerade umgeschaltet wurde. Sein Name steht kurz im Bild.
@@ -201,7 +209,9 @@ final class AppModel {
             // Wie CH+ auf einer Fernbedienung: ein Programmplatz höher, also in der Liste eins weiter runter.
             case "ChannelUp": zap(1)
             case "ChannelDown": zap(-1)
-            case "DisplayMessage": if let text = arguments["text"] { say(text) }
+            case "DisplayMessage":
+                guard let text = arguments["text"] else { return }
+                if arguments["header"] == Handover.header { trackers.receive(text) } else { say(text) }
             case "Back":
                 turns += 1
                 playRequest = nil
@@ -220,7 +230,7 @@ final class AppModel {
         self.area = area
     }
 
-    private func closeSheets() { (sourceRequest, programRequest, character) = (nil, nil, nil) }
+    private func closeSheets() { (sourceRequest, programRequest, character, handover) = (nil, nil, nil, nil) }
 
     // MARK: - Abspielen ohne Umweg
 
@@ -237,7 +247,7 @@ final class AppModel {
         turns += 1
         if playRequest != nil {
             switchRequest = request
-        } else if sourceRequest != nil || programRequest != nil || character != nil {
+        } else if sourceRequest != nil || programRequest != nil || character != nil || handover != nil {
             // Zwei Fenster zugleich kann iOS nicht wechseln. Der Player kommt, sobald das andere zu ist.
             chosenRequest = request
             closeSheets()
@@ -429,7 +439,7 @@ final class AppModel {
         isPreparing = true
         if purpose == .play { turns += 1 }
         let turn = turns
-        let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
+        let versions = Task { try await client.versions(of: item.id) }
         let answer = Answer()
         Task { answer.versions = try? await versions.value }
         Task {

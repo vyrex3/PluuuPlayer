@@ -98,6 +98,15 @@ for device in "${devices[@]}"; do
     sleep 5
     limit 30 xcrun simctl io "$udid" screenshot "screenshots/$name-startbildschirm.png" >/dev/null 2>&1 || true
   fi
+  if [ "$name" = AppleTV ]; then
+    # Mit der Fernbedienung durch die App. Ein Fehler hier soll die Bilder nicht aufhalten.
+    say "Fernbedienung"
+    limit 900 xcodebuild test -project PluuuPlayer.xcodeproj -scheme Bedienung-tvOS -configuration Debug -destination "id=$udid" -derivedDataPath build-simulator \
+      -resultBundlePath bedienung.xcresult -skipMacroValidation -skipPackagePluginValidation ONLY_ACTIVE_ARCH=NO ARCHS=arm64 CODE_SIGN_IDENTITY=- > bedienung.log 2>&1 || remoteFailed=1
+    grep -E "Test Case .*(passed|failed)|error:" bedienung.log | sort -u | cut -c1-900 || tail -30 bedienung.log
+    xcrun xcresulttool export attachments --path bedienung.xcresult --output-path screenshots/bedienung > /dev/null 2>&1 || true
+    cp bedienung.log screenshots/ || true
+  fi
   limit 60 xcrun simctl shutdown "$udid" || true
 done
 if [ -d motion ]; then
@@ -116,5 +125,7 @@ if [ -d motion ]; then
 fi
 # Full HD reicht zum Ansehen und lädt viel schneller.
 sips --resampleHeightWidthMax 1920 screenshots/*.png >/dev/null
+sips --resampleHeightWidthMax 1920 screenshots/bedienung/*.png >/dev/null 2>&1 || true
 cp ~/Library/Logs/DiagnosticReports/PluuuPlayer*.ips screenshots/ 2>/dev/null || true
 ls screenshots
+[ -z "${remoteFailed:-}" ] || { say "Die Bedienung mit der Fernbedienung ist nicht in Ordnung, siehe oben."; exit 1; }

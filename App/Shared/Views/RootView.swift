@@ -24,6 +24,12 @@ struct RootView: View {
             if let client = app.client { ProgramSheet(client: client, request: request) }
         }
         .sheet(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0) }
+        #if os(iOS)
+        .sheet(item: $app.handover, onDismiss: { app.startChosenSource() }) { HandoverSheet(handover: $0.handover) }
+        .onOpenURL { link in
+            if let handover = Handover(link: link) { app.handover = HandoverRequest(handover: handover) }
+        }
+        #endif
         .onChange(of: phase) { _, phase in
             if phase == .background { wasAway = true }
             guard phase == .active, wasAway else { return }
@@ -71,6 +77,9 @@ extension RootView {
         case .remoteSource:
             SourcePicker(client: client, request: Demo.sourceRequest(client, device: app.connect.target))
         case .trackers: NavigationStack { TrackersView() }
+        case .trackerCode: NavigationStack { TrackerView(service: .trakt) }
+        case .trackerPhone: NavigationStack { TrackerView(service: .aniList) }
+        case .loginCode: LoginView(demo: client)
         // Auf dem iPhone haben die Einstellungen keinen eigenen Bereich.
         case .settings where !Self.isTelevision: NavigationStack { SettingsView().navigationTitle("Einstellungen") }
         case .controls, .menu: demoPlayer
@@ -103,7 +112,7 @@ extension RootView {
 #endif
 
 private extension View {
-    /// Am Apple TV steht der Name des Bereichs schon oben in der Leiste.
+    /// Am Apple TV steht der Name des Bereichs schon in der Leiste.
     @ViewBuilder
     func areaTitle(_ title: String) -> some View {
         #if os(tvOS)
@@ -179,12 +188,19 @@ struct MainView: View {
             }
             if isWide {
                 Tab("Einstellungen", systemImage: symbols.settings, value: AppArea.settings) {
-                    NavigationStack { SettingsView().areaTitle("Einstellungen") }
+                    NavigationStack {
+                        SettingsView().areaTitle("Einstellungen")
+                            #if os(tvOS)
+                            // Ohne das verlässt die Zurück-Taste hier die App. In den Unterseiten geht sie wie überall eine Seite zurück.
+                            .onExitCommand { app.area = .home }
+                            #endif
+                    }
                 }
             }
         }
-        #if os(iOS)
+        // Am Apple TV und auf dem iPad stehen die Bereiche links an der Seite.
         .tabViewStyle(.sidebarAdaptable)
+        #if os(iOS)
         .task { await app.downloads.syncPositions() }
         #endif
         .onChange(of: isWide, initial: true) { _, isWide in
