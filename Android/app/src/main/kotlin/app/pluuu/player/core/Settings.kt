@@ -65,6 +65,10 @@ data class PlayerSettings(
     /** Leer: keine Untertitel. */
     val subtitleLanguage: String = "",
     val playsNextEpisode: Boolean = true,
+    /** Nach so vielen Folgen hintereinander fragt der Player, ob noch jemand zuschaut. 0: nie. */
+    val asksAfter: Int = 4,
+    /** So viele Sekunden springt er nach einer längeren Pause zurück. */
+    val rewindsAfterPause: Int = 3,
     val downloadQuality: DownloadQuality = DownloadQuality.Ask,
     val downloadsOnlyOnWifi: Boolean = true,
     /** Andere Geräte mit demselben Benutzer dürfen diese App steuern. */
@@ -80,7 +84,14 @@ data class PlayerSettings(
     val sharpens: Boolean = false,
     /** Tippt mit der Tastatur der App statt mit der des Geräts. */
     val usesOwnKeyboard: Boolean = false,
-)
+) {
+    companion object {
+        val askSteps = listOf(0, 3, 4, 6, 10)
+        val rewindSteps = listOf(0, 3, 5, 10, 20)
+        fun askTitle(episodes: Int) = if (episodes == 0) "Nie" else "Nach $episodes Folgen"
+        fun rewindTitle(seconds: Int) = if (seconds == 0) "Aus" else "$seconds Sekunden"
+    }
+}
 
 @Serializable
 enum class ButtonSize(val title: String, val scale: Float) { Small("Klein", 0.8f), Medium("Mittel", 1f), Large("Groß", 1.3f) }

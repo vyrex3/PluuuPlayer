@@ -234,6 +234,8 @@ fun SettingsRoot() {
         Section("Untertitel und Wiedergabe") {
             PickerRow("Untertitel", languages, settings.subtitleLanguage, { language(it, "Aus") }) { value -> change { it.copy(subtitleLanguage = value) } }
             ToggleRow("Nächste Folge automatisch abspielen", settings.playsNextEpisode) { value -> change { it.copy(playsNextEpisode = value) } }
+            PickerRow("„Schaust du noch?“ fragen", PlayerSettings.askSteps, settings.asksAfter, PlayerSettings::askTitle) { value -> change { it.copy(asksAfter = value) } }
+            PickerRow("Nach einer Pause zurückspringen", PlayerSettings.rewindSteps, settings.rewindsAfterPause, PlayerSettings::rewindTitle) { value -> change { it.copy(rewindsAfterPause = value) } }
         }
         Section("Downloads", "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p.") {
             PickerRow("Qualität", DownloadQuality.entries, settings.downloadQuality, { it.title }) { value -> change { it.copy(downloadQuality = value) } }
@@ -253,6 +255,7 @@ fun SettingsRoot() {
         Section("Konto") {
             ValueRow("Server", app.serverName)
             ValueRow("Benutzer", app.client?.credentials?.userName.orEmpty())
+            LinkRow(Symbols.People, "Konto wechseln oder hinzufügen", note = "Dieses bleibt gemerkt", onClick = app::changeAccount)
             LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { asksSignOut = true }
         }
         Section(null, "Pluuu Player ${BuildConfig.VERSION_NAME} für Android") { LinkRow(Symbols.Info, "Open-Source-Lizenzen") { open(Route.Settings(SettingsPage.Licenses)) } }

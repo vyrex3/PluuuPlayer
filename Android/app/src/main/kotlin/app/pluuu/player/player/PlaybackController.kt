@@ -2,6 +2,8 @@ package app.pluuu.player.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,6 +36,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.ForwardingRenderer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -306,6 +311,27 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Länge des Films. Kennt der Player sie nicht, gilt die Angabe des Servers. */
     val duration: Double get() = if (engineDuration > 0) engineDuration else plan?.source?.runTimeTicks?.let(Ticks::seconds) ?: item?.runtimeSeconds ?: 0.0
 
+    // Zeit verschieben
+
+    /** Ton und Untertitel gegen das Bild, in Sekunden. Plus: später. Gilt für diesen Titel. */
+    var audioDelay by mutableDoubleStateOf(0.0)
+        private set
+    var subtitleDelay by mutableDoubleStateOf(0.0)
+        private set
+
+    @Volatile
+    private var subtitleDelayUs = 0L
+
+    fun setDelays(audio: Double, subtitles: Double) {
+        audioDelay = Math.round(audio.coerceIn(-5.0, 5.0) * 100) / 100.0
+        subtitleDelay = Math.round(subtitles.coerceIn(-60.0, 60.0) * 100) / 100.0
+        ear?.delayUs = (audioDelay * 1e6).toLong()
+        subtitleDelayUs = (subtitleDelay * 1e6).toLong()
+    }
+
+    /** Öffnet den Titel an derselben Stelle neu, zum Beispiel weil der Server einen Untertitel dazubekommen hat. */
+    fun reload() = open(plan?.source?.id, null, selection, position)
+
     // Starten und stoppen
 
     private fun makePlayer(): ExoPlayer {
@@ -321,7 +347,20 @@ class PlaybackController(private val context: Context, private val app: AppModel
                 // Soll DTS umgewandelt werden, geht nur der Rest unverändert hinaus.
                 else if (app.settings.dts != DtsOutput.Automatic || shape.layout == AudioLayout.Atmos)
                     sink.setAudioCapabilities(only(context, C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_AC4, C.ENCODING_DOLBY_TRUEHD))
-                return ListeningSink(sink.build()).also { ear = it }
+                return ListeningSink(sink.build()).also {
+                    ear = it
+                    it.delayUs = (audioDelay * 1e6).toLong()
+                }
+            }
+
+            override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
+                val own = ArrayList<Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, own)
+                own.mapTo(out) { inner ->
+                    object : ForwardingRenderer(inner) {
+                        override fun render(positionUs: Long, elapsedRealtimeUs: Long) = super.render(positionUs - subtitleDelayUs, elapsedRealtimeUs)
+                    }
+                }
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
         // Ein Fire TV Stick hat wenig Speicher. Der Puffer nimmt sich nur den eingestellten Teil davon.
@@ -401,6 +440,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
         fileChapters = emptyList()
         serverParts = emptyList()
         skipped.clear()
+        pausedAt = 0
+        setDelays(0.0, 0.0)
         if (item.kind != ItemKind.Channel) app.scope.launch {
             val found = attempt { client.skipParts(item) }.orEmpty()
             if (this@PlaybackController.item?.id == item.id) serverParts = found
@@ -672,6 +713,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             isPaused = !playWhenReady
+            notePause()
             if (active != null && !isFinished) track(if (playWhenReady) TrackingEvent.Start else TrackingEvent.Pause)
             reportSoon()
         }
@@ -740,6 +782,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
     suspend fun nextEpisode(): JellyfinItem? {
         val (item, client) = (item ?: return null) to (client ?: return null)
+        app.mix?.let { if (item.id in it) return it.after(item.id) }
         return try {
             client.nextEpisode(item)
         } catch (_: JellyfinException) {
@@ -773,6 +816,18 @@ class PlaybackController(private val context: Context, private val app: AppModel
         player.playWhenReady = !isPaused
     }
 
+    private var pausedAt = 0L
+
+    /** Nach einer längeren Pause ein Stück zurück, damit man wieder hineinfindet. In der Watch Party bestimmt das die Gruppe. */
+    private fun notePause() {
+        val since = pausedAt
+        val now = SystemClock.elapsedRealtime()
+        pausedAt = if (isPaused && active != null) now else 0
+        val seconds = app.settings.rewindsAfterPause
+        if (isPaused || since == 0L || now - since < 20_000 || seconds == 0 || active == null || isLive || isFinished || app.party.isActive) return
+        applySeek((position - seconds).coerceAtLeast(0.0))
+    }
+
     fun skip(seconds: Double) = seekTo(position + seconds)
 
     fun seekTo(seconds: Double) {
@@ -803,7 +858,11 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Springt hinter Intro oder Abspann. Kommt danach nichts mehr, geht es gleich mit der nächsten Folge weiter. */
     fun jumpOver(part: SkipPart) {
         skipped += part
-        if (endsWith(part) && item?.kind == ItemKind.Episode && app.settings.playsNextEpisode) return app.playNext()
+        if (endsWith(part) && item?.kind == ItemKind.Episode && app.settings.playsNextEpisode) {
+            // Von selbst übersprungen gilt am Ende dasselbe wie sonst: Einschlaf-Timer und die Frage, ob noch jemand zuschaut.
+            val sleeps = app.sleep?.let { it.until == null } == true
+            return if (!app.party.isActive && (sleeps || mode(part.kind) == SkipMode.Automatic)) applySeek(duration) else app.playNext()
+        }
         if (mode(part.kind) == SkipMode.Automatic) say(part.kind.label.replace("überspringen", "übersprungen"))
         seekTo(part.end)
     }

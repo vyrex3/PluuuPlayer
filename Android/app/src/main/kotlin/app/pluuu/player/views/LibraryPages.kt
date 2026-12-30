@@ -62,6 +62,7 @@ import app.pluuu.player.design.BusyMascot
 import app.pluuu.player.design.BusyRing
 import app.pluuu.player.design.ChoiceDialog
 import app.pluuu.player.design.EmptyView
+import app.pluuu.player.design.Flow
 import app.pluuu.player.design.FailureView
 import app.pluuu.player.design.Icon
 import app.pluuu.player.design.LocalIsTv
@@ -171,7 +172,12 @@ fun CategoryPage(category: Category) {
     val model = remember(category, client) { app.model(category, client) }
     LaunchedEffect(model, app.libraryVersion) { model.open(app.libraryVersion) }
     PosterGrid(model.items, model::loadMore) {
-        item("filter", { GridItemSpan(maxLineSpan) }) { Bleeding { Filters(model.genres, model.genre, model.sort, model::show) } }
+        val type = when (category) {
+            Category.Movies -> "Movie"
+            Category.Series -> "Episode"
+            else -> null
+        }
+        item("filter", { GridItemSpan(maxLineSpan) }) { Bleeding { Filters(model.genres, model.genre, model.sort, type?.let { { app.shuffle(null, listOf(it)) } }, model::show) } }
         if (model.genre == null) items(model.shelves.size, { "reihe-${model.shelves[it].id}" }, { GridItemSpan(maxLineSpan) }) { Bleeding { ShelfRow(model.shelves[it]) } }
         item("titel", { GridItemSpan(maxLineSpan) }) { SectionTitle(model.genre ?: "Alle ${category.title}") }
         titles(model.items)
@@ -203,10 +209,11 @@ private fun Modifier.layoutWider(edge: Dp) = this.then(
 )
 
 @Composable
-private fun Filters(genres: List<String>, genre: String?, sort: TitleSort, onShow: (String?, TitleSort) -> Unit) {
+private fun Filters(genres: List<String>, genre: String?, sort: TitleSort, onShuffle: (() -> Unit)?, onShow: (String?, TitleSort) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
     LazyRow(Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         item("sortieren") { ThemedButton(sort.title, { isOpen = true }, symbol = Symbols.Sort, label = "Sortieren nach ${sort.title}") }
+        if (onShuffle != null) item("zufällig") { ThemedButton("Zufällig", onShuffle, symbol = Symbols.Wand) }
         item("alle") { ThemedButton("Alle", { onShow(null, sort) }, isProminent = genre == null) }
         items(genres, { it }) { name -> ThemedButton(name, { onShow(name, sort) }, isProminent = genre == name) }
     }
@@ -233,7 +240,7 @@ fun LazyGridScope.titles(items: List<JellyfinItem>) = itemsIndexed(items.distinc
 // Seiten, die nur aus einem Raster bestehen
 
 @Composable
-private fun GridPage(emptyMessage: String, next: suspend (Int) -> List<JellyfinItem>) {
+private fun GridPage(emptyMessage: String, tools: (@Composable () -> Unit)? = null, next: suspend (Int) -> List<JellyfinItem>) {
     var items by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
     var isFinished by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -269,6 +276,7 @@ private fun GridPage(emptyMessage: String, next: suspend (Int) -> List<JellyfinI
     }
     if (items.isEmpty()) return Centered { failure?.let { text -> FailureView(text, retry = ::more) } ?: if (isFinished) EmptyView(emptyMessage) else BusyMascot() }
     PosterGrid(items, ::more) {
+        if (tools != null) item("knöpfe", { GridItemSpan(maxLineSpan) }) { Flow(12.dp) { tools() } }
         titles(items)
         if (!isFinished) item("stand", { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { failure?.let { text -> FailureView(text, retry = ::more) } ?: BusyRing() }
@@ -277,7 +285,7 @@ private fun GridPage(emptyMessage: String, next: suspend (Int) -> List<JellyfinI
 }
 
 @Composable
-fun FolderPage(folder: JellyfinItem) = LocalClient.current.let { client -> GridPage("Dieser Ordner ist leer.") { client.titles(folder, it).items } }
+fun FolderPage(folder: JellyfinItem) = LocalClient.current.let { client -> GridPage("Dieser Ordner ist leer.", { ShuffleButton(folder.id, listOf("Movie", "Episode", "Video")) }) { client.titles(folder, it).items } }
 
 @Composable
 fun GenrePage(genre: String) {

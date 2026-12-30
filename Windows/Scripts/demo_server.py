@@ -12,6 +12,7 @@ import argparse, colorsys, datetime, functools, importlib.util, json, os, re, st
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+HANGS = {"bis": 0}
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
@@ -200,6 +201,7 @@ class Server(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length) or "{}") if length else {}
 
     def video(self, name):
+        time.sleep(max(0, HANGS["bis"] - time.time()))
         path = os.path.join(options.videos, name)
         if not options.videos or not os.path.isfile(path):
             return self.reply({}, 404)
@@ -271,6 +273,9 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({"Secret": str(time.time()), "Code": "482913", "Authenticated": False})
         if not self.signed_in():
             return self.reply({}, 401)
+        if "RemoteSearch" in path:
+            WANTED.append({"Untertitel geladen": path.split("/")[-1]})
+            return self.reply({}, 204)
         if path.endswith("/PlaybackInfo"):
             id = path.split("/")[1]
             # Wer eine Quelle nennt, bekommt wie bei Jellyfin nur diese zurück.
@@ -344,6 +349,10 @@ class Server(BaseHTTPRequestHandler):
         if self.path.startswith("/tracker/") and "image.tmdb.org" not in self.path and "wsrv.nl" not in self.path:
             return tracker.handle(self, "GET")
         url = urlparse(self.path)
+        if url.path == "/haengen":
+            # /haengen?sekunden=20: So lange kommt vom Film nichts mehr an.
+            HANGS["bis"] = time.time() + float(parse_qs(url.query).get("sekunden", ["20"])[0])
+            return self.reply({})
         path, query = unquote(url.path).strip("/"), parse_qs(url.query)
         parts, types = path.split("/"), query.get("includeItemTypes", [])
         # Bilder, die Simkl und WeTrakr bei anderen Anbietern liegen haben
@@ -433,6 +442,18 @@ class Server(BaseHTTPRequestHandler):
             return self.page(SECOND if query.get("seasonId") == ["s2"] else EPISODES)
         if path.endswith("/Seasons"):
             return self.page([])
+        if "Trickplay" in parts:
+            return self.reply(picture(f"vorschau{parts[1]}{parts[-1]}", 1280, 720), kind="image/png")
+        if path.endswith("/LocalTrailers"):
+            return self.reply([title("x0", "Trailer 1", 2025, "Trailer")] if parts[1] == "m2" else [])
+        if path.endswith("/SpecialFeatures"):
+            return self.reply([title("x1", "Hinter den Kulissen", 2025, "Video")] if parts[1] in ("m2", "t1") else [])
+        if "RemoteSearch" in parts:
+            WANTED.append({"Untertitel": parts[-1]})
+            if parts[-1] == "jpn":
+                return self.reply({}, 403)
+            return self.reply([{"Id": "srt_1", "Name": "Film.2025.German.srt", "ProviderName": "Open Subtitles", "Format": "srt", "DownloadCount": 1204, "IsHashMatch": True},
+                               {"Id": "srt_2", "Name": "Film.2025.WEB.srt", "ProviderName": "Open Subtitles", "Format": "srt", "DownloadCount": 80, "HearingImpaired": True}])
         if path.endswith("/Similar"):
             return self.page(MOVIES[3:])
         if path.endswith("/RemoteImages"):
@@ -448,6 +469,11 @@ class Server(BaseHTTPRequestHandler):
                 found = [found[0] | {"MediaSources": [found[0]["MediaSources"][0] | {"Id": key, "Name": name, "Size": int(size * 1e9)} | ({} if key == "a" else {"MediaStreams": []}) for key, size, name in VERSIONS]}]
             if parts[1] in ("z1", "z2"):
                 found = [found[0] | {"MediaSources": anime_versions(parts[1])}]
+            if found and found[0]["Type"] in ("Movie", "Series", "Episode"):
+                # Alle zwei Sekunden ein Vorschaubild, je 16 in einem großen Bild. Dazu ein Trailer im Internet.
+                sources = [source["Id"] for source in found[0].get("MediaSources") or []] or ["s"]
+                preview = {"320": {"Width": 320, "Height": 180, "TileWidth": 4, "TileHeight": 4, "ThumbnailCount": 60, "Interval": 2000, "Bandwidth": 1000}}
+                found = [found[0] | {"Trickplay": {id: preview for id in sources}, "RemoteTrailers": [{"Url": "https://www.youtube.com/watch?v=demo", "Name": "Trailer"}]}]
             return self.reply(found[0] if found else {}, 200 if found else 404)
         if path == "Items":
             if "ids" in query:
@@ -465,6 +491,9 @@ class Server(BaseHTTPRequestHandler):
             parent = query.get("parentId", [""])[0]
             if parent == "l4" or types == ["Series"]:
                 return self.page(SERIES + ANIME if not parent else SERIES, query)
+            if query.get("sortBy") == ["Random"]:
+                # Rückwärts, damit eine Prüfung die Reihenfolge kennt.
+                return self.page([item for item in reversed((EPISODES + SECOND) if parent == "t1" else MOVIES) if item["Type"] in types], query)
             if types == ["Episode"]:
                 return self.page(ANIME_EPISODES if parent == "a1" else [])
             return self.page(MOVIES + (MANY if not parent or parent == "l1" else []), query)

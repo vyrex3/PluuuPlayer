@@ -1,5 +1,7 @@
 package app.pluuu.player.views
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -44,6 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +58,7 @@ import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.StreamQuality
+import app.pluuu.kit.bonus
 import app.pluuu.player.core.DownloadState
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
@@ -95,6 +99,7 @@ fun DetailPage(item: JellyfinItem) {
     var details by remember { mutableStateOf<JellyfinItem?>(null) }
     var similar by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var bonus by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
     val series = remember { if (item.kind == ItemKind.Series) SeriesModel(client, item) else null }
     var showsCharacters by rememberSaveable { mutableStateOf(false) }
     var character by remember { mutableStateOf<AnimeCharacter?>(null) }
@@ -103,6 +108,7 @@ fun DetailPage(item: JellyfinItem) {
         // Zu einer einzelnen Folge gibt es nichts Ähnliches, wohl aber zu ihrer Serie.
         val found = async { if (similar.isNotEmpty()) similar else attempt { client.similar(if (item.kind == ItemKind.Episode) item.seriesId ?: item.id else item.id) }.orEmpty() }
         launch { series?.load() }
+        if (bonus.isEmpty() && (item.kind == ItemKind.Movie || item.kind == ItemKind.Series)) launch { bonus = attempt { client.bonus(item.id) }.orEmpty() }
         try {
             details = client.item(item.id)
         } catch (error: Exception) {
@@ -135,6 +141,12 @@ fun DetailPage(item: JellyfinItem) {
                 val top = if (isTv) Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(0) } } else Modifier
                 PlayButtons(shown, edge.entering(3).then(top))
             }
+            if (item.kind == ItemKind.Series) item("knöpfe") {
+                Flow(12.dp, edge.entering(3)) {
+                    ShuffleButton(shown.id, listOf("Episode"))
+                    TrailerButton(shown)
+                }
+            }
             if (!shown.overview.isNullOrEmpty()) item("inhalt") { ThemedPanel(edge.widthIn(max = 860.dp).entering(5)) { Words(shown.overview!!) } }
             failure?.let { text -> item("fehler") { ThemedPanel(edge) { Words(text) } } }
             if (series != null && hasCharacters) item("bereiche") {
@@ -148,12 +160,30 @@ fun DetailPage(item: JellyfinItem) {
             val people = shown.people.orEmpty()
             val cast = people.filter { it.isActor }.ifEmpty { people }.take(30)
             if (cast.isNotEmpty()) item("schauspieler") { CastRow(cast) }
+            if (bonus.isNotEmpty()) item("extras") { ItemRow("Trailer und Extras", bonus) { app.play(it) } }
             if (similar.isNotEmpty()) item("ähnlich") { ItemRow(theme.spec.words.similar, similar) }
         }
     }
     // Am Fernseher rückt Android die Auswahl sonst immer ins obere Drittel und schiebt damit das große Bild weg.
     if (isTv) CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenHidden) { content() } else content()
     character?.let { CharacterSheet(it) { character = null } }
+}
+
+/** Spielt eine Serie oder Mediathek in zufälliger Reihenfolge. */
+@Composable
+internal fun ShuffleButton(parentId: String?, types: List<String>) {
+    val app = LocalApp.current
+    ThemedButton("Zufällig", { app.shuffle(parentId, types) }, symbol = Symbols.Wand)
+}
+
+/** Der Trailer im Internet. Liegt einer auf dem Server, steht er weiter unten. */
+@Composable
+private fun TrailerButton(item: JellyfinItem) {
+    val address = item.remoteTrailers?.firstNotNullOfOrNull { trailer -> trailer.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") } } ?: return
+    val (app, context) = LocalApp.current to LocalContext.current
+    ThemedButton("Trailer", {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }.onFailure { app.say("Auf diesem Gerät gibt es nichts, das den Trailer öffnen kann.") }
+    }, symbol = Symbols.Trailer)
 }
 
 /** Scrollt nur, wenn das Ausgewählte sonst nicht ganz zu sehen wäre. */
@@ -225,6 +255,7 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
             label = if (item.isPlayed) "Als ungesehen markieren" else "Als gesehen markieren",
         )
         DownloadButton(item)
+        TrailerButton(item)
     }
     if (choosesQuality) ChoiceDialog("Qualität beim Schauen", StreamQuality.entries, app.settings.quality, { it.description }, { choosesQuality = false }) {
         choosesQuality = false

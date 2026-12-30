@@ -92,6 +92,10 @@ data class JellyfinItem(
     /** Nur bei Sendern: Programmplatz und laufende Sendung. */
     val channelNumber: String? = null,
     val currentProgram: LiveProgram? = null,
+    /** Vorschaubilder zum Spulen, je Quelle und Breite. */
+    val trickplay: Map<String, Map<String, TrickplayInfo>>? = null,
+    /** Trailer im Internet, meistens bei YouTube. */
+    val remoteTrailers: List<RemoteTrailer>? = null,
 ) {
     val title: String get() = name ?: "Ohne Titel"
 

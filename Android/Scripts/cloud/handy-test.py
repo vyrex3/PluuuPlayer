@@ -929,6 +929,89 @@ def sonarr():
     d.shot("79 Anime ohne Seerr")
 
 
+def bonus():
+    """Trailer, Extras und eine Serie in zufälliger Reihenfolge."""
+    d.tap("Suche", last=True)
+    d.type(0, "hafen")
+    d.find("Hafenviertel", 20)
+    time.sleep(2)
+    d.key("BACK")
+    d.tap("Hafenviertel")
+    d.find("Zufällig", 20)
+    d.find("Trailer", 5)
+    d.shot("90 Serie")
+    d.tap("Zufällig")
+    first = wait("Eine Folge läuft", lambda: [entry for entry in reports() if str(entry.get("ItemId", ""))[:1] in "xy" and entry.get("ItemId")])[-1]
+    assert not first.get("PositionTicks"), f"Zufällig beginnt nicht vorn: {first}"
+    d.watch()
+    d.key("MEDIA_NEXT")
+    wait("Die nächste aus der Mischung", lambda: reports()[-1].get("ItemId") not in (None, first["ItemId"]))
+
+
+def preview():
+    """Vorschaubild, während der Finger auf der Zeitleiste liegt."""
+    d.watch()
+    d.key("MEDIA_PAUSE")
+    left, top, right, bottom = d.find("Zeitleiste")["bounds"]
+    y = (top + bottom) // 2
+    shell(f"input motionevent DOWN {left + (right - left) // 4} {y}")
+    for step in range(5, 13):
+        shell(f"input motionevent MOVE {left + (right - left) * step // 20} {y}")
+    d.find("Vorschaubild", 15)
+    time.sleep(1)
+    d.shot("91 Vorschaubild")
+    assert "Vorschaubild lädt" not in d.texts(), "Das Vorschaubild kam nicht an."
+    shell(f"input motionevent UP {left + (right - left) * 12 // 20} {y}")
+    time.sleep(2)
+
+
+def subtitles():
+    """Untertitel verschieben und im Internet suchen."""
+    d.key("MEDIA_PAUSE")
+    d.tap("Untertitel")
+    d.tap("Untertitel später", 10)
+    d.tap("Untertitel später")
+    d.find("+0,50 s", 5)
+    for _ in range(4):
+        if "Deutsch suchen" in d.texts():
+            break
+        d.swipe(width // 2, height * 7 // 10, width // 2, height * 45 // 100)
+    d.tap("Deutsch suchen")
+    d.find("Wähl einen aus", 15)
+    d.shot("92 Untertitel suchen")
+    d.key("BACK")
+
+
+def sleeping():
+    """Der Einschlaf-Timer hält am Ende der Folge an und fragt."""
+    d.tap("Mehr")
+    menu("Am Ende des Titels")
+    left, top, right, bottom = d.find("Zeitleiste")["bounds"]
+    d.key("MEDIA_PLAY")
+    shell(f"input tap {left + (right - left) * 93 // 100} {(top + bottom) // 2}")
+    d.find("Gute Nacht!", 40)
+    d.shot("93 Gute Nacht")
+    d.tap("Nächste Folge")
+    d.watch()
+    d.key("BACK")
+
+
+def accounts():
+    """Konto wechseln und mit einem Druck zurück."""
+    d.key("BACK", "BACK")
+    d.tap("Start")
+    d.tap("Einstellungen")
+    for _ in range(8):
+        if "Konto wechseln oder hinzufügen" in d.texts():
+            break
+        up()
+    d.tap("Konto wechseln oder hinzufügen")
+    d.find("Gemerkte Konten", 15)
+    d.shot("94 Konten")
+    d.tap("Demo ·")
+    d.find("Mediathek", 30)
+
+
 d.check("Anmelden", login, is_needed=True)
 # Vier Teile, die unabhängig voneinander auf eigenen Rechnern laufen.
 if sys.argv[2] == "Seiten":
@@ -959,6 +1042,12 @@ elif sys.argv[2] == "Neues":
     d.check("Qualität", quality)
     d.check("Weiterschauen", resume)
     d.check("Lied", song)
+elif sys.argv[2] == "Extras":
+    d.check("Trailer, Extras und Zufällig", bonus)
+    d.check("Vorschaubild beim Spulen", preview)
+    d.check("Untertitel verschieben und suchen", subtitles)
+    d.check("Einschlaf-Timer", sleeping)
+    d.check("Konten", accounts)
 else:
     d.check("Abspielen", play("Salzwind", "13 Player"))
     d.check("Spulen und Beenden", controls)

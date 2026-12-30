@@ -3,6 +3,8 @@ package app.pluuu.kit
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -299,6 +301,16 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
             401 -> throw JellyfinException.unauthorized
             else -> throw JellyfinException.http(status)
         }
+    }
+
+    /** Holt eine Datei, zum Beispiel ein Bild. */
+    internal suspend fun bytes(path: String, query: Query): ByteArray = try {
+        http.newCall(request("GET", path, query, null)).await().use { response ->
+            if (!response.isSuccessful) throw JellyfinException.http(response.code)
+            withContext(Dispatchers.IO) { response.body.bytes() }
+        }
+    } catch (_: IOException) {
+        throw JellyfinException("Keine Verbindung zum Server.")
     }
 
     companion object {

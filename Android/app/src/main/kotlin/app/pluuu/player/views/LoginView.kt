@@ -57,6 +57,7 @@ fun LoginView() {
     val name = rememberTextFieldState()
     // Absichtlich nicht dauerhaft gemerkt.
     val password = remember { TextFieldState() }
+    var accounts by remember { mutableStateOf(app.accounts()) }
     var server by remember { mutableStateOf<Pair<JellyfinClient, String>?>(null) }
     var code by remember { mutableStateOf<String?>(null) }
     var isWorking by remember { mutableStateOf(false) }
@@ -105,6 +106,18 @@ fun LoginView() {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val found = server
                 if (found == null) {
+                    if (accounts.isNotEmpty()) {
+                        Words("Gemerkte Konten", size = 18.sp, weight = FontWeight.Black)
+                        accounts.forEach { account ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ThemedButton("${account.name} · ${account.server}", account.use, Modifier.weight(1f), symbol = Symbols.Person)
+                                ThemedButton(null, {
+                                    account.forget()
+                                    accounts = app.accounts()
+                                }, symbol = Symbols.Close, label = "${account.name} vergessen")
+                            }
+                        }
+                    }
                     Words("Jellyfin-Server", size = 18.sp, weight = FontWeight.Black)
                     Field(
                         address, "Adresse, z. B. 192.168.1.5:8096", Modifier.fillMaxWidth(),

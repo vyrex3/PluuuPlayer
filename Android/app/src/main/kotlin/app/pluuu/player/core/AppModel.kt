@@ -15,6 +15,9 @@ import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
+import app.pluuu.kit.Mix
+import app.pluuu.kit.SleepTimer
+import app.pluuu.kit.shuffled
 import app.pluuu.kit.JellyfinMediaSource
 import app.pluuu.kit.LiveProgram
 import app.pluuu.kit.RemoteDevice
@@ -148,15 +151,52 @@ class AppModel(context: Context) {
     fun signedIn(client: JellyfinClient, serverName: String) {
         val credentials = client.credentials ?: return
         forgetLibrary()
-        Vault.save("anmeldung", SavedSession(client.baseUrl, serverName, credentials))
+        val session = SavedSession(client.baseUrl, serverName, credentials)
+        Vault.save("anmeldung", session)
+        remember(session)
         this.serverName = serverName
         this.client = client
         downloads.sessionChanged()
         connect.reopen()
     }
 
+    @Serializable
+    private data class SavedAccounts(val sessions: List<SavedSession> = emptyList())
+
+    /** Ein Konto, das schon einmal angemeldet war. */
+    class Account(val name: String, val server: String, val use: () -> Unit, val forget: () -> Unit)
+
+    private fun SavedSession.isSame(other: SavedSession) = baseUrl == other.baseUrl && credentials.userId == other.credentials.userId
+    private fun known() = Vault.load<SavedAccounts>("konten")?.sessions.orEmpty()
+    private fun forget(session: SavedSession) = Vault.save("konten", SavedAccounts(known().filterNot { it.isSame(session) }))
+    private fun remember(session: SavedSession) = Vault.save("konten", SavedAccounts(listOf(session) + known().filterNot { it.isSame(session) }))
+
+    /** Alle gemerkten Konten. Zum Wechseln genügt ein Druck. */
+    fun accounts(): List<Account> = known().map { session ->
+        Account(session.credentials.userName, session.serverName, { signedIn(JellyfinClient(session.baseUrl, info, session.credentials), session.serverName) }, { forget(session) })
+    }
+
+    /** Zur Auswahl der Konten. Dieses bleibt gemerkt und auf dem Server angemeldet. */
+    fun changeAccount() {
+        // Wer sich vor dieser Fassung angemeldet hat, steht noch nicht in der Liste.
+        client?.let { client -> client.credentials?.let { remember(SavedSession(client.baseUrl, serverName, it)) } }
+        leave()
+    }
+
     fun signOut() {
         val old = client
+        old?.credentials?.let { forget(SavedSession(old.baseUrl, serverName, it)) }
+        leave()
+        scope.launch {
+            try {
+                old?.signOut()
+            } catch (_: JellyfinException) {
+            }
+        }
+    }
+
+    private fun leave() {
+        mix = null
         party.leave()
         connect.forget()
         connect.close()
@@ -166,17 +206,13 @@ class AppModel(context: Context) {
         wishes.forget()
         client = null
         serverName = ""
-        scope.launch {
-            try {
-                old?.signOut()
-            } catch (_: JellyfinException) {
-            }
-        }
     }
 
     // Abspielen und laden
 
     fun play(title: JellyfinItem, fromBeginning: Boolean = false) {
+        // Wer selbst etwas auswählt, will die zufällige Reihenfolge nicht mehr.
+        if (mix?.items?.firstOrNull() !== title) mix = null
         val item = resume.apply(title)
         // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
         val start = if (fromBeginning) 0.0 else item.resumeSeconds
@@ -209,7 +245,33 @@ class AppModel(context: Context) {
 
     fun playNext() {
         if (party.next()) return
-        scope.launch { playback.nextEpisode()?.let { playback.start(resume.apply(it)) } }
+        scope.launch { playback.nextEpisode()?.let(::startNext) }
+    }
+
+    /** Zufällig ausgewählte Titel beginnen vorn, die nächste Folge an der gemerkten Stelle. */
+    fun startNext(next: JellyfinItem) = playback.start(resume.apply(next), fromBeginning = mix?.contains(next.id) == true)
+
+    /** Was beim zufälligen Abspielen noch kommt. */
+    var mix: Mix? = null
+        private set
+
+    /** Gilt über mehrere Folgen hinweg, bis er abläuft oder der Player zugeht. */
+    var sleep by mutableStateOf<SleepTimer?>(null)
+
+    /** Spielt eine ganze Serie oder Mediathek in zufälliger Reihenfolge. */
+    fun shuffle(parentId: String?, types: List<String>) {
+        val client = client ?: return
+        scope.launch {
+            try {
+                val found = client.shuffled(parentId, types)
+                if (client !== this@AppModel.client) return@launch
+                if (found.isEmpty()) return@launch say("Hier gibt es nichts zum Abspielen.")
+                mix = Mix(found)
+                play(found[0], fromBeginning = true)
+            } catch (error: JellyfinException) {
+                say(Formats.errorText(error))
+            }
+        }
     }
 
     /** Wechselt im Player zu einer Folge, in der Watch Party für alle. */

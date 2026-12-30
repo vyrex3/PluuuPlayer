@@ -82,6 +82,8 @@ import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinStream
 import app.pluuu.kit.SkipPart
+import app.pluuu.kit.SleepTimer
+import app.pluuu.kit.StillThere
 import app.pluuu.kit.StreamMethod
 import app.pluuu.kit.StreamQuality
 import app.pluuu.player.core.AppModel
@@ -151,14 +153,33 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         delay(4000)
         isShown = false
     }
+    // Fragt nach einigen Folgen ohne jede Bedienung, ob noch jemand zuschaut.
+    val there = remember { StillThere(app.settings.asksAfter) }
+    var question by remember { mutableStateOf<PlayerQuestion?>(null) }
+    LaunchedEffect(touches, menu, showsPanel) { there.seen() }
+    LaunchedEffect(app.sleep) {
+        val until = app.sleep?.until ?: return@LaunchedEffect
+        delay((until.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
+        app.sleep = null
+        playback.applyPause(true)
+        question = PlayerQuestion("Gute Nacht!", "Der Einschlaf-Timer hat den Film angehalten.", "Weiterschauen") { playback.switchPause(false) }
+    }
     LaunchedEffect(playback.isFinished) {
         if (!playback.isFinished) return@LaunchedEffect
         // In der Watch Party geht es für alle zugleich weiter.
         if (app.party.next()) return@LaunchedEffect
-        val next = if (app.settings.playsNextEpisode) playback.nextEpisode() else null
+        val isMixed = playback.item?.let { app.mix?.contains(it.id) } == true
+        val next = if (app.settings.playsNextEpisode || isMixed) playback.nextEpisode() else null
         // Wurde inzwischen zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!playback.isFinished) return@LaunchedEffect
-        if (next == null) onClose() else playback.start(app.resume.apply(next))
+        if (next == null) onClose()
+        else if (app.sleep?.let { it.until == null } == true) {
+            app.sleep = null
+            question = PlayerQuestion("Gute Nacht!", "Der Einschlaf-Timer hat hier angehalten.", "Nächste Folge") { app.startNext(next) }
+        } else if (there.asksBeforeNext()) question = PlayerQuestion("Schaust du noch?", "Als Nächstes kommt „${next.title}“.", "Ja, weiter") {
+            there.seen()
+            app.startNext(next)
+        } else app.startNext(next)
     }
     BackHandler { if (app.songs.state != null) app.songs.close() else if (isShown && !playback.isPaused && !playback.isBusy && app.codecs.isTv) isShown = false else onClose() }
 
@@ -167,6 +188,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         Box(
             Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                there.seen()
                 // Bei einer Fehlermeldung gehören die Tasten ihren Knöpfen. Nur auf einen anderen Sender kommt man auch von dort.
                 if (playback.failure != null && !(playback.isLive && event.key in setOf(Key.ChannelUp, Key.ChannelDown, Key.PageUp, Key.PageDown))) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -247,6 +269,13 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
             }
         }
         menu?.let { TrackMenu(app, playback, it) { menu = null } }
+        // Im kleinen Bild ist dafür kein Platz. Die Frage kommt, sobald der Player wieder groß ist.
+        if (!isInPicture) question?.let { asked ->
+            QuestionDialog(asked, {
+                question = null
+                onClose()
+            }) { question = null }
+        }
         // Einmal geladene Folgen bleiben da, solange dieselbe Serie läuft.
         val seriesId = playback.item?.takeIf { it.kind == ItemKind.Episode }?.seriesId
         val series = remember(seriesId) { app.client?.let { client -> seriesId?.let { SeriesModel(client, JellyfinItem(it), playback.item) } } }
@@ -258,6 +287,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     DisposableEffect(Unit) {
         onDispose {
             app.songs.close()
+            app.sleep = null
             playback.stop()
             // Wer den Player schließt, bleibt in der Watch Party, hält die anderen aber nicht auf.
             app.party.stepAside()
@@ -532,6 +562,7 @@ private fun Round(symbol: String, label: String, onClick: () -> Unit) = Pressabl
 /** Zeitleiste zum Ziehen. Mit der Fernbedienung springen links und rechts, gehalten immer schneller. */
 @Composable
 private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: () -> Unit) {
+    val sheets = remember { PreviewSheets() }
     var target by remember { mutableStateOf<Double?>(null) }
     var streak by remember { mutableIntStateOf(0) }
     val interaction = remember { MutableInteractionSource() }
@@ -548,12 +579,13 @@ private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: ()
         streak = 0
     }
     val chapters = if (playback.hasChapters) playback.chapters else emptyList()
-    if (isFocused || target != null) chapters.getOrNull(Chapters.current(chapters, time))?.let { Words(it.title, size = 13.5.sp, weight = FontWeight.Bold, opacity = 0.9f, lines = 1) }
+    val chapter = chapters.getOrNull(Chapters.current(chapters, time))
+    if (isFocused && target == null) chapter?.let { Words(it.title, size = 13.5.sp, weight = FontWeight.Bold, opacity = 0.9f, lines = 1) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Words(Formats.playbackTime(time), size = 14.sp, weight = FontWeight.Bold)
-        SeekTrack(
+        Box(Modifier.weight(1f)) { SeekTrack(
             look.bar, (time / duration).toFloat(),
-            Modifier.weight(1f).height(42.dp).semantics {
+            Modifier.fillMaxWidth().height(42.dp).semantics {
                 contentDescription = "Zeitleiste"
                 stateDescription = Formats.playbackTime(time)
             }.onKeyEvent { event ->
@@ -578,6 +610,8 @@ private fun Scrubber(playback: PlaybackController, look: PlayerLook, onTouch: ()
             },
             (playback.buffered / duration).toFloat(), isFocused || target != null, chapters.map { (it.start / duration).toFloat() },
         )
+            if (target != null) Preview(playback, LocalClient.current, sheets, time, (time / duration).toFloat(), chapter?.title)
+        }
         Words("-" + Formats.playbackTime(duration - time), size = 14.sp, weight = FontWeight.Bold)
     }
 }
@@ -611,6 +645,11 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                     streams.forEachIndexed { index, stream -> Choice(streamName(stream, "Tonspur"), stream.index == current, index == 0) { playback.select(playback.selection.copy(audioIndex = stream.index)) } }
                 } else playback.audioTracks.forEachIndexed { index, track -> Choice(track.title, track.isSelected, index == 0) { playback.select(track) } }
                 if (playback.audioTracks.isEmpty()) Words("Dieser Titel hat keine Tonspuren.", Modifier.padding(12.dp))
+                if (!playback.isLive) {
+                    Title("Ton verschieben")
+                    Words("Kommt der Ton zu früh, schieb ihn mit + nach hinten. Gilt für diesen Titel.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f)
+                    ShiftRow("Ton", playback.audioDelay, 0.05) { playback.setDelays(it, playback.subtitleDelay) }
+                }
                 Title("Lautsprecher")
                 fun change(change: (AudioShape) -> AudioShape) {
                     val next = change(app.settings.shape)
@@ -643,6 +682,15 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                     Choice("Aus", playback.subtitleTracks.none { it.isSelected }, true) { playback.turnOffSubtitles() }
                     playback.subtitleTracks.forEach { track -> Choice(track.title, track.isSelected) { playback.select(track) } }
                 }
+                if (!playback.isLive) {
+                    Title("Untertitel verschieben")
+                    Words("Kommt er zu früh, schieb ihn mit + nach hinten. Gilt für diesen Titel.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f)
+                    ShiftRow("Untertitel", playback.subtitleDelay, 0.25) { playback.setDelays(playback.audioDelay, it) }
+                    if (playback.active?.method != StreamMethod.Local) {
+                        Title("Untertitel im Internet suchen")
+                        SubtitleSearch(app, playback, onClose)
+                    }
+                }
             }
             Menu.More -> {
                 if (playback.active?.method != StreamMethod.Local) {
@@ -652,6 +700,13 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                 Title("Tempo")
                 listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
                     Choice(if (speed == 1f) "Normal" else "${"$speed".replace('.', ',')}×", playback.speed == speed, index == 0 && playback.active?.method == StreamMethod.Local) { playback.changeSpeed(speed) }
+                }
+                if (!playback.isLive) {
+                    Title("Einschlaf-Timer")
+                    app.sleep?.let { Words("${it.title(Instant.now())}. Dann hält der Film an.", Modifier.padding(12.dp, 2.dp), 13.sp, opacity = 0.75f) }
+                    Choice("Aus", app.sleep == null) { app.sleep = null }
+                    Choice("Am Ende des Titels", app.sleep?.let { it.until == null } == true) { app.sleep = SleepTimer(null) }
+                    for (minutes in SleepTimer.minutes) Choice("In $minutes Minuten", false) { app.sleep = SleepTimer.after(minutes, Instant.now()) }
                 }
                 Title("Hochskalieren")
                 for (sharpens in listOf(false, true)) Choice(if (sharpens) "Schärfer (Lanczos)" else "Vom Gerät", sharpens == app.settings.sharpens) {

@@ -19,6 +19,13 @@ import java.nio.ByteOrder
  */
 @OptIn(UnstableApi::class)
 class ListeningSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    /** Verschiebt den Ton gegen das Bild. Das Bild richtet sich nach dieser Uhr: Geht sie vor, kommt der Ton später. */
+    @Volatile
+    var delayUs = 0L
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
+        super.getCurrentPositionUs(sourceEnded).let { if (it == AudioSink.CURRENT_POSITION_NOT_SET) it else it + delayUs }
+
     private class Chunk(val data: ByteArray, val at: Long)
 
     private val lock = Any()
