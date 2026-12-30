@@ -844,7 +844,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         fun own(tracks: List<PlayerTrack>) = tracks.mapIndexedNotNull { place, track -> RemoteChoice("$place", track.title, track.isSelected).takeIf { track.isSupported } }
         val subtitles = if (isTranscoding) served(texts, selection.subtitleIndex) else own(subtitleTracks)
         return RemoteReport(
-            device, item.id, formatLabels, facts["Bild"], facts["Ton"], facts["Datei"], facts["Weg"], if (isTranscoding) served(sounds, sound) else own(audioTracks),
+            device, item.id, formatLabels, facts["Bild"], facts["Ton"], facts["Datei"], sourceTitle + if (isSharpened) " · hochgerechnet" else "", if (isTranscoding) served(sounds, sound) else own(audioTracks),
             if (subtitles.isEmpty()) emptyList() else listOf(RemoteChoice(if (isTranscoding) "s-1" else "-1", "Aus", subtitles.none { it.isOn })) + subtitles,
             if (isLive) emptyList() else chapters.map { RemoteReport.Part(it.start, it.title) }, app.settings.quality.name, app.settings.shape.layout.name,
         )
