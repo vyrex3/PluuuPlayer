@@ -181,15 +181,31 @@ struct TrackPicker: View {
 
     private var sleepTimer: some View {
         Section {
-            row("Aus", isSelected: app.sleep == nil) { app.sleep = nil }
-            row("Am Ende des Titels", isSelected: app.sleep.map { $0.until == nil } == true) { app.sleep = SleepTimer(until: nil) }
-            ForEach(SleepTimer.minutes, id: \.self) { minutes in
-                row("In \(minutes) Minuten", isSelected: false) { app.sleep = .after(minutes, now: .now) }
+            Picker("Film anhalten", selection: sleepChoice) {
+                Text("Aus").tag(0)
+                // Läuft schon einer, steht hier, wie lange noch.
+                if let sleep = app.sleep, sleep.until != nil { Text(sleep.title(.now)).tag(-2) }
+                Text("Am Ende des Titels").tag(-1)
+                ForEach(SleepTimer.minutes, id: \.self) { Text("In \($0) Minuten").tag($0) }
             }
         } header: {
             ListNote("Einschlaf-Timer")
         } footer: {
-            ListNote(app.sleep.map { "\($0.title(.now)). Dann hält der Film an." } ?? "Hält den Film von selbst an, falls du einschläfst.")
+            ListNote("Hält den Film von selbst an, falls du einschläfst.")
+        }
+    }
+
+    private var sleepChoice: Binding<Int> {
+        Binding {
+            guard let sleep = app.sleep else { return 0 }
+            return sleep.until == nil ? -1 : -2
+        } set: { choice in
+            switch choice {
+            case 0: app.sleep = nil
+            case -1: app.sleep = SleepTimer(until: nil)
+            case -2: break
+            default: app.sleep = .after(choice, now: .now)
+            }
         }
     }
 

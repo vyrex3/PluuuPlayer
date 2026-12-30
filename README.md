@@ -121,6 +121,10 @@ Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier 
 Folgen, Kapitel, Info, Charaktere und Quelle liegen in `App/Shared/Player/PlayerPanel.swift`, Kapitel in `JellyfinKit/Sources/Chapters.swift`. Die Wünsche an Seerr, Radarr und Sonarr liegen in
 `JellyfinKit/Trackers/Wishes.swift`, `App/Shared/Wishes.swift` und `App/Shared/Views/WishViews.swift`. Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`.
 
+## Komfort im Player (ab 0.16)
+Vorschaubilder beim Spulen, Einschlaf-Timer, „Schaust du noch?“, Ton und Untertitel verschieben, Untertitel im Internet suchen, Zufällig, Trailer und Extras, mehrere Konten. Kern in
+`Extras`, Gründe und Regeln stehen in `Windows/README.md` auf dem Windows-Branch.
+
 ## Erkunden
 
 Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen auf dem Branch `windows` in
