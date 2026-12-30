@@ -226,6 +226,12 @@ class LiveTvTest {
         // Andere Plugins nennen ihre Quellen erst beim Abspielen.
         assertEquals(listOf("x", "y"), found(Recorder(item("a1"), offer("x", "y"))))
         assertEquals(listOf("x", "y"), found(Recorder(500 to "", offer("x", "y"))))
+        // So war es bei manchen Anime: Die Suche des Servers klappt erst beim Abspielen, dort nennt er aber nur eine Quelle.
+        assertEquals(listOf("a1", "b"), found(Recorder(item("a1"), offer("a1"), item("a1", "b"))))
+        // Eine Datei auf dem Server ist nur eine, da reicht eine Frage.
+        val file = Recorder(item("a1"), 200 to """{"MediaSources":[{"Id":"a1","Protocol":"File"}]}""")
+        assertEquals(listOf("a1"), found(file))
+        assertEquals(2, file.requests.size)
     }
 
     /** Punkt 31 aus dem Fehlerbericht: zwei Wochen mit lauter halben Stunden sind 672 Sendungen. */

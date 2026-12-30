@@ -28,7 +28,9 @@ object MediaBadges {
         else -> emptyList()
     }
 
-    internal fun audio(stream: JellyfinStream): List<String> = listOfNotNull(format(stream), channelLayout(stream.channels ?: 0))
+    internal fun audio(stream: JellyfinStream): List<String> = listOfNotNull(
+        format(stream), channelLayout(stream.channels ?: 0), if (LosslessAudio.isLossless(stream.codec.orEmpty(), stream.profile)) "Lossless" else null,
+    )
 
     private fun format(stream: JellyfinStream): String? {
         val codec = stream.codec ?: return null

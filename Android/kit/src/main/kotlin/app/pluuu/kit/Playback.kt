@@ -147,15 +147,19 @@ data class DeviceProfile(val videoCodecs: List<String>, val audioCodecs: List<St
  * manchen Plugins für Online-Quellen auch sonst, vor allem bei Folgen.
  */
 suspend fun JellyfinClient.versions(itemId: String, profile: DeviceProfile): List<JellyfinMediaSource> {
-    val listed = try {
-        // Auch hier suchen Plugins ihre Quellen erst jetzt.
+    // Auch hier suchen Plugins ihre Quellen erst jetzt.
+    suspend fun listed() = try {
         send<JellyfinItem>("GET", "/Items/$itemId", userQuery, timeout = 90).mediaSources.orEmpty()
     } catch (_: JellyfinException) {
         emptyList()
     }
-    if (listed.size > 1) return listed
+    val first = listed()
+    if (first.size > 1) return first
     val offered = playbackPlan(itemId, profile).versions
-    return if (offered.size < listed.size) listed else offered
+    // Eine Datei auf dem Server ist wirklich nur eine.
+    if (offered.size > 1 || (offered.firstOrNull() ?: first.firstOrNull())?.protocol == "File") return if (offered.size < first.size) first else offered
+    // Hat die Suche des Plugins beim ersten Mal nicht geklappt, holt es sie beim Abspielen nach, nennt dort aber nur eine. Alle stehen erst danach auf der Seite.
+    return listed().takeIf { it.size > 1 } ?: offered.ifEmpty { first }
 }
 
 suspend fun JellyfinClient.playbackPlan(

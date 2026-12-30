@@ -37,11 +37,14 @@ class VersionInfo(source: JellyfinMediaSource) {
             first("HDR10+" to "HDR10\\+|HDR10P|HDR10Plus", "HDR10" to "HDR10", "HDR" to "HDR"),
         )
 
+        val (trueHd, channels) = "TrueHD(?:[ .]?[57]\\.1)?" to "(?:[ .]?[257]\\.[01])?"
         audio = source.mainAudio?.let(MediaBadges::audio) ?: listOfNotNull(
-            first(
-                "Dolby Atmos" to "Atmos", "TrueHD" to "TrueHD", "DTS:X" to "DTS[:-]?X", "DTS-HD" to "DTS-?HD", "DTS" to "DTS",
-                "Dolby Digital+" to "DDP(?:5\\.1|7\\.1)?|E-?AC-?3|DD\\+",
+            if (has(trueHd) && has("Atmos")) "TrueHD Atmos" else first(
+                "Dolby Atmos" to "Atmos|DDPA$channels", "Dolby TrueHD" to trueHd, "DTS:X" to "DTS[:-]?X$channels", "DTS-HD MA" to "DTS-?HD[ .-]?MA$channels",
+                "DTS-HD" to "DTS-?HD$channels", "DTS" to "DTS$channels", "FLAC" to "FLAC$channels", "PCM" to "LPCM$channels",
+                "Dolby Digital+" to "DDP$channels|E-?AC-?3$channels|DD\\+$channels", "Dolby Digital" to "AC-?3$channels|DD[ .]?[25]\\.[01]",
             ),
+            if (has("$trueHd|DTS-?HD[ .-]?MA$channels|DTS[:-]?X$channels|FLAC$channels|LPCM$channels")) "Lossless" else null,
         )
 
         languages = source.audioStreams.mapNotNull { languageCode(it.language) }.ifEmpty {

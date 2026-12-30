@@ -221,6 +221,17 @@ class JellyfinKitTest {
 
     // Qualitätsangaben
 
+    @Test
+    fun soundFromTheName() {
+        for ((name, expected) in listOf(
+            "Film.2023.German.DL.2160p.UHD.BluRay.TrueHD.7.1.Atmos.HEVC" to listOf("TrueHD Atmos", "Lossless"), "Film.TrueHD7.1.x265" to listOf("Dolby TrueHD", "Lossless"),
+            "Film.DTS-HD.MA.5.1.x265" to listOf("DTS-HD MA", "Lossless"), "Film.DTS-HDMA7.1" to listOf("DTS-HD MA", "Lossless"), "Film.DTS-X.7.1" to listOf("DTS:X", "Lossless"),
+            "Anime.FLAC2.0.x265" to listOf("FLAC", "Lossless"), "Film.DTS-HD.HRA" to listOf("DTS-HD"), "Film.DTS.x264" to listOf("DTS"),
+            "Film.DDP5.1.Atmos.H.265" to listOf("Dolby Atmos"), "Film.DDPA5.1.H.265" to listOf("Dolby Atmos"), "Film.DDP5.1.H.265" to listOf("Dolby Digital+"),
+            "Film.EAC3.DL" to listOf("Dolby Digital+"), "Film.AC3.5.1.x264" to listOf("Dolby Digital"), "Film.DD5.1.x264" to listOf("Dolby Digital"), "Addendum.2160p.AAC" to emptyList(),
+        )) assertEquals(name, expected, VersionInfo(decode("""{"Id":"b","Name":"$name"}""")).audio)
+    }
+
     /** Online-Quellen kennt der Server vor dem Abspielen oft nicht genau. Dann hilft ihr Name. */
     @Test
     fun badgesFromTheName() = assertEquals(
@@ -231,14 +242,14 @@ class JellyfinKitTest {
     fun badges() {
         fun of(video: String, audio: String) = MediaBadges.of(decode("""{"MediaStreams":[{"Type":"Video",$video},{"Type":"Audio",$audio}]}"""))
         assertEquals(
-            listOf("4K", "Dolby Vision", "HDR10+", "TrueHD Atmos", "7.1"),
+            listOf("4K", "Dolby Vision", "HDR10+", "TrueHD Atmos", "7.1", "Lossless"),
             of(""""Width":3840,"Height":1600,"VideoRangeType":"DOVIWithHDR10Plus"""", """"Codec":"truehd","Profile":"Dolby TrueHD + Dolby Atmos","Channels":8"""),
         )
         assertEquals(
-            listOf("1080p", "DTS:X", "7.1"), of(""""Width":1920,"Height":800,"VideoRangeType":"SDR"""", """"Codec":"dts","Profile":"DTS-HD MA + DTS:X","Channels":8"""),
+            listOf("1080p", "DTS:X", "7.1", "Lossless"), of(""""Width":1920,"Height":800,"VideoRangeType":"SDR"""", """"Codec":"dts","Profile":"DTS-HD MA + DTS:X","Channels":8"""),
         )
         assertEquals(
-            listOf("4K", "HDR10", "DTS-HD MA", "5.1"), of(""""Width":3840,"Height":2160,"VideoRangeType":"HDR10"""", """"Codec":"dts","Profile":"DTS-HD MA","Channels":6"""),
+            listOf("4K", "HDR10", "DTS-HD MA", "5.1", "Lossless"), of(""""Width":3840,"Height":2160,"VideoRangeType":"HDR10"""", """"Codec":"dts","Profile":"DTS-HD MA","Channels":6"""),
         )
         assertEquals(listOf("SD", "Dolby Atmos", "5.1"), of(""""Width":720,"Height":576""", """"Codec":"eac3","AudioSpatialFormat":"DolbyAtmos","Channels":6"""))
     }

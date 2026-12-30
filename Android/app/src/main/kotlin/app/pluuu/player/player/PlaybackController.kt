@@ -38,6 +38,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.metadata.Chapter as FileChapter
 import androidx.media3.session.MediaSession
+import app.pluuu.kit.AudioTrack
 import app.pluuu.kit.Chapter
 import app.pluuu.kit.Chapters
 import app.pluuu.kit.ItemKind
@@ -105,6 +106,14 @@ class PlayerTrack(internal val group: Tracks.Group, private val index: Int) {
         else -> format.sampleMimeType?.substringAfter('/')?.removePrefix("x-").orEmpty()
     }
     private val profile = if (format.sampleMimeType == MimeTypes.AUDIO_DTS_HD) "DTS-HD" else null
+
+    /** Zum Vergleichen mit den anderen Spuren. [id] ist nur die Stelle in der Liste. */
+    internal fun forChoice(id: Int) = AudioTrack(
+        // Media3 nennt nur „DTS-HD“. Fast immer ist damit Master Audio gemeint.
+        id, format.language, codec, if (profile == "DTS-HD") "DTS-HD MA" else profile, format.channelCount.coerceAtLeast(0), format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
+        format.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC, format.sampleMimeType == MimeTypes.AUDIO_DTS_X,
+        format.roleFlags and (C.ROLE_FLAG_COMMENTARY or C.ROLE_FLAG_DESCRIBES_VIDEO) != 0 || listOf("comment", "kommentar").any { it in format.label.orEmpty().lowercase() },
+    )
 
     val formatName: String
         get() = if (isAudio) MediaBadges.audioName(codec, profile, format.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC, format.sampleMimeType == MimeTypes.AUDIO_DTS_X) else subtitleName
@@ -507,6 +516,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             .setPreferredTextLanguage(settings.subtitleLanguage.ifEmpty { null }).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, settings.subtitleLanguage.isEmpty())
             .setSelectUndeterminedTextLanguage(false).build()
         player.setPlaybackSpeed(1f)
+        choosesAudio = way.method != StreamMethod.Transcode && !plan.source.isLive
         // Eine umgewandelte Fassung beginnt an der gewünschten Stelle, denn der Server erzeugt sie erst beim Abrufen.
         player.setMediaItem(media.build(), if (position > 5 && !plan.source.isLive) (position * 1000).toLong() else C.TIME_UNSET)
         player.playWhenReady = !startsPaused
@@ -555,6 +565,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             fun of(type: Int) = tracks.groups.filter { it.type == type }.flatMap { group -> (0 until group.length).map { PlayerTrack(group, it) } }
             audioTracks = of(C.TRACK_TYPE_AUDIO)
             subtitleTracks = of(C.TRACK_TYPE_TEXT)
+            chooseAudio()
             fileChapters = chaptersOf(tracks)
             // Kennt der Chip das Bildformat nicht, liefe nur der Ton. Dann wandelt besser der Server um.
             val hasVideo = tracks.containsType(C.TRACK_TYPE_VIDEO)
@@ -712,6 +723,17 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val streams = if (isAudio) plan?.source?.audioStreams else plan?.source?.subtitleStreams
         val place = streams.orEmpty().indexOfFirst { it.index == index }
         (if (isAudio) audioTracks else subtitleTracks).getOrNull(place)?.let(::select)
+    }
+
+    /** Gleich beim Öffnen. Später gilt, was jemand selbst gewählt hat. */
+    private var choosesAudio = false
+
+    private fun chooseAudio() {
+        val tracks = audioTracks.filter { it.isSupported }
+        if (!choosesAudio || tracks.isEmpty()) return
+        choosesAudio = false
+        val current = tracks.indexOfFirst { it.isSelected }.takeIf { it >= 0 } ?: return
+        AudioTrack.better(current, app.settings.audioLanguage, tracks.mapIndexed { index, track -> track.forChoice(index) })?.let { select(tracks[it]) }
     }
 
     fun select(track: PlayerTrack) {
