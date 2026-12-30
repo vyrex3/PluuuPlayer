@@ -33,7 +33,8 @@ public struct VersionInfo: Equatable, Sendable {
         func first(_ choices: [(String, String)]) -> String? { choices.first { has($0.1) }?.0 }
 
         // Der Dateiname sagt es meistens deutlicher als der Name der Fassung.
-        let file = (source.path ?? "").split(separator: "?").first.map(String.init)?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        let path: String = source.path?.components(separatedBy: "?").first ?? ""
+        let file: String = path.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? ""
         func names(_ pattern: String) -> Bool {
             [name, file].contains { $0.range(of: "(?<![A-Za-z0-9])(?:\(pattern))(?![A-Za-z0-9])", options: [.regularExpression, .caseInsensitive]) != nil }
         }
