@@ -3,6 +3,10 @@ package app.pluuu.kit
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -15,7 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Seerr und Radarr. Dieselben Prüfungen gibt es in C# und Swift. */
+/** Seerr, Radarr und Sonarr. Dieselben Prüfungen gibt es in C# und Swift. */
 class WishesTest {
     private class Answer(val status: Int, val text: String = "{}", val header: Pair<String, String>? = null)
 
@@ -43,6 +47,7 @@ class WishesTest {
         assertEquals("https://seerr.example.org", first("https://seerr.example.org/discover/movies?x=1", 5055))
         assertEquals("https://example.org/radarr", first("example.org/radarr/settings/general", 7878))
         assertEquals("http://nas.local:7878", first("nas.local", 7878))
+        assertEquals("http://nas:8989", first("nas:8989/series/dark", 8989))
         for (input in listOf("mein server", " ", "ftp://a")) assertTrue(input, WishServer.candidates(input, 1).isEmpty())
     }
 
@@ -75,6 +80,8 @@ class WishesTest {
         assertTrue("antwortet kein Seerr" in problem { SeerrClient.find("nas:1", null, fake { _, _ -> Answer(0) }) })
         assertTrue("aber nicht Radarr" in problem { RadarrClient.find("nas:1", "k", fake { _, _ -> Answer(200, "<html>") }) })
         assertTrue("läuft Sonarr" in problem { RadarrClient("http://nas", "k", fake { _, _ -> Answer(200, """{"appName":"Sonarr","version":"4"}""") }).version() })
+        assertTrue("läuft Radarr, nicht Sonarr" in problem { SonarrClient("http://nas", "k", fake { _, _ -> Answer(200, """{"appName":"Radarr","version":"6"}""") }).version() })
+        assertTrue("in Sonarr unter" in problem { SonarrClient("http://nas", "k", fake { _, _ -> Answer(401, "") }).profiles() })
     }
 
     @Test
@@ -192,5 +199,104 @@ class WishesTest {
         assertEquals(listOf(WishState.Available, WishState.None, WishState.Searching), client.search("nord").map { it.state })
         assertTrue(asked.last(), asked.last() == "GET http://nas/api/v3/movie/lookup?term=nord k -")
         assertFalse(queue[0].isOpen)
+    }
+
+    // Sonarr
+
+    private val newShow = """{"title":"Harbor","tvdbId":70,"tmdbId":7,"year":2024,"monitored":true,"genres":["Drama"],"seasons":[{"seasonNumber":0,"monitored":false},{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":true}]}"""
+    private val oldShow = """
+        {"id":3,"title":"Harbor","tvdbId":70,"tmdbId":7,"monitored":true,"path":"/serien/Harbor","qualityProfileId":1,"seasons":[{"seasonNumber":0,"monitored":false},
+         {"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":8,"totalEpisodeCount":8}},{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":2,"totalEpisodeCount":6}},
+         {"seasonNumber":3,"monitored":false,"statistics":{"episodeFileCount":0,"totalEpisodeCount":6}},{"seasonNumber":4,"monitored":true,"statistics":{"episodeFileCount":0,"totalEpisodeCount":0}}]}
+    """
+
+    private fun sonarr(vararg answers: Pair<String, String>): Pair<SonarrClient, MutableList<Pair<String, JsonObject>>> {
+        val sent = mutableListOf<Pair<String, JsonObject>>()
+        return SonarrClient("http://nas/sonarr", "k", fake { request, body ->
+            val path = request.url.toString().removePrefix("http://nas/sonarr/api/v3")
+            if (request.method == "GET") Answer(200, answers.toMap()[path] ?: "[]") else Answer(201).also { sent += "${request.method} $path" to Json.parseToJsonElement(body!!).jsonObject }
+        }) to sent
+    }
+
+    private fun JsonObject.value(name: String) = this[name]?.jsonPrimitive?.content
+    private fun seasons(show: JsonObject) = show["seasons"]!!.jsonArray.joinToString(" ") { it.jsonObject.value("seasonNumber") + if (it.jsonObject.value("monitored") == "true") "+" else "-" }
+
+    @Test
+    fun addsToSonarr() = runBlocking {
+        val item = WishItem(7, false, "Hafenviertel")
+        val (client, sent) = sonarr("/series/lookup?term=tmdb:7" to "[$newShow]")
+        client.add(item, null, 4, "/serien", "/anime")
+        client.add(item, listOf(2), 4, "/serien", "/anime")
+        assertEquals(listOf("POST /series", "POST /series"), sent.map { it.first })
+        val (all, one) = sent.map { it.second }
+        assertEquals(listOf("0- 1+ 2+", "0- 1- 2+", "all", "none"), listOf(seasons(all), seasons(one), all.value("monitorNewItems"), one.value("monitorNewItems")))
+        assertEquals(listOf("4", "/serien", "70", "true", null), listOf("qualityProfileId", "rootFolderPath", "tvdbId", "monitored", "seriesType").map { all.value(it) })
+        assertEquals("""{"searchForMissingEpisodes":true}""", all["addOptions"].toString())
+        assertTrue("zählt die Staffeln" in problem { client.add(item, listOf(9), 4, "/serien") })
+    }
+
+    @Test
+    fun animeGetsItsOwnFolder() = runBlocking {
+        val (client, sent) = sonarr("/series/lookup?term=tvdb:70" to "[${newShow.replace("Drama", "Anime")}]")
+        val item = WishItem(0, false, "Harbor", tvdbId = 70)
+        client.add(item, null, 1, "/serien", "/anime")
+        client.add(item, null, 1, "/serien", null)
+        assertEquals(listOf("/anime" to "anime", "/serien" to "anime"), sent.map { it.second.value("rootFolderPath") to it.second.value("seriesType") })
+    }
+
+    /** Steht die Serie schon in Sonarr, kommen nur Staffeln dazu. Abgeschaltete Folgen darin gehen wieder an. */
+    @Test
+    fun addsSeasonsToAKnownShow() = runBlocking {
+        val (client, sent) = sonarr(
+            "/series?tvdbId=70" to "[$oldShow]",
+            "/episode?seriesId=3" to """[{"id":21,"seasonNumber":2,"hasFile":true,"monitored":false},{"id":22,"seasonNumber":2,"hasFile":false,"monitored":false},{"id":23,"seasonNumber":2,"hasFile":false,"monitored":true},{"id":11,"seasonNumber":1,"hasFile":false,"monitored":false}]""",
+        )
+        val item = WishItem(7, false, "Hafenviertel", tvdbId = 70)
+        client.add(item, listOf(2), 4, "/serien")
+        assertEquals(listOf("PUT /series/3", "PUT /episode/monitor", "POST /command"), sent.map { it.first })
+        assertEquals(listOf("0- 1+ 2+ 3- 4+", "1", "/serien/Harbor"), listOf(seasons(sent[0].second), sent[0].second.value("qualityProfileId"), sent[0].second.value("path")))
+        assertEquals("""{"episodeIds":[22],"monitored":true}""" to """{"name":"MissingEpisodeSearch","seriesId":3}""", sent[1].second.toString() to sent[2].second.toString())
+        sent.clear()
+        client.add(item, null, 4, "/serien")
+        assertEquals("0- 1+ 2+ 3+ 4+", seasons(sent[0].second))
+    }
+
+    @Test
+    fun readsSonarr() = runBlocking {
+        val (client, _) = sonarr(
+            "/series/lookup?term=harbor" to """[{"id":3,"title":"Harbor","tvdbId":70},{"title":"Neu","tvdbId":71,"tmdbId":0,"ratings":{"value":8.1},"remotePoster":"https://a.example/p.jpg","seasons":[{"seasonNumber":1,"monitored":true}]},{"title":"Ohne Nummer"}]""",
+            "/series/3" to oldShow,
+            "/queue?page=1&pageSize=200&includeSeries=true" to """
+                {"records":[{"id":1,"downloadId":"A","size":4000,"sizeleft":1000,"timeleft":"00:05:00","status":"downloading","series":$oldShow},{"id":2,"downloadId":"A","size":4000,"sizeleft":1000,"timeleft":"00:05:00","status":"downloading","series":$oldShow},
+                            {"id":3,"downloadId":"B","size":4000,"sizeleft":3000,"timeleft":"00:20:00","status":"downloading","series":$oldShow},{"id":4,"downloadId":"C","size":9000,"sizeleft":9000,"status":"failed","series":$oldShow},
+                            {"id":5,"trackedDownloadStatus":"error","size":10,"sizeleft":10,"series":{"id":9,"title":"Klemmt","tvdbId":90}},{"id":6}]}
+            """,
+        )
+        val found = client.search("harbor")
+        assertEquals(listOf("serie-7" to WishState.Partly, "serie-tvdb-71" to WishState.None), found.map { it.key to it.state })
+        assertEquals(listOf(WishSeason(1, 8, WishState.Available), WishSeason(2, 6, WishState.Partly), WishSeason(3, 6, WishState.None), WishSeason(4, 0, WishState.Searching)), found[0].seasons)
+        assertEquals(WishItem(0, false, "Neu", poster = "https://a.example/p.jpg", rating = 8.1, seasons = listOf(WishSeason(1, 0, WishState.None)), tvdbId = 71), found[1])
+        val queue = client.queue()
+        assertEquals(listOf(listOf("serie-7", WishState.Loading, 0.5, 20), listOf("serie-tvdb-90", WishState.Failed, null, null)), queue.map { listOf(it.key, it.state, it.progress, it.minutesLeft) })
+        assertTrue(queue[0].matches(WishItem(0, false, "", tvdbId = 70)) && !queue[0].matches(WishItem(8, false, "")) && !queue[0].matches(WishItem(7, true, "")))
+    }
+
+    /** Kennt Sonarr die Nummer bei TMDB nicht, sucht es nach dem Namen. Ein fremder Titel darf dabei nicht durchrutschen. */
+    @Test
+    fun findsShowsByName() = runBlocking {
+        val (client, _) = sonarr("/series/lookup?term=Harbor" to """[{"title":"Harbor","tvdbId":69,"tmdbId":5,"year":2024},{"title":"Harbor","tvdbId":70,"year":2024},{"title":"Harbor","tvdbId":71,"year":1999}]""")
+        val item = WishItem(7, false, "Hafenviertel", "Harbor", 2024)
+        assertEquals(70, client.show(item)?.tvdbId)
+        assertNull(client.show(item.copy(year = 2010)))
+    }
+
+    @Test
+    fun knowsWhatIsStillOpen() {
+        fun show(state: WishState, vararg seasons: WishState) = WishItem(1, false, "", state = state, seasons = seasons.mapIndexed { index, season -> WishSeason(index + 1, 8, season) })
+        assertTrue(show(WishState.Searching, WishState.Searching, WishState.None).isOpen)
+        assertFalse(show(WishState.Searching, WishState.Searching, WishState.Available).isOpen)
+        assertFalse(show(WishState.Available, WishState.Available, WishState.None).isOpen)
+        assertTrue(show(WishState.Partly).isOpen)
+        assertFalse(show(WishState.Partly).copy(isMovie = true).isOpen)
     }
 }

@@ -8,8 +8,8 @@ import urllib.request
 from geraet import PACKAGE, Device, adb, shell
 
 d = Device(sys.argv[1])
-# Dazu Seerr und Radarr, beide nachgespielt.
-for port in (8097, 5055, 7878):
+# Dazu Seerr, Radarr und Sonarr, alle nachgespielt.
+for port in (8097, 5055, 7878, 8989):
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
 shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS", check=False)
 width, height = d.size()
@@ -656,32 +656,56 @@ def panel_anime():
     d.key("BACK", "BACK")
 
 
+def reveal(text):
+    """Schiebt die Seite langsam hoch, bis eine Beschriftung gut zu sehen ist."""
+    for _ in range(8):
+        node = next((node for node in d.nodes() if node["text"] == text), None)
+        if node and node["y"] < height * 0.75:
+            return node
+        d.swipe(width // 2, height * 3 // 5, width // 2, height * 2 // 5, 1200)
+    raise AssertionError(f"„{text}“ nicht gefunden. Zu sehen: {d.texts()}")
+
+
+def fill(button, *texts):
+    """Füllt die Felder gleich über einem Knopf. None lässt eines, wie es ist."""
+    for index, text in enumerate(texts):
+        if text is None:
+            continue
+        end = reveal(button)["y"]
+        field = [node for node in d.nodes() if node["field"] and node["y"] < end][-len(texts):][index]
+        shell(f"input tap {field['x']} {field['y']}")
+        time.sleep(1.5)
+        # „write“ löscht den alten Inhalt, sobald er nicht passt.
+        d.write(text)
+        d.key("BACK")
+
+
 def connect_wishes():
-    """Radarr mit Schlüssel, Seerr ganz ohne Passwort über Jellyfin."""
+    """Radarr und Sonarr mit Schlüssel, Seerr ganz ohne Passwort über Jellyfin."""
     d.tap("Erkunden")
     d.tap("Wünsche", 30)
     d.find("Wünsch dir was!", 10)
     d.shot("70 Noch nicht verbunden")
-    d.tap("Seerr oder Radarr verbinden")
+    d.tap("Jetzt verbinden")
     d.type(0, "127.0.0.1")
     d.key("BACK")
     d.shot("71 Verbinden")
     d.tap("Mit Jellyfin verbinden")
     d.find("Verbunden als Demo", 25)
-    up()
-    # Das zweite Feld liegt unter der Tastatur, die Eingabetaste springt hinein.
-    d.type(0, "127.0.0.1")
-    d.key("ENTER")
-    d.write("falsch")
-    d.key("BACK")
+    fill("Radarr verbinden", "127.0.0.1", "falsch")
     d.tap("Radarr verbinden", last=True)
     d.find("Der Schlüssel stimmt nicht", 15)
-    # „write“ löscht den alten Schlüssel, sobald der Inhalt nicht passt.
-    d.type(1, "demo-key")
-    d.key("BACK")
+    fill("Radarr verbinden", None, "demo-key")
     d.tap("Radarr verbinden", last=True)
     d.find("Ordner", 20)
     d.shot("72 Verbunden")
+    fill("Sonarr verbinden", "127.0.0.1:7878", "demo-key")
+    d.tap("Sonarr verbinden", last=True)
+    d.find("Unter dieser Adresse läuft Radarr", 15)
+    fill("Sonarr verbinden", "127.0.0.1", None)
+    d.tap("Sonarr verbinden", last=True)
+    reveal("Ordner für Anime")
+    d.shot("72 Sonarr verbunden")
     saved = shell(f"run-as {PACKAGE} grep -rlE 'demo-key|connect.sid' . 2>/dev/null", check=False).strip()
     assert not saved or "not debuggable" in saved or "run-as" in saved, f"Schlüssel oder Sitzung stehen lesbar in {saved}."
     d.key("BACK")
@@ -693,6 +717,7 @@ def wish():
         d.tap("Wünsche", 20)
     d.find("Lädt gerade", 20)
     wait("Fortschritt beim Laden", lambda: any(re.match(r"Die leise Maschine, 2026, Lädt · \d+ %", text) for text in d.texts()), 15)
+    assert any(re.match(r"Das zweite Büro, 2025, Lädt · \d+ %", text) for text in d.texts()), f"Die Serie aus Sonarr fehlt: {d.texts()}"
     time.sleep(1.5)
     d.shot("73 Wünsche")
     d.type(0, "berg")
@@ -727,6 +752,36 @@ def wish():
     d.shot("76 Radarr")
 
 
+def sonarr():
+    """Eine Staffel an Seerr vorbei bestellen, danach ganz ohne Seerr."""
+    d.key("BACK", "BACK")
+    d.type(0, "sternwarte")
+    d.key("ENTER")
+    d.tap("Sternwarte 12", 20)
+    d.tap("Staffel 2 · 8 Folgen", 20)
+    d.shot("77 Serie")
+    d.tap("Direkt zu Sonarr")
+    d.find("Sonarr sucht die Serie jetzt.", 15)
+    last = wishes_of(8989)[-1]
+    assert last["tvdbId"] == 7006 and last["Staffeln"] == [2] and last["rootFolderPath"] == "/serien", f"Bei Sonarr kam an: {last}"
+    d.shot("78 Sonarr")
+    d.key("BACK", "BACK")
+    d.tap("Verbindung einstellen", 20)
+    d.find("Verbunden als Demo", 15)
+    d.tap("Trennen")
+    d.find("Mit Jellyfin verbinden", 15)
+    d.key("BACK")
+    d.type(0, "nebel")
+    d.key("ENTER")
+    d.tap("Klingen im Nebel", 20)
+    d.tap("Alle fehlenden Staffeln wünschen", 20)
+    d.find("Ist gewünscht.", 15)
+    last = wishes_of(8989)[-1]
+    assert last["tvdbId"] == 7101 and last["Staffeln"] == [1, 2, 3] and last["rootFolderPath"] == "/anime" and last["seriesType"] == "anime", f"Bei Sonarr kam an: {last}"
+    d.find("Staffel 1 · Wird gesucht", 15)
+    d.shot("79 Anime ohne Seerr")
+
+
 d.check("Anmelden", login, is_needed=True)
 # Vier Teile, die unabhängig voneinander auf eigenen Rechnern laufen.
 if sys.argv[2] == "Seiten":
@@ -746,8 +801,9 @@ elif sys.argv[2] == "Folgen":
     d.check("Seitenfenster beim Film", panel_film)
     d.check("Seitenfenster bei der Serie", panel_series)
     d.check("Figuren im Player", panel_anime)
-    d.check("Seerr und Radarr verbinden", connect_wishes)
+    d.check("Seerr, Radarr und Sonarr verbinden", connect_wishes)
     d.check("Wünschen", wish)
+    d.check("Sonarr", sonarr)
 elif sys.argv[2] == "Neues":
     d.check("Programmübersicht", guide)
     d.check("Sender und Notwege", channel)

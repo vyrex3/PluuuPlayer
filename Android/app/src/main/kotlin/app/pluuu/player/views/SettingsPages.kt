@@ -134,7 +134,7 @@ sealed interface SettingsPage {
     data object Trackers : SettingsPage { override val title = "Tracker" }
     data class Tracker(val service: TrackerService) : SettingsPage { override val title get() = service.name }
     data object Omniphile : SettingsPage { override val title = "Omniphile" }
-    data object Wishes : SettingsPage { override val title = "Radarr und Seerr" }
+    data object Wishes : SettingsPage { override val title = "Seerr, Radarr und Sonarr" }
     data object Songs : SettingsPage { override val title = "Liederkennung" }
     data object Licenses : SettingsPage { override val title = "Lizenzen" }
 }
@@ -212,7 +212,7 @@ fun SettingsRoot() {
         }
         Section(null, "Bei Trakt, Simkl, WeTrakr und AniList anmelden. Omniphile läuft über Trakt.") {
             LinkRow(Symbols.Clipboard, "Tracker") { open(Route.Settings(SettingsPage.Trackers)) }
-            LinkRow(Symbols.Plus, "Radarr und Seerr", note = "Filme und Serien wünschen", isChecked = app.wishes.isConnected) { open(Route.Settings(SettingsPage.Wishes)) }
+            LinkRow(Symbols.Plus, "Seerr, Radarr und Sonarr", note = "Filme und Serien wünschen", isChecked = app.wishes.isConnected) { open(Route.Settings(SettingsPage.Wishes)) }
         }
         Section("Konto") {
             ValueRow("Server", app.serverName)

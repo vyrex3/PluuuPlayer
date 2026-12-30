@@ -359,7 +359,7 @@ fun DiscoverDetailPage(item: DiscoverItem) {
 
 /** Kennt der Dienst die Nummer bei TMDB, geht es direkt zum Titel. Sonst muss die Suche helfen, etwa bei Anime. */
 private fun wishRoute(item: DiscoverItem): Route = item.ids["tmdb"]?.toIntOrNull()?.let {
-    Route.WishDetail(WishItem(it, item.isMovie, item.title, item.otherTitle, item.year, item.poster, item.backdrop, item.overview, item.rating))
+    Route.WishDetail(WishItem(it, item.isMovie, item.title, item.otherTitle, item.year, item.poster, item.backdrop, item.overview, item.rating, tvdbId = if (item.isMovie) null else item.ids["tvdb"]?.toIntOrNull()))
 } ?: Route.WishList("„${item.title}“ wünschen", null, item.title)
 
 @Composable

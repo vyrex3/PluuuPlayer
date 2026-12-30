@@ -6,18 +6,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.pluuu.kit.JellyfinClient
 import app.pluuu.kit.JellyfinException
-import app.pluuu.kit.RadarrChoice
+import app.pluuu.kit.ArrClient
 import app.pluuu.kit.RadarrClient
-import app.pluuu.kit.RadarrFolder
 import app.pluuu.kit.SeerrClient
+import app.pluuu.kit.SonarrClient
+import app.pluuu.kit.WishChoice
 import app.pluuu.kit.WishException
+import app.pluuu.kit.WishFolder
 import app.pluuu.kit.WishItem
 import app.pluuu.kit.WishPage
+import app.pluuu.kit.WishSeason
 import app.pluuu.kit.WishState
 import app.pluuu.kit.approveQuickConnect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -27,29 +32,41 @@ import kotlinx.serialization.Serializable
  */
 class WishRow(val id: String, val title: String, val items: List<WishItem>, val more: (suspend (Int) -> WishPage)? = null)
 
-/** Verbindet die App mit Seerr und Radarr. Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr. */
+/** Verbindet die App mit Seerr, Radarr und Sonarr. Ist Seerr da, laufen Wünsche darüber, sonst gehen Filme gleich an Radarr und Serien an Sonarr. */
 class WishCenter(private val scope: CoroutineScope, private val client: () -> JellyfinClient?) {
     /** Liegt verschlüsselt auf dem Gerät, wie alle Anmeldungen. */
     @Serializable
     data class Connection(
         val seerr: String? = null, val seerrKey: String? = null, val seerrCookie: String? = null, val account: String? = null,
         val radarr: String? = null, val radarrKey: String? = null, val profile: Int? = null, val folder: String? = null,
+        val sonarr: String? = null, val sonarrKey: String? = null, val sonarrProfile: Int? = null, val sonarrFolder: String? = null,
+        /** null: derselbe Ordner wie für andere Serien. */
+        val animeFolder: String? = null,
     )
 
     var saved by mutableStateOf(Vault.load<Connection>("wuensche") ?: Connection())
         private set
     private var seerr by mutableStateOf<SeerrClient?>(null)
     private var radarr by mutableStateOf<RadarrClient?>(null)
+    private var sonarr by mutableStateOf<SonarrClient?>(null)
     val hasSeerr: Boolean get() = seerr != null
     val hasRadarr: Boolean get() = radarr != null
-    val isConnected: Boolean get() = hasSeerr || hasRadarr
+    val hasSonarr: Boolean get() = sonarr != null
+    val isConnected: Boolean get() = hasSeerr || hasRadarr || hasSonarr
+
+    /** Seerr kennt Titel nur mit ihrer Nummer bei TMDB. */
+    fun usesSeerr(item: WishItem): Boolean = hasSeerr && item.tmdbId > 0
+
+    /** Geht auch ohne Seerr, gleich zu Radarr oder Sonarr. */
+    fun goesDirect(item: WishItem): Boolean = if (item.isMovie) hasRadarr else hasSonarr
 
     var rows by mutableStateOf<List<WishRow>>(emptyList())
         private set
     var requests by mutableStateOf<List<WishItem>>(emptyList())
         private set
-    var queue by mutableStateOf<List<WishItem>>(emptyList())
-        private set
+    private var movies by mutableStateOf<List<WishItem>>(emptyList())
+    private var shows by mutableStateOf<List<WishItem>>(emptyList())
+    val queue: List<WishItem> get() = movies + shows
     var failure by mutableStateOf<String?>(null)
         private set
     var isLoading by mutableStateOf(false)
@@ -69,6 +86,7 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
     private fun open() {
         seerr = saved.seerr?.takeIf { saved.seerrKey != null || saved.seerrCookie != null }?.let { SeerrClient(it, saved.seerrKey, saved.seerrCookie) }
         radarr = saved.radarr?.let { address -> saved.radarrKey?.let { RadarrClient(address, it) } }
+        sonarr = saved.sonarr?.let { address -> saved.sonarrKey?.let { SonarrClient(address, it) } }
     }
 
     private fun save(connection: Connection) {
@@ -83,7 +101,8 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
         changed.clear()
         rows = emptyList()
         requests = emptyList()
-        queue = emptyList()
+        movies = emptyList()
+        shows = emptyList()
         failure = null
         isLoading = false
         loadedAt = 0
@@ -115,20 +134,38 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
 
     suspend fun connectRadarr(address: String, key: String) {
         val found = RadarrClient.find(address, key)
+        val (profiles, folders) = ready(found, "Radarr")
+        restart(saved.copy(radarr = found.address, radarrKey = found.key, profile = profiles[0].id, folder = folders[0].path))
+    }
+
+    suspend fun connectSonarr(address: String, key: String) {
+        val found = SonarrClient.find(address, key)
+        val (profiles, folders) = ready(found, "Sonarr")
+        // Ein eigener Ordner für Anime heißt meistens auch so.
+        val anime = folders.firstOrNull { it.path.contains("anime", ignoreCase = true) }
+        restart(saved.copy(sonarr = found.address, sonarrKey = found.key, sonarrProfile = profiles[0].id, sonarrFolder = (folders.firstOrNull { it != anime } ?: folders[0]).path, animeFolder = anime?.path))
+    }
+
+    private suspend fun ready(found: ArrClient, name: String): Pair<List<WishChoice>, List<WishFolder>> {
         found.version()
-        val (profile, folder) = found.profiles().firstOrNull() to found.folders().firstOrNull()
-        if (profile == null || folder == null) throw WishException("In Radarr fehlt noch ein Ordner oder ein Qualitätsprofil. Richte es dort erst fertig ein.")
-        restart(saved.copy(radarr = found.address, radarrKey = found.key, profile = profile.id, folder = folder.path))
+        val (profiles, folders) = found.profiles() to found.folders()
+        if (profiles.isEmpty() || folders.isEmpty()) throw WishException("In $name fehlt noch ein Ordner oder ein Qualitätsprofil. Richte es dort erst fertig ein.")
+        return profiles to folders
     }
 
     fun disconnectSeerr() = restart(saved.copy(seerr = null, seerrKey = null, seerrCookie = null, account = null))
     fun disconnectRadarr() = restart(saved.copy(radarr = null, radarrKey = null, profile = null, folder = null))
+    fun disconnectSonarr() = restart(saved.copy(sonarr = null, sonarrKey = null, sonarrProfile = null, sonarrFolder = null, animeFolder = null))
 
     /** Beim Abmelden von Jellyfin. Die Wünsche gehören zu dieser Person. */
     fun forget() = restart(Connection())
 
-    suspend fun radarrChoices(): Pair<List<RadarrChoice>, List<RadarrFolder>> = radarr?.let { it.profiles() to it.folders() } ?: (emptyList<RadarrChoice>() to emptyList())
+    suspend fun radarrChoices() = choices(radarr)
+    suspend fun sonarrChoices() = choices(sonarr)
+    private suspend fun choices(service: ArrClient?): Pair<List<WishChoice>, List<WishFolder>> = service?.let { it.profiles() to it.folders() } ?: (emptyList<WishChoice>() to emptyList())
     fun setRadarr(profile: Int? = null, folder: String? = null) = save(saved.copy(profile = profile ?: saved.profile, folder = folder ?: saved.folder))
+    fun setSonarr(profile: Int? = null, folder: String? = null, anime: String? = null) =
+        save(saved.copy(sonarrProfile = profile ?: saved.sonarrProfile, sonarrFolder = folder ?: saved.sonarrFolder, animeFolder = anime ?: saved.animeFolder))
 
     // Laden
 
@@ -181,20 +218,21 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
     private suspend fun loadStates(current: Int) {
         val known = requests.associateBy { it.key }
         val order = ++looked
-        val (radarr, seerr) = radarr to seerr
-        val loading: Deferred<Pair<List<WishItem>?, String?>> = scope.async { caught { radarr?.queue() } }
+        val (radarr, sonarr, seerr) = Triple(radarr, sonarr, seerr)
+        val loading: List<Deferred<Pair<List<WishItem>?, String?>>> = listOf(scope.async { caught { radarr?.queue() } }, scope.async { caught { sonarr?.queue() } })
         val (found, problem) = caught { seerr?.requests(known = known) }
-        val (now, other) = loading.await()
+        val (films, series) = loading.map { it.await() }
         // Eine späte alte Antwort soll keine neuere überschreiben.
         if (current != run || order < answered) return
         answered = order
-        if (now != null) queue = now
+        films.first?.let { movies = it }
+        series.first?.let { shows = it }
         if (found != null) {
             requests = found
             // Was die Liste jetzt selbst weiß, braucht keine eigene Notiz mehr.
             found.forEach { changed.remove(it.key) }
         }
-        failure = problem ?: other
+        failure = problem ?: films.second ?: series.second
     }
 
     /** Seerr gibt manchmal eine neue Sitzung aus. */
@@ -203,17 +241,31 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
         if (cookie != saved.seerrCookie) save(saved.copy(seerrCookie = cookie))
     }
 
-    suspend fun search(term: String, page: Int): WishPage = seerr?.search(term, page) ?: WishPage(if (page == 1) radarr?.search(term).orEmpty() else emptyList(), false)
+    suspend fun search(term: String, page: Int): WishPage = seerr?.search(term, page) ?: if (page == 1) searchDirect(term) else WishPage(emptyList(), false)
+
+    /** Filme und Serien abwechselnd. Antwortet nur einer der beiden, reichen seine Treffer. */
+    private suspend fun searchDirect(term: String): WishPage = coroutineScope {
+        val (radarr, sonarr) = radarr to sonarr
+        val found = listOf(async { caught { radarr?.search(term) } }, async { caught { sonarr?.search(term) } }).awaitAll()
+        val lists = found.map { it.first.orEmpty() }
+        val problem = found.firstNotNullOfOrNull { it.second }
+        if (problem != null && lists.all { it.isEmpty() }) throw WishException(problem)
+        WishPage((0 until lists.maxOf { it.size }).flatMap { index -> lists.mapNotNull { it.getOrNull(index) } }, false)
+    }
 
     suspend fun details(item: WishItem): WishItem {
-        val shown = seerr?.details(item) ?: (if (item.isMovie) radarr?.movie(item.tmdbId) else null) ?: item
-        // Radarr weiß weniger als die Liste, aus der man kam.
-        return shown.copy(overview = shown.overview ?: item.overview, poster = shown.poster ?: item.poster, backdrop = shown.backdrop ?: item.backdrop, requestId = shown.requestId ?: item.requestId)
+        val seerr = seerr?.takeIf { usesSeerr(item) }
+        val shown = seerr?.details(item) ?: (if (item.isMovie) radarr?.movie(item.tmdbId) else sonarr?.show(item)) ?: item
+        // Radarr und Sonarr wissen weniger als die Liste, aus der man kam. Dort kann der Titel auch auf Deutsch stehen.
+        return shown.copy(
+            tmdbId = if (shown.tmdbId > 0) shown.tmdbId else item.tmdbId, tvdbId = shown.tvdbId ?: item.tvdbId, title = if (seerr != null) shown.title else item.title,
+            overview = if (seerr != null) shown.overview ?: item.overview else item.overview ?: shown.overview, poster = shown.poster ?: item.poster, backdrop = shown.backdrop ?: item.backdrop, requestId = shown.requestId ?: item.requestId,
+        )
     }
 
     /** Der Titel mit dem neuesten Stand, egal aus welcher Liste er kam. */
     fun latest(item: WishItem): WishItem {
-        queue.firstOrNull { it.key == item.key }?.let { return item.copy(state = it.state, progress = it.progress, minutesLeft = it.minutesLeft) }
+        queue.firstOrNull(item::matches)?.let { return item.copy(state = it.state, progress = it.progress, minutesLeft = it.minutesLeft) }
         changed[item.key]?.let { return item.copy(state = it.state, requestId = it.requestId, progress = null, minutesLeft = null) }
         requests.firstOrNull { it.key == item.key }?.let { return item.copy(state = it.state, progress = it.progress, minutesLeft = it.minutesLeft, requestId = it.requestId) }
         return item
@@ -222,18 +274,20 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
     // Wünschen
 
     suspend fun wish(item: WishItem, seasons: List<Int>? = null) {
-        val seerr = seerr
-        if (seerr != null) changed[item.key] = item.copy(state = seerr.request(item, seasons), requestId = null) else addToRadarr(item)
+        val seerr = seerr?.takeIf { usesSeerr(item) }
+        if (seerr != null) changed[item.key] = item.copy(state = seerr.request(item, seasons), requestId = null) else addDirectly(item, seasons)
         keepSession()
         refresh()
     }
 
-    /** Am Wunsch vorbei gleich zu Radarr. */
-    suspend fun addToRadarr(item: WishItem) {
-        val (radarr, profile, folder) = Triple(radarr, saved.profile, saved.folder)
-        if (!item.isMovie) throw WishException("Radarr kennt nur Filme. Für Serien brauchst du Seerr.")
-        if (radarr == null || profile == null || folder == null) throw WishException("Verbinde zuerst Seerr oder Radarr.")
-        radarr.add(item.tmdbId, profile, folder)
+    /** Am Wunsch vorbei gleich zu Radarr oder Sonarr. */
+    suspend fun addDirectly(item: WishItem, seasons: List<Int>? = null) {
+        val (radarr, sonarr) = radarr to sonarr
+        val (profile, folder) = if (item.isMovie) saved.profile to saved.folder else saved.sonarrProfile to saved.sonarrFolder
+        if (profile == null || folder == null) throw WishException(WishTexts.missing(item))
+        if (item.isMovie && radarr != null) radarr.add(item.tmdbId, profile, folder)
+        else if (!item.isMovie && sonarr != null) sonarr.add(item, seasons, profile, folder, saved.animeFolder)
+        else throw WishException(WishTexts.missing(item))
         changed[item.key] = item.copy(state = WishState.Searching, requestId = null)
     }
 
@@ -248,6 +302,14 @@ class WishCenter(private val scope: CoroutineScope, private val client: () -> Je
 
 /** Was auf Kacheln und Seiten über einen Wunsch steht. */
 object WishTexts {
+    fun missing(item: WishItem): String = if (item.isMovie) "Für Filme brauchst du Seerr oder Radarr" else "Für Serien brauchst du Seerr oder Sonarr"
+
+    /** Steht ohne Seerr auf der leeren Seite. */
+    fun hint(hasRadarr: Boolean, hasSonarr: Boolean): String =
+        "Such oben nach ${if (hasRadarr && hasSonarr) "einem Film oder einer Serie" else if (hasSonarr) "einer Serie" else "einem Film"}. Was gerade lädt, siehst du dann hier."
+
+    fun season(season: WishSeason): String = "Staffel ${season.number}" + (state(season.state) ?: season.episodes.takeIf { it > 0 }?.let { "$it Folgen" })?.let { " · $it" }.orEmpty()
+
     fun state(item: WishItem): String? = state(item.state, item.progress)
 
     fun state(state: WishState, progress: Double? = null): String? = when (state) {

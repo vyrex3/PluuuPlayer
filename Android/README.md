@@ -76,7 +76,7 @@ gleichen Namens in `core/`. Vom anderen Gerät kommen am Fernseher auch Pfeile u
 
 ## Fenster im Player und Wünsche
 
-Folgen, Kapitel, Info, Charaktere und Quelle liegen in `player/PlayerPanel.kt`, die Wünsche an Seerr und Radarr in `kit/…/Wishes.kt`, `core/Wishes.kt` und `views/WishPages.kt`.
+Folgen, Kapitel, Info, Charaktere und Quelle liegen in `player/PlayerPanel.kt`, die Wünsche an Seerr, Radarr und Sonarr in `kit/…/Wishes.kt`, `core/Wishes.kt` und `views/WishPages.kt`.
 Aufbau und Gründe stehen in `Windows/README.md`. Am Fernseher steht die Auswahl gleich bei der laufenden Folge oder dem laufenden Kapitel.
 
 `app/src/main/baselineProfiles/pluuu.txt` nennt Android den Code, den es vorab übersetzen soll. Das wirkt, sobald das Gerät einmal in Ruhe am Strom hing.

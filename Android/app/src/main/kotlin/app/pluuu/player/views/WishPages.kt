@@ -49,10 +49,10 @@ import androidx.compose.ui.unit.sp
 import app.pluuu.kit.DiscoverItem
 import app.pluuu.kit.DiscoverKind
 import app.pluuu.kit.JellyfinItem
-import app.pluuu.kit.RadarrChoice
-import app.pluuu.kit.RadarrFolder
 import app.pluuu.kit.TrackerService
+import app.pluuu.kit.WishChoice
 import app.pluuu.kit.WishException
+import app.pluuu.kit.WishFolder
 import app.pluuu.kit.WishItem
 import app.pluuu.kit.WishState
 import app.pluuu.player.core.WishTexts
@@ -99,11 +99,11 @@ fun WishesPage() {
     val wishes = app.wishes
     val connect = { open(Route.Settings(SettingsPage.Wishes)) }
     if (!wishes.isConnected) return Centered {
-        MascotMessage("Wünsch dir was!", "Verbinde Seerr oder Radarr. Dann suchst du hier Filme und Serien, die auf deinem Server noch fehlen, und ein Druck holt sie.") {
-            ThemedButton("Seerr oder Radarr verbinden", connect, isProminent = true, symbol = Symbols.Plus)
+        MascotMessage("Wünsch dir was!", "Verbinde Seerr, Radarr oder Sonarr. Dann suchst du hier Filme und Serien, die auf deinem Server noch fehlen, und ein Druck holt sie.") {
+            ThemedButton("Jetzt verbinden", connect, isProminent = true, symbol = Symbols.Plus)
         }
     }
-    LaunchedEffect(wishes.saved.seerr, wishes.saved.radarr) {
+    LaunchedEffect(wishes.saved.seerr, wishes.saved.radarr, wishes.saved.sonarr) {
         wishes.load()
         while (true) {
             delay(10_000)
@@ -126,7 +126,7 @@ fun WishesPage() {
                     val failure = wishes.failure
                     if (wishes.isLoading) BusyMascot()
                     else if (failure != null) FailureView(failure) { wishes.load(isForced = true) }
-                    else EmptyView(if (wishes.hasSeerr) "Seerr hat gerade keine Vorschläge." else "Such oben nach einem Film. Was Radarr lädt, siehst du dann hier.")
+                    else EmptyView(if (wishes.hasSeerr) "Seerr hat gerade keine Vorschläge." else WishTexts.hint(wishes.hasRadarr, wishes.hasSonarr))
                 }
             } else if (wishes.isLoading) item("lädt") { Box(Modifier.fillMaxWidth(), Alignment.Center) { BusyRing() } }
             if (wishes.hasSeerr) item("hinweis") {
@@ -250,7 +250,7 @@ fun WishDetailPage(item: WishItem) {
         }
         app.discover.prepare(client)
         val kind = if (item.isMovie) DiscoverKind.Movie else DiscoverKind.Show
-        found = app.discover.findOnServer(DiscoverItem(TrackerService.Trakt, "", kind, item.title, item.otherTitle, item.year, ids = mapOf("tmdb" to "${item.tmdbId}")), client)
+        found = app.discover.findOnServer(DiscoverItem(TrackerService.Trakt, "", kind, item.title, item.otherTitle, item.year, ids = listOfNotNull(item.tmdbId.takeIf { it > 0 }?.let { "tmdb" to "$it" }, item.tvdbId?.let { "tvdb" to "$it" }).toMap()), client)
     }
     fun work(done: String, action: suspend () -> Unit) {
         if (isWorking) return
@@ -260,7 +260,7 @@ fun WishDetailPage(item: WishItem) {
             message = try {
                 action()
                 chosen.clear()
-                // Seerr kennt danach auch den Stand jeder Staffel.
+                // Der Dienst kennt danach auch den Stand jeder Staffel.
                 details = wishes.details(item)
                 done
             } catch (error: WishException) {
@@ -287,14 +287,18 @@ fun WishDetailPage(item: WishItem) {
                     Flow(12.dp) {
                         found?.let { ThemedButton("Auf deinem Server öffnen", { open(Route.of(it)) }, isProminent = true, symbol = Symbols.Play) }
                         val seasons = chosen.sorted()
+                        val (usesSeerr, goesDirect) = wishes.usesSeerr(shown) to wishes.goesDirect(shown)
                         if (isWorking) Box(Modifier.padding(vertical = 10.dp)) { BusyRing(26.dp) }
-                        else if (shown.isOpen && (wishes.hasSeerr || shown.isMovie)) {
-                            val text = if (shown.isMovie) if (wishes.hasSeerr) "Wünschen" else "Zu Radarr hinzufügen"
+                        else if (!usesSeerr && !goesDirect) Box(Modifier.padding(vertical = 13.dp)) { Label(Symbols.Info, WishTexts.missing(shown)) }
+                        else if (shown.isOpen) {
+                            val text = if (shown.isMovie) if (usesSeerr) "Wünschen" else "Zu Radarr hinzufügen"
                             else if (seasons.isEmpty()) "Alle fehlenden Staffeln wünschen" else if (seasons.size == 1) "Staffel ${seasons[0]} wünschen" else "${seasons.size} Staffeln wünschen"
                             ThemedButton(text, { work("Ist gewünscht. Sobald es da ist, findest du es in deiner Mediathek.") { wishes.wish(shown, seasons.ifEmpty { null }) } }, isProminent = found == null, symbol = Symbols.Plus, place = "wünschen")
-                        } else if (!shown.isMovie && !wishes.hasSeerr) Box(Modifier.padding(vertical = 13.dp)) { Label(Symbols.Info, "Serien gehen nur über Seerr") }
-                        if (!isWorking && wishes.hasSeerr && wishes.hasRadarr && shown.isMovie && shown.isOpen)
-                            ThemedButton("Direkt zu Radarr", { work("Radarr sucht den Film jetzt.") { wishes.addToRadarr(shown) } }, symbol = Symbols.Download)
+                        }
+                        if (!isWorking && usesSeerr && goesDirect && shown.isOpen) ThemedButton(
+                            if (shown.isMovie) "Direkt zu Radarr" else "Direkt zu Sonarr",
+                            { work(if (shown.isMovie) "Radarr sucht den Film jetzt." else "Sonarr sucht die Serie jetzt.") { wishes.addDirectly(shown, seasons.ifEmpty { null }) } }, symbol = Symbols.Download,
+                        )
                         if (!isWorking && shown.state == WishState.Pending && shown.requestId != null)
                             ThemedButton("Wunsch zurücknehmen", { work("Der Wunsch ist zurückgenommen.") { wishes.withdraw(shown) } }, symbol = Symbols.Close)
                     }
@@ -306,10 +310,9 @@ fun WishDetailPage(item: WishItem) {
                     SectionTitle("Staffeln")
                     Flow(10.dp) {
                         for (season in shown.seasons) {
-                            val isOpen = season.state == WishState.None || season.state == WishState.Declined || season.state == WishState.Partly
                             ThemedButton(
-                                "Staffel ${season.number} · ${WishTexts.state(season.state) ?: "${season.episodes} Folgen"}", { if (!chosen.remove(season.number)) chosen.add(season.number) }, isProminent = season.number in chosen,
-                                symbol = if (season.state == WishState.Available) Symbols.Check else null, isEnabled = isOpen && !isWorking, place = "staffel ${season.number}",
+                                WishTexts.season(season), { if (!chosen.remove(season.number)) chosen.add(season.number) }, isProminent = season.number in chosen,
+                                symbol = if (season.state == WishState.Available) Symbols.Check else null, isEnabled = season.isOpen && !isWorking, place = "staffel ${season.number}",
                             )
                         }
                     }
@@ -321,7 +324,7 @@ fun WishDetailPage(item: WishItem) {
     if (LocalIsTv.current) CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenHidden) { content() } else content()
 }
 
-/** Seerr und Radarr verbinden. */
+/** Seerr, Radarr und Sonarr verbinden. */
 @Composable
 internal fun WishConnectPage() {
     val app = LocalApp.current
@@ -369,38 +372,60 @@ internal fun WishConnectPage() {
                 }
             }
         }
-        if (wishes.hasRadarr) {
-            var choices by remember { mutableStateOf<Pair<List<RadarrChoice>, List<RadarrFolder>>?>(null) }
-            var failure by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(saved.radarr) {
-                try {
-                    choices = wishes.radarrChoices()
-                } catch (error: WishException) {
-                    failure = error.message
-                }
-            }
-            Section("Radarr", if (wishes.hasSeerr) "Zeigt, was gerade lädt. Mit „Direkt zu Radarr“ geht ein Film auch ohne Seerr dorthin." else "Neue Filme gehen direkt an Radarr und werden sofort gesucht.") {
-                MessageRow(Symbols.CheckCircle, "Verbunden")
-                ValueRow("Adresse", saved.radarr.orEmpty())
-                val (profiles, folders) = choices ?: (emptyList<RadarrChoice>() to emptyList())
-                if (profiles.isNotEmpty()) PickerRow("Qualität", profiles, profiles.firstOrNull { it.id == saved.profile } ?: profiles[0], { it.name }) { wishes.setRadarr(profile = it.id) }
-                if (folders.isNotEmpty()) PickerRow("Ordner", folders, folders.firstOrNull { it.path == saved.folder } ?: folders[0], { folder -> folder.path + folder.freeGigabytes?.let { " · %,.0f GB frei".format(Locale.GERMANY, it) }.orEmpty() }) {
-                    wishes.setRadarr(folder = it.path)
-                }
-                failure?.let { MessageRow(Symbols.Warning, it) }
-                LinkRow(Symbols.Logout, "Trennen", isDestructive = true, onClick = wishes::disconnectRadarr)
-            }
-        } else {
+        @Composable
+        fun connect(name: String, kind: String, action: suspend (String, String) -> Unit) {
             val (where, key) = rememberTextFieldState() to rememberTextFieldState()
             var failure by remember { mutableStateOf<String?>(null) }
-            Section("Radarr", "Nur für Filme. Den Schlüssel findest du in Radarr unter Settings, General, Security. Er bleibt verschlüsselt auf diesem Gerät.") {
+            Section(name, "Nur für $kind. Den Schlüssel findest du in $name unter Settings, General, Security. Er bleibt verschlüsselt auf diesem Gerät.") {
                 Column(Modifier.padding(14.dp, 8.dp), Arrangement.spacedBy(10.dp)) {
-                    Field(where, "Adresse von Radarr", Modifier.fillMaxWidth(), address)
-                    Field(key, "API-Schlüssel von Radarr", Modifier.fillMaxWidth(), isSecret = true)
-                    if (isWorking) BusyRing(30.dp) else ThemedButton("Radarr verbinden", { work({ failure = it }) { wishes.connectRadarr(where.text.toString(), key.text.trim().toString()) } }, isProminent = true)
+                    Field(where, "Adresse von $name", Modifier.fillMaxWidth(), address)
+                    Field(key, "API-Schlüssel von $name", Modifier.fillMaxWidth(), isSecret = true)
+                    if (isWorking) BusyRing(30.dp) else ThemedButton("$name verbinden", { work({ failure = it }) { action(where.text.toString(), key.text.trim().toString()) } }, isProminent = true)
                     failure?.let { Words(it, weight = FontWeight.Bold) }
                 }
             }
         }
+        if (wishes.hasRadarr) ConnectedService(
+            "Radarr", if (wishes.hasSeerr) "Zeigt, was gerade lädt. Mit „Direkt zu Radarr“ geht ein Film auch ohne Seerr dorthin." else "Neue Filme gehen direkt an Radarr und werden sofort gesucht.",
+            saved.radarr.orEmpty(), saved.profile, wishes::radarrChoices, { wishes.setRadarr(profile = it) }, wishes::disconnectRadarr,
+        ) { folders -> FolderRow("Ordner", folders, saved.folder) { wishes.setRadarr(folder = it) } }
+        else connect("Radarr", "Filme", wishes::connectRadarr)
+        if (wishes.hasSonarr) ConnectedService(
+            "Sonarr", if (wishes.hasSeerr) "Zeigt, was gerade lädt. Mit „Direkt zu Sonarr“ geht eine Serie auch ohne Seerr dorthin." else "Neue Serien gehen direkt an Sonarr und werden sofort gesucht.",
+            saved.sonarr.orEmpty(), saved.sonarrProfile, wishes::sonarrChoices, { wishes.setSonarr(profile = it) }, wishes::disconnectSonarr,
+        ) { folders ->
+            FolderRow("Ordner", folders, saved.sonarrFolder) { wishes.setSonarr(folder = it) }
+            if (folders.size > 1) FolderRow("Ordner für Anime", folders, saved.animeFolder ?: saved.sonarrFolder) { wishes.setSonarr(anime = it) }
+        }
+        else connect("Sonarr", "Serien", wishes::connectSonarr)
     }
 }
+
+/** Radarr oder Sonarr, wenn die Verbindung steht. */
+@Composable
+private fun ConnectedService(
+    name: String, note: String, address: String, profile: Int?, load: suspend () -> Pair<List<WishChoice>, List<WishFolder>>, onProfile: (Int) -> Unit, onDisconnect: () -> Unit, folderRows: @Composable (List<WishFolder>) -> Unit,
+) {
+    var choices by remember { mutableStateOf<Pair<List<WishChoice>, List<WishFolder>>?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(address) {
+        try {
+            choices = load()
+        } catch (error: WishException) {
+            failure = error.message
+        }
+    }
+    Section(name, note) {
+        MessageRow(Symbols.CheckCircle, "Verbunden")
+        ValueRow("Adresse", address)
+        val (profiles, folders) = choices ?: (emptyList<WishChoice>() to emptyList())
+        if (profiles.isNotEmpty()) PickerRow("Qualität", profiles, profiles.firstOrNull { it.id == profile } ?: profiles[0], { it.name }) { onProfile(it.id) }
+        if (folders.isNotEmpty()) folderRows(folders)
+        failure?.let { MessageRow(Symbols.Warning, it) }
+        LinkRow(Symbols.Logout, "Trennen", isDestructive = true, onClick = onDisconnect)
+    }
+}
+
+@Composable
+private fun FolderRow(title: String, folders: List<WishFolder>, chosen: String?, onChoose: (String) -> Unit) =
+    PickerRow(title, folders, folders.firstOrNull { it.path == chosen } ?: folders[0], { folder -> folder.path + folder.freeGigabytes?.let { " · %,.0f GB frei".format(Locale.GERMANY, it) }.orEmpty() }) { onChoose(it.path) }

@@ -26,9 +26,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Wo ein gewünschter Titel gerade steht. */
 enum class WishState { None, Pending, Declined, Failed, Searching, Loading, Partly, Available }
 
-data class WishSeason(val number: Int, val episodes: Int, val state: WishState)
+/** @param episodes 0, wenn der Dienst es noch nicht weiß. */
+data class WishSeason(val number: Int, val episodes: Int, val state: WishState) {
+    /** Lässt sich noch wünschen. */
+    val isOpen: Boolean get() = state == WishState.None || state == WishState.Declined || state == WishState.Partly
+}
 
-/** Ein Film oder eine Serie aus Seerr oder Radarr. Erkannt wird er überall an seiner Nummer bei TMDB. */
+/**
+ * Ein Film oder eine Serie aus Seerr, Radarr oder Sonarr. Erkannt wird er überall an seiner Nummer bei TMDB.
+ * @param tmdbId 0, wenn Sonarr zu einer Serie nur die Nummer bei TheTVDB kennt.
+ */
 data class WishItem(
     val tmdbId: Int, val isMovie: Boolean, val title: String, val otherTitle: String? = null, val year: Int? = null, val poster: String? = null, val backdrop: String? = null, val overview: String? = null,
     /** Von 0 bis 10. */
@@ -41,11 +48,16 @@ data class WishItem(
     val requestId: Int? = null,
     /** Wer es sich gewünscht hat. */
     val by: String? = null,
+    /** Nur bei Serien. Danach sortiert Sonarr. */
+    val tvdbId: Int? = null,
 ) {
-    val key: String get() = "${if (isMovie) "film" else "serie"}-$tmdbId"
+    val key: String get() = if (isMovie) "film-$tmdbId" else if (tmdbId > 0) "serie-$tmdbId" else "serie-tvdb-$tvdbId"
 
     /** Lässt sich noch wünschen. Bei Serien fehlen vielleicht nur einzelne Staffeln. */
-    val isOpen: Boolean get() = state == WishState.None || state == WishState.Declined || state == WishState.Partly && !isMovie
+    val isOpen: Boolean get() = state == WishState.None || state == WishState.Declined || !isMovie && (state == WishState.Partly || state != WishState.Available && seasons.any { it.isOpen })
+
+    /** Derselbe Titel, auch wenn einer der Dienste nur die Nummer bei TheTVDB kennt. */
+    fun matches(other: WishItem): Boolean = key == other.key || !isMovie && !other.isMovie && (tvdbId ?: 0) > 0 && tvdbId == other.tvdbId
 }
 
 data class WishPage(val items: List<WishItem>, val hasMore: Boolean)
@@ -62,6 +74,7 @@ private operator fun JsonElement?.get(name: String): JsonElement? = (this as? Js
 private fun JsonElement?.text(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content
 private fun JsonElement?.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 private fun JsonElement?.whole(name: String): Int? = number(name)?.takeIf { it < Int.MAX_VALUE && it > Int.MIN_VALUE }?.toInt()
+private fun JsonElement?.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull == true
 private fun JsonElement?.list(name: String): List<JsonElement> = (this[name] as? JsonArray).orEmpty()
 private fun yearOf(date: String?): Int? = date?.take(4)?.toIntOrNull()?.takeIf { it > 1800 }
 
@@ -98,7 +111,7 @@ internal class WishServer(address: String, val key: String?, var cookie: String?
     companion object {
         // Zugangsdaten gehen nur an die geprüfte Adresse. Deshalb folgt die App keiner Weiterleitung von selbst.
         val shared: OkHttpClient = SharedHttp.newBuilder().followRedirects(false).followSslRedirects(false).callTimeout(30, TimeUnit.SECONDS).build()
-        private val browserPath = Regex("/(login|setup|settings|requests|issues|users|discover|movies?|tv|profile|calendar|activity|wanted|system|add|queue)(/.*)?$", RegexOption.IGNORE_CASE)
+        private val browserPath = Regex("/(login|setup|settings|requests|issues|users|discover|movies?|tv|series|profile|calendar|activity|wanted|system|add|queue)(/.*)?$", RegexOption.IGNORE_CASE)
         private val numbers = Regex("[0-9.]+")
 
         private fun parsed(text: String): JsonElement? = try {
@@ -284,7 +297,7 @@ class SeerrClient(address: String, key: String? = null, cookie: String? = null, 
                 id, movie, title, json.text(if (movie) "originalTitle" else "originalName")?.takeIf { it != title }, yearOf(json.text(if (movie) "releaseDate" else "firstAirDate")),
                 picture(json, "posterPath", "w500"), picture(json, "backdropPath", "w1280"), json.text("overview"), json.number("voteAverage")?.takeIf { it > 0 }, stateOf(info.whole("status"), null, info), progress, minutes,
                 json.list("seasons").mapNotNull { season -> season.whole("seasonNumber")?.takeIf { it > 0 }?.let { WishSeason(it, season.whole("episodeCount") ?: 0, known[it] ?: WishState.None) } },
-                requests.singleOrNull()?.whole("id"),
+                requests.singleOrNull()?.whole("id"), tvdbId = if (movie) null else json["externalIds"].whole("tvdbId") ?: info.whole("tvdbId"),
             )
         }
 
@@ -311,29 +324,58 @@ class SeerrClient(address: String, key: String? = null, cookie: String? = null, 
     }
 }
 
-data class RadarrChoice(val id: Int, val name: String)
+data class WishChoice(val id: Int, val name: String)
 
-/** @param freeGigabytes Freier Platz, falls Radarr ihn kennt. */
-data class RadarrFolder(val path: String, val freeGigabytes: Double?)
+/** @param freeGigabytes Freier Platz, falls der Dienst ihn kennt. */
+data class WishFolder(val path: String, val freeGigabytes: Double?)
 
-/** Radarr: Filme direkt hinzufügen und sehen, was gerade lädt. */
-class RadarrClient(address: String, val key: String, http: OkHttpClient? = null) {
+/** Was Radarr und Sonarr gemeinsam haben. Beide haben dieselbe Schnittstelle, nur für Filme und Serien. */
+abstract class ArrClient internal constructor(address: String, val key: String, private val name: String, http: OkHttpClient?) {
     private val server = WishServer(address, key, null, http)
     val address: String get() = server.address
 
-    /** Prüft den Schlüssel und ob wirklich Radarr antwortet. Sonarr sieht sonst genauso aus. */
+    /** Prüft den Schlüssel und ob wirklich der richtige Dienst antwortet. Radarr und Sonarr sehen sonst gleich aus. */
     suspend fun version(): String {
         val json = get("/api/v3/system/status")
-        json.text("appName")?.takeIf { it != "Radarr" }?.let { throw WishException("Unter dieser Adresse läuft $it, nicht Radarr.") }
+        json.text("appName")?.takeIf { it != name }?.let { throw WishException("Unter dieser Adresse läuft $it, nicht $name.") }
         return json.text("version").orEmpty()
     }
 
-    suspend fun profiles(): List<RadarrChoice> = (get("/api/v3/qualityprofile") as? JsonArray).orEmpty().mapNotNull { entry -> entry.whole("id")?.let { RadarrChoice(it, entry.text("name") ?: "$it") } }
-    suspend fun folders(): List<RadarrFolder> = (get("/api/v3/rootfolder") as? JsonArray).orEmpty().mapNotNull { entry -> entry.text("path")?.let { RadarrFolder(it, entry.number("freeSpace")?.div(1e9)) } }
-    suspend fun search(term: String): List<WishItem> = (get("/api/v3/movie/lookup?term=${encoded(term)}") as? JsonArray).orEmpty().mapNotNull(::read).distinctBy { it.key }
+    suspend fun profiles(): List<WishChoice> = all("/api/v3/qualityprofile").mapNotNull { entry -> entry.whole("id")?.let { WishChoice(it, entry.text("name") ?: "$it") } }
+    suspend fun folders(): List<WishFolder> = all("/api/v3/rootfolder").mapNotNull { entry -> entry.text("path")?.let { WishFolder(it, entry.number("freeSpace")?.div(1e9)) } }
+
+    internal suspend fun get(path: String): JsonElement? {
+        val (json, status) = server.send("GET", path)
+        return when (status) {
+            in 200..299 -> json
+            401, 403 -> throw WishException("Der Schlüssel stimmt nicht. Du findest ihn in $name unter Settings, General, Security.", needsLogin = true)
+            else -> throw WishException("$name meldet einen Fehler ($status).")
+        }
+    }
+
+    internal suspend fun all(path: String): List<JsonObject> = (get(path) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+
+    /** @param what „den Film“ oder „die Serie“. */
+    internal suspend fun change(method: String, path: String, body: JsonElement, what: String) {
+        val (json, status) = server.send(method, path, body)
+        if (status in 200..299) return
+        val reason = (json as? JsonArray)?.firstOrNull().text("errorMessage") ?: json.text("message")
+        if (status == 400 && reason?.contains("already been added", ignoreCase = true) == true) throw WishException("Das steht schon in $name.")
+        val isLocked = status == 401 || status == 403
+        throw WishException(if (isLocked) "$name nimmt den Schlüssel nicht mehr an." else "$name wollte $what nicht" + (reason?.let { ": $it" } ?: " ($status)."), isLocked)
+    }
+}
+
+private fun secure(address: String?) = address?.takeIf { it.startsWith("https://") }
+private fun JsonElement?.image(kind: String) = secure(list("images").firstOrNull { it.text("coverType") == kind }.text("remoteUrl"))
+private fun JsonElement.isStuck() = text("trackedDownloadStatus") == "error" || text("status") == "failed"
+
+/** Radarr: Filme direkt hinzufügen und sehen, was gerade lädt. */
+class RadarrClient(address: String, key: String, http: OkHttpClient? = null) : ArrClient(address, key, "Radarr", http) {
+    suspend fun search(term: String): List<WishItem> = all("/api/v3/movie/lookup?term=${encoded(term)}").mapNotNull(::read).distinctBy { it.key }
 
     /** Wie Radarr einen Film kennt. null, wenn er dort nicht steht. */
-    suspend fun movie(tmdbId: Int): WishItem? = (get("/api/v3/movie?tmdbId=$tmdbId") as? JsonArray).orEmpty().firstNotNullOfOrNull(::read)
+    suspend fun movie(tmdbId: Int): WishItem? = all("/api/v3/movie?tmdbId=$tmdbId").firstNotNullOfOrNull(::read)
 
     /** Fügt den Film hinzu und lässt ihn sofort suchen. */
     suspend fun add(tmdbId: Int, profile: Int, folder: String) {
@@ -350,30 +392,15 @@ class RadarrClient(address: String, val key: String, http: OkHttpClient? = null)
                 put("monitor", "movieOnly")
             })
         }
-        val (json, status) = server.send("POST", "/api/v3/movie", wanted)
-        if (status == 200 || status == 201) return
-        val reason = (json as? JsonArray)?.firstOrNull().text("errorMessage") ?: json.text("message")
-        if (status == 400 && reason?.contains("already been added", ignoreCase = true) == true) throw WishException("Der Film steht schon in Radarr.")
-        val isLocked = status == 401 || status == 403
-        throw WishException(if (isLocked) "Radarr nimmt den Schlüssel nicht mehr an." else "Radarr wollte den Film nicht" + (reason?.let { ": $it" } ?: " ($status)."), isLocked)
+        change("POST", "/api/v3/movie", wanted, "den Film")
     }
 
     /** Was gerade lädt, mit Fortschritt. */
     suspend fun queue(): List<WishItem> = get("/api/v3/queue?page=1&pageSize=50&includeMovie=true").list("records").mapNotNull { entry ->
         val movie = read(entry["movie"]) ?: return@mapNotNull null
         val size = entry.number("size") ?: 0.0
-        val isStuck = entry.text("trackedDownloadStatus") == "error" || entry.text("status") == "failed"
-        movie.copy(state = if (isStuck) WishState.Failed else WishState.Loading, progress = if (size > 0) (1 - (entry.number("sizeleft") ?: 0.0) / size).coerceIn(0.0, 1.0) else null, minutesLeft = minutesOf(entry.text("timeleft")))
+        movie.copy(state = if (entry.isStuck()) WishState.Failed else WishState.Loading, progress = if (size > 0) (1 - (entry.number("sizeleft") ?: 0.0) / size).coerceIn(0.0, 1.0) else null, minutesLeft = minutesOf(entry.text("timeleft")))
     }.distinctBy { it.key }
-
-    private suspend fun get(path: String): JsonElement? {
-        val (json, status) = server.send("GET", path)
-        return when (status) {
-            in 200..299 -> json
-            401, 403 -> throw WishException("Der Schlüssel stimmt nicht. Du findest ihn in Radarr unter Settings, General, Security.", needsLogin = true)
-            else -> throw WishException("Radarr meldet einen Fehler ($status).")
-        }
-    }
 
     companion object {
         suspend fun find(input: String, key: String, http: OkHttpClient? = null) = RadarrClient(WishServer.find(input, 7878, "/ping", "Radarr", http) { it.text("status") != null }, key.trim(), http)
@@ -381,11 +408,127 @@ class RadarrClient(address: String, val key: String, http: OkHttpClient? = null)
         internal fun read(json: JsonElement?): WishItem? {
             val id = json.whole("tmdbId")?.takeIf { it > 0 } ?: return null
             val title = json.text("title") ?: return null
-            fun image(kind: String) = json.list("images").firstOrNull { it.text("coverType") == kind }.text("remoteUrl")?.takeIf { it.startsWith("https://") }
-            val hasFile = (json["hasFile"] as? JsonPrimitive)?.booleanOrNull == true
             return WishItem(
-                id, true, title, json.text("originalTitle")?.takeIf { it != title }, json.whole("year")?.takeIf { it > 0 }, json.text("remotePoster")?.takeIf { it.startsWith("https://") } ?: image("poster"), image("fanart"),
-                json.text("overview"), json["ratings"]["tmdb"].number("value")?.takeIf { it > 0 }, if ((json.whole("id") ?: 0) <= 0) WishState.None else if (hasFile) WishState.Available else WishState.Searching,
+                id, true, title, json.text("originalTitle")?.takeIf { it != title }, json.whole("year")?.takeIf { it > 0 }, secure(json.text("remotePoster")) ?: json.image("poster"), json.image("fanart"),
+                json.text("overview"), json["ratings"]["tmdb"].number("value")?.takeIf { it > 0 }, if ((json.whole("id") ?: 0) <= 0) WishState.None else if (json.flag("hasFile")) WishState.Available else WishState.Searching,
+            )
+        }
+    }
+}
+
+/** Sonarr: Serien direkt hinzufügen, auch nur einzelne Staffeln, und sehen, was gerade lädt. */
+class SonarrClient(address: String, key: String, http: OkHttpClient? = null) : ArrClient(address, key, "Sonarr", http) {
+    suspend fun search(term: String): List<WishItem> = coroutineScope {
+        all("/api/v3/series/lookup?term=${encoded(term)}").map { async { whole(it) } }.awaitAll().mapNotNull(::read).distinctBy { it.key }
+    }
+
+    /** Alles zu einer Serie, auch die Staffeln. null, wenn Sonarr sie nicht findet. */
+    suspend fun show(item: WishItem): WishItem? = read(lookup(item))
+
+    private suspend fun lookup(item: WishItem): JsonObject? {
+        val tvdb = item.tvdbId ?: 0
+        if (tvdb > 0) return all("/api/v3/series?tvdbId=$tvdb").firstOrNull() ?: all("/api/v3/series/lookup?term=tvdb:$tvdb").firstOrNull()
+        var found = if (item.tmdbId > 0) all("/api/v3/series/lookup?term=tmdb:${item.tmdbId}") else emptyList()
+        // Findet Sonarr die Nummer nicht, hilft der Name. Dann muss aber die Nummer oder das Jahr stimmen.
+        var show = found.firstOrNull { it.whole("tmdbId") == item.tmdbId } ?: found.singleOrNull()
+        for (name in listOfNotNull(item.otherTitle, item.title).filter { it.isNotEmpty() }) {
+            if (show != null) break
+            found = all("/api/v3/series/lookup?term=${encoded(name)}")
+            show = found.firstOrNull { item.tmdbId > 0 && it.whole("tmdbId") == item.tmdbId }
+                ?: found.firstOrNull { (it.whole("tmdbId") ?: 0) == 0 && it.text("title").equals(name, ignoreCase = true) && item.year != null && it.whole("year") == item.year }
+        }
+        return show?.let { whole(it) }
+    }
+
+    /** In der Suche fehlt bei Serien, die schon in Sonarr stehen, was davon da ist. */
+    private suspend fun whole(show: JsonObject): JsonObject {
+        val id = show.whole("id")?.takeIf { it > 0 } ?: return show
+        return get("/api/v3/series/$id") as? JsonObject ?: show
+    }
+
+    /**
+     * Fügt die Serie hinzu, oder die Staffeln zu einer, die schon in Sonarr steht. Danach sucht Sonarr sofort.
+     * @param seasons null: alle, die noch fehlen.
+     * @param animeFolder Eigener Ordner für Anime. null: derselbe wie für alle.
+     */
+    suspend fun add(item: WishItem, seasons: List<Int>?, profile: Int, folder: String, animeFolder: String? = null) {
+        val show = lookup(item)
+        val known = read(show)
+        if (show == null || known == null) throw WishException("Sonarr kennt diese Serie nicht.")
+        val wanted = known.seasons.filter { if (seasons == null) it.isOpen else it.number in seasons }.map { it.number }.toSet()
+        if (seasons != null && wanted.isEmpty()) throw WishException("Sonarr zählt die Staffeln dieser Serie anders. Wünsch dir alle.")
+        val id = show.whole("id") ?: 0
+        if (id > 0 && wanted.isEmpty()) throw WishException("Davon ist schon alles da oder gewünscht.")
+        // Bei Anime zählt Sonarr die Folgen durch, sonst findet es viele nicht.
+        val isAnime = (show["genres"] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.content.equals("Anime", ignoreCase = true) }
+        val body = buildJsonObject {
+            show.forEach { (name, value) -> put(name, value) }
+            // Was in Sonarr schon überwacht wird, bleibt so.
+            put("seasons", JsonArray(show.list("seasons").map { season -> JsonObject((season as? JsonObject).orEmpty() + ("monitored" to JsonPrimitive(season.whole("seasonNumber") in wanted || id > 0 && season.flag("monitored")))) }))
+            put("monitored", true)
+            if (id > 0) return@buildJsonObject
+            if (isAnime) put("seriesType", "anime")
+            put("qualityProfileId", profile)
+            put("rootFolderPath", if (isAnime) animeFolder ?: folder else folder)
+            put("seasonFolder", true)
+            put("monitorNewItems", if (seasons == null) "all" else "none")
+            put("addOptions", buildJsonObject { put("searchForMissingEpisodes", true) })
+        }
+        if (id <= 0) return change("POST", "/api/v3/series", body, "die Serie")
+        change("PUT", "/api/v3/series/$id", body, "die Serie")
+        // Einzelne Folgen können abgeschaltet sein, etwa weil sie schon einmal da waren und gelöscht wurden.
+        val episodes = all("/api/v3/episode?seriesId=$id").filter { it.whole("seasonNumber") in wanted && !it.flag("hasFile") && !it.flag("monitored") }.mapNotNull { it.whole("id") }
+        if (episodes.isNotEmpty()) change("PUT", "/api/v3/episode/monitor", buildJsonObject {
+            put("episodeIds", JsonArray(episodes.map { JsonPrimitive(it) }))
+            put("monitored", true)
+        }, "die Folgen")
+        change("POST", "/api/v3/command", buildJsonObject {
+            put("name", "MissingEpisodeSearch")
+            put("seriesId", id)
+        }, "die Suche")
+    }
+
+    /** Was gerade lädt, je Serie zusammengezählt. */
+    suspend fun queue(): List<WishItem> = get("/api/v3/queue?page=1&pageSize=200&includeSeries=true").list("records")
+        .mapNotNull { entry -> read(entry["series"])?.let { it to entry } }.groupBy { it.first.key }.values.map { group ->
+            // Eine ganze Staffel steht einmal je Folge da, jedes Mal mit der vollen Größe.
+            val running = group.map { it.second }.distinctBy { it.text("downloadId") ?: "${it.whole("id")}" }.filter { !it.isStuck() }
+            val size = running.sumOf { it.number("size") ?: 0.0 }
+            group[0].first.copy(
+                state = if (running.isEmpty()) WishState.Failed else WishState.Loading, progress = if (size > 0) (1 - running.sumOf { it.number("sizeleft") ?: 0.0 } / size).coerceIn(0.0, 1.0) else null,
+                minutesLeft = running.mapNotNull { minutesOf(it.text("timeleft")) }.maxOrNull(),
+            )
+        }
+
+    companion object {
+        suspend fun find(input: String, key: String, http: OkHttpClient? = null) = SonarrClient(WishServer.find(input, 8989, "/ping", "Sonarr", http) { it.text("status") != null }, key.trim(), http)
+
+        internal fun read(json: JsonElement?): WishItem? {
+            val id = json.whole("tvdbId")?.takeIf { it > 0 } ?: return null
+            val title = json.text("title") ?: return null
+            val isKnown = (json.whole("id") ?: 0) > 0
+            val seasons = json.list("seasons").mapNotNull { season ->
+                val number = season.whole("seasonNumber")?.takeIf { it > 0 } ?: return@mapNotNull null
+                val (files, total) = (season["statistics"].whole("episodeFileCount") ?: 0) to (season["statistics"].whole("totalEpisodeCount") ?: 0)
+                val state = when {
+                    !isKnown -> WishState.None
+                    files > 0 -> if (files >= total) WishState.Available else WishState.Partly
+                    season.flag("monitored") && json.flag("monitored") -> WishState.Searching
+                    else -> WishState.None
+                }
+                WishSeason(number, total, state)
+            }.sortedBy { it.number }
+            // Angekündigte Staffeln ohne Folgen zählen nicht mit.
+            val states = seasons.filter { it.episodes > 0 }.map { it.state }.toSet()
+            val state = when {
+                states == setOf(WishState.Available) -> WishState.Available
+                WishState.Available in states || WishState.Partly in states -> WishState.Partly
+                seasons.any { it.state == WishState.Searching } -> WishState.Searching
+                else -> WishState.None
+            }
+            return WishItem(
+                json.whole("tmdbId") ?: 0, false, title, null, json.whole("year")?.takeIf { it > 0 }, secure(json.text("remotePoster")) ?: json.image("poster"), json.image("fanart"),
+                json.text("overview"), json["ratings"].number("value")?.takeIf { it > 0 }, state, seasons = seasons, tvdbId = id,
             )
         }
     }
