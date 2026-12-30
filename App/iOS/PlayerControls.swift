@@ -79,6 +79,7 @@ struct PlayerControls: View {
             }
         }
         .foregroundStyle(look.controlColor)
+        .onChange(of: lastTouch) { app.there.seen() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task(id: lastTouch) {
@@ -228,12 +229,15 @@ private struct Scrubber: View {
     /// Stelle unter dem Finger. Bleibt nach dem Loslassen stehen, bis der Film dort angekommen ist.
     @State private var target: Double?
     @State private var isDragging = false
+    @State private var sheets = PreviewSheets()
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
         let duration = max(playback.duration, 1)
         let time = min(max(target ?? clock.currentTime, 0), duration)
         VStack(spacing: 2) {
             if isDragging {
+                PreviewPicture(playback: playback, sheets: sheets, seconds: time, width: height == .compact ? 150 : 220)
                 Text(time.playbackTime).font(.title.weight(.black).monospacedDigit()).themedLettering()
                 if let chapter = playback.chapterTitle(at: time) { Text(chapter).font(.callout.bold()).lineLimit(1).themedLettering() }
             }
@@ -257,6 +261,9 @@ private struct Scrubber: View {
             }
             .font(.footnote.bold().monospacedDigit())
         }
+        #if DEBUG
+        .onAppear { if Demo.screen == .controls { (target, isDragging) = (3480, true) } }
+        #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Position")
         .accessibilityValue("\(time.playbackTime) von \(duration.playbackTime)")

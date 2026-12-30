@@ -10,11 +10,13 @@ struct SubtitleOverlay: View {
     let look: PlayerLook
     /// Seitenverhältnis des Videos, damit Bild-Untertitel an der richtigen Stelle sitzen.
     let videoSize: CGSize?
+    /// So viele Sekunden später erscheinen die Untertitel.
+    var delay = 0.0
 
     var body: some View {
         GeometryReader { geometry in
             let picture = pictureRect(in: geometry.size)
-            let time = clock.sourceTime
+            let time = clock.sourceTime - delay
             let cues = engine.subtitleCues.filter { $0.startTime <= time && time < $0.endTime }
 
             ZStack {

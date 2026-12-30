@@ -12,6 +12,7 @@ struct LoginView: View {
     @State private var quickConnectCode: String?
     @State private var failure: String?
     @State private var isWorking = false
+    @State private var accounts = SessionStore.accounts
 
     private struct Server {
         let client: JellyfinClient
@@ -45,6 +46,7 @@ struct LoginView: View {
                 if let server {
                     signInSections(server)
                 } else {
+                    if !accounts.isEmpty { accountSection }
                     serverSection
                 }
                 if let failure {
@@ -56,6 +58,26 @@ struct LoginView: View {
             .themedPage()
         }
         .task(id: server?.client.baseURL) { await runQuickConnect() }
+    }
+
+    /// Konten, die schon einmal angemeldet waren. Ein Tipp genügt.
+    private var accountSection: some View {
+        Section {
+            ForEach(accounts) { account in
+                Button { app.use(account) } label: { Label("\(account.credentials.userName) · \(account.serverName)", systemImage: "person.fill") }
+                    .contextMenu {
+                        Button("Vergessen", systemImage: "trash", role: .destructive) {
+                            SessionStore.forget(account)
+                            accounts = SessionStore.accounts
+                        }
+                    }
+            }
+        } header: {
+            ListNote("Gemerkte Konten")
+        } footer: {
+            ListNote("Halte ein Konto gedrückt, um es zu vergessen.")
+        }
+        .themedRows()
     }
 
     private var serverSection: some View {

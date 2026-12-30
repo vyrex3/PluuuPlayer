@@ -21,6 +21,7 @@ struct PlayerControls: View {
     /// Beim Intro genügt fünfzehn Sekunden lang die Auswahltaste, ohne die Leiste zu öffnen.
     @State private var offersSkip = false
     @State private var book = EpisodeBook()
+    @State private var sheets = PreviewSheets()
     @State private var lastInput = Date.now
     @FocusState private var focus: Field?
 
@@ -76,6 +77,7 @@ struct PlayerControls: View {
         .onExitCommand {
             if app.songs.state != nil { app.songs.close() } else if showsBar { hide() } else { close() }
         }
+        .onChange(of: lastInput) { app.there.seen() }
         .task(id: lastInput) {
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, engine.state == .playing, !showsTracks, panel == nil else { return }
@@ -145,7 +147,7 @@ struct PlayerControls: View {
             if playback.isLive {
                 LiveBar(item: playback.item, clock: engine.clock) { Task { await engine.seekToLiveEdge() } }
             } else {
-                TimeBar(playback: playback, clock: engine.clock, bar: look.bar)
+                TimeBar(playback: playback, clock: engine.clock, bar: look.bar, target: target, sheets: sheets)
             }
             if showsBar, let part = playback.skippable {
                 HStack {
@@ -197,6 +199,14 @@ struct PlayerControls: View {
         .background {
             LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .center)
         }
+    }
+
+    /// Solange der Film an die neue Stelle springt, zeigt die Leiste schon das Bild von dort.
+    private var target: Double? {
+        #if DEBUG
+        if Demo.screen == .controls { return 3480 }
+        #endif
+        return playback.seekTarget
     }
 
     private var firstTab: PlayerTab { isChannel ? .channels : playback.item?.kind == .episode ? .episodes : .chapters }
@@ -254,11 +264,21 @@ private struct TimeBar: View {
     let playback: PlaybackController
     @ObservedObject var clock: PlaybackClock
     let bar: PlayerLook.BarStyle
+    let target: Double?
+    let sheets: PreviewSheets
 
     var body: some View {
         let duration = max(playback.duration, 1)
-        let time = min(max(clock.currentTime, 0), duration)
+        let time = min(max(target ?? clock.currentTime, 0), duration)
         VStack(alignment: .leading, spacing: 8) {
+            if target != nil {
+                // Über der Stelle auf der Leiste, aber nie über den Rand hinaus.
+                GeometryReader { room in
+                    PreviewPicture(playback: playback, sheets: sheets, seconds: time, width: 400)
+                        .offset(x: min(max(room.size.width * time / duration - 200, 0), room.size.width - 400))
+                }
+                .frame(height: 225)
+            }
             if let chapter = playback.chapterTitle(at: time) { Text(chapter).font(.system(.callout, weight: .bold)).foregroundStyle(.secondary).lineLimit(1) }
             line(time, duration)
         }

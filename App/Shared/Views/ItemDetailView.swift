@@ -10,6 +10,7 @@ struct ItemDetailView: View {
     @Environment(\.theme) private var theme
     @State private var details: JellyfinItem?
     @State private var similar: [JellyfinItem] = []
+    @State private var bonus: [JellyfinItem] = []
     @State private var failure: String?
 
     /// Bis die vollständigen Daten da sind, reicht die Kurzfassung aus der Liste.
@@ -22,6 +23,13 @@ struct ItemDetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     stickers
                     if shown.isPlayable { playButtons.entering(3) }
+                    if shown.kind == .series {
+                        FlowLayout(spacing: 12 * Metrics.gapScale) {
+                            ShuffleButton(parentId: shown.id, types: ["Episode"])
+                            TrailerButton(item: shown)
+                        }
+                        .entering(3)
+                    }
                     if let overview = shown.overview, !overview.isEmpty {
                         Text(overview).frame(maxWidth: .infinity, alignment: .leading).themedPanel().entering(5)
                     }
@@ -37,6 +45,10 @@ struct ItemDetailView: View {
                 }
                 .padding(.horizontal)
                 .padding(.horizontal, Metrics.safeEdge)
+                if !bonus.isEmpty {
+                    ItemRow(client: client, title: "Trailer und Extras", items: bonus) { app.play($0) }
+                        .padding(.horizontal, Metrics.safeEdge)
+                }
                 if !similar.isEmpty {
                     ItemRow(client: client, title: theme.style.spec.words.similar, items: similar)
                         .padding(.horizontal, Metrics.safeEdge)
@@ -125,6 +137,7 @@ struct ItemDetailView: View {
             #if os(iOS)
             DownloadButton(item: shown)
             #endif
+            TrailerButton(item: shown)
         }
     }
 
@@ -155,6 +168,7 @@ struct ItemDetailView: View {
             if !error.isCancellation { failure = error.localizedDescription }
         }
         if let found = try? await found { similar = found }
+        if bonus.isEmpty, item.kind == .movie || item.kind == .series { bonus = await client.bonus(of: item.id) }
     }
 
     private func setPlayed(_ played: Bool) async {
@@ -164,6 +178,41 @@ struct ItemDetailView: View {
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }
+    }
+}
+
+/// Spielt eine Serie oder Mediathek in zufälliger Reihenfolge.
+struct ShuffleButton: View {
+    let parentId: String?
+    let types: [String]
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button { app.shuffle(in: parentId, types: types) } label: { Label("Zufällig", systemImage: "shuffle") }.buttonStyle(.themed)
+    }
+}
+
+/// Der Trailer im Internet. Liegt einer auf dem Server, steht er weiter unten.
+private struct TrailerButton: View {
+    let item: JellyfinItem
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let address {
+            Button {
+                openURL(address) { isOpen in
+                    if !isOpen { app.say("Auf diesem Gerät gibt es nichts, das den Trailer öffnen kann.") }
+                }
+            } label: { Label("Trailer", systemImage: "film") }
+            .buttonStyle(.themed)
+        }
+    }
+
+    private var address: URL? {
+        item.remoteTrailers?.lazy.compactMap { $0.url.flatMap(URL.init(string:)) }.first { $0.scheme == "https" || $0.scheme == "http" }
     }
 }
 

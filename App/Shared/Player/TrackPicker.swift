@@ -17,6 +17,11 @@ struct TrackPicker: View {
                 Group {
                     audioTracks
                     subtitleTracks
+                    if !playback.isLive {
+                        sleepTimer
+                        shifting
+                        if playback.active?.method != .local { SubtitleSearchSection(playback: playback) { dismiss() } }
+                    }
                     speakers
                     sound
                     quality
@@ -171,6 +176,31 @@ struct TrackPicker: View {
             ListNote("Intro und Abspann")
         } footer: {
             ListNote("Klappt, wenn dein Server die Stellen kennt (zum Beispiel mit dem Plugin „Intro Skipper“) oder die Kapitel passend heißen.")
+        }
+    }
+
+    private var sleepTimer: some View {
+        Section {
+            row("Aus", isSelected: app.sleep == nil) { app.sleep = nil }
+            row("Am Ende des Titels", isSelected: app.sleep.map { $0.until == nil } == true) { app.sleep = SleepTimer(until: nil) }
+            ForEach(SleepTimer.minutes, id: \.self) { minutes in
+                row("In \(minutes) Minuten", isSelected: false) { app.sleep = .after(minutes, now: .now) }
+            }
+        } header: {
+            ListNote("Einschlaf-Timer")
+        } footer: {
+            ListNote(app.sleep.map { "\($0.title(.now)). Dann hält der Film an." } ?? "Hält den Film von selbst an, falls du einschläfst.")
+        }
+    }
+
+    private var shifting: some View {
+        Section {
+            ShiftRow(title: "Ton", value: playback.audioDelay, step: 0.05) { playback.setAudioDelay($0) }
+            ShiftRow(title: "Untertitel", value: playback.subtitleDelay, step: 0.25) { playback.setSubtitleDelay($0) }
+        } header: {
+            ListNote("Zeit verschieben")
+        } footer: {
+            ListNote("Kommt der Ton oder der Untertitel zu früh, schieb ihn nach hinten (plus). Gilt für diesen Titel.")
         }
     }
 

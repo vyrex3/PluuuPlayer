@@ -126,6 +126,9 @@ struct ItemGrid: View {
 
     var body: some View {
         ScrollView {
+            if !items.isEmpty {
+                ShuffleButton(parentId: parent.id, types: ["Movie", "Episode", "Video"]).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top)
+            }
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: Metrics.posterWidth * 0.85), spacing: Metrics.spacing)],
                 spacing: Metrics.spacing

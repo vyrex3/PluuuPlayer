@@ -136,7 +136,7 @@ final class AppModel {
             serverName = "Wohnzimmer"
             area = screen.area
             hubCategory = screen.category
-            if screen == .controls || screen == .menu { playback?.showDemo(Demo.movie, chapters: Demo.chapters, client: nil) }
+            if screen == .controls || screen == .menu { playback?.showDemo(Demo.movie, chapters: Demo.chapters, client: client) }
             if let style = Demo.style {
                 design.theme = .standard(for: style)
                 design.player.apply(nil, app: style)
@@ -292,13 +292,19 @@ final class AppModel {
         let turn = turns
         Task {
             guard let next = await playback?.nextEpisode(), turn == turns, playRequest != nil else { return }
-            present(PlayRequest(item: resume.apply(to: next), fromBeginning: false))
+            // Zufällig ausgewählte Titel beginnen vorn, die nächste Folge an der gemerkten Stelle.
+            present(PlayRequest(item: resume.apply(to: next), fromBeginning: playback?.mix?.contains(next.id) == true))
         }
     }
 
     /// Statt des Abspanns die nächste Folge. Gibt es keine mehr, geht es ans Ende.
     private func leaveCredits(_ part: SkipPart) {
         let item = playback?.item?.id
+        // Von selbst übersprungen gilt am Ende dasselbe wie sonst: Einschlaf-Timer und die Frage, ob noch jemand zuschaut.
+        if !party.isActive, sleep.map({ $0.until == nil }) == true || settings.values.outro == .automatic {
+            playback?.seek(to: part.end)
+            return
+        }
         Task {
             if await playback?.nextEpisode() != nil { playNext() } else if playback?.item?.id == item { playback?.seek(to: part.end) }
         }
@@ -416,14 +422,44 @@ final class AppModel {
     func signedIn(_ client: JellyfinClient, serverName: String) {
         guard let credentials = client.credentials else { return }
         forgetLibrary()
-        SessionStore.save(SavedSession(baseURL: client.baseURL, serverName: serverName, credentials: credentials))
+        let session = SavedSession(baseURL: client.baseURL, serverName: serverName, credentials: credentials)
+        SessionStore.save(session)
+        SessionStore.remember(session)
         self.serverName = serverName
         self.client = client
         openConnection()
     }
 
+    private var session: SavedSession? {
+        guard let client, let credentials = client.credentials else { return nil }
+        return SavedSession(baseURL: client.baseURL, serverName: serverName, credentials: credentials)
+    }
+
+    /// Meldet ein gemerktes Konto an.
+    func use(_ account: SavedSession) {
+        signedIn(JellyfinClient(baseURL: account.baseURL, info: clientInfo, credentials: account.credentials), serverName: account.serverName)
+    }
+
+    /// Zur Auswahl der Konten. Dieses bleibt gemerkt und auf dem Server angemeldet.
+    func changeAccount() {
+        // Wer sich vor dieser Fassung angemeldet hat, steht noch nicht in der Liste.
+        if let session { SessionStore.remember(session) }
+        leave()
+        Task { await party.leave() }
+    }
+
     func signOut() {
         let oldClient = client
+        if let session { SessionStore.forget(session) }
+        leave()
+        Task {
+            await party.leave()
+            try? await oldClient?.signOut()
+        }
+    }
+
+    private func leave() {
+        playback?.mix = nil
         SessionStore.delete()
         DiskCache.clear()
         forgetLibrary()
@@ -431,13 +467,32 @@ final class AppModel {
         client = nil
         serverName = ""
         openConnection()
+    }
+
+    /// Hält den Film von selbst an. Gilt über mehrere Folgen hinweg, bis er abläuft oder der Player zugeht.
+    var sleep: SleepTimer?
+    @ObservationIgnored var there = StillThere(limit: 0)
+
+    /// Spielt eine ganze Serie oder Mediathek in zufälliger Reihenfolge.
+    func shuffle(in parentId: String?, types: [String]) {
+        guard let client else { return }
+        let turn = turns
         Task {
-            await party.leave()
-            try? await oldClient?.signOut()
+            do {
+                let found = try await client.shuffled(in: parentId, types: types)
+                guard turn == turns else { return }
+                guard let first = found.first else { return say("Hier gibt es nichts zum Abspielen.") }
+                play(first, fromBeginning: true)
+                playback?.mix = Mix(found)
+            } catch {
+                if !error.isCancellation { say(error.localizedDescription) }
+            }
         }
     }
 
     func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
+        // Wer selbst etwas auswählt, will die zufällige Reihenfolge nicht mehr.
+        playback?.mix = nil
         let item = resume.apply(to: item)
         // Verbunden mit einem anderen Gerät läuft der Titel dort, in einer Watch Party bei allen zugleich.
         let start = fromBeginning ? 0 : item.resumeSeconds

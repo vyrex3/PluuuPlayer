@@ -69,6 +69,7 @@ private struct TitlesPage: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.themed)
+                if model.category == .movies || model.category == .series { ShuffleButton(parentId: nil, types: [model.category == .series ? "Episode" : "Movie"]) }
                 chip("Alle", nil)
                 ForEach(model.genres, id: \.self) { chip($0, $0) }
             }

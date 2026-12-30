@@ -36,10 +36,13 @@ enum Keychain {
     }
 }
 
-struct SavedSession: Codable {
+struct SavedSession: Codable, Identifiable {
     let baseURL: URL
     let serverName: String
     let credentials: Credentials
+
+    var id: String { "\(baseURL.absoluteString) \(credentials.userId)" }
+    func isSame(as other: SavedSession) -> Bool { id == other.id }
 }
 
 /// Anmeldung beim Jellyfin-Server. Das Passwort wird nie gespeichert, nur das Token des Servers.
@@ -47,4 +50,10 @@ enum SessionStore {
     static func load() -> SavedSession? { Keychain.load("session") }
     static func save(_ session: SavedSession) { Keychain.save(session, "session") }
     static func delete() { Keychain.delete("session") }
+
+    /// Alle Konten, die schon einmal angemeldet waren. Zum Wechseln genügt ein Tipp.
+    static var accounts: [SavedSession] { Keychain.load("accounts") ?? [] }
+
+    static func remember(_ session: SavedSession) { Keychain.save([session] + accounts.filter { !$0.isSame(as: session) }, "accounts") }
+    static func forget(_ session: SavedSession) { Keychain.save(accounts.filter { !$0.isSame(as: session) }, "accounts") }
 }

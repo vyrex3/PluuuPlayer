@@ -176,6 +176,9 @@ final class PlaybackController: ObservableObject {
         let current = generation
         isFinished = false
         upscalingProblem = nil
+        pausedAt = nil
+        audioDelay = 0
+        setSubtitleDelay(0)
         EngineNotes.shared.start()
         self.client = client
         self.item = item
@@ -521,8 +524,48 @@ final class PlaybackController: ObservableObject {
     }
     #endif
 
+    /// Was beim zufälligen Abspielen noch kommt.
+    var mix: Mix?
+
+    // MARK: - Zeit verschieben und Pause
+
+    /// Ton und Untertitel gegen das Bild, in Sekunden. Plus: später. Gilt für diesen Titel.
+    @Published private(set) var audioDelay = 0.0
+    @Published private(set) var subtitleDelay = 0.0
+
+    func setAudioDelay(_ seconds: Double) {
+        audioDelay = (min(max(seconds, -5), 5) * 100).rounded() / 100
+        engine.setAudioDelay(audioDelay)
+    }
+
+    func setSubtitleDelay(_ seconds: Double) {
+        subtitleDelay = (min(max(seconds, -60), 60) * 100).rounded() / 100
+        engine.setSoftwareSubtitleDelay(subtitleDelay)
+    }
+
+    /// Öffnet den Titel an derselben Stelle neu, zum Beispiel weil der Server einen Untertitel dazubekommen hat.
+    func reload() async { await open(version: currentVersion, selection: selection, at: reportedPosition) }
+
+    /// Stelle, zu der gerade gesprungen wird.
+    var seekTarget: Double? { engine.isSeeking ? pendingSeek : nil }
+
+    private var pausedAt: Date?
+
+    /// Nach einer längeren Pause ein Stück zurück, damit man wieder hineinfindet. In der Watch Party bestimmt das die Gruppe.
+    private func notePause(_ state: PlaybackState) {
+        if state == .paused {
+            if pausedAt == nil { pausedAt = .now }
+            return
+        }
+        guard state == .playing, let since = pausedAt else { return }
+        pausedAt = nil
+        guard -since.timeIntervalSinceNow > 20, settings.rewindsAfterPause > 0, wishes == nil, !isLive, !isFinished, !isOpening else { return }
+        applySeek(max(reportedPosition - Double(settings.rewindsAfterPause), 0))
+    }
+
     func nextEpisode() async -> JellyfinItem? {
         guard let item, let client else { return nil }
+        if let mix, mix.contains(item.id) { return mix.item(after: item.id) }
         if let next = try? await client.nextEpisode(after: item) { return next }
         return offline?.episode(after: item)
     }
@@ -903,6 +946,7 @@ final class PlaybackController: ObservableObject {
         }
         audioPlan.apply(to: &options)
         options.audioShaping = shape.shaping
+        options.audioDelaySeconds = audioDelay
         #if os(tvOS)
         passthrough.apply(to: &options)
         #endif
@@ -1054,6 +1098,7 @@ final class PlaybackController: ObservableObject {
 
     private func stateChanged(_ state: PlaybackState) {
         passOn(state)
+        notePause(state)
         if state == .playing || state == .paused { reportSoon() }
         if state == .playing { audioRouteMayHaveChanged() }
         switch state {

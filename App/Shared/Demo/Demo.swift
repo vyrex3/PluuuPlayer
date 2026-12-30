@@ -199,7 +199,8 @@ private final class DemoServer: URLProtocol {
         ,"RunTimeTicks":79200000000,"OfficialRating":"FSK-12","CommunityRating":8.1,
         "Overview":"Eine Funkerin auf einer abgelegenen Polarstation empfängt ein Signal, das es nicht geben dürfte. \
         Während der Winter die Station einschließt, muss sie entscheiden, wem sie davon erzählt.",
-        "UserData":{"PlaybackPositionTicks":25200000000,"PlayedPercentage":32},
+        "UserData":{"PlaybackPositionTicks":25200000000,"PlayedPercentage":32},"RemoteTrailers":[{"Url":"https://demo.invalid/trailer"}],
+        "Trickplay":{"a":{"320":{"Width":320,"Height":180,"TileWidth":4,"TileHeight":4,"ThumbnailCount":792,"Interval":10000}}},
         "People":[{"Id":"p1","Name":"Mara Lindqvist","Role":"Signe","Type":"Actor","PrimaryImageTag":"1"},
          {"Id":"p2","Name":"Jonas Feld","Role":"Der Techniker","Type":"Actor"},
          {"Id":"p3","Name":"Ada Okoro","Role":"Dr. Hale","Type":"Actor","PrimaryImageTag":"1"},
@@ -299,6 +300,11 @@ private final class DemoServer: URLProtocol {
 
     private static func answer(to url: URL) -> Data {
         let path = url.pathComponents.dropFirst()
+        if path.contains("Trickplay") { return picture(for: path.last ?? "", isPoster: false) }
+        if path.last == "LocalTrailers" || path.last == "SpecialFeatures" {
+            let extras = path.contains("m1") ? [path.last == "LocalTrailers" ? DemoTitle(id: "b1", name: "Trailer 1", year: 2025, type: "Trailer") : DemoTitle(id: "b2", name: "Hinter den Kulissen", year: 2025, type: "Video")] : []
+            return Data("[\(extras.map(\.json).joined(separator: ","))]".utf8)
+        }
         if path.contains("Images") { return picture(for: path.dropFirst().first ?? "", isPoster: path.last == "Primary") }
 
         func page(_ titles: [DemoTitle]) -> Data {

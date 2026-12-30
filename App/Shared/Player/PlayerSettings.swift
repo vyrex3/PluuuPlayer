@@ -291,8 +291,16 @@ final class PlayerSettings {
         /// Andere Geräte am selben Server dürfen hier abspielen und steuern.
         var allowsControl = true
         var playsNextEpisode = true
+        /// Nach so vielen Folgen hintereinander fragt der Player, ob noch jemand zuschaut. 0: nie.
+        var asksAfter = 4
+        /// So viele Sekunden springt er nach einer längeren Pause zurück.
+        var rewindsAfterPause = 3
         var downloadQuality = DownloadQuality.ask
         var downloadsOnlyOnWifi = true
+
+        static let askSteps = [0, 3, 4, 6, 10], rewindSteps = [0, 3, 5, 10, 20]
+        static func askTitle(_ episodes: Int) -> String { episodes == 0 ? "Nie" : "Nach \(episodes) Folgen" }
+        static func rewindTitle(_ seconds: Int) -> String { seconds == 0 ? "Aus" : "\(seconds) Sekunden" }
     }
 
     private static let key = "playerSettings"

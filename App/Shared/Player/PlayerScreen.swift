@@ -17,7 +17,7 @@ struct PlayerScreen: View {
                 Color.black
                 AetherPlayerSurface(engine: playback.engine)
                 SubtitleOverlay(
-                    engine: playback.engine, clock: playback.engine.clock, look: look, videoSize: videoSize
+                    engine: playback.engine, clock: playback.engine.clock, look: look, videoSize: videoSize, delay: playback.subtitleDelay
                 )
             }
             .ignoresSafeArea()
@@ -47,8 +47,17 @@ struct PlayerScreen: View {
         }
         .animation(.spring(duration: 0.35), value: app.songs.state)
         .animation(.easeInOut(duration: 0.25), value: app.zapped?.id)
-        .onAppear { app.party.playerOpened() }
+        .onAppear {
+            app.party.playerOpened()
+            app.there = StillThere(limit: app.settings.values.asksAfter)
+        }
+        .task(id: app.sleep) { await sleepInTime() }
+        .alert(question?.title ?? "", isPresented: Binding { question != nil } set: { if !$0 { question = nil } }, presenting: question) { question in
+            Button(question.confirm, action: question.action)
+            Button("Schließen", role: .cancel) { dismiss() }
+        } message: { Text($0.message) }
         .onDisappear {
+            app.sleep = nil
             playback.stop()
             app.party.playerClosed()
             app.songs.close()
@@ -76,14 +85,46 @@ struct PlayerScreen: View {
     private func playNextOrClose() async {
         // In einer Watch Party wechselt der Server für alle zugleich.
         if app.party.next() { return }
-        let next = app.settings.values.playsNextEpisode ? await playback.nextEpisode() : nil
+        let isMixed = playback.mix?.contains(playback.item?.id) == true
+        let next = app.settings.values.playsNextEpisode || isMixed ? await playback.nextEpisode() : nil
         // Wurde der Player inzwischen geschlossen, darf die nächste Folge nicht mehr starten.
         guard playback.isFinished else { return }
-        if let next {
-            await play(app.resume.apply(to: next), fromBeginning: false)
+        guard let next else { return dismiss() }
+        if let sleep = app.sleep, sleep.until == nil {
+            app.sleep = nil
+            question = Question(title: "Gute Nacht!", message: "Der Einschlaf-Timer hat hier angehalten.", confirm: "Nächste Folge") { start(next) }
+        } else if app.there.asksBeforeNext() {
+            question = Question(title: "Schaust du noch?", message: "Als Nächstes kommt „\(next.title)“.", confirm: "Ja, weiter") {
+                app.there.seen()
+                start(next)
+            }
         } else {
-            dismiss()
+            start(next)
         }
+    }
+
+    /// Zufällig ausgewählte Titel beginnen vorn, die nächste Folge an der gemerkten Stelle.
+    private func start(_ next: JellyfinItem) {
+        Task { await play(app.resume.apply(to: next), fromBeginning: playback.mix?.contains(next.id) == true) }
+    }
+
+    /// Was der Player von sich aus fragt.
+    private struct Question {
+        let title: String
+        let message: String
+        let confirm: String
+        let action: () -> Void
+    }
+
+    @State private var question: Question?
+
+    private func sleepInTime() async {
+        guard let until = app.sleep?.until else { return }
+        try? await Task.sleep(for: .seconds(max(until.timeIntervalSinceNow, 0)))
+        guard !Task.isCancelled else { return }
+        app.sleep = nil
+        playback.applyPause(true)
+        question = Question(title: "Gute Nacht!", message: "Der Einschlaf-Timer hat den Film angehalten.", confirm: "Weiterschauen") { playback.setPaused(false) }
     }
 
     private func failureView(_ message: String) -> some View {

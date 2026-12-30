@@ -123,6 +123,12 @@ struct SettingsView: View {
             Section {
                 languagePicker("Untertitel", none: "Aus", selection: $settings.values.subtitleLanguage)
                 Toggle("Nächste Folge automatisch abspielen", isOn: $settings.values.playsNextEpisode)
+                Picker("„Schaust du noch?“ fragen", selection: $settings.values.asksAfter) {
+                    ForEach(PlayerSettings.Values.askSteps, id: \.self) { Text(PlayerSettings.Values.askTitle($0)).tag($0) }
+                }
+                Picker("Nach einer Pause zurückspringen", selection: $settings.values.rewindsAfterPause) {
+                    ForEach(PlayerSettings.Values.rewindSteps, id: \.self) { Text(PlayerSettings.Values.rewindTitle($0)).tag($0) }
+                }
                 Picker("Intro und Rückblick", selection: $settings.values.intro) { ForEach(SkipMode.allCases) { Text($0.title).tag($0) } }
                 Picker("Abspann und Vorschau", selection: $settings.values.outro) { ForEach(SkipMode.allCases) { Text($0.title).tag($0) } }
                 Picker("Anzeige über dem Film", selection: $settings.values.stats) { ForEach(StatsMode.allCases) { Text($0.title).tag($0) } }
@@ -205,6 +211,7 @@ struct SettingsView: View {
             Section(title: "Konto") {
                 LabeledContent("Server", value: app.serverName)
                 LabeledContent("Benutzer", value: app.client?.credentials?.userName ?? "")
+                Button("Konto wechseln oder hinzufügen") { app.changeAccount() }
                 Button("Abmelden", role: .destructive) { asksSignOut = true }
             }
             .themedRows()

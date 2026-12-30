@@ -95,6 +95,10 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     /// Nur bei Sendern: Programmplatz und laufende Sendung.
     public let channelNumber: String?
     public var currentProgram: LiveProgram?
+    /// Vorschaubilder zum Spulen, je Quelle und Breite.
+    public let trickplay: [String: [String: TrickplayInfo]]?
+    /// Trailer im Internet, meistens bei YouTube.
+    public let remoteTrailers: [RemoteTrailer]?
 
     public var title: String { name ?? "Ohne Titel" }
 
