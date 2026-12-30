@@ -4,15 +4,20 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 30.12.2026)
-**0.13.0** ist die neueste Fassung: am Apple TV verlustfreier Ton von selbst, wenn der Ausgang ihn annimmt, überall die beste Tonspur derselben Sprache, „Lossless“ im Player und in der
+**0.15.0** ist der neueste Stand im Code: Intro und Abspann überspringen, Anzeige mit Format und MBit/s über dem Film, Lautsprecher (2.0, 5.1, 7.1, Atmos), Upmix, Stimmen, Nachtmodus, mehr
+Hochskalieren, Senderliste im Player, viel mehr in der Fernbedienung, Trakt-Bibliothek, eigene Tastatur, AniList am Fernseher ohne App. 0.14.0 brachte Sonarr direkt.
+Fertig sind davon Windows und Android. **Die Apple-Fassungen 0.14.0 und 0.15.0 sind noch nie übersetzt worden**, nur die Logik ist auf Linux geprüft. Beim ersten Bau auf einem Mac mit
+Fehlern in den Ansichten rechnen (`RemoteDetails.swift`, `AppKeyboard.swift`, `PlayerPanel.swift`, `SignInServer.swift`, `TrackerViews.swift`).
+
+0.13.0 für iPhone und Apple TV: am Apple TV verlustfreier Ton von selbst, wenn der Ausgang ihn annimmt, überall die beste Tonspur derselben Sprache, „Lossless“ im Player und in der
 Quellenliste, Player-Leiste am Apple TV unten, große Fenster dort, und Quellen auch dann, wenn der Server sie erst beim Abspielen findet. 0.12.0 brachte QR-Codes bei den Anmeldungen am
 Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.13.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr und Radarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.13.0.apk`. Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.13.0 am 30.12.2026 übergeben. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.15.0.exe`, beim Nutzer installiert ist 0.10.0 | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.15.0.apk` (`versionCode` 150). Öffentlich (Release `apk`) ist noch 0.9.0 | Im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | Dateien 0.13.0 am 30.12.2026 übergeben, 0.15.0 nur als Code. Apple TV im Simulator mit der Fernbedienung geprüft, iPhone nur übersetzt |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -45,8 +50,17 @@ Prüf- oder Vorleseprogramm sie ausliest. Ohne das gibt die App sie frei (`PLUUU
 `zusammen-test.ps1` (Windows), `zusammen-test.py` (Android) und `Scripts/zusammen/` (Logik der Apple-App auf Linux, Job in `build.yml`). Ändert sich etwas an Watch Party, Fernsteuerung
 oder Aufnahmen, diese drei laufen lassen.
 
+**AniList am Fernseher:** AniList kennt keinen kurzen Code. Der alte QR-Code öffnete `pluuuplayer://…`, ohne die App auf dem Handy war er ungültig. Jetzt bietet der Fernseher eine Seite im
+Heimnetz an (QR-Code, Adresse und vierstelliger Code). Ganz ohne App geht es erst mit einer **zweiten Kennung bei AniList** mit der Rückadresse `https://anilist.co/api/v2/oauth/pin`
+(`ANILIST_PAGE_ID` in `Android/app/build.gradle.kts` und `project.yml`). Die legt der Nutzer an oder erlaubt es ausdrücklich. Bis dahin führt die Seite in die App.
+
+**Android schnell bauen:** `Builds/Hilfen/and.sh "Titel"` sichert, schiebt hoch und zeigt nur Fehler, danach `lauf.sh <Run-ID>` für die Prüfungen im Emulator.
+
+**Dritter Weg für den Mac:** `.circleci/config.yml` (Branch `neu/ios-0.11.0`) ist vorbereitet und läuft nur auf Branches `bau/…`. CircleCI hat Xcode 27.2, kostenlos etwa 150 Minuten im Monat.
+Es fehlt nur das Konto des Nutzers, verbunden mit dem Repo.
+
 **Als Nächstes:**
-1. Für jeden weiteren Bau von iPhone und Apple TV nach Codemagic fragen (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027), vorher bei GitHub versuchen.
+1. iPhone und Apple TV 0.15.0 bauen: erst GitHub versuchen, dann den Nutzer nach CircleCI oder Codemagic fragen (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
