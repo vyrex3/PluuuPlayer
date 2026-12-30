@@ -42,6 +42,8 @@ films() {
   wait
 }
 films & filming=$!
+# Damit liest die Prüfung die QR-Codes am Fernseher und spielt das Handy, das die Anmeldung schickt.
+[[ "$test ${6:-}" = *ernseher* ]] && python3 -m pip install --quiet --break-system-packages opencv-python-headless cryptography
 if [ $isReal ]; then
   mkdir -p "$RUNNER_TEMP/jellyfin/config" "$RUNNER_TEMP/jellyfin/cache" "$RUNNER_TEMP/medien"
   docker run -d --name jellyfin --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/jellyfin/config:/config" -v "$RUNNER_TEMP/jellyfin/cache:/cache" \

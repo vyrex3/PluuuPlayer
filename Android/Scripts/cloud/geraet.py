@@ -121,11 +121,7 @@ class Device:
 
     def qr(self, seconds=15):
         """Liest den QR-Code auf dem Bildschirm, so wie die Kamera eines Handys."""
-        try:
-            import cv2
-        except ImportError:
-            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--break-system-packages", "opencv-python-headless"], check=True, timeout=180)
-            import cv2
+        import cv2
         import numpy
         end = time.time() + seconds
         while time.time() < end:
