@@ -85,6 +85,14 @@ Dienst **einmal** registriert sein. Die Kennungen (Client-IDs) sind öffentlich 
 
 Fehlt eine Variable, zeigt die App den Dienst als „Noch nicht freigeschaltet“.
 
+Am Apple TV steht neben jedem Code ein QR-Code (`App/Shared/Design/QRCode.swift`), auch bei der Anmeldung am Server. AniList meldet man dort mit dem Handy an: Der QR-Code öffnet
+Pluuu Player auf dem iPhone, und das schickt die Anmeldung verschlüsselt über den Jellyfin-Server zurück (`JellyfinKit/Trackers/Handover.swift`, dasselbe Format wie bei Android).
+
+## Bedienung am Apple TV
+
+Die Bereiche stehen links an der Seite (`.sidebarAdaptable`). `Bedienung/RemoteTests.swift` drückt im Simulator die Tasten der Fernbedienung und prüft die Leiste, die Zurück-Taste, die
+Auswahl der Quelle und ob eine Kamera die QR-Codes lesen kann. Das läuft am Ende von `Scripts/screenshots.sh tvOS` mit.
+
 ## Live-TV, Weiterschauen, Qualität und Liederkennung
 
 Aufbau und Gründe stehen in `Windows/README.md` auf dem Branch `windows`. Hier liegen sie in `JellyfinKit/Sources/LiveTV.swift` und `Quality.swift`,
