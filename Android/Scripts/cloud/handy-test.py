@@ -361,6 +361,8 @@ def versions():
         d.find("Quelle wählen", 20)
         if name == "DTS":
             d.shot("17 Quelle wählen")
+            # Die vierte Quelle steht unter dem Rand.
+            d.swipe(width // 2, height * 7 // 10, width // 2, height * 45 // 100)
         d.tap(wanted)
         try:
             d.watch()
