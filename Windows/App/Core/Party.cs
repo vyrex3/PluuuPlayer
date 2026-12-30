@@ -14,7 +14,8 @@ public enum PartyPhase { None, Joining, Active }
 public sealed class PartyCenter
 {
     private readonly PlaybackController _playback;
-    private readonly PartyClock _clock = new();
+    private PartyClock _clock = new();
+    private readonly SemaphoreSlim _membership = new(1);
     private readonly DispatcherTimer _beat;
     private JellyfinClient? _client;
     private string? _groupId;
@@ -30,6 +31,7 @@ public sealed class PartyCenter
     private bool _isPaced;
     private bool _isReturning;
     private int _order;
+    private int _plays;
     private int _run;
 
     public PartyPhase Phase { get; private set; }
@@ -77,15 +79,23 @@ public sealed class PartyCenter
         if (Phase == PartyPhase.Joining) return;
         if (Phase == PartyPhase.Active) await Leave();
         var run = ++_run;
+        _clock = new PartyClock();
+        var clock = _clock;
         (Phase, Code, Failure, Members, _client) = (PartyPhase.Joining, code, null, [], client);
         Changed?.Invoke();
+        // Beitritt, Wiedereinstieg und Verlassen dürfen sich auf dem Server nicht überholen.
+        await _membership.WaitAsync();
         try
         {
+            if (run != _run) return;
             if (code.Length != PartyCode.Length) throw new JellyfinException($"Der Code hat {PartyCode.Length} Zeichen.");
             var allowed = await client.Permissions();
             if (!allowed.Parties || isNew && !allowed.StartsParties) throw new JellyfinException("Dein Benutzer darf auf diesem Server keine Watch Party machen. Der Verwalter kann es in Jellyfin bei deinem Benutzer unter „SyncPlay“ freischalten.");
-            await client.Measure(_clock);
+            if (run != _run) return;
+            await client.Measure(clock);
+            if (run != _run) return;
             if (isNew) await client.StartParty(code);
+            if (run != _run) return;
             var group = PartyCode.Find(await client.Parties(), code) ?? throw new JellyfinException("Zu diesem Code gibt es keine Watch Party. Prüfe den Code, und ob die App bei dem, der eingeladen hat, offen und am selben Server angemeldet ist.");
             if (run != _run) return;
             _groupId = group.GroupId;
@@ -99,6 +109,7 @@ public sealed class PartyCenter
             if (run != _run) return;
             End(Formats.ErrorText(error));
         }
+        finally { _membership.Release(); }
     }
 
     private void Begin(PartyGroup group)
@@ -118,7 +129,10 @@ public sealed class PartyCenter
         var client = _client;
         var wasIn = Phase != PartyPhase.None;
         End(null);
-        if (wasIn && client is not null) await Quietly(client.LeaveParty());
+        if (!wasIn || client is null) return;
+        await _membership.WaitAsync();
+        try { await Quietly(client.LeaveParty()); }
+        finally { _membership.Release(); }
     }
 
     private void End(string? failure)
@@ -126,9 +140,11 @@ public sealed class PartyCenter
         _run++;
         _order++;
         _beat.Stop();
+        (_isReturning, _measuredAt, _stuckSince, _jumpedAt) = (false, default, default, default);
         if (_isPaced) _playback.ApplySpeed(1);
         (_playback.Wishes, _playback.StartsPaused) = (null, false);
         (Phase, Code, Failure, Members, IsWaiting, _groupId, _queue, _entry, _last, _running, _wanted, _owesReady, _isPaced) = (PartyPhase.None, null, failure, [], false, null, null, null, null, null, null, false, false);
+        _client = null;
         Changed?.Invoke();
     }
 
@@ -136,23 +152,43 @@ public sealed class PartyCenter
     /// Steigt nach dem Schließen des Players oder einem Abriss der Leitung wieder ein. War man allein, hat der Server die Gruppe inzwischen gelöscht. Dann
     /// entsteht sie mit demselben Code neu, denn vielleicht hat ihn gerade jemand bekommen.
     /// </summary>
-    public void Return()
+    public async void Return()
     {
-        if (Code is not { } code || !IsActive || _isReturning) return;
+        if (Code is not { } code || !IsActive || _isReturning || _client is not { } client) return;
+        var run = _run;
+        var before = _entry;
         _entry = null;
         _isReturning = true;
-        Send(async client =>
+        await _membership.WaitAsync();
+        try
         {
-            try
+            if (run != _run) return;
+            var group = PartyCode.Find(await client.Parties(), code);
+            if (run != _run) return;
+            if (group is null) await client.StartParty(code);
+            else await client.JoinParty(group.GroupId);
+            if (run != _run) return;
+            group ??= PartyCode.Find(await client.Parties(), code);
+            if (run != _run) return;
+            if (group is { } found) _groupId = found.GroupId;
+            await client.PartyIgnoresMe(false);
+            if (run == _run) { Failure = null; Changed?.Invoke(); }
+        }
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException)
+        {
+            if (run == _run)
             {
-                var group = PartyCode.Find(await client.Parties(), code);
-                if (group is null) await client.StartParty(code);
-                else await client.JoinParty(group.GroupId);
-                if ((group ?? PartyCode.Find(await client.Parties(), code)) is { } found) _groupId = found.GroupId;
-                await client.PartyIgnoresMe(false);
+                _entry ??= before;
+                Failure = Formats.ErrorText(error);
+                Said?.Invoke(Failure);
+                Changed?.Invoke();
             }
-            finally { _isReturning = false; }
-        });
+        }
+        finally
+        {
+            _membership.Release();
+            if (run == _run) _isReturning = false;
+        }
     }
 
     // Abspielen
@@ -162,20 +198,24 @@ public sealed class PartyCenter
     {
         if (_client is not { } client || !IsActive) return;
         var before = _queue;
+        var (run, play) = (_run, ++_plays);
+        // Der letzte Wunsch gewinnt, egal in welcher Reihenfolge die Antworten kommen.
+        bool IsWanted() => run == _run && play == _plays && IsActive;
         try
         {
             List<string> ids = [item.Id];
             if (item is { Kind: ItemKind.Episode }) ids.AddRange((await client.EpisodesAfter(item, 25)).Select(episode => episode.Id));
+            if (!IsWanted()) return;
             await client.SetPartyQueue(ids, startSeconds);
         }
         catch (Exception error)
         {
-            Said?.Invoke(Formats.ErrorText(error));
+            if (IsWanted()) Said?.Invoke(Formats.ErrorText(error));
             return;
         }
         // Der Server lehnt still ab, wenn jemand in der Gruppe den Titel nicht sehen darf.
         await Task.Delay(TimeSpan.FromSeconds(6));
-        if (IsActive && ReferenceEquals(_queue, before)) Said?.Invoke("Das ging nicht. Vielleicht darf jemand in der Party diesen Titel auf dem Server nicht sehen.");
+        if (IsWanted() && ReferenceEquals(_queue, before)) Said?.Invoke("Das ging nicht. Vielleicht darf jemand in der Party diesen Titel auf dem Server nicht sehen.");
     }
 
     /// <summary>true: Die Gruppe macht von selbst mit der nächsten Folge weiter.</summary>
@@ -246,9 +286,10 @@ public sealed class PartyCenter
     /// <summary>Derselbe Benutzer kann mit zwei Geräten dabei sein. Wer noch da ist, weiß nur der Server.</summary>
     private async void Reload()
     {
+        var run = _run;
         try
         {
-            if (_client is { } client && (await client.Parties()).FirstOrDefault(group => PartyId(group.GroupId) == _groupId) is { Participants: { } members }) Members = members;
+            if (_client is { } client && (await client.Parties()).FirstOrDefault(group => PartyId(group.GroupId) == _groupId) is { Participants: { } members } && run == _run) Members = members;
         }
         catch (Exception error) when (error is JellyfinException or OperationCanceledException) { }
         Changed?.Invoke();
@@ -271,15 +312,16 @@ public sealed class PartyCenter
             _playback.ApplySeek(queue.StartSeconds);
             return;
         }
+        var run = _run;
         try
         {
             if (_client is not { } client) return;
             var item = await client.Item(entry.ItemId);
-            if (_entry != entry) return;
+            if (run != _run || _entry != entry) return;
             _playback.StartsPaused = true;
             Opened?.Invoke(new PlayRequest(item with { UserData = (item.UserData ?? new UserData(null, null, null, null)) with { PlaybackPositionTicks = Ticks.From(queue.StartSeconds) } }, FromBeginning: queue.StartSeconds < 1));
         }
-        catch (Exception error) { Said?.Invoke(Formats.ErrorText(error)); }
+        catch (Exception error) { if (run == _run) Said?.Invoke(Formats.ErrorText(error)); }
     }
 
     private void Follow(PartyCommand command)

@@ -110,10 +110,21 @@ public class LiveTvTests
     public void WindowTimes()
     {
         var zone = TimeSpan.FromHours(1);
+        var fixedZone = TimeZoneInfo.CreateCustomTimeZone("Test", zone, "Test", "Test");
         Assert.Equal(new DateTimeOffset(2026, 12, 28, 19, 30, 0, zone), Guide.HalfHour(new DateTimeOffset(2026, 12, 28, 19, 59, 59, zone)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 8, 0, 0, zone)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 21, 0, 0, zone)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 29, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 23, 0, 0, zone)));
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 8, 0, 0, zone), fixedZone));
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 21, 0, 0, zone), fixedZone));
+        Assert.Equal(new DateTimeOffset(2026, 12, 29, 20, 15, 0, zone), Guide.Evening(new DateTimeOffset(2026, 12, 28, 23, 0, 0, zone), fixedZone));
+    }
+
+    [Fact]
+    public void GuideUsesTheOffsetOfTheRequestedDay()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var before = new DateTimeOffset(2027, 3, 27, 23, 0, 0, TimeSpan.FromHours(1));
+        Assert.Equal(new DateTimeOffset(2027, 3, 28, 20, 15, 0, TimeSpan.FromHours(2)), Guide.Evening(before, zone));
+        Assert.Equal(new DateTimeOffset(2027, 3, 28, 3, 0, 0, TimeSpan.FromHours(2)), Guide.AtLocal(new DateTime(2027, 3, 28, 2, 30, 0), zone));
+        Assert.Equal(new DateTimeOffset(2027, 10, 31, 20, 15, 0, TimeSpan.FromHours(1)), Guide.Evening(new DateTimeOffset(2027, 10, 30, 23, 0, 0, TimeSpan.FromHours(2)), zone));
     }
 
     [Theory]

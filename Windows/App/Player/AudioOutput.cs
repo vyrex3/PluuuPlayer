@@ -12,6 +12,8 @@ internal static unsafe partial class AudioOutput
     {
         public static readonly Support None = new(false, false);
         public bool Takes(string? codec) => codec switch { "eac3" => DolbyDigitalPlus, "truehd" => TrueHd, _ => false };
+        /// <summary>Format, das für diese Tonspur unverändert hinausgeht. null: Die App entpackt sie selbst.</summary>
+        public string? Atmos(Track? track) => track is { IsAtmos: true } && Takes(track.Codec) ? track.Codec : null;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]

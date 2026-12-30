@@ -6,7 +6,7 @@ namespace PluuuPlayer.Core;
 public sealed class RecordingCenter(JellyfinClient client)
 {
     private DateTime _loadedAt;
-    private bool _isLoading;
+    private readonly SemaphoreSlim _loading = new(1);
 
     public List<RecordingTimer>? Timers { get; private set; }
     public List<JellyfinItem>? Finished { get; private set; }
@@ -16,17 +16,18 @@ public sealed class RecordingCenter(JellyfinClient client)
 
     public async Task Open(bool isForced = false)
     {
-        if (_isLoading || !isForced && DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(1)) return;
-        _isLoading = true;
+        if (!isForced && (_loading.CurrentCount == 0 || DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(1))) return;
+        // Nach einer Änderung muss auch hinter einem laufenden Abruf neu geladen werden.
+        await _loading.WaitAsync();
         try
         {
             var (timers, finished) = (client.Timers(), client.Recordings());
-            Timers = await timers;
-            Finished = await finished;
+            await Task.WhenAll(timers, finished);
+            (Timers, Finished) = (await timers, await finished);
             (Failure, _loadedAt) = (null, DateTime.UtcNow);
         }
         catch (Exception error) { Failure = Formats.ErrorText(error); }
-        _isLoading = false;
+        finally { _loading.Release(); }
         Changed?.Invoke();
     }
 
@@ -43,14 +44,17 @@ public sealed class RecordingCenter(JellyfinClient client)
     public Task<string?> Record(JellyfinItem channel) => channel.CurrentProgram is { End: { } end } program && end > DateTimeOffset.Now ? Record(program)
         : Do(() => client.Record(channel, DateTimeOffset.Now, DateTimeOffset.Now.AddHours(2)));
 
-    public Task<string?> Cancel(RecordingTimer timer) => Do(() => client.Cancel(timer));
-    public Task<string?> CancelSeries(string id) => Do(() => client.CancelSeries(id));
+    public Task<string?> Cancel(RecordingTimer timer) => Do(() => client.Cancel(timer), known => known.Id == timer.Id);
+    public Task<string?> CancelSeries(string id) => Do(() => client.CancelSeries(id), known => known.SeriesTimerId == id);
     public Task<string?> Delete(JellyfinItem recording) => Do(() => client.DeleteRecording(recording.Id));
 
-    private async Task<string?> Do(Func<Task> action)
+    /// <param name="isGone">Was danach nicht mehr in der Liste stehen darf, auch wenn sie sich gerade nicht neu laden lässt.</param>
+    private async Task<string?> Do(Func<Task> action, Func<RecordingTimer, bool>? isGone = null)
     {
         try { await action(); }
         catch (Exception error) { return error is JellyfinException { Status: 403 } ? "Dein Benutzer darf auf diesem Server nicht aufnehmen. Der Verwalter kann es in Jellyfin bei deinem Benutzer unter „Live-TV“ erlauben." : Formats.ErrorText(error); }
+        _loadedAt = default;
+        if (isGone is not null) Timers = Timers?.Where(timer => !isGone(timer)).ToList();
         // Der Server legt die Aufnahme einen Augenblick später an.
         await Task.Delay(400);
         await Open(isForced: true);

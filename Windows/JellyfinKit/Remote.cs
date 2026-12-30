@@ -32,6 +32,11 @@ public sealed record RemoteDevice
     [JsonIgnore] public bool IsPaused => PlayState?.IsPaused == true;
     [JsonIgnore] public double Seconds => Ticks.Seconds(PlayState?.PositionTicks ?? 0);
     public bool Can(string command) => SupportedCommands?.Contains(command) == true;
+
+    /// <summary>Fehlt die Gerätekennung, darf nur die Sitzungskennung passen.</summary>
+    public RemoteDevice? FindIn(IEnumerable<RemoteDevice> devices) =>
+        devices.FirstOrDefault(device => device.Id == Id) ??
+        (string.IsNullOrWhiteSpace(DeviceId) ? null : devices.FirstOrDefault(device => device.DeviceId == DeviceId));
 }
 
 /// <summary>Was ein anderes Gerät von dieser App möchte.</summary>
@@ -55,7 +60,7 @@ public abstract record RemoteOrder
                 _ => null,
             };
         }
-        catch (Exception error) when (error is InvalidOperationException or FormatException) { return null; }
+        catch (Exception error) when (error is InvalidOperationException or FormatException or ArgumentException) { return null; }
 
         static List<string> Texts(JsonNode? list) => (list as JsonArray ?? []).Select(entry => entry?.GetValue<string?>()).OfType<string>().ToList();
         static double? Seconds(JsonNode? node, string name) => node?[name]?.GetValue<long?>() is { } ticks ? Ticks.Seconds(ticks) : null;

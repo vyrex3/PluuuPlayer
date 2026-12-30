@@ -158,7 +158,7 @@ public sealed class LiveTvPage : Page
 
     private void Move(DateTimeOffset from, bool followsClock = false)
     {
-        (_from, _followsClock) = (from, followsClock);
+        (_from, _followsClock) = (from.ToLocalTime(), followsClock);
         _grid?.Update();
         ShowTools();
     }
@@ -185,7 +185,7 @@ public sealed class LiveTvPage : Page
             Ui.Flow(10,
                 Tool(Symbols.ChevronLeft, "Früher", () => Move(_from - step < now.AddDays(-1) ? _from : _from - step)),
                 new ThemedButton("Jetzt läuft", _followsClock, () => Move(Guide.HalfHour(DateTimeOffset.Now), true)),
-                new ThemedButton("20:15", !_followsClock && _from == Guide.HalfHour(Guide.Evening(now)), () => Move(Guide.HalfHour(Guide.Evening(DateTimeOffset.Now)))),
+                new ThemedButton("20:15", !_followsClock && _from == Guide.HalfHour(Guide.Evening(now, TimeZoneInfo.Local)), () => Move(Guide.HalfHour(Guide.Evening(DateTimeOffset.Now, TimeZoneInfo.Local)))),
                 Tool(Symbols.ChevronRight, "Später", () => Move(_from + step > _model.GuideEnd ? _from : _from + step)),
                 Ui.Text(Day(_from, now), 16, FontWeight.ExtraBold)),
             Days(now),
@@ -206,7 +206,7 @@ public sealed class LiveTvPage : Page
             return (Control)new ThemedButton(day switch { 0 => "Heute", 1 => "Morgen", _ => date.ToString("ddd d.M.") }, isShown, () =>
             {
                 if (day == 0) Move(Guide.HalfHour(DateTimeOffset.Now), true);
-                else Move(new DateTimeOffset(date.Add(_from.TimeOfDay), now.Offset));
+                else Move(Guide.AtLocal(date.Add(_from.TimeOfDay), TimeZoneInfo.Local));
             });
         }), 8, 2, 20);
     }
@@ -478,8 +478,7 @@ public sealed class ChannelPage(JellyfinClient client, JellyfinItem channel) : P
     private IEnumerable<Control> Rows()
     {
         var day = _day ?? DateTime.Today;
-        // Die Nacht gehört noch zum Abend davor.
-        foreach (var program in (_programs ?? []).Where(program => program.Start?.ToLocalTime().DateTime is { } start && start < day.AddDays(1).AddHours(5) && (start >= day || _day is null)))
+        foreach (var program in Guide.OfDay(_programs ?? [], day, withRunning: _day is null, TimeZoneInfo.Local))
         {
             if (program.Start?.ToLocalTime() is { } start && start.Date > day)
             {

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using Avalonia.Threading;
 using PluuuPlayer.JellyfinKit;
@@ -13,6 +15,7 @@ public enum DownloadState { Waiting, Loading, Paused, Failed, Finished }
 public sealed record Download
 {
     public sealed record Subtitle(string File, string? Title, string? Language, string? Format, bool IsForced, bool IsHearingImpaired);
+    public sealed record Pending(double Position, bool IsWatched, string Revision);
 
     public required JellyfinItem Item { get; init; }
     /// <summary>Ordner dieses Titels. Bleibt gleich, auch wenn sich der Ordner für neue Downloads ändert.</summary>
@@ -31,6 +34,8 @@ public sealed record Download
     public double? Position { get; init; }
     /// <summary>Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht.</summary>
     public bool IsWatched { get; init; }
+    /// <summary>Fortschritt getrennt nach Server und Benutzer. Alte Angaben ohne Zuordnung bleiben erhalten, werden aber nicht versendet.</summary>
+    public Dictionary<string, Pending> PendingPositions { get; init; } = [];
     public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.Now;
 
     [JsonIgnore] public string Id => Item.Id;
@@ -48,23 +53,26 @@ public sealed class DownloadCenter : IOfflineLibrary
 
     private const int Parallel = 2;
     private static readonly HttpClient Http = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(20) }) { Timeout = Timeout.InfiniteTimeSpan };
-    private static readonly string Index = Path.Combine(Folders.Settings, "downloads.json");
+    private readonly string _index;
 
     private readonly Dictionary<string, CancellationTokenSource> _running = [];
     private readonly Func<JellyfinClient?> _client;
     private readonly Func<PlayerSettings> _settings;
     private readonly SemaphoreSlim _preparing = new(1);
     private bool? _isAllowed;
+    private bool _syncing;
 
-    public List<Download> All { get; private set; } = Json.Read<List<Download>>(Index) ?? [];
+    public List<Download> All { get; private set; }
     /// <summary>Liste oder Zustand haben sich geändert.</summary>
     public event Action? Changed;
     /// <summary>Nur der Fortschritt eines Titels hat sich geändert.</summary>
     public event Action<Download>? Progressed;
 
-    public DownloadCenter(Func<JellyfinClient?> client, Func<PlayerSettings> settings)
+    public DownloadCenter(Func<JellyfinClient?> client, Func<PlayerSettings> settings, string? indexPath = null)
     {
         (_client, _settings) = (client, settings);
+        _index = indexPath ?? Path.Combine(Folders.Settings, "downloads.json");
+        All = Json.Read<List<Download>>(_index) ?? [];
         // Beim Beenden angehaltene Downloads laufen nach dem Start von selbst weiter.
         All = [.. All.Select(download => download.State == DownloadState.Loading ? download with { State = DownloadState.Waiting } : download)];
         Dispatcher.UIThread.Post(Pump);
@@ -372,7 +380,7 @@ public sealed class DownloadCenter : IOfflineLibrary
 
     private void Save()
     {
-        Json.Write(Index, All);
+        Json.Write(_index, All);
         Changed?.Invoke();
     }
 
@@ -397,16 +405,37 @@ public sealed class DownloadCenter : IOfflineLibrary
                 Path.Combine(download.Folder, subtitle.File), subtitle.Title, subtitle.Language, subtitle.Format, subtitle.IsForced, subtitle.IsHearingImpaired)).ToList());
     }
 
-    public double? Position(JellyfinItem item) => this[item.Id]?.Position;
+    private static string? Owner(JellyfinClient? client) => client?.Credentials?.UserId is { Length: > 0 } user
+        ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(client.BaseUrl.AbsoluteUri.TrimEnd('/') + "\n" + user))) : null;
+
+    public double? Position(JellyfinItem item, JellyfinClient? client = null) =>
+        Owner(client ?? _client()) is { } owner ? this[item.Id]?.PendingPositions?.GetValueOrDefault(owner)?.Position : null;
 
     /// <summary>Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn.</summary>
-    public void Remember(double position, double duration, JellyfinItem item)
+    public string? Remember(double position, double duration, JellyfinItem item, JellyfinClient? client = null)
     {
+        if (Owner(client ?? _client()) is not { } owner || this[item.Id] is null) return null;
         var isWatched = duration > 0 && position / duration > 0.92;
-        Update(item.Id, download => download with { Position = isWatched ? 0 : position, IsWatched = isWatched });
+        var revision = Guid.NewGuid().ToString("N");
+        Update(item.Id, download =>
+        {
+            var pending = new Dictionary<string, Download.Pending>(download.PendingPositions ?? []);
+            pending[owner] = new Download.Pending(isWatched ? 0 : position, isWatched, revision);
+            return download with { PendingPositions = pending };
+        });
+        return revision;
     }
 
-    public void MarkSynced(string itemId) => Update(itemId, download => download with { Position = null, IsWatched = false });
+    public void MarkSynced(string itemId, JellyfinClient client, string? revision)
+    {
+        if (revision is null || Owner(client) is not { } owner || this[itemId]?.PendingPositions?.GetValueOrDefault(owner)?.Revision != revision) return;
+        Update(itemId, download =>
+        {
+            var pending = new Dictionary<string, Download.Pending>(download.PendingPositions ?? []);
+            pending.Remove(owner);
+            return download with { PendingPositions = pending };
+        });
+    }
 
     public JellyfinItem? EpisodeAfter(JellyfinItem item)
     {
@@ -418,12 +447,19 @@ public sealed class DownloadCenter : IOfflineLibrary
     /// <summary>Meldet dem Server nach, was ohne Verbindung geschaut wurde.</summary>
     public async Task SyncPositions()
     {
-        if (_client() is not { } client) return;
-        foreach (var download in All.Where(download => download.Position > 0 || download.IsWatched).ToList())
+        if (_syncing || _client() is not { } client || Owner(client) is not { } owner) return;
+        _syncing = true;
+        try
         {
-            try { await (download.IsWatched ? client.SetPlayed(true, download.Id) : client.ReportOffline(download.Id, download.SourceId, download.Position ?? 0)); }
-            catch (JellyfinException) { return; }
-            MarkSynced(download.Id);
+            foreach (var download in All.ToList())
+            {
+                if (!ReferenceEquals(client, _client())) return;
+                if (download.PendingPositions?.GetValueOrDefault(owner) is not { } pending || pending.Position <= 0 && !pending.IsWatched) continue;
+                try { await (pending.IsWatched ? client.SetPlayed(true, download.Id) : client.ReportOffline(download.Id, download.SourceId, pending.Position)); }
+                catch (JellyfinException) { return; }
+                MarkSynced(download.Id, client, pending.Revision);
+            }
         }
+        finally { _syncing = false; }
     }
 }

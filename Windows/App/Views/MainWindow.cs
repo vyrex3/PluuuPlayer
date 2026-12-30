@@ -28,6 +28,7 @@ public sealed class MainWindow : Window
     private readonly DispatcherTimer _power;
     private PlayerView? _player;
     private Shell? _shell;
+    private int _remotePlayOrder;
 
     public MainWindow()
     {
@@ -72,7 +73,11 @@ public sealed class MainWindow : Window
         _app.SessionChanged += ShowSession;
         _app.PlayRequested += OpenPlayer;
         _app.Connect.Ordered += Obey;
-        _app.Party.Said += text => { if (_player is not null) _app.Playback.Say(text); };
+        _app.Party.Said += text =>
+        {
+            if (_player is not null) _app.Playback.Say(text);
+            else _shell?.Say(text);
+        };
         _app.SourceRequested += request => ShowSheet(new SourcePicker(_app.Client!, request, CloseSheet));
 
         Activated += (_, _) => UpdateBackdrop();
@@ -112,6 +117,7 @@ public sealed class MainWindow : Window
 
     private void ShowSession()
     {
+        _remotePlayOrder++;
         _sheets.Children.Clear();
         _stage.Children.Clear();
         _shell = _app.Client is { } client ? new Shell(client) : null;
@@ -144,6 +150,7 @@ public sealed class MainWindow : Window
 
     private void OpenPlayer(PlayRequest request)
     {
+        _remotePlayOrder++;
         if (_app.Client is not { } client) return;
         CloseSheet();
         // Läuft schon etwas, wechselt der Player nur den Titel. So bleiben Vollbild und Fenster, wie sie sind.
@@ -160,6 +167,7 @@ public sealed class MainWindow : Window
 
     private async void ClosePlayer()
     {
+        _remotePlayOrder++;
         if (_player is null) return;
         var player = _player;
         _player = null;
@@ -180,9 +188,18 @@ public sealed class MainWindow : Window
         switch (order)
         {
             case RemoteOrder.Play play when _app.Client is { } client:
-                try { _app.PlayHere(await client.Item(play.ItemIds[Math.Clamp(play.StartIndex, 0, play.ItemIds.Count - 1)]), play.StartSeconds, play.MediaSourceId); }
-                catch (JellyfinException) { return; }
+                var pending = ++_remotePlayOrder;
+                try
+                {
+                    var item = await client.Item(play.ItemIds[Math.Clamp(play.StartIndex, 0, play.ItemIds.Count - 1)]);
+                    if (pending != _remotePlayOrder || !ReferenceEquals(client, _app.Client) || !_app.Settings.AllowsControl) return;
+                    _app.PlayHere(item, play.StartSeconds, play.MediaSourceId);
+                }
+                catch (Exception error) when (error is JellyfinException or OperationCanceledException) { return; }
                 BringToFront();
+                break;
+            case RemoteOrder.Playstate { Command: "Stop" }:
+                ClosePlayer();
                 break;
             case RemoteOrder.Playstate state when _player is not null:
                 switch (state.Command)
@@ -190,7 +207,6 @@ public sealed class MainWindow : Window
                     case "PlayPause": playback.TogglePause(); break;
                     case "Pause": playback.SetPaused(true); break;
                     case "Unpause": playback.SetPaused(false); break;
-                    case "Stop": ClosePlayer(); break;
                     case "Seek" when state.Seconds is { } seconds: playback.SeekTo(seconds); break;
                     case "NextTrack": _player.PlayNext(); break;
                     case "PreviousTrack": playback.SeekTo(0); break;
@@ -215,7 +231,7 @@ public sealed class MainWindow : Window
                     case "ChannelDown": _player?.Zap(-1); break;
                     case "DisplayMessage" when general.Arguments.TryGetValue("Text", out var message): playback.Say(message); break;
                     case "Back" when _player is not null: ClosePlayer(); break;
-                    case "Back": GoBack(); break;
+                    case "Back": _remotePlayOrder++; GoBack(); break;
                     case "GoHome": ClosePlayer(); _shell?.Open(Area.Home); break;
                     case "GoToSearch": ClosePlayer(); _shell?.Open(Area.Search); break;
                     case "GoToSettings": ClosePlayer(); _shell?.Open(Area.Settings); break;

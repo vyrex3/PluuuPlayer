@@ -41,19 +41,22 @@ public sealed class CharacterCenter
     public async Task Translate(string? english, bool isAutomatic)
     {
         if (english is null || IsGerman(english) || !_asking.Add(english)) return;
-        var usage = Preferences.Load<Usage>("uebersetzt");
-        if (usage.Day != DateTime.Today) usage = new Usage { Day = DateTime.Today };
-        if (!isAutomatic || usage.Letters + english.Length <= AutomaticPerDay)
+        try
         {
-            Preferences.Save("uebersetzt", usage with { Letters = usage.Letters + english.Length });
-            if (await _translator.German(english) is { } german)
+            var usage = Preferences.Load<Usage>("uebersetzt");
+            if (usage.Day != DateTime.Today) usage = new Usage { Day = DateTime.Today };
+            if (!isAutomatic || usage.Letters + english.Length <= AutomaticPerDay)
             {
-                _german[Key(english)] = german;
-                Preferences.Save("uebersetzungen", _german);
-                Translated?.Invoke();
+                Preferences.Save("uebersetzt", usage with { Letters = usage.Letters + english.Length });
+                if (await _translator.German(english) is { } german)
+                {
+                    _german[Key(english)] = german;
+                    Preferences.Save("uebersetzungen", _german);
+                    Translated?.Invoke();
+                }
             }
         }
-        _asking.Remove(english);
+        finally { _asking.Remove(english); }
     }
 
     private static string Key(string text) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text)))[..16];

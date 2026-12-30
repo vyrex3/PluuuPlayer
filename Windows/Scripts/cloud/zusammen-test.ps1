@@ -60,6 +60,11 @@ try {
         Use-App "shot:$Output\e2 Ferngesteuert.png"
         Ask 'fern/zustand?befehl=Stop' | Out-Null
         Test-That 'Beenden schließt den Player' (Wait-Until { -not (Ask 'stand').Titel } 8)
+        # Punkt 09: Ein Stopp gleich hinter dem Start gilt auch, wenn der Film noch gar nicht offen ist.
+        Ask 'fern/spiele?name=Salzwind&sekunden=30' | Out-Null
+        Ask 'fern/zustand?befehl=Stop' | Out-Null
+        Start-Sleep 5
+        Test-That 'Ein Stopp gleich hinter dem Start gilt' (-not (Ask 'stand').Titel)
     }
 
     Test-Part 'Ein anderes Gerät steuern' {
@@ -81,6 +86,11 @@ try {
         Use-App 'wait:3000' 'click:Wohnzimmer TV steuern' 'wait:2500' "shot:$Output\e6 Fernbedienung.png" 'click:Pause' 'wait:1500'
         Test-That 'Pause kommt beim Fernseher an' (@(Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Playstate' })[-1].Befehl -eq 'PlayPause')
         Test-That 'Die Fernbedienung zeigt danach „Weiter“' (Wait-Until { (Get-Names) -contains 'Weiter' } 6)
+        # Punkt 24 aus dem Fehlerbericht: Mehrmals über die Leiste geöffnet, ist es immer noch dieselbe Seite.
+        foreach ($try in 1..3) { Use-App 'click:Start' 'wait:1200' 'click:Wohnzimmer TV steuern' 'wait:1500' }
+        Use-App 'click:Zurück' 'wait:1500'
+        Test-That 'Einmal „Zurück“ führt aus der Fernbedienung' ((Get-Names) -contains 'Andere Geräte steuern')
+        Use-App 'click:Wohnzimmer TV steuern' 'wait:2500'
         Use-App 'click:30 Sekunden vor' 'wait:1500'
         $seek = @(Get-Log 'fernseher' | Where-Object { $_.Befehl -eq 'Seek' })[-1]
         Test-That "Springen kommt beim Fernseher an ($($seek.Sekunden) s)" ($seek.Sekunden -ge 30 -and $seek.Sekunden -lt 60)
@@ -96,6 +106,8 @@ try {
         Test-That 'Der Code erscheint' (Wait-Until { [bool](Get-Code) } 12)
         $script:code = Get-Code
         Ask "party/beitreten?code=$code" | Out-Null
+        # Punkt 29: Meldungen der Party gehen auch ohne offenen Player nicht verloren.
+        Test-That 'Ohne Player steht die Meldung in der Leiste' (Wait-Until { (Get-Names) -contains 'theo ist dabei' } 6)
         Test-That 'Theo erscheint in der Liste' (Wait-Until { (Get-Names) -contains 'theo' } 8)
         # Der Bereich merkt sich seine Seite. Noch einmal gedrückt, führt er an den Anfang.
         Use-App "shot:$Output\p1 Party.png" 'click:Filme' 'wait:900' 'click:Filme' 'wait:2000' 'click:Salzwind, 2024' 'wait:2500' "shot:$Output\p2 Film für alle.png"

@@ -73,6 +73,19 @@ public class CharacterTests
         Assert.Null(CharacterService.Best("Etwas anderes", null, false, media));
     }
 
+    private sealed class WrongAnswer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"data":[]}"""), RequestMessage = request });
+    }
+
+    [Fact]
+    public async Task WrongAniListShapeIsReportedAsInvalidResponse()
+    {
+        using var http = new HttpClient(new WrongAnswer());
+        await Assert.ThrowsAsync<TrackerException>(() => new CharacterService("1", http).Load("Probe", null, null, false, new Dictionary<string, string> { ["anilist"] = "1" }, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public void ReadsTranslations()
     {
@@ -81,5 +94,9 @@ public class CharacterTests
         Assert.Null(Translator.Read("""{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY."}}"""));
         Assert.Null(Translator.Read("<html>"));
         Assert.Equal(["aa bb", "cc"], Translator.Parts("aa bb cc", 5));
+        var longWord = string.Concat(Enumerable.Repeat("😀", 200));
+        var parts = Translator.Parts(longWord, 450).ToList();
+        Assert.Equal(longWord, string.Concat(parts));
+        Assert.All(parts, part => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(part), 1, 450));
     }
 }

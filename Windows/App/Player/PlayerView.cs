@@ -52,6 +52,7 @@ public sealed class PlayerView : Panel
     private readonly TextBlock _title = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Colors.White.Brush(0.75), IsHitTestVisible = false };
     private bool _isClosed;
     private bool _isStartingNext;
+    private int _zaps;
 
     public PlayerView(MainWindow window, JellyfinClient client, PlayRequest request, Action close)
     {
@@ -149,39 +150,45 @@ public sealed class PlayerView : Panel
 
     /// <summary>Nächster oder voriger Sender, in der Reihenfolge der Senderliste.</summary>
     /// <param name="step">1: eins weiter runter, -1: eins hoch.</param>
-    public void Zap(int step)
+    public async void Zap(int step)
     {
         if (_playback.Item is not { Kind: ItemKind.Channel } channel) return;
         var model = AppModel.Shared.Live(_client);
+        var zap = ++_zaps;
+        // Ein anderes Gerät kann einen Sender öffnen, bevor hier je eine Liste geladen wurde. Der Tastendruck gilt dann, sobald sie da ist.
+        if (!model.Knows(channel.Id) && (model.IsLoading || model.Channels is not { Count: > 0 }) && (!await model.WaitFor(channel.Id) || zap != _zaps || _isClosed || _playback.Item?.Id != channel.Id)) return;
         if (model.Neighbor(channel.Id, step) is not { } next) return;
         Play(new PlayRequest(model.WithProgram(next), FromBeginning: true));
         _playback.Say(string.Join("  ", new[] { next.ChannelNumber, next.Title }.OfType<string>()) + (model.Current(next.Id) is { } program ? $" · {program.Title}" : ""));
         _controls.Touch();
     }
 
-    private bool _isRecording;
+    private ChannelRecorder? _recorder;
+    private ChannelRecorder Recorder => _recorder ??= new ChannelRecorder(AppModel.Shared.Recordings(_client), () => _isClosed ? null : _playback.Item?.Id, StartRecording);
+
+    private bool StartRecording(JellyfinItem channel)
+    {
+        _playback.StartRecording(LocalRecordings.NewFile(channel));
+        return _playback.Recording is not null;
+    }
+
+    /// <summary>Schneidet ohne den Server mit.</summary>
+    public void RecordHere()
+    {
+        if (_playback.Item is { Kind: ItemKind.Channel } channel && Recorder.RecordHere(channel) is { } failure) _playback.Say(failure);
+    }
 
     /// <summary>Lässt den Server aufnehmen. Darf er nicht, schneidet dieser PC mit.</summary>
     public async void ToggleRecording()
     {
-        if (_isRecording || _playback.Item is not { Kind: ItemKind.Channel } item) return;
+        if (_playback.Item is not { Kind: ItemKind.Channel } item) return;
         if (_playback.Recording is { } file)
         {
             _playback.StopRecording();
             _playback.Say($"Gespeichert: {Path.GetFileName(file)}");
             return;
         }
-        _isRecording = true;
-        var center = AppModel.Shared.Recordings(_client);
-        await center.Open();
-        if (center.Running(item.Id) is { } running) _playback.Say(await center.Cancel(running) ?? "Aufnahme beendet. Du findest sie unter Live-TV, „Aufnahmen“.");
-        else if (await center.Record(AppModel.Shared.Live(_client).WithProgram(item)) is not { } failure) _playback.Say("Der Server nimmt auf.");
-        else if (!_isClosed)
-        {
-            _playback.StartRecording(LocalRecordings.NewFile(item));
-            _playback.Say(_playback.Recording is null ? failure : "Der Server kann gerade nicht aufnehmen. Dieser PC schneidet mit, solange der Sender läuft.");
-        }
-        _isRecording = false;
+        if (await Recorder.Toggle(AppModel.Shared.Live(_client).WithProgram(item)) is { } result) _playback.Say(result);
         _controls.Update();
     }
 
@@ -199,7 +206,9 @@ public sealed class PlayerView : Panel
     {
         if (_isStartingNext || AppModel.Shared.Party.Next()) return;
         _isStartingNext = true;
-        if (await _playback.NextEpisode() is { } next && !_isClosed) await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
+        var item = _playback.Item;
+        // Wer inzwischen etwas anderes gewählt hat, will die nächste Folge nicht mehr.
+        if (await _playback.NextEpisode() is { } next && !_isClosed && ReferenceEquals(item, _playback.Item)) await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: false);
         _isStartingNext = false;
     }
 

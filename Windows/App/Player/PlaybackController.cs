@@ -11,9 +11,9 @@ public interface IOfflineLibrary
 {
     PlaybackPlan? Plan(JellyfinItem item);
     /// <summary>Stelle, die der Server noch nicht kennt.</summary>
-    double? Position(JellyfinItem item);
-    void Remember(double position, double duration, JellyfinItem item);
-    void MarkSynced(string itemId);
+    double? Position(JellyfinItem item, JellyfinClient? client = null);
+    string? Remember(double position, double duration, JellyfinItem item, JellyfinClient? client = null);
+    void MarkSynced(string itemId, JellyfinClient client, string? revision);
     JellyfinItem? EpisodeAfter(JellyfinItem item);
 }
 
@@ -78,7 +78,8 @@ public sealed class PlaybackController
     public Upscaling Upscaling { get; private set; }
     public bool PassesAudioThrough { get; private set; }
     /// <summary>Dolby Atmos geht gerade von selbst unverändert an das Ausgabegerät.</summary>
-    public bool PassesAtmos { get; private set; }
+    public bool PassesAtmos => _atmosCodec is not null;
+    private string? _atmosCodec;
     /// <summary>Datei, in die diese App den Sender gerade mitschneidet.</summary>
     public string? Recording { get; private set; }
     public DtsOutput Dts { get; private set; }
@@ -207,7 +208,7 @@ public sealed class PlaybackController
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
         Upscaling = local is null ? await PreferredUpscaling(item, client, settings) : settings.Upscaling;
         if (current != _generation) return;
-        var resume = (local is null ? null : Offline?.Position(item)) ?? item.ResumeSeconds;
+        var resume = (local is null ? null : Offline?.Position(item, client)) ?? item.ResumeSeconds;
         await Open(version, previous, new TranscodeSelection(), fromBeginning ? 0 : resume, local);
     }
 
@@ -648,17 +649,19 @@ public sealed class PlaybackController
     private void ApplyAudio(Mpv mpv)
     {
         // Ein Receiver bekommt den Ton unverändert. Kann das Gerät ein Format nicht, decodiert libmpv es selbst.
-        PassesAtmos = !PassesAudioThrough && _settings.DetectsAtmos && ActiveAudio is { IsAtmos: true } track && _output.Takes(track.Codec);
-        mpv.Set("audio-spdif", PassesAtmos ? ActiveAudio!.Codec! : !PassesAudioThrough ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
+        _atmosCodec = WantedAtmos;
+        mpv.Set("audio-spdif", _atmosCodec is { } codec ? codec : !PassesAudioThrough ? "" : Dts == DtsOutput.Automatic ? "ac3,eac3,dts-hd,truehd" : "ac3,eac3,truehd");
         ApplyDolby(mpv, isForced: true);
     }
 
     /// <summary>Welche Tonspur läuft, steht erst nach dem Öffnen fest, und sie kann jederzeit wechseln.</summary>
     private void ApplyAtmos(Mpv mpv)
     {
-        var wanted = !PassesAudioThrough && _settings.DetectsAtmos && ActiveAudio is { IsAtmos: true } track && _output.Takes(track.Codec);
-        if (wanted != PassesAtmos) ApplyAudio(mpv);
+        // Auch von Dolby Digital Plus zu TrueHD muss libmpv neu Bescheid wissen, sonst reicht es weiter nur das alte Format durch.
+        if (WantedAtmos != _atmosCodec) ApplyAudio(mpv);
     }
+
+    private string? WantedAtmos => PassesAudioThrough || !_settings.DetectsAtmos ? null : _output.Atmos(ActiveAudio);
 
     private static bool IsDts(Track track) => track.Codec is "dts" or "dca";
 
@@ -924,25 +927,30 @@ public sealed class PlaybackController
     }
 
     /// <summary>Meldet den Stand sofort. So sieht ein anderes Gerät, das diese App steuert, gleich, was geschehen ist.</summary>
-    private async void ReportNow()
+    private void ReportNow()
     {
-        if (!_hasReportedStart || Plan is not { } plan || Active is not { } active || _client is not { } client) return;
-        try { await client.ReportProgress(plan, active.Method, Position, new PlayerState(IsPaused, (int)Volume, IsMuted)); }
-        // Ohne Verbindung läuft der Film trotzdem weiter.
-        catch (JellyfinException) { }
+        if (!_hasReportedStart || Plan is not { } plan) return;
+        _reports.Update(() => !_hasReportedStart || !ReferenceEquals(plan, Plan) || Active is not { } active || _client is not { } client ? Task.CompletedTask
+            : client.ReportProgress(plan, active.Method, Position, new PlayerState(IsPaused, (int)Volume, IsMuted)));
     }
+
+    private readonly ReportLine _reports = new();
 
     private DispatcherTimer? _soon;
 
-    /// <summary>Beim Ziehen am Lautstärkeregler reicht eine Meldung zum Schluss.</summary>
-    private void ReportSoon()
+    /// <summary>
+    /// Beim Ziehen am Lautstärkeregler reicht eine Meldung zum Schluss. Eine Pause meldet die App kurz danach noch einmal: Jellyfin zählt selbst jede Sekunde
+    /// weiter, und trifft das genau auf die Pause, steht dort bis zur nächsten Meldung wieder „läuft“.
+    /// </summary>
+    private void ReportSoon(bool isRepeat = false)
     {
         if (!_hasReportedStart) return;
         _soon?.Stop();
-        _soon = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
+        _soon = new DispatcherTimer(TimeSpan.FromMilliseconds(isRepeat ? 1500 : 400), DispatcherPriority.Background, (_, _) =>
         {
             _soon?.Stop();
             ReportNow();
+            if (IsPaused && !isRepeat) ReportSoon(isRepeat: true);
         });
         _soon.Start();
     }
@@ -951,17 +959,15 @@ public sealed class PlaybackController
     {
         // Ab jetzt gibt der Server den Sender mit der letzten Meldung selbst frei.
         (_hasReportedStart, _openChannel) = (true, null);
-        Send(client.ReportStart(plan, method, Position));
+        _ = _reports.Send(async () =>
+        {
+            await client.ReportStart(plan, method, Position);
+            // Der Start sagt immer „läuft“. Wer vorher schon angehalten hat, meldet es gleich hinterher.
+            if (IsPaused) ReportNow();
+        });
         _progress = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background,
             (_, _) => ReportNow());
         _progress.Start();
-
-        // Ohne Verbindung läuft der Film trotzdem weiter.
-        static async void Send(Task report)
-        {
-            try { await report; }
-            catch (JellyfinException) { }
-        }
     }
 
     /// <summary>Fertig, sobald der Server die letzte Stelle kennt.</summary>
@@ -976,17 +982,13 @@ public sealed class PlaybackController
         if (!_hasReportedStart || Plan is not { } plan || _client is not { } client || Active is not { } active) return;
         _hasReportedStart = false;
         var position = IsFinished ? Duration : Position;
-        if (active.Method == StreamMethod.Local && Item is { } item) Offline?.Remember(position, Duration, item);
+        var revision = active.Method == StreamMethod.Local && Item is { } item ? Offline?.Remember(position, Duration, item, client) : null;
         Reported = Send();
 
         async Task Send()
         {
-            try
-            {
-                await client.ReportStop(plan, active.Method, position);
-                if (active.Method == StreamMethod.Local) Offline?.MarkSynced(plan.ItemId);
-            }
-            catch (JellyfinException) { }
+            var isKnown = await _reports.Send(() => client.ReportStop(plan, active.Method, position));
+            if (isKnown && active.Method == StreamMethod.Local) Offline?.MarkSynced(plan.ItemId, client, revision);
             if (!plan.Source.IsLive) ProgressSaved?.Invoke();
         }
     }
