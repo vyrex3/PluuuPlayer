@@ -396,6 +396,9 @@ class Server(BaseHTTPRequestHandler):
                 return self.reply({}, 404)
             with open(os.path.join(options.videos, name), "rb") as file:
                 return self.reply(file.read(), kind="application/vnd.apple.mpegurl" if name.endswith("m3u8") else "video/mp2t")
+        if "Trickplay" in parts:
+            WANTED.append({"Vorschau": parts[-1]})
+            return self.reply(picture(f"vorschau{parts[1]}{parts[-1]}", 1280, 720), kind="image/png")
         if parts[0] == "Videos" and parts[1].startswith("c"):
             if parts[1] == "c4":
                 # Der Anbieter nimmt die Verbindung an und schweigt.
@@ -442,8 +445,6 @@ class Server(BaseHTTPRequestHandler):
             return self.page(SECOND if query.get("seasonId") == ["s2"] else EPISODES)
         if path.endswith("/Seasons"):
             return self.page([])
-        if "Trickplay" in parts:
-            return self.reply(picture(f"vorschau{parts[1]}{parts[-1]}", 1280, 720), kind="image/png")
         if path.endswith("/LocalTrailers"):
             return self.reply([title("x0", "Trailer 1", 2025, "Trailer")] if parts[1] == "m2" else [])
         if path.endswith("/SpecialFeatures"):

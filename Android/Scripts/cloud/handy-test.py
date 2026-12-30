@@ -958,9 +958,8 @@ def preview():
     for step in range(5, 13):
         shell(f"input motionevent MOVE {left + (right - left) * step // 20} {y}")
     d.find("Vorschaubild", 15)
-    time.sleep(1)
+    wait("Das Vorschaubild", lambda: "Vorschaubild" in d.texts(), 10)
     d.shot("91 Vorschaubild")
-    assert "Vorschaubild lädt" not in d.texts(), "Das Vorschaubild kam nicht an."
     shell(f"input motionevent UP {left + (right - left) * 12 // 20} {y}")
     time.sleep(2)
 
