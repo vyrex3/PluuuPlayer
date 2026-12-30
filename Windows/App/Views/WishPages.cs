@@ -448,7 +448,7 @@ public sealed class WishConnectPage(JellyfinClient client) : Page(client)
             ? Form.Section("Seerr", "Neue Wünsche gehen an Seerr. Ob sie erst jemand freigeben muss, legt der Verwalter dort fest.",
                 Form.Message(Symbols.CheckCircle, $"Verbunden als {saved.Account}"), Form.Value("Adresse", saved.Seerr),
                 Form.Link(Symbols.Sparkles, "Wünsche öffnen", () => Open(new WishesPage(Client))),
-                Form.Link(Symbols.Logout, "Trennen", wishes.DisconnectSeerr, isDestructive: true))
+                Form.Link(Symbols.Logout, "Seerr trennen", wishes.DisconnectSeerr, isDestructive: true))
             : Form.Section("Seerr", _usesKey ? "Den Schlüssel findest du in Seerr unter Einstellungen, Allgemein. Er bleibt verschlüsselt auf diesem PC."
                     : "Für Filme und Serien, auch mit Jellyseerr. Die App meldet dich dort mit deinem Jellyfin-Konto an, ein Passwort brauchst du nicht.",
                 new Border { Child = _seerrAddress }, _usesKey ? new Border { Child = _seerrKey } : null,
@@ -477,7 +477,7 @@ public sealed class WishConnectPage(JellyfinClient client) : Page(client)
         service.Choices is not { Profiles: { Count: > 0 } profiles } ? null : Form.Picker("Qualität", profiles, profiles.FirstOrDefault(entry => entry.Id == profile) ?? profiles[0], entry => entry.Name, entry => setProfile(entry.Id)),
         service.Choices is not { Folders: { Count: > 0 } folders } ? null : Folders("Ordner", folders, folder, setFolder), more,
         service.Failure is null ? null : Form.Message(Symbols.Warning, service.Failure),
-        Form.Link(Symbols.Logout, "Trennen", () => { service.Choices = null; disconnect(); }, isDestructive: true));
+        Form.Link(Symbols.Logout, $"{service.Name} trennen", () => { service.Choices = null; disconnect(); }, isDestructive: true));
 
     private static Control Folders(string title, List<WishFolder> folders, string? chosen, Action<string> set) => Form.Picker(title, folders, folders.FirstOrDefault(entry => entry.Path == chosen) ?? folders[0],
         entry => entry.FreeGigabytes is { } free ? $"{entry.Path} · {free:N0} GB frei" : entry.Path, entry => set(entry.Path));

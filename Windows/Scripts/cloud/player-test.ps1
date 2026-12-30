@@ -125,7 +125,7 @@ try {
         $wanted = @(Get-Wishes 8989)
         Test-That 'Sonarr bekam nur die gewählte Staffel' ($wanted[-1].Dienst -eq 'Sonarr' -and $wanted[-1].tvdbId -eq 7006 -and "$($wanted[-1].Staffeln)" -eq '2' -and $wanted[-1].rootFolderPath -eq '/serien' -and $wanted[-1].addOptions.searchForMissingEpisodes)
         # Ohne Seerr geht beides auch direkt.
-        Use-App 'click:Zurück' 'wait:800' 'click:Zurück' 'wait:1200' 'click:Verbindung einstellen' 'wait:1500' "shot:$Output\y4 Verbunden.png" 'click:Trennen' 'wait:1200' 'click:Zurück' 'wait:1500' 'set:Film oder Serie suchen=n' 'key:Return' 'wait:2500' "shot:$Output\y5 Suche ohne Seerr.png"
+        Use-App 'click:Zurück' 'wait:800' 'click:Zurück' 'wait:1200' 'click:Verbindung einstellen' 'wait:1500' "shot:$Output\y4 Verbunden.png" 'click:Seerr trennen' 'wait:1200' 'click:Zurück' 'wait:1500' 'set:Film oder Serie suchen=n' 'key:Return' 'wait:2500' "shot:$Output\y5 Suche ohne Seerr.png"
         Test-Shown 'Die Suche findet Filme und Serien, was da ist, steht dabei' 'Nordlicht, 2025, Ist da', 'Orbit Neun, 2025, Ist da', 'Klingen im Nebel, 2025'
         Use-App 'click:Klingen im Nebel, 2025' 'wait:2000' 'click:Alle fehlenden Staffeln wünschen' 'wait:2500' "shot:$Output\y6 Anime.png"
         $wanted = @(Get-Wishes 8989)
