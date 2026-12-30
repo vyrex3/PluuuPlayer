@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import app.pluuu.kit.AnimeCharacter
 import app.pluuu.kit.AudioLayout
 import app.pluuu.kit.Chapters
+import app.pluuu.kit.DiscoverItem
 import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
@@ -44,7 +45,9 @@ import app.pluuu.kit.JellyfinStream
 import app.pluuu.kit.LosslessAudio
 import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.RemoteDevice
+import app.pluuu.kit.TrackerCatalog
 import app.pluuu.kit.TrackerService
+import app.pluuu.kit.TrackerToken
 import app.pluuu.kit.chapters
 import app.pluuu.kit.setAudioLayout
 import app.pluuu.player.core.Formats
@@ -136,8 +139,8 @@ internal fun RemoteDetails(target: RemoteDevice, item: JellyfinItem, position: D
                             }
                         }
                     }, isProminent = isFavorite, symbol = if (isFavorite) Symbols.Star else Symbols.StarLine, place = "favorit")
-                    fun work(done: String, isOnlyTrakt: Boolean = false, action: suspend (app.pluuu.kit.TrackerCatalog, app.pluuu.kit.DiscoverItem, app.pluuu.kit.TrackerToken) -> Unit) = scope.launch {
-                        val (services, problem) = app.trackers.everywhere(main, if (isOnlyTrakt) setOf(TrackerService.Trakt) else app.pluuu.kit.TrackerCatalog.services.toSet(), action)
+                    fun work(done: String, isOnlyTrakt: Boolean = false, action: suspend (TrackerCatalog, DiscoverItem, TrackerToken) -> Unit) = scope.launch {
+                        val (services, problem) = app.trackers.everywhere(main, if (isOnlyTrakt) setOf(TrackerService.Trakt) else TrackerCatalog.services.toSet(), action)
                         message = if (services.isEmpty()) problem ?: "Melde dich dafür in den Einstellungen bei einem Tracker an." else "$done bei ${services.joinToString(" und ")}."
                     }
                     if (app.trackers.isConnected(TrackerService.Trakt)) ThemedButton("Zur Trakt-Bibliothek", { work("In deiner Sammlung", isOnlyTrakt = true) { catalog, entry, token -> catalog.setCollection(entry, true, token) } }, symbol = Symbols.Plus)
