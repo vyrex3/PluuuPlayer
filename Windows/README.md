@@ -64,6 +64,14 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
 - Ein Knopf öffnet neben dem Film Folgen, Kapitel, Info, Charaktere und Quelle (`App/Player/PlayerPanel.cs`). Tasten: E, C, I und Q, Bild hoch und runter springt durch die Kapitel.
 - Kapitel kommen vom Server, sonst aus der Datei, sonst gibt es feste Abschnitte von fünf oder zehn Minuten (`JellyfinKit/Chapters.cs`). Die Zeitleiste zeigt nur echte Kapitel.
 - Ein Wechsel der Quelle bleibt an derselben Stelle, ein Wechsel der Folge gilt in der Watch Party für alle.
+- **Alle Quellen** stehen nur auf der Seite des Titels (`GET /Items/{id}`). `PlaybackInfo` nennt mit `MediaSourceId` immer nur diese eine, und manche Plugins für
+  Online-Quellen nennen bei Folgen auch sonst nur die erste. Deshalb fragt die App zuerst dort (`JellyfinClient.Versions`), in allen drei Fassungen.
+
+## Meldungen an den Server
+
+- Sie gehen der Reihe nach hinaus (`Core/ReportLine.cs`), sonst überholt ein altes „läuft“ ein neues „pausiert“.
+- **Eine Pause meldet die App zweimal.** Jellyfin zählt die Stelle selbst jede Sekunde weiter (`SessionInfo.StartAutomaticProgress`). Trifft das genau auf die Pause, schreibt der
+  Server wieder „läuft“ und bleibt bis zur nächsten Meldung dabei. Am 30.12.2026 an einem echten Server gemessen, im ungünstigsten Moment: einmal gemeldet 22 von 132 falsch, zweimal 0.
 
 ## Wünsche: Seerr und Radarr
 
