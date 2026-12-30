@@ -17,6 +17,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   public struct Rect { public int Left, Top, Right, Bottom; }
   public static IntPtr Find(uint process, string title) {
     IntPtr result = IntPtr.Zero;
@@ -139,14 +140,22 @@ foreach ($step in $Steps) {
             if (-not $page) { throw 'Nichts zum Verschieben gefunden.' }
             $page.SetScrollPercent(-1, [double]$value)
         }
+        'maus' {
+            # maus:0.6,0.86 schiebt den Mauszeiger über das Fenster, als Anteil von Breite und Höhe. Nur in der Cloud, am eigenen PC würde es stören.
+            if (-not $env:GITHUB_ACTIONS) { throw 'Die Maus bewegt sich nur in der Cloud.' }
+            $x, $y = $value -split ',' | ForEach-Object { [double]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) }
+            $r = New-Object Win+Rect; [void][Win]::GetWindowRect((Get-Window 'Pluuu Player'), [ref]$r)
+            foreach ($part in 0.02, 0.01, 0) { [void][Win]::SetCursorPos($r.Left + ($r.Right - $r.Left) * ($x - $part), $r.Top + ($r.Bottom - $r.Top) * $y); Start-Sleep -Milliseconds 120 }
+        }
         'wait' { Start-Sleep -Milliseconds ([int]$value) }
-        'list' {
+        { $_ -in 'list', 'alle' } {
+            # „alle“ nennt auch, was gerade aus dem Bild geschoben ist.
             foreach ($title in 'Pluuu Player Bedienung', 'Pluuu Player') {
                 $h = Get-Window $title
                 if ($h -eq [IntPtr]::Zero) { continue }
                 $root = $Element::FromHandle($h)
                 $found = try { $root.FindAll($Below, [System.Windows.Automation.Condition]::TrueCondition) } catch { Get-Everything $root }
-                $found | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
+                $found | Where-Object { $_.Current.Name -and ($verb -eq 'alle' -or -not $_.Current.IsOffscreen) } |
                     ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') | $($_.Current.Name)" }
             }
         }

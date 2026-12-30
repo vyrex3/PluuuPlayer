@@ -14,6 +14,8 @@ function Test-Name([string]$what, [string]$pattern) {
     for ($i = 0; $i -lt 8; $i++) { if (@((Get-Names) -match $pattern).Count) { return Test-That $what $true }; Start-Sleep -Milliseconds 700 }
     Test-That $what $false
 }
+# Auch, was im Menü weiter unten steht.
+function Test-Menu([string]$what, [string]$pattern) { Test-That $what (@(Use-App alle | ForEach-Object { ($_ -split ' \| ', 2)[1] } | Where-Object { $_ -match $pattern }).Count -gt 0) }
 function Test-Shown([string]$what, [string[]]$wanted) { $names = Get-Names; $missing = @($wanted | Where-Object { $names -notcontains $_ }); Test-That "$what$(if ($missing) { ", es fehlt: $($missing -join ', ')" })" (-not $missing) }
 # Erst der Umweg über eine Funktion macht aus der Antwort einzelne Einträge.
 function Get-Wishes([int]$port) { Invoke-RestMethod "http://127.0.0.1:$port/anfragen" | ForEach-Object { $_ } }
@@ -111,12 +113,14 @@ try {
         $second = (Get-Reports)[-1].ItemId
         Test-That "Danach kommt die nächste aus der Mischung ($second)" ($second -ne $first -and $second)
         Use-App 'click:Ton und Bild' 'wait:900' 'click:In 30 Minuten' 'wait:700' "shot:$Output\k2 Timer.png"
-        Test-Name 'Der Einschlaf-Timer läuft' '^Noch (29|30) Min\.'
+        Test-Menu 'Der Einschlaf-Timer läuft' '^Noch (29|30) Min\.'
         Use-App 'click:Untertitel später' 'wait:600' 'click:Untertitel später' 'wait:600'
-        Test-Name 'Untertitel lassen sich verschieben' '^Untertitel zurücksetzen, jetzt \+0[.,]50 s$'
+        Test-Menu 'Untertitel lassen sich verschieben' '^Untertitel zurücksetzen, jetzt \+0[.,]50 s$'
         Use-App 'click:Deutsch' 'wait:1800' "shot:$Output\k3 Untertitel.png"
         Test-Name 'Der Server findet Untertitel' 'passt genau zu dieser Datei'
-        Use-App 'click:Am Ende des Titels' 'wait:500' 'click:Fertig' 'wait:500' 'key:D9' 'wait:1500' 'key:Right' 'wait:16000' "shot:$Output\k4 Gute Nacht.png"
+        Use-App 'click:Fertig' 'wait:500' 'maus:0.5,0.4' 'maus:0.6,0.863' 'wait:2500' "shot:$Output\k6 Vorschaubild.png" 'maus:0.5,0.4'
+        Test-That 'Beim Zeigen auf die Zeitleiste kommt ein Vorschaubild' (@(Invoke-RestMethod http://127.0.0.1:8097/anfragen | ForEach-Object { $_ } | Where-Object Vorschau).Count -gt 0)
+        Use-App 'click:Ton und Bild' 'wait:900' 'click:Am Ende des Titels' 'wait:500' 'click:Fertig' 'wait:500' 'key:D9' 'wait:1500' 'key:Right' 'wait:16000' "shot:$Output\k4 Gute Nacht.png"
         Test-Name 'Am Ende des Titels ist Schluss' 'Gute Nacht!'
         Use-App 'click:Schließen' 'wait:1500'
         # Konten: wechseln und mit einem Klick zurück.
