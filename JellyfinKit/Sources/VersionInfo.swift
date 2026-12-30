@@ -13,6 +13,8 @@ public struct VersionInfo: Equatable, Sendable {
     public let languages: [String]
     public let codec: String?
     public let sizeInGigabytes: Double?
+    /// Woher die Datei stammt, zum Beispiel „Blu-ray Remux“ oder „WEB-DL“.
+    public let release: String?
 
     public var badges: [String] { [resolution].compactMap { $0 } + dynamicRange + audio + languages }
 
@@ -29,6 +31,16 @@ public struct VersionInfo: Equatable, Sendable {
             ) != nil
         }
         func first(_ choices: [(String, String)]) -> String? { choices.first { has($0.1) }?.0 }
+
+        // Der Dateiname sagt es meistens deutlicher als der Name der Fassung.
+        let file = (source.path ?? "").split(separator: "?").first.map(String.init)?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        func names(_ pattern: String) -> Bool {
+            [name, file].contains { $0.range(of: "(?<![A-Za-z0-9])(?:\(pattern))(?![A-Za-z0-9])", options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        release = if names("(?:BD|UHD)?[ ._-]?Remux") { "Blu-ray Remux" }
+            else if names("Blu-?Ray|BD-?Rip|BR-?Rip|BDMV|BD(?:25|50|66|100)") || ["m2ts", "bluray"].contains(source.container?.lowercased()) || file.lowercased().hasSuffix(".m2ts") { "Blu-ray" }
+            else if names("WEB-?Rip") { "WEBRip" } else if names("WEB(?:-?DL)?") { "WEB-DL" }
+            else if names("U?HDTV") { "HDTV" } else if names("DVD(?:-?Rip|5|9)?") { "DVD" } else { nil }
 
         let video = source.videoStream
         resolution = video.flatMap { MediaBadges.resolution(width: $0.width ?? 0, height: $0.height ?? 0) }

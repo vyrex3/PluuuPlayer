@@ -12,6 +12,17 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
         public let volumeLevel: Int?
         /// Welche Fassung des Titels dort läuft.
         public let mediaSourceId: String?
+        public let audioStreamIndex: Int?
+        public let subtitleStreamIndex: Int?
+        public let playMethod: String?
+    }
+
+    /// Was der Server für das Gerät gerade umwandelt.
+    public struct Transcoding: Decodable, Hashable, Sendable {
+        public let audioCodec: String?
+        public let videoCodec: String?
+        public let isVideoDirect: Bool?
+        public let isAudioDirect: Bool?
     }
 
     public let id: String
@@ -23,9 +34,12 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
     public let supportedCommands: [String]?
     public let nowPlayingItem: JellyfinItem?
     public let playState: State?
+    public let transcodingInfo: Transcoding?
 
     public var name: String { deviceName.flatMap { $0.isEmpty ? nil : $0 } ?? client ?? "Gerät" }
     public var isPaused: Bool { playState?.isPaused == true }
+    /// Pluuu Player versteht mehr als andere Apps, zum Beispiel eine andere Tonausgabe.
+    public var isPluuu: Bool { client?.hasPrefix("Pluuu") == true }
     public var seconds: Double { Ticks.seconds(playState?.positionTicks ?? 0) }
     public func can(_ command: String) -> Bool { supportedCommands?.contains(command) == true }
 

@@ -12,13 +12,33 @@ public enum MediaBadges {
         return (source.videoStream.map(video) ?? []) + (audio.map(self.audio) ?? [])
     }
 
+    /// Alles Wichtige in einer Zeile, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "TrueHD Atmos 7.1", "Lossless", "62 MBit/s"].
+    public static func line(for source: JellyfinMediaSource, audioIndex: Int? = nil) -> [String] {
+        let info = VersionInfo(source)
+        let stream = source.audioStreams.first { audioIndex != nil && $0.index == audioIndex } ?? source.audioStreams.first { $0.isDefault == true } ?? source.audioStreams.first
+        let sound: [String] = stream.map { stream in
+            let name = [audioFormat(stream), channelLayout(stream.channels ?? 0)].compactMap { $0 }.joined(separator: " ")
+            return [name.isEmpty ? nil : name, LosslessAudio.isLossless(codec: stream.codec ?? "", profile: stream.profile) ? "Lossless" : nil].compactMap { $0 }
+        } ?? info.audio
+        return [info.resolution].compactMap { $0 } + info.dynamicRange.prefix(1) + [info.release].compactMap { $0 } + sound + [megabits(source.totalBitrate)].compactMap { $0 }
+    }
+
+    /// „62 MBit/s“ oder „4,8 MBit/s“.
+    public static func megabits(_ bitsPerSecond: Double?) -> String? {
+        guard let bits = bitsPerSecond, bits > 0 else { return nil }
+        return String(format: bits < 9_950_000 ? "%.1f" : "%.0f", bits / 1_000_000).replacingOccurrences(of: ".", with: ",") + " MBit/s"
+    }
+
+    /// Eine Tonspur mit allem, was sie ausmacht: „Deutsch · TrueHD Atmos · 7.1 · Lossless“ ohne die Sprache.
+    public static func sound(_ stream: JellyfinStream) -> String { audio(stream).joined(separator: " · ") }
+
     static func video(_ stream: JellyfinStream) -> [String] {
         [resolution(width: stream.width ?? 0, height: stream.height ?? 0)].compactMap { $0 }
             + dynamicRange(stream.videoRangeType ?? "")
     }
 
     /// Prüft Breite und Höhe, weil Kinofilme oft ohne schwarze Balken gespeichert sind (3840x1600).
-    static func resolution(width: Int, height: Int) -> String? {
+    public static func resolution(width: Int, height: Int) -> String? {
         guard width > 0, height > 0 else { return nil }
         if width >= 3200 || height >= 2000 { return "4K" }
         if width >= 1800 || height >= 1000 { return "1080p" }
@@ -59,7 +79,7 @@ public enum MediaBadges {
         }
     }
 
-    private static func channelLayout(_ channels: Int) -> String? {
+    public static func channelLayout(_ channels: Int) -> String? {
         switch channels {
         case 1: "Mono"
         case 2: "Stereo"

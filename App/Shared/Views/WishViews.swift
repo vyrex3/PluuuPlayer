@@ -450,7 +450,7 @@ struct WishConnectView: View {
         Section {
             Label("Verbunden als \(wishes.saved.account ?? "Seerr")", systemImage: "checkmark.circle.fill")
             LabeledContent("Adresse", value: wishes.saved.seerr?.absoluteString ?? "")
-            Button("Trennen", role: .destructive) { wishes.disconnectSeerr() }
+            Button("Seerr trennen", role: .destructive) { wishes.disconnectSeerr() }
         } header: { ListNote("Seerr") } footer: {
             ListNote("Neue Wünsche gehen an Seerr. Ob sie erst jemand freigeben muss, legt der Verwalter dort fest.")
         }
@@ -483,7 +483,7 @@ struct WishConnectView: View {
             }
             folders()
             if let failure = form.failure { Label(failure, systemImage: "exclamationmark.triangle.fill") }
-            Button("Trennen", role: .destructive, action: disconnect)
+            Button("\(name) trennen", role: .destructive, action: disconnect)
         } header: { ListNote(name) } footer: { ListNote(note) }
     }
 

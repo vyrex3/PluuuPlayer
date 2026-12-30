@@ -209,6 +209,12 @@ public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     public let mediaStreams: [JellyfinStream]?
 
     public var isLive: Bool { liveStreamId != nil || isInfiniteStream == true }
+    /// Datenrate der ganzen Datei in Bit je Sekunde. Nennt der Server sie nicht, ergibt sie sich aus Größe und Länge.
+    public var totalBitrate: Double? {
+        if let bitrate, bitrate > 0 { return Double(bitrate) }
+        guard let size, size > 0, let runTimeTicks, runTimeTicks > 0 else { return nil }
+        return Double(size) * 8 / Ticks.seconds(runTimeTicks)
+    }
 
     public var videoStream: JellyfinStream? { mediaStreams?.first { $0.type == "Video" } }
     /// Ob diese Tonspur Dolby Atmos hat. Kennt der Server die Datei nicht genau, wie oft bei Online-Quellen, steht es meistens in ihrem Namen.
@@ -246,6 +252,8 @@ public struct JellyfinStream: Codable, Hashable, Sendable {
     public let channels: Int?
     public let videoRangeType: String?
     public let audioSpatialFormat: String?
+    public let bitRate: Int?
+    public let averageFrameRate: Double?
 
     public var isAtmos: Bool { audioSpatialFormat == "DolbyAtmos" || profile?.lowercased().contains("atmos") == true }
 }

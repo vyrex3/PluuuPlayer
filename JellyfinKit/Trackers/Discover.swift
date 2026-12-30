@@ -127,6 +127,18 @@ extension DiscoverRow {
     }
 }
 
+extension DiscoverRow {
+    /// Reihen der eigenen Bibliothek. Selbst angelegte Listen kommen mit `ownLists` dazu.
+    public static func library(for service: TrackerService) -> [DiscoverRow] {
+        guard service == .trakt else { return [] }
+        func row(_ id: String, _ title: String, _ isMovies: Bool) -> DiscoverRow { DiscoverRow(id, title, needsLogin: true, hasMore: false, isMovies: isMovies) }
+        return [
+            DiscoverRow(watchlist, "Merkliste", needsLogin: true, hasMore: false), row("sammlung-filme", "Deine Filme", true), row("sammlung-serien", "Deine Serien", false),
+            row("gesehen-filme", "Gesehene Filme", true), row("gesehen-serien", "Gesehene Serien", false), row("bewertet-filme", "Bewertete Filme", true), row("bewertet-serien", "Bewertete Serien", false),
+        ]
+    }
+}
+
 // MARK: - Abfragen
 
 /// Kataloge der Dienste: Merkliste, Empfehlungen, Angesagtes, Suche.
@@ -320,9 +332,53 @@ extension TrackerClient {
         return request
     }
 
+    /// Nimmt einen Titel in die eigene Sammlung auf oder wieder heraus. Das kennt nur Trakt.
+    public func setCollection(_ item: DiscoverItem, _ isOn: Bool, token: TrackerToken) async throws {
+        let (_, status) = try await send(collectionRequest(item, isOn, token: token))
+        try Self.check(status)
+    }
+
+    func collectionRequest(_ item: DiscoverItem, _ isOn: Bool, token: TrackerToken) throws -> URLRequest {
+        try entryRequest("https://api.trakt.tv/sync/collection" + (isOn ? "" : "/remove"), item, [:], token)
+    }
+
     // MARK: Trakt
 
+    /// Vorsilbe für selbst angelegte Listen.
+    private static let ownList = "eigene-"
+
+    /// Eigene Listen, die jemand bei Trakt angelegt hat.
+    public func ownLists(token: TrackerToken) async throws -> [DiscoverRow] {
+        guard service == .trakt else { return [] }
+        return try await getTrakt("/users/me/lists?page=1&limit=50", token).json.list.compactMap { list in
+            guard let id = list["ids"]["trakt"].id, (list["item_count"].int ?? 0) > 0 else { return nil }
+            return DiscoverRow(Self.ownList + id, list["name"].text ?? "Liste", needsLogin: true, hasMore: false)
+        }
+    }
+
+    /// Sammlung, Gesehenes und Bewertungen.
+    private func loadLibrary(_ row: String, _ token: TrackerToken?) async throws -> DiscoverPage {
+        let isMovie = row.hasSuffix("filme"), type = isMovie ? "movies" : "shows"
+        let isRating = row.hasPrefix("bewertet")
+        let (path, moment) = if row.hasPrefix("sammlung") { ("/sync/collection/\(type)", isMovie ? "collected_at" : "last_collected_at") }
+            else if row.hasPrefix("gesehen") { ("/sync/watched/\(type)", "last_watched_at") }
+            else if isRating { ("/sync/ratings/\(type)", "rated_at") }
+            else { ("/users/me/lists/\(row.dropFirst(Self.ownList.count))/items", "listed_at") }
+        // Bei Serien kämen sonst alle Folgen mit.
+        let extended = !isMovie && !isRating ? "full,images,noseasons" : "full,images"
+        let entries = try await getTrakt("\(path)?extended=\(extended)&page=1&limit=1000", token).json.list
+            .sorted { ($0[moment].date ?? .distantPast) > ($1[moment].date ?? .distantPast) }
+        let found = Self.unique(entries.compactMap { entry in
+            var item = Self.trakt(entry, isMovie ? .movie : .show)
+            if isRating { item?.note = entry["rating"].int.map { "Deine Wertung: \($0)" } }
+            if row == "gesehen-filme" { item?.note = entry["plays"].int.flatMap { $0 > 1 ? "\($0)-mal gesehen" : nil } }
+            return item
+        })
+        return DiscoverPage(found, total: found.count)
+    }
+
     private func loadTrakt(_ row: String, _ page: Int, _ token: TrackerToken?) async throws -> DiscoverPage {
+        if ["sammlung-", "gesehen-", "bewertet-", Self.ownList].contains(where: row.hasPrefix) { return try await loadLibrary(row, token) }
         let full = "extended=full,images"
         let kind: DiscoverKind = row.hasSuffix("filme") || row == "kino" ? .movie : .show
         let type = kind == .movie ? "movies" : "shows"
