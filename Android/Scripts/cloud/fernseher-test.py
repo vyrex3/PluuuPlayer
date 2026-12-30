@@ -313,10 +313,18 @@ def keyboard():
     if not any(node["field"] for node in d.nodes()):
         d.key("BACK")
         time.sleep(1.5)
-    walk("DPAD_UP", "Eingabefeld", 6)
+    # Im Feld steht noch, was zuletzt gesucht wurde. Deshalb zählt das Feld selbst, nicht sein Text.
+    for _ in range(7):
+        field = next((node for node in d.nodes() if node["field"] and node["focused"]), None)
+        if field:
+            break
+        d.key("DPAD_UP")
+    assert field, f"Das Suchfeld ist nicht erreichbar, ausgewählt ist „{focused()}“."
     d.key("DPAD_CENTER")
     d.find("Leerzeichen", 10)
     assert focused() == "q", f"Ausgewählt ist „{focused()}“ statt der ersten Taste."
+    for _ in range(field["text"].count("") - 1):
+        d.tap("Löschen")
     for letter in "salz":
         d.tap(letter)
     d.shot("27 Tastatur der App")
