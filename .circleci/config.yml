@@ -1,5 +1,5 @@
 # Dritter Weg zum Bauen, falls weder GitHub noch Codemagic einen Mac haben. Kostenlos sind 30.000 Credits im Monat, das sind etwa 150 Minuten.
-# Läuft nur auf Branches, die mit „bau/“ beginnen, damit nicht jede Änderung Credits verbraucht. Braucht ein Konto bei CircleCI, das mit dem Repo verbunden ist.
+# Läuft nur auf Branches, die mit „bau/“ (beide Apps) oder „bilder/“ (Simulator: Bilder und Fernbedienung) beginnen, damit nicht jede Änderung Credits verbraucht. Braucht ein Konto bei CircleCI, das mit dem Repo verbunden ist.
 version: 2.1
 jobs:
   apple:
@@ -39,7 +39,54 @@ jobs:
       - store_artifacts:
           path: ergebnis
           when: always
+  # Fotografiert die neuen Ansichten im Simulator. Am Apple TV drückt danach eine Prüfung die Tasten der Fernbedienung.
+  bilder:
+    parameters:
+      system:
+        type: string
+      nur:
+        type: string
+    macos:
+      xcode: 27.2.0
+    resource_class: m4pro.medium
+    environment:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      WARTEN: "6"
+      NUR: << parameters.nur >>
+    steps:
+      - checkout
+      - run:
+          name: Xcode-Projekt erzeugen
+          command: |
+            command -v xcodegen > /dev/null || brew install xcodegen
+            xcodegen generate
+      - run:
+          name: Ansichten und Fernbedienung
+          no_output_timeout: 20m
+          command: |
+            set +e
+            bash Scripts/screenshots.sh << parameters.system >> 2>&1 | tee bilder.txt; result=${PIPESTATUS[0]}
+            mkdir -p ergebnis screenshots; cp bilder.txt "ergebnis/bilder-<< parameters.system >>.txt"
+            zip -qr "ergebnis/Bilder-<< parameters.system >>.zip" screenshots
+            exit $result
+      - store_artifacts:
+          path: ergebnis
+          when: always
 workflows:
+  bilder:
+    jobs:
+      - bilder:
+          name: Bilder Apple TV
+          system: tvOS
+          nur: home:cartoon remote:cartoon controls:cartoon menu:cartoon settings:cartoon panelChannels:cartoon panelEpisodes:cartoon panelInfo:cartoon keyboard:cartoon
+          filters: &bilder
+            branches:
+              only: /bilder\/.*/
+      - bilder:
+          name: Bilder iPhone
+          system: iOS
+          nur: home:cartoon remote:cartoon controls:cartoon menu:cartoon settings:cartoon panelChannels:cartoon panelGuide:cartoon panelInfo:cartoon keyboard:cartoon
+          filters: *bilder
   bauen:
     jobs:
       - apple:

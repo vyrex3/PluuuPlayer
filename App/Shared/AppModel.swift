@@ -136,7 +136,7 @@ final class AppModel {
             serverName = "Wohnzimmer"
             area = screen.area
             hubCategory = screen.category
-            if screen == .controls || screen == .menu { playback?.showDemo(Demo.movie) }
+            if screen == .controls || screen == .menu { playback?.showDemo(Demo.movie, chapters: Demo.chapters, client: nil) }
             if let style = Demo.style {
                 design.theme = .standard(for: style)
                 design.player.apply(nil, app: style)

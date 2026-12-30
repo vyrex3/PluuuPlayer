@@ -13,6 +13,7 @@ enum Demo {
         case characters, character, together, remote, remoteSource, recordings, program
         case trackerCode, trackerPhone, loginCode
         case wishes, wish, wishConnect, panelEpisodes, panelChapters, panelInfo, panelCharacters, panelSource
+        case panelChannels, panelGuide, keyboard
 
         var area: AppArea {
             switch self {
@@ -100,7 +101,9 @@ enum Demo {
     static func prepare(_ app: AppModel) {
         app.characters.showDemo(characters)
         if screen != .wishConnect { app.wishes.showDemo(wishes) }
-        if panelTab != nil { app.playback?.showDemo(screen == .panelEpisodes ? episode : movie, chapters: chapters, client: app.client) }
+        if screen == .panelChannels || screen == .panelGuide {
+            app.playback?.showDemo(try! JellyfinItem(demoJSON: DemoServer.channels[0].json))
+        } else if panelTab != nil { app.playback?.showDemo(screen == .panelEpisodes ? episode : movie, chapters: chapters, client: app.client) }
         guard screen == .remote || screen == .remoteSource || screen == .together, let devices = try? JellyfinClient.demoDevices(DemoServer.devices) else { return }
         app.connect.showDemo(devices, target: screen == .together ? nil : devices[0])
         if screen == .together { app.party.showDemo(code: "K7M2P", members: ["Nela", "Theo", "Jonas"]) }
@@ -113,6 +116,8 @@ enum Demo {
         case .panelInfo: .info
         case .panelCharacters: .characters
         case .panelSource: .source
+        case .panelChannels: .channels
+        case .panelGuide: .guide
         default: nil
         }
     }

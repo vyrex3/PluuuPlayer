@@ -11,7 +11,7 @@ final class RemoteTests: XCTestCase {
     /// Die Zurück-Taste führt in den Einstellungen zurück, aber nicht aus der App hinaus.
     func testBackInSettings() {
         launch("settings")
-        find("Tracker")
+        find("Aussehen")
         walk(.down, to: "Tracker")
         remote.press(.select)
         find("Über Trakt")
@@ -40,7 +40,7 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(zip(frames, frames.dropFirst()).allSatisfy { $0.minY < $1.minY }, "Die Bereiche stehen nicht untereinander: \(frames)")
         walk(.down, to: "Einstellungen")
         remote.press(.select)
-        find("Tracker")
+        find("Player gestalten")
         shot("Einstellungen über die Leiste")
     }
 
@@ -71,15 +71,13 @@ final class RemoteTests: XCTestCase {
             launch(screen)
             sleep(4)
             shot("QR \(screen)")
-            let image = try XCTUnwrap(CIImage(image: XCUIScreen.main.screenshot().image))
-            let codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])?.features(in: image) ?? []
-            let found = codes.compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+            let found = try codes()
             XCTAssertTrue(found.contains { $0.hasPrefix(start) }, "\(screen): gelesen wurde \(found)")
         }
     }
 
     /// Beim Anmelden bleibt die Auswahl neben dem QR-Code, und die Leiste verdeckt ihn nicht.
-    func testSigningInKeepsTheCodeVisible() {
+    func testSigningInKeepsTheCodeVisible() throws {
         launch("trackers")
         find("Über Trakt")
         walk(.down, to: "AniList")
@@ -87,9 +85,13 @@ final class RemoteTests: XCTestCase {
         find("Bei AniList anmelden")
         walk(.down, to: "Bei AniList anmelden")
         remote.press(.select)
-        find("Es öffnet sich Pluuu Player")
+        find("mit der Kamera deines Handys")
         sleep(2)
         shot("QR nach dem Klick")
+        // Der QR-Code führt auf eine Seite dieses Apple TV. So sieht sie das Handy.
+        let address = try XCTUnwrap(codes().first { $0.hasPrefix("http://") }, "Gelesen wurde \(codes())")
+        let page = try String(contentsOf: XCTUnwrap(URL(string: address)), encoding: .utf8)
+        XCTAssertTrue(page.contains("AniList auf") && page.contains("pluuuplayer://tv?"), page)
         XCTAssertTrue(focused.contains("Abbrechen"), "Ausgewählt ist „\(focused)“.")
         remote.press(.select)
         find("Bei AniList anmelden")
@@ -105,7 +107,37 @@ final class RemoteTests: XCTestCase {
         XCTAssertGreaterThan(frame.midY, 880, "Die Leiste steht zu weit oben: \(frame)")
     }
 
+    /// Beim Fernsehen führt ein Knopf mit Text zu den Sendern, sonst zu Folgen oder Kapiteln.
+    func testPanelButtonHasText() {
+        launch("controls")
+        find("Sprache, Untertitel und Bild")
+        walk(.right, to: "Kapitel", first: .down)
+        remote.press(.select)
+        find("Morgengrauen")
+        shot("Kapitel im Player")
+        remote.press(.menu)
+        find("Sprache, Untertitel und Bild")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// Mit der Tastatur der App lässt sich tippen.
+    func testOwnKeyboard() {
+        launch("keyboard")
+        find("Leerzeichen")
+        walk(.up, to: "1")
+        remote.press(.select)
+        find("nord1")
+        shot("Tastatur der App")
+    }
+
     // MARK: - Helfer
+
+    /// Was eine Kamera auf dem Bildschirm lesen würde.
+    private func codes() throws -> [String] {
+        let image = try XCTUnwrap(CIImage(image: XCUIScreen.main.screenshot().image))
+        let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])?.features(in: image) ?? []
+        return found.compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+    }
 
     private func launch(_ screen: String) {
         continueAfterFailure = false
@@ -135,7 +167,7 @@ final class RemoteTests: XCTestCase {
     /// Drückt eine Richtung, bis die Auswahl dort ist.
     private func walk(_ key: XCUIRemote.Button, to text: String, first: XCUIRemote.Button? = nil) {
         var seen: [String] = []
-        for _ in 0 ..< 24 {
+        for _ in 0 ..< 60 {
             let now = focused
             if now.contains(text) { return }
             // Steht die Auswahl noch nicht in der Reihe, führt erst die andere Richtung dorthin.

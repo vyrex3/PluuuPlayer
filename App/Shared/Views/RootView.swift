@@ -65,7 +65,8 @@ extension RootView {
         case .wishes: NavigationStack { WishesView(client: client).navigationDestination(for: WishItem.self) { WishDetailView(client: client, item: $0) } }
         case .wish: NavigationStack { WishDetailView(client: client, item: Demo.wishes[2]) }
         case .wishConnect: NavigationStack { WishConnectView() }
-        case .panelEpisodes, .panelChapters, .panelInfo, .panelCharacters, .panelSource:
+        case .keyboard: DemoKeyboard()
+        case .panelEpisodes, .panelChapters, .panelInfo, .panelCharacters, .panelSource, .panelChannels, .panelGuide:
             if let playback = app.playback { PlayerPanel(playback: playback, engine: playback.engine, client: client, book: EpisodeBook(), chosen: Demo.panelTab) }
         case .program: ProgramSheet(client: client, request: Demo.program)
         case .together where !Self.isTelevision: NavigationStack { TogetherView(client: client).navigationTitle("Verbinden") }
@@ -93,6 +94,12 @@ extension RootView {
 }
 
 #if DEBUG
+private struct DemoKeyboard: View {
+    @State private var text = "nord"
+
+    var body: some View { AppKeyboard(title: "Film oder Serie suchen", text: $text, isSecret: false) {} }
+}
+
 extension RootView {
     /// Bedienung des Players ohne laufenden Film.
     @ViewBuilder
