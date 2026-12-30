@@ -52,6 +52,8 @@ jobs:
     environment:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       WARTEN: "6"
+      FILM: "1"
+      PRUEFUNGEN: "testPlayerBarAtTheBottom testPanelButtonHasText"
       NUR: << parameters.nur >>
     steps:
       - checkout

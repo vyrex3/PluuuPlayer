@@ -38,6 +38,16 @@ limit() { perl -e 'alarm shift; exec @ARGV or die "$!"' "$@"; }
 # Für das Video mit allen bewegten Hintergründen
 [ "$platform" = iOS ] && [ -z "${NUR:-}" ] && { command -v ffmpeg || brew install ffmpeg; } > /dev/null 2>&1 &
 
+# FILM=1: Danach läuft ein echter Film vom Beispielserver, und das Hochskalieren wird dabei umgestellt.
+if [ -n "${FILM:-}" ]; then
+  {
+    command -v ffmpeg || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+    mkdir -p film
+    ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=24 -f lavfi -i sine=frequency=330 -t 240 -c:v libx264 -preset veryfast -b:v 8M -pix_fmt yuv420p -g 48 -c:a ac3 -ac 6 film/film.mkv
+  } > film.log 2>&1 &
+  film=$!
+fi
+
 say "Baue für den Simulator"
 xcodebuild build \
   -project PluuuPlayer.xcodeproj \
@@ -110,6 +120,21 @@ for device in "${devices[@]}"; do
     xcrun xcresulttool export attachments --path bedienung.xcresult --output-path screenshots/bedienung > /dev/null 2>&1 || true
     cp bedienung.log screenshots/ || true
   fi
+  if [ -n "${FILM:-}" ] && [ "$name" != iPad ] && { wait "$film" 2>/dev/null || true; [ -s film/film.mkv ]; }; then
+    say "Film"
+    python3 -I Windows/Scripts/demo_server.py --videos film > film-server.log 2>&1 & server=$!
+    sleep 2
+    limit 30 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
+    limit 130 xcrun simctl launch --console-pty "$udid" "$bundle" -probe http://127.0.0.1:8097 > "screenshots/$name-film.log" 2>&1 & probe=$!
+    for moment in 12 27 43 59 75; do
+      sleep $((moment - ${passed:-0})); passed=$moment
+      limit 20 xcrun simctl io "$udid" screenshot "screenshots/$name-film-$moment.png" >/dev/null 2>&1 || true
+    done
+    passed=0
+    wait $probe || true
+    kill $server || true
+    grep -E "^(OK|FEHLER|STELLE|PROBE|Kein|Der Beispiel)" "screenshots/$name-film.log" || tail -30 "screenshots/$name-film.log"
+  fi
   limit 60 xcrun simctl shutdown "$udid" || true
 done
 if [ -d motion ]; then
@@ -129,6 +154,7 @@ fi
 # Full HD reicht zum Ansehen und lädt viel schneller.
 sips --resampleHeightWidthMax 1920 screenshots/*.png >/dev/null
 sips --resampleHeightWidthMax 1920 screenshots/bedienung/*.png >/dev/null 2>&1 || true
+cp film.log film-server.log screenshots/ 2>/dev/null || true
 cp ~/Library/Logs/DiagnosticReports/PluuuPlayer*.ips screenshots/ 2>/dev/null || true
 ls screenshots
 [ -z "${remoteFailed:-}" ] || { say "Die Bedienung mit der Fernbedienung ist nicht in Ordnung, siehe oben."; exit 1; }

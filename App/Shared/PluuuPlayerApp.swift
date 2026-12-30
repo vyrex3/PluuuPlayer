@@ -23,17 +23,26 @@ struct PluuuPlayerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            start
                 .environment(app)
                 .environment(\.theme, app.design.theme)
                 .environment(\.mascot, app.design.mascot)
-                // Am Apple TV zeichnet neueres tvOS Knöpfe sonst ganz in dieser Farbe, samt Schrift.
+                // Am Apple TV zeichnet tvOS 26 Knöpfe sonst ganz in dieser Farbe, samt Schrift.
                 #if os(iOS)
                 .tint(app.design.theme.palette.accent.color)
                 #endif
                 .fontDesign(app.design.theme.style.spec.fontDesign)
                 .preferredColorScheme(app.design.theme.colorScheme)
         }
+    }
+
+    @ViewBuilder
+    private var start: some View {
+        #if DEBUG
+        if PlayProbe.server == nil { RootView() } else { PlayProbe() }
+        #else
+        RootView()
+        #endif
     }
 
     private static func roundedFont(size: CGFloat) -> UIFont {
