@@ -747,6 +747,40 @@ public sealed class PlaybackController
         else if (index < 0 || SubtitleTracks.Any(track => track.StreamIndex == index)) SelectSubtitle(SubtitleTracks.FirstOrDefault(track => track.StreamIndex == index));
     }
 
+    /// <summary>Alles über den laufenden Film für die Fernbedienung auf einem anderen Gerät.</summary>
+    /// <param name="device">Kennung dieses Geräts.</param>
+    public RemoteReport? Report(string device)
+    {
+        if (Item is not { } item || !HasPicture) return null;
+        var facts = Facts().ToDictionary(fact => fact.Name, fact => fact.Value);
+        // Wandelt der Server um, kennt nur er die Spuren. Ihre Nummern tragen dann ein „s“.
+        var (sounds, texts) = (Plan?.Source.AudioStreams ?? [], Plan?.Source.SubtitleStreams ?? []);
+        var sound = Selection.AudioIndex ?? (sounds.FirstOrDefault(stream => stream.IsDefault == true) ?? sounds.FirstOrDefault())?.Index;
+        static List<RemoteChoice> Served(IEnumerable<JellyfinStream> streams, int? active) =>
+            streams.Select(stream => new RemoteChoice($"s{stream.Index}", stream.DisplayTitle ?? Formats.Language(stream.Language) ?? $"Spur {stream.Index}", stream.Index == active)).ToList();
+        static List<RemoteChoice> Own(IEnumerable<Track> tracks) => tracks.Select(track => new RemoteChoice($"{track.Id}", track.DisplayTitle, track.IsSelected)).ToList();
+        var subtitles = IsTranscoding ? Served(texts, Selection.SubtitleIndex) : Own(SubtitleTracks);
+        if (subtitles.Count > 0) subtitles.Insert(0, new RemoteChoice(IsTranscoding ? "s-1" : "-1", "Aus", subtitles.All(choice => !choice.IsOn)));
+        return new RemoteReport
+        {
+            Device = device, Item = item.Id, Labels = FormatLabels, Picture = facts.GetValueOrDefault("Bild"), Sound = facts.GetValueOrDefault("Ton"), File = facts.GetValueOrDefault("Datei"),
+            Way = UsesUpscaling ? $"{SourceTitle} · hochgerechnet ({Upscaling.Title()})" : SourceTitle, Audio = IsTranscoding ? Served(sounds, sound) : Own(AudioTracks), Subtitles = subtitles,
+            Chapters = IsLive ? [] : Chapters.Select(chapter => new RemoteReport.Part(chapter.Start, chapter.Title)).ToList(), Quality = $"{Quality}", Layout = $"{Shape.Layout}",
+        };
+    }
+
+    /// <summary>Eine Spur aus <see cref="Report"/>.</summary>
+    public void SelectReported(string id, bool isAudio)
+    {
+        if (!int.TryParse(id.TrimStart('s'), out var number)) return;
+        if (id.StartsWith('s'))
+        {
+            if (isAudio) SelectAudioStream(number); else SelectSubtitleStream(number);
+        }
+        else if (!isAudio) SelectSubtitle(number < 0 ? null : SubtitleTracks.FirstOrDefault(track => track.Id == number));
+        else if (AudioTracks.FirstOrDefault(track => track.Id == number) is { } track) SelectAudio(track);
+    }
+
     /// <summary>Hebt die Untertitel über die Leiste, solange sie zu sehen ist.</summary>
     public void LiftSubtitles(bool isLifted) => _mpv?.Set("sub-pos", isLifted ? 84 : 100);
     public void SetFill(bool fills) => _mpv?.Set("panscan", fills ? 1 : 0);

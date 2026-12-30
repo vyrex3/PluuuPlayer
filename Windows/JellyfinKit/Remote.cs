@@ -36,6 +36,7 @@ public sealed record RemoteDevice
     public string? DeviceId { get; init; }
     public string? DeviceName { get; init; }
     public string? Client { get; init; }
+    public string? ApplicationVersion { get; init; }
     public string? UserName { get; init; }
     public bool? SupportsRemoteControl { get; init; }
     public List<string>? SupportedCommands { get; init; }
@@ -46,9 +47,22 @@ public sealed record RemoteDevice
     [JsonIgnore] public string Name => DeviceName is { Length: > 0 } name ? name : Client ?? "Gerät";
     /// <summary>Pluuu Player versteht mehr als andere Apps, zum Beispiel eine andere Tonausgabe.</summary>
     [JsonIgnore] public bool IsPluuu => Client?.StartsWith("Pluuu", StringComparison.Ordinal) == true;
+    /// <summary>Erzählt auf Nachfrage selbst, was dort läuft.</summary>
+    [JsonIgnore] public bool Reports => IsPluuu && IsAtLeast(ApplicationVersion, RemoteReport.Since);
     [JsonIgnore] public bool IsPaused => PlayState?.IsPaused == true;
     [JsonIgnore] public double Seconds => Ticks.Seconds(PlayState?.PositionTicks ?? 0);
     public bool Can(string command) => SupportedCommands?.Contains(command) == true;
+
+    /// <summary>„0.9.10“ ist neuer als „0.9.9“.</summary>
+    internal static bool IsAtLeast(string? version, string wanted)
+    {
+        if (version is null) return false;
+        static int[] Parts(string text) => text.Split('.').Select(part => int.TryParse(string.Concat(part.TakeWhile(char.IsAsciiDigit)), out var number) ? number : 0).ToArray();
+        var (own, needed) = (Parts(version), Parts(wanted));
+        for (var index = 0; index < Math.Max(own.Length, needed.Length); index++)
+            if (own.ElementAtOrDefault(index) - needed.ElementAtOrDefault(index) is not 0 and var difference) return difference > 0;
+        return true;
+    }
 
     /// <summary>Fehlt die Gerätekennung, darf nur die Sitzungskennung passen.</summary>
     public RemoteDevice? FindIn(IEnumerable<RemoteDevice> devices) =>

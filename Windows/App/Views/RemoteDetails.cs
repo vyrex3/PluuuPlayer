@@ -11,7 +11,92 @@ using PluuuPlayer.Trackers;
 
 namespace PluuuPlayer.Views;
 
-/// <summary>Alles zum Titel, der auf dem anderen Gerät läuft: Format, Sprache, Kapitel, Figuren, Merken und Bewerten.</summary>
+/// <summary>Bild und Ton auf dem anderen Gerät: was gerade läuft und was sich umstellen lässt. Jede Zeile steht immer da, notfalls mit dem Grund, warum es nicht geht.</summary>
+internal sealed class RemoteSettings : View
+{
+    private RemoteDevice? _target;
+    private RemoteState? _state;
+    private string _shown = "";
+    /// <summary>Was eben gewählt wurde, steht sofort da. Das Gerät braucht ein paar Sekunden, bis es das bestätigt.</summary>
+    private readonly Dictionary<string, (string Name, long Until)> _chosen = [];
+
+    private static ConnectCenter Connect => AppModel.Shared.Connect;
+
+    public void Update(RemoteDevice target, RemoteState state)
+    {
+        (_target, _state) = (target, state);
+        var now = Environment.TickCount64;
+        foreach (var (name, (_, until)) in _chosen.ToList()) if (until < now) _chosen.Remove(name);
+        static string All(IEnumerable<RemoteChoice> choices) => string.Join("|", choices.Select(choice => $"{choice.Id}{choice.Name}{choice.IsOn}"));
+        var shown = string.Join("\n", target.Id, target.NowPlayingItem?.Id, state.Picture, state.Sound, state.File, state.Way, All(state.Audio), All(state.Subtitles), state.Quality, state.Layout,
+            state.AudioNote, state.SubtitleNote, state.LayoutNote, state.QualityNote, state.Report is null, string.Join("|", _chosen.Select(entry => entry.Key + entry.Value.Name)));
+        if (shown == _shown) return;
+        _shown = shown;
+        Refresh();
+    }
+
+    public static void Open(Control button, string title, IEnumerable<(string Title, bool IsSelected, Action Choose)> choices)
+    {
+        if (MainWindow.Of(button) is { } window) window.ShowSheet(new ChoiceSheet(title, choices.ToList(), window.CloseSheet));
+    }
+
+    protected override Control Build()
+    {
+        if (_target is not { } target || _state is not { } state) return new Panel();
+        void Keep(string title, string name)
+        {
+            _chosen[title] = (name, Environment.TickCount64 + 12_000);
+            Update(target, state);
+        }
+        Control Tracks(string symbol, string title, IReadOnlyList<RemoteChoice> choices, string? note, string command, Func<string, PluuuOrder> order) => Setting(symbol, title, choices.FirstOrDefault(choice => choice.IsOn)?.Name ?? "Auswählen", note,
+            choices.Select(choice => (choice.Name, choice.IsOn, (Action)(() =>
+            {
+                Keep(title, choice.Name);
+                if (state.Report is not null) Connect.Do((client, device) => client.Order(device, order(choice.Id)));
+                else Connect.Do((client, device) => client.Command(device, command, ("Index", choice.Id)));
+            }))));
+
+        var facts = new[] { ("Bild", state.Picture), ("Ton", state.Sound), ("Datei", state.File), ("Weg", state.Way) }.Where(fact => fact.Item2 is not null).Select(fact =>
+        {
+            var name = Ui.Text(fact.Item1, 14.5, FontWeight.Black);
+            (name.Width, name.Foreground) = (58, Colors.Highlight.Brush);
+            return (Control)Ui.Columns("Auto,*", 12, name, Ui.Text(fact.Item2!, 14.5, FontWeight.SemiBold));
+        });
+        return new ThemedPanel(Ui.Column(8,
+        [
+            Ui.Text("Bild und Ton", 18, FontWeight.Black), .. facts,
+            Tracks(Symbols.Volume, "Sprache", state.Audio, state.AudioNote, "SetAudioStreamIndex", id => new PluuuOrder.Audio(id)),
+            Tracks(Symbols.Subtitles, "Untertitel", state.Subtitles, state.SubtitleNote, "SetSubtitleStreamIndex", id => new PluuuOrder.Subtitles(id)),
+            Setting(Symbols.Sliders, "Tonausgabe", state.Layout?.Title() ?? "Stereo, 5.1, 7.1 oder Dolby Atmos", state.LayoutNote, Enum.GetValues<AudioLayout>().Select(layout => (layout.Title(), layout == state.Layout, (Action)(() =>
+            {
+                Keep("Tonausgabe", layout.Title());
+                Connect.Do((client, device) => client.Order(device, new PluuuOrder.Layout(layout)));
+            })))),
+            Setting(Symbols.Monitor, "Umwandeln", state.Quality?.Title() ?? "Original oder kleiner", state.QualityNote, StreamQualities.All.Select(quality => (quality.Title(), quality == state.Quality, (Action)(() =>
+            {
+                Keep("Umwandeln", quality.Title());
+                Connect.Do((client, device) => client.Order(device, new PluuuOrder.Quality(quality)));
+            })))),
+        ]));
+    }
+
+    private Control Setting(string symbol, string title, string value, string? note, IEnumerable<(string Title, bool IsSelected, Action Choose)> choices)
+    {
+        if (_chosen.TryGetValue(title, out var chosen)) value = chosen.Name;
+        var box = new Border
+        {
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 9), Background = Colors.Background.Brush, Opacity = note is null ? 1 : 0.55,
+            Child = Ui.Columns("Auto,*,Auto", 14, Ui.Icon(symbol, 23), Ui.Column(1, Ui.Text(title, 15, FontWeight.ExtraBold), Ui.Text(note ?? value, 13, FontWeight.SemiBold, 0.8, lines: 2)), note is null ? Ui.Icon(Symbols.ChevronRight, 20) : new Panel()),
+        };
+        TextElement.SetForeground(box, Colors.Background.Text.Brush());
+        if (note is not null) return box;
+        SquishButton? button = null;
+        button = new SquishButton(box, () => Open(button!, title, choices), 1) { HorizontalContentAlignment = HorizontalAlignment.Stretch }.Named(title, showsTip: false);
+        return button;
+    }
+}
+
+/// <summary>Alles zum Titel, der auf dem anderen Gerät läuft: Kapitel, Figuren, Merken und Bewerten.</summary>
 internal sealed class RemoteDetails : StackPanel
 {
     private readonly JellyfinClient _client;
@@ -34,10 +119,13 @@ internal sealed class RemoteDetails : StackPanel
     {
         (_client, _item, _similar) = (client, item, similar);
         Spacing = 22;
-        Children.AddRange([_panel.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 0), _chapters, _figures, _about.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 0)]);
+        Children.AddRange([_chapters, _figures, _panel.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 0), _about.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 0)]);
     }
 
     public string ItemId => _item.Id;
+    /// <summary>Der Titel mit allen Angaben, sobald er geladen ist.</summary>
+    public JellyfinItem? Details => _details;
+    public IReadOnlyList<Chapter> Parts => _parts;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -55,7 +143,6 @@ internal sealed class RemoteDetails : StackPanel
         _details = details;
         _whole = details.SeriesId is { } series ? await Try(_client.Item(series)) ?? details : details;
         _isFavorite = _whole.UserData?.IsFavorite == true;
-        _parts = _client.Chapters(details, details.RuntimeSeconds ?? 0);
         _shown = "";
         if (!string.IsNullOrEmpty(details.Overview)) _about.Child = new ThemedPanel(Ui.Text(details.Overview, 15));
         Update();
@@ -82,16 +169,21 @@ internal sealed class RemoteDetails : StackPanel
         if (people.Count > 0) _figures.Child = new CastRow(_client, people, "Charaktere");
     }
 
-    /// <summary>Was das andere Gerät gerade meldet: Stelle, Tonspur, Untertitel.</summary>
+    /// <summary>Die Stelle im Film und was das Gerät über seine Kapitel erzählt.</summary>
     public void Update()
     {
         if (App.Connect.Target is not { } target || target.NowPlayingItem?.Id != _item.Id) return;
-        var state = target.PlayState;
-        var shown = $"{state?.MediaSourceId}{state?.AudioStreamIndex}{state?.SubtitleStreamIndex}{state?.PlayMethod}{target.TranscodingInfo}{_isFavorite}{_stars}{_message}{_details is null}{App.Trackers.IsConnected(TrackerService.Trakt)}";
+        if (_details is { } details)
+        {
+            var length = details.RuntimeSeconds ?? _item.RuntimeSeconds ?? 0;
+            var parts = new RemoteState(target, details, App.Connect.Report, Formats.Language).Chapters(_client.Chapters(details, length), length);
+            if (!parts.SequenceEqual(_parts)) (_parts, _current) = (parts, -2);
+        }
+        var shown = $"{_isFavorite}{_stars}{_message}{_whole is null}";
         if (shown != _shown)
         {
             _shown = shown;
-            ShowPanel(target);
+            ShowPanel();
         }
         FollowChapter();
     }
@@ -124,74 +216,32 @@ internal sealed class RemoteDetails : StackPanel
         }, TimeSpan.FromSeconds(6));
     }
 
-    private void ShowPanel(RemoteDevice target)
+    private void ShowPanel()
     {
-        var known = _details ?? _item;
-        var state = target.PlayState;
-        var source = known.MediaSources?.FirstOrDefault(entry => entry.Id == state?.MediaSourceId) ?? known.MediaSources?.FirstOrDefault();
-        var labels = source is null ? [] : MediaBadges.Line(source, state?.AudioStreamIndex);
-        if (state?.PlayMethod == "Transcode" && target.TranscodingInfo is { } change)
-        {
-            var parts = string.Join(", ", new[] { change.IsVideoDirect == true ? null : change.VideoCodec?.ToUpperInvariant(), change.IsAudioDirect == true ? null : change.AudioCodec?.ToUpperInvariant() }.OfType<string>());
-            labels.Add(parts.Length == 0 ? "Umgewandelt" : $"Umgewandelt: {parts}");
-        }
-        void Send(string command, int index) => App.Connect.Do((client, device) => client.Command(device, command, ("Index", $"{index}")));
-
-        List<Control?> buttons = [];
-        if (source?.AudioStreams is { Count: > 0 } sounds && target.Can("SetAudioStreamIndex"))
-        {
-            var active = state?.AudioStreamIndex ?? (sounds.FirstOrDefault(stream => stream.IsDefault == true) ?? sounds[0]).Index;
-            buttons.Add(Choice("Sprache", Symbols.Volume, sounds.Select(stream => (SoundName(stream), stream.Index == active, (Action)(() => Send("SetAudioStreamIndex", stream.Index ?? 0))))));
-        }
-        if (source?.SubtitleStreams is { Count: > 0 } texts && target.Can("SetSubtitleStreamIndex"))
-        {
-            var active = state?.SubtitleStreamIndex ?? -1;
-            buttons.Add(Choice("Untertitel", Symbols.Subtitles, texts.Select(stream => (stream.DisplayTitle ?? Formats.Language(stream.Language) ?? "Untertitel", stream.Index == active, (Action)(() => Send("SetSubtitleStreamIndex", stream.Index ?? 0))))
-                .Prepend(("Aus", active < 0, () => Send("SetSubtitleStreamIndex", -1)))));
-        }
-        if (target.IsPluuu) buttons.Add(Choice("Tonausgabe", Symbols.Sliders, Enum.GetValues<AudioLayout>().Select(layout => (layout.Title(), false, (Action)(() =>
-        {
-            App.Connect.Do((client, device) => client.SetAudioLayout(device, layout));
-            Say($"„{target.Name}“ gibt den Ton jetzt so aus: {layout.Title()}");
-        })))));
-        if (_whole is { } whole)
-        {
-            buttons.Add(new ThemedButton(_isFavorite ? "Favorit" : "Zu den Favoriten", _isFavorite, SetFavorite, _isFavorite ? Symbols.Star : Symbols.StarLine));
-            if (App.Trackers.IsConnected(TrackerService.Trakt))
-                buttons.Add(new ThemedButton("Zur Trakt-Bibliothek", false, () => Work("In deiner Sammlung", (client, entry, token) => client.SetCollection(entry, true, token), TrackerService.Trakt), Symbols.Plus));
-            buttons.Add(new ThemedButton("Merkliste", false, () => Work("Auf der Merkliste", (client, entry, token) => client.SetWatchlist(entry, true, token)), Symbols.BookmarkLine));
-            buttons.Add(Choice(_stars is { } stars ? $"Bewertet: {stars}" : "Bewerten", Symbols.Star, Enumerable.Range(1, 10).Reverse().Select(value => ($"{value} von 10", _stars == value, (Action)(() =>
+        if (_whole is not { } whole) return;
+        Control[] buttons =
+        [
+            new ThemedButton(_isFavorite ? "Favorit" : "Zu den Favoriten", _isFavorite, SetFavorite, _isFavorite ? Symbols.Star : Symbols.StarLine),
+            new ThemedButton("Zur Trakt-Bibliothek", false, () =>
+            {
+                if (App.Trackers.IsConnected(TrackerService.Trakt)) Work("In deiner Sammlung", (client, entry, token) => client.SetCollection(entry, true, token), TrackerService.Trakt);
+                else Say("Melde dich dafür in den Einstellungen unter „Tracker“ bei Trakt an.");
+            }, Symbols.Plus),
+            new ThemedButton("Merkliste", false, () => Work("Auf der Merkliste", (client, entry, token) => client.SetWatchlist(entry, true, token)), Symbols.BookmarkLine),
+            Choice(_stars is { } stars ? $"Bewertet: {stars}" : "Bewerten", Symbols.Star, Enumerable.Range(1, 10).Reverse().Select(value => ($"{value} von 10", _stars == value, (Action)(() =>
             {
                 _stars = value;
                 Work($"Mit {value} von 10 bewertet", (client, entry, token) => client.Rate(entry, value, token));
-            })))));
-        }
-        _panel.Child = labels.Count == 0 && buttons.Count == 0 ? null : new ThemedPanel(Ui.Column(14,
-            labels.Count == 0 ? null : Ui.Flow(8, labels.Select(label => new Sticker(label))), Ui.Flow(12, buttons), _message is null ? null : Ui.Text(_message, 15, FontWeight.Bold)));
+            })))),
+        ];
+        _panel.Child = new ThemedPanel(Ui.Column(12, Ui.Text("Merken und bewerten", 18, FontWeight.Black), Ui.Flow(12, buttons), _message is null ? null : Ui.Text(_message, 15, FontWeight.Bold)));
     }
-
-    private static string SoundName(JellyfinStream stream) => string.Join(" · ", new[]
-    {
-        Formats.Language(stream.Language) ?? stream.Title ?? "Tonspur",
-        MediaBadges.AudioName(stream.Codec ?? "", stream.Profile, stream.AudioSpatialFormat == "DolbyAtmos" || stream.Profile?.Contains("Atmos", StringComparison.OrdinalIgnoreCase) == true, stream.AudioSpatialFormat == "DTSX"),
-        MediaBadges.ChannelLayout(stream.Channels ?? 0), LosslessAudio.IsLossless(stream.Codec ?? "", stream.Profile) ? "Lossless" : null,
-    }.OfType<string>());
 
     /// <summary>Knopf mit einer Liste zum Auswählen.</summary>
     private static ThemedButton Choice(string title, string symbol, IEnumerable<(string Title, bool IsSelected, Action Choose)> choices)
     {
         ThemedButton? button = null;
-        button = new ThemedButton(title, false, () =>
-        {
-            var menu = new ContextMenu();
-            foreach (var (name, isSelected, choose) in choices)
-            {
-                var entry = new MenuItem { Header = name, Icon = isSelected ? Ui.Icon(Symbols.Check, 18) : null };
-                entry.Click += (_, _) => choose();
-                menu.Items.Add(entry);
-            }
-            menu.Open(button!);
-        }, symbol);
+        button = new ThemedButton(title, false, () => RemoteSettings.Open(button!, title, choices), symbol);
         return button;
     }
 
@@ -219,6 +269,30 @@ internal sealed class RemoteDetails : StackPanel
         var (services, problem) = await App.Trackers.Everywhere(whole, action, only);
         Say(services.Count == 0 ? problem ?? "Melde dich dafür in den Einstellungen bei einem Tracker an." : $"{done} bei {string.Join(" und ", services)}.");
     }
+}
+
+/// <summary>Fenster mit einer Liste zum Auswählen.</summary>
+internal sealed class ChoiceSheet : View
+{
+    private readonly string _title;
+    private readonly List<(string Title, bool IsSelected, Action Choose)> _choices;
+    private readonly Action _close;
+
+    public ChoiceSheet(string title, List<(string Title, bool IsSelected, Action Choose)> choices, Action close)
+    {
+        (_title, _choices, _close) = (title, choices, close);
+        this.Center();
+        Width = 460;
+        Margin = new Thickness(24, MainWindow.TitleBar + 8, 24, 24);
+    }
+
+    protected override Control Build() => new ThemedPanel(Ui.Column(10,
+        Ui.Columns("*,Auto", 12, Ui.Text(_title, 19, FontWeight.Black), new ThemedButton(Ui.Icon(Symbols.Close, 20), false, _close).Named("Abbrechen")),
+        new Border { MaxHeight = 460, Child = Ui.Scroll(Ui.Column(0, _choices.Select(choice => (Control)new SquishButton(Ui.Columns("*,Auto", 12, Ui.Text(choice.Title, 15, choice.IsSelected ? FontWeight.Bold : FontWeight.Normal), choice.IsSelected ? Ui.Icon(Symbols.Check, 20) : new Panel()).Margin(4, 9, 4, 9), () =>
+        {
+            _close();
+            choice.Choose();
+        }, 1) { HorizontalContentAlignment = HorizontalAlignment.Stretch }.Named(choice.Title, showsTip: false)))) }));
 }
 
 /// <summary>Ein Kapitel mit Bild und Zeit.</summary>

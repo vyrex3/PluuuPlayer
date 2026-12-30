@@ -245,12 +245,11 @@ public sealed class MainWindow : Window
                     // Wie CH+ auf einer Fernbedienung: ein Programmplatz höher, also in der Liste eins weiter runter.
                     case "ChannelUp": _player?.Zap(1); break;
                     case "ChannelDown": _player?.Zap(-1); break;
-                    case "DisplayMessage" when general.Arguments.GetValueOrDefault("Header") == JellyfinClient.PluuuOrder:
-                        if (AudioShape.Order(general.Arguments.GetValueOrDefault("Text") ?? "") is { } layout)
-                        {
-                            _app.Settings = _app.Settings with { Shape = _app.Settings.Shape with { Layout = layout } };
-                            playback.Say($"Lautsprecher: {layout.Title()}");
-                        }
+                    case "DisplayMessage" when general.Arguments.GetValueOrDefault("Header") == PluuuOrder.Header:
+                        if (PluuuOrder.Read(general.Arguments.GetValueOrDefault("Text") ?? "") is { } wish) await Obey(wish);
+                        break;
+                    case "DisplayMessage" when general.Arguments.GetValueOrDefault("Header") == RemoteReport.Header:
+                        if (RemoteReport.Read(general.Arguments.GetValueOrDefault("Text") ?? "") is { } report) _app.Connect.Receive(report);
                         break;
                     case "DisplayMessage" when general.Arguments.TryGetValue("Text", out var message): playback.Say(message); break;
                     case "Back" when _player is not null: ClosePlayer(); break;
@@ -260,6 +259,29 @@ public sealed class MainWindow : Window
                     case "GoToSettings": ClosePlayer(); _shell?.Open(Area.Settings); break;
                 }
                 int? Index() => general.Arguments.TryGetValue("Index", out var number) && int.TryParse(number, out var value) ? value : null;
+                break;
+        }
+    }
+
+    private async Task Obey(PluuuOrder order)
+    {
+        var playback = _app.Playback;
+        switch (order)
+        {
+            case PluuuOrder.Layout { Wanted: var layout }:
+                _app.Settings = _app.Settings with { Shape = _app.Settings.Shape with { Layout = layout } };
+                playback.Say($"Lautsprecher: {layout.Title()}");
+                break;
+            case PluuuOrder.Quality { Wanted: var quality }:
+                _app.Settings = _app.Settings with { Quality = quality };
+                if (_player is not null) await playback.SetQuality(quality);
+                playback.Say($"Qualität: {quality.Title()}");
+                break;
+            case PluuuOrder.Audio { Id: var id } when _player is not null: playback.SelectReported(id, isAudio: true); break;
+            case PluuuOrder.Subtitles { Id: var id } when _player is not null: playback.SelectReported(id, isAudio: false); break;
+            case PluuuOrder.Report { Device: var asker } when _player is not null && _app.Client is { } client && playback.Report(client.Info.DeviceId) is { } report:
+                try { if ((await client.Devices()).FirstOrDefault(device => device.DeviceId == asker) is { } device) await client.Answer(device, report); }
+                catch (Exception error) when (error is JellyfinException or OperationCanceledException or HttpRequestException) { }
                 break;
         }
     }

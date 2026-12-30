@@ -28,6 +28,40 @@ public sealed class ConnectCenter
     public RemoteDevice? Target { get; private set; }
     public string? Failure { get; private set; }
 
+    /// <summary>Was das Gerät selbst über den laufenden Titel erzählt.</summary>
+    public RemoteReport? Report { get; private set; }
+
+    /// <summary>Solange die Fernbedienung offen ist, fragt die App immer wieder nach.</summary>
+    public bool WantsReport
+    {
+        get;
+        set
+        {
+            field = value;
+            _askedAt = 0;
+            if (value) _ = Look();
+        }
+    }
+    /// <summary>Kurz nach einem Befehl fragt die App öfter, bis der neue Stand da ist.</summary>
+    private long _askedAt, _hurriesUntil;
+
+    private async Task Ask(JellyfinClient client, RemoteDevice device)
+    {
+        var now = Environment.TickCount64;
+        if (!WantsReport || !device.Reports || device.NowPlayingItem is null || _askedAt != 0 && now - _askedAt < (Report is null || now < _hurriesUntil ? 1200 : 8000)) return;
+        _askedAt = now;
+        try { await client.Order(device, new PluuuOrder.Report(client.Info.DeviceId)); }
+        catch (Exception error) when (error is JellyfinException or OperationCanceledException or HttpRequestException) { }
+    }
+
+    /// <summary>Die Antwort des anderen Geräts.</summary>
+    public void Receive(RemoteReport report)
+    {
+        if (report.Device != Target?.DeviceId || report.Item != Target?.NowPlayingItem?.Id) return;
+        Report = report;
+        Changed?.Invoke();
+    }
+
     public ConnectCenter(PartyCenter party)
     {
         _party = party;
@@ -89,7 +123,11 @@ public sealed class ConnectCenter
                 // Startet die App dort neu, bekommt sie eine andere Sitzung, bleibt aber dasselbe Gerät.
                 var fresh = target.FindIn(found);
                 _missing = fresh is null ? _missing + 1 : 0;
-                if (fresh is not null) Take(fresh);
+                if (fresh is not null)
+                {
+                    Take(fresh);
+                    _ = Ask(client, fresh);
+                }
                 else if (_missing >= 4) Release();
             }
         }
@@ -108,6 +146,7 @@ public sealed class ConnectCenter
     {
         // Der Server kennt nur die zuletzt gemeldete Stelle. Bis zur nächsten Meldung zählt die App selbst weiter.
         if (Target is null || device.NowPlayingItem?.Id != Target.NowPlayingItem?.Id || Math.Abs(device.Seconds - Target.Seconds) > 0.01 || device.IsPaused != Target.IsPaused) _known = (device.Seconds, Environment.TickCount64);
+        if (Target?.FindIn([device]) is null || device.NowPlayingItem?.Id != Target.NowPlayingItem?.Id) Report = null;
         Target = device;
     }
 
@@ -129,7 +168,7 @@ public sealed class ConnectCenter
         _watch.Stop();
         _selection++;
         if (Target is null) return;
-        (Target, Failure) = (null, null);
+        (Target, Failure, Report) = (null, null, null);
         Changed?.Invoke();
     }
 
@@ -148,6 +187,7 @@ public sealed class ConnectCenter
         }
         // Das Gerät braucht einen Moment, bis es seinen neuen Stand gemeldet hat.
         await Task.Delay(500);
+        (_askedAt, _hurriesUntil) = (0, Environment.TickCount64 + 9000);
         if (session == _session && selection == _selection) await Look();
     }
 

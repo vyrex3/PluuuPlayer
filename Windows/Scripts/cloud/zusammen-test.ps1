@@ -99,6 +99,18 @@ try {
         Test-That 'Hier geht dabei kein Player auf' (-not (Ask 'stand').Titel)
         Use-App 'wait:3000' 'click:Wohnzimmer TV steuern' 'wait:4000' "shot:$Output\e6 Fernbedienung.png"
         Test-Shown 'In der Fernbedienung stehen Kapitel und Merken' 'Kapitel', 'Zu den Favoriten', 'Merkliste', 'Bewerten'
+        # Format, Tonspuren und Einstellungen meldet der Fernseher selbst, der Server weiß davon nichts.
+        Test-That 'Bild, Ton und Datei stehen da, wie der Fernseher sie meldet' (Wait-Until { $names = Get-Names; $names -contains 'Blu-ray Remux' -and $names -contains 'TrueHD Atmos 7.1 → PCM 7.1 · vom Gerät umgewandelt' -and $names -contains 'Original, direkt' } 12)
+        function Test-Order([string]$row, [string]$choice, [string]$kind, [string]$value) {
+            Use-App "click:$row" 'wait:900' "shot:$Output\e6 $row.png" "click:$choice"
+            Test-That "$row`: $choice kommt beim Fernseher an" (Wait-Until { @(Get-Log 'fernseher' | Where-Object { $_.Art -eq 'Pluuu' -and $_.Befehl -eq $kind -and $_.Wert -eq $value }).Count -ge 1 } 8)
+        }
+        Test-Order 'Sprache' 'Englisch · DTS-HD MA · 5.1 · Lossless' 'tonspur' '1'
+        Test-Order 'Untertitel' 'Deutsch · Erzwungen' 'untertitel' '0'
+        Test-Order 'Tonausgabe' '5.1' 'ton' 'Surround51'
+        Test-Order 'Umwandeln' '720p · 5 Mbit/s' 'qualitaet' 'Hd'
+        Test-That 'Der Fernseher bestätigt das Umstellen' (Wait-Until { (Get-Names) -contains 'Vom Server umgewandelt' } 12)
+        Use-App "shot:$Output\e6 Umgestellt.png"
         Use-App 'click:Zu den Favoriten' 'wait:2000'
         Test-Shown 'Der Film ist jetzt ein Favorit' 'Favorit', '„Neonregen“ ist jetzt ein Favorit.'
         $part = @((Get-Names) -match '^Kapitel: ')[1]

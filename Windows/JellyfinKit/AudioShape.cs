@@ -9,9 +9,6 @@ public enum AudioLayout { Automatic, Stereo, Surround51, Surround71, Atmos }
 /// <param name="IsNight">Laute Stellen leiser, leise Stellen lauter.</param>
 public sealed record AudioShape(AudioLayout Layout = AudioLayout.Automatic, bool Upmixes = false, int DialogDecibels = 0, bool IsNight = false)
 {
-    /// <summary>Die gewünschte Tonausgabe, falls die Nachricht eines anderen Pluuu Players danach fragt.</summary>
-    public static AudioLayout? Order(string text) => text.StartsWith("ton=", StringComparison.Ordinal) && Enum.TryParse<AudioLayout>(text[4..], out var layout) ? layout : null;
-
     /// <summary>Lautsprecher in der Sprache von mpv.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string Speakers => Layout switch { AudioLayout.Stereo => "stereo", AudioLayout.Surround51 => "5.1", AudioLayout.Surround71 => "7.1", _ => "auto-safe" };
 

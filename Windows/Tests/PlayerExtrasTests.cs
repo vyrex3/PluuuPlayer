@@ -76,8 +76,8 @@ public class PlayerExtrasTests
     [Fact]
     public void UnderstandsOrdersFromTheRemote()
     {
-        Assert.Equal(AudioLayout.Surround51, AudioShape.Order("ton=Surround51"));
-        Assert.Null(AudioShape.Order("Hallo"));
+        Assert.Equal(new PluuuOrder.Layout(AudioLayout.Surround51), PluuuOrder.Read("ton=Surround51"));
+        Assert.Null(PluuuOrder.Read("Hallo"));
         Assert.True(new RemoteDevice { Id = "", Client = "Pluuu Player" }.IsPluuu && !new RemoteDevice { Id = "", Client = "Jellyfin Web" }.IsPluuu);
     }
 

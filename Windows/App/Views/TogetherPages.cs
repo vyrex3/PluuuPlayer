@@ -178,7 +178,10 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
     private bool _isSetting;
     private DateTime _touched, _touchedVolume;
     /// <summary>Die Auswahl bleibt stehen, auch wenn sich oben der Film ändert. Sonst verlöre das Suchfeld beim Tippen den Text.</summary>
-    private readonly Decorator _top = new(), _details = new(), _bottom = new();
+    private readonly Decorator _top = new(), _details = new(), _bottom = new(), _labels = new();
+    private readonly RemoteSettings _settings = new();
+    private readonly TextBlock _chapter = Ui.Text("", 15, FontWeight.Bold, 0.8, lines: 1);
+    private string _shownLabels = "";
     private RemotePicker? _picker;
 
     public override string Title => App.Connect.Target?.Name ?? "Fernbedienung";
@@ -191,6 +194,7 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
         _time.ValueChanged += TimeMoved;
         _volume.ValueChanged += VolumeMoved;
         _clock.Start();
+        App.Connect.WantsReport = true;
         Update();
     }
 
@@ -202,6 +206,7 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
         _time.ValueChanged -= TimeMoved;
         _volume.ValueChanged -= VolumeMoved;
         _clock.Stop();
+        App.Connect.WantsReport = false;
     }
 
     private void TimeMoved(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -242,7 +247,25 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
         if (_touched == default) _time.Value = App.Connect.Position;
         if (_touchedVolume == default && target.PlayState?.VolumeLevel is { } volume) _volume.Value = volume;
         (_start.Text, _end.Text) = (Formats.PlaybackTime(_time.Value), length > 0 ? Formats.PlaybackTime(length) : "");
+        ShowState(target);
         _isSetting = false;
+    }
+
+    /// <summary>Kapitel, Format und alles zum Umstellen. Baut nur neu, was sich geändert hat.</summary>
+    private void ShowState(RemoteDevice target)
+    {
+        _settings.IsVisible = target.NowPlayingItem is not null;
+        if (target.NowPlayingItem is null) return;
+        var details = _details.Child as RemoteDetails;
+        var state = new RemoteState(target, details?.Details, App.Connect.Report, Formats.Language);
+        _settings.Update(target, state);
+        var parts = details?.Parts ?? [];
+        var current = Chapters.Current(parts, _time.Value);
+        (_chapter.Text, _chapter.IsVisible) = (current < 0 ? "" : $"{parts[current].Title} · {current + 1} von {parts.Count}", current >= 0);
+        var labels = string.Join("|", state.Labels);
+        if (labels == _shownLabels) return;
+        _shownLabels = labels;
+        _labels.Child = labels.Length == 0 ? null : Ui.Flow(8, state.Labels.Select(label => new Sticker(label)));
     }
 
     private void Update()
@@ -288,15 +311,15 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             return new MascotMessage("Nicht mehr verbunden", "Das Gerät ist gerade nicht erreichbar.", new ThemedButton("Geräte zeigen", true, () => Shell.Of(this)?.Open(Area.Together)));
         }
         _picker ??= new RemotePicker(Client);
-        foreach (var part in new Control[] { _top, _details, _bottom, _picker }) (part.Parent as Panel)?.Children.Remove(part);
+        foreach (var part in new Control[] { _top, _settings, _details, _bottom, _picker }) (part.Parent as Panel)?.Children.Remove(part);
         ShowDevice(target);
         ShowDetails(target);
-        return Ui.Scroll(Ui.Column(22, _top.Within(980).Margin(Metrics.Edge, 8, Metrics.Edge, 0), _details, _picker, _bottom.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 40)));
+        return Ui.Scroll(Ui.Column(22, _top.Within(980).Margin(Metrics.Edge, 8, Metrics.Edge, 0), _settings.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 0), _details, _picker, _bottom.Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 40)));
     }
 
     private void ShowDevice(RemoteDevice target)
     {
-        foreach (Control part in new Control[] { _time, _volume, _start, _end }) (part.Parent as Panel)?.Children.Remove(part);
+        foreach (Control part in new Control[] { _time, _volume, _start, _end, _chapter, _labels }) (part.Parent as Panel)?.Children.Remove(part);
         var connect = App.Connect;
         _shown = $"{target.Id}{target.NowPlayingItem?.Id}{target.IsPaused}{target.PlayState?.IsMuted}{connect.Failure}";
         Control Tool(string symbol, string name, Action action, bool isBig = false) => new ThemedButton(Ui.Icon(symbol, isBig ? 34 : 24), isBig, action) { MinWidth = isBig ? 84 : 58, MinHeight = isBig ? 64 : 52 }.Named(name);
@@ -310,7 +333,8 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             var isLive = item.Kind == ItemKind.Channel;
             var controls = Ui.Column(16,
                 Ui.Column(2, Ui.Text(item.SeriesName is { } series ? series : item.Title, 26, FontWeight.Black, lines: 2),
-                    item.SeriesName is null ? null : Ui.Text(string.Join(" · ", new[] { item.EpisodeLabel, item.Title }.OfType<string>()), 15, FontWeight.Bold, 0.8, lines: 1)),
+                    item.SeriesName is null ? null : Ui.Text(string.Join(" · ", new[] { item.EpisodeLabel, item.Title }.OfType<string>()), 15, FontWeight.Bold, 0.8, lines: 1), _chapter),
+                _labels,
                 isLive ? null : Ui.Column(0, _time.Named("Stelle", showsTip: false), Ui.Columns("*,Auto", 0, _start.Align(HorizontalAlignment.Left), _end)),
                 Ui.Flow(12, isLive ? null : Tool(Symbols.Back10, "10 Sekunden zurück", () => connect.Seek(Math.Max(connect.Position - 10, 0))),
                     Tool(target.IsPaused ? Symbols.Play : Symbols.Pause, target.IsPaused ? "Weiter" : "Pause", () => Steer("PlayPause"), isBig: true),
@@ -324,7 +348,8 @@ public sealed class RemotePage(JellyfinClient client) : Page(client)
             now = new ThemedPanel(Bounds.Width is > 0 and < 720 ? Ui.Column(18, picture, controls) : Ui.Columns("Auto,*", 26, picture, controls));
         }
         else now = new ThemedPanel(Ui.Column(8, Ui.Text("Auf diesem Gerät läuft gerade nichts.", 17, FontWeight.Bold),
-            Ui.Text($"Wähl unten einen Film oder eine Serie aus. Ein Klick, und es läuft auf „{target.Name}“.", 15)));
+            Ui.Text($"Wähl unten einen Film oder eine Serie aus. Ein Klick, und es läuft auf „{target.Name}“.", 15),
+            Ui.Text("Sobald etwas läuft, stehen hier Kapitel, Sprache, Untertitel, Tonausgabe, Bildformat, Charaktere und Bewertung.", 14, FontWeight.Normal, 0.8)));
 
         // Nur Fernseher kennen Tasten wie auf einer Fernbedienung.
         var pad = !target.Can("MoveUp") ? null : new ThemedPanel(Ui.Column(8,

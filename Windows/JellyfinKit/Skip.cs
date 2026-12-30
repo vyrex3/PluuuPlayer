@@ -77,10 +77,4 @@ public sealed partial class JellyfinClient
 
     /// <summary>Auf die Liste der Favoriten in Jellyfin, oder wieder herunter.</summary>
     public Task SetFavorite(bool isFavorite, string itemId) => SendWithoutResult(isFavorite ? HttpMethod.Post : HttpMethod.Delete, $"/UserFavoriteItems/{itemId}", UserQuery);
-
-    /// <summary>Kopf einer Nachricht zwischen zwei Pluuu Playern. Eigene Befehle lässt der Server nicht durch, eine Nachricht schon.</summary>
-    public const string PluuuOrder = "pluuu-befehl";
-
-    /// <summary>Bittet ein anderes Gerät um eine andere Tonausgabe.</summary>
-    public Task SetAudioLayout(RemoteDevice device, AudioLayout layout) => Command(device, "DisplayMessage", ("Header", PluuuOrder), ("Text", $"ton={layout}"), ("TimeoutMs", "1000"));
 }
