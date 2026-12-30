@@ -115,7 +115,7 @@ try {
     }
 
     Test-Part 'Sonarr' {
-        Use-App 'click:Erkunden' 'wait:1200' 'click:Wünsche' 'wait:1500' 'click:Verbindung einstellen' 'wait:900' 'set:Adresse von Sonarr=127.0.0.1:7878' 'set:API-Schlüssel von Sonarr=demo-key' 'wait:300' 'click:Sonarr verbinden' 'wait:2500'
+        Use-App 'click:Erkunden' 'wait:900' 'click:Erkunden' 'wait:1500' 'click:Wünsche' 'wait:1500' 'click:Verbindung einstellen' 'wait:900' 'set:Adresse von Sonarr=127.0.0.1:7878' 'set:API-Schlüssel von Sonarr=demo-key' 'wait:300' 'click:Sonarr verbinden' 'wait:2500'
         Test-That 'Radarr statt Sonarr fällt auf' (@((Get-Names) -match 'läuft Radarr, nicht Sonarr').Count -ge 1)
         Use-App 'set:Adresse von Sonarr=127.0.0.1' 'wait:300' 'click:Sonarr verbinden' 'wait:2500'
         Test-Shown 'Sonarr ist verbunden, Anime hat einen eigenen Ordner' 'Ordner für Anime'
