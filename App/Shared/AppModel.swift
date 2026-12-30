@@ -63,6 +63,9 @@ final class AppModel {
     /// Startet erst, wenn das Auswahlfenster ganz zu ist. Zwei Fenster zugleich kann iOS nicht wechseln.
     private var chosenRequest: PlayRequest?
     private var isPreparing = false
+    /// Steigt mit jedem Start, Stopp und Abmelden. Was noch auf den Server wartet, gilt danach nicht mehr.
+    @ObservationIgnored private var wishes = 0
+    @ObservationIgnored private var zaps = 0
 
     let clientInfo: ClientInfo
     let settings = PlayerSettings()
@@ -152,11 +155,14 @@ final class AppModel {
         let isWatching = playRequest != nil
         switch order {
         case .play(let ids, let start, let version, let index):
+            wishes += 1
+            let wish = wishes
             Task {
-                guard let item = try? await client.item(ids[min(max(index, 0), ids.count - 1)]) else { return }
+                guard let item = try? await client.item(ids[min(max(index, 0), ids.count - 1)]), wish == wishes else { return }
                 playHere(item, from: start ?? 0, version: version)
             }
         case .playstate(let command, let seconds):
+            if command == "Stop" { wishes += 1 }
             guard isWatching else { return }
             switch command {
             case "PlayPause": playback.togglePause()
@@ -185,7 +191,9 @@ final class AppModel {
             case "ChannelUp": zap(1)
             case "ChannelDown": zap(-1)
             case "DisplayMessage": if let text = arguments["text"] { say(text) }
-            case "Back": playRequest = nil
+            case "Back":
+                wishes += 1
+                playRequest = nil
             case "GoHome": show(.home)
             case "GoToSearch": show(.search)
             case "GoToSettings": if hasCategoryTabs { show(.settings) }
@@ -195,6 +203,7 @@ final class AppModel {
     }
 
     private func show(_ area: AppArea) {
+        wishes += 1
         closeSheets()
         playRequest = nil
         self.area = area
@@ -214,6 +223,7 @@ final class AppModel {
     }
 
     private func present(_ request: PlayRequest) {
+        wishes += 1
         if playRequest != nil {
             switchRequest = request
         } else if sourceRequest != nil || programRequest != nil || character != nil {
@@ -227,13 +237,29 @@ final class AppModel {
 
     func playNext() {
         if party.next() { return }
-        Task { if let next = await playback?.nextEpisode() { present(PlayRequest(item: resume.apply(to: next), fromBeginning: false)) } }
+        let wish = wishes
+        Task {
+            guard let next = await playback?.nextEpisode(), wish == wishes, playRequest != nil else { return }
+            present(PlayRequest(item: resume.apply(to: next), fromBeginning: false))
+        }
     }
 
     /// Nächster oder voriger Sender, in der Reihenfolge der Senderliste. 1: eins weiter runter, -1: eins hoch.
     func zap(_ step: Int) {
         guard let client, let channel = playback?.item, channel.kind == .channel else { return }
         let live = self.live(for: client)
+        zaps += 1
+        if live.channels?.contains(where: { $0.id == channel.id }) != true, live.isLoading || live.channels?.isEmpty != false {
+            // Ein anderes Gerät kann einen Sender öffnen, bevor hier je eine Liste geladen wurde. Der Tastendruck gilt dann, sobald sie da ist, falls noch derselbe
+            // Sender läuft.
+            let wish = zaps
+            Task {
+                await live.waitForList(with: channel.id)
+                guard live.channels?.contains(where: { $0.id == channel.id }) == true, wish == zaps, playRequest != nil, playback?.item?.id == channel.id else { return }
+                zap(step)
+            }
+            return
+        }
         guard let next = live.neighbor(of: zapped?.id ?? channel.id, step) else { return live.open() }
         needProgram(on: next)
         zapped = next
@@ -299,6 +325,7 @@ final class AppModel {
     var hasCategoryTabs = false
 
     private func forgetLibrary() {
+        wishes += 1
         categories = [:]
         liveModel = nil
         recordingCenter = nil
@@ -363,6 +390,8 @@ final class AppModel {
     ) {
         guard let client, !isPreparing else { return }
         isPreparing = true
+        if purpose == .play { wishes += 1 }
+        let wish = wishes
         let versions = Task { try await client.playbackPlan(itemId: item.id).versions }
         let answer = Answer()
         Task { answer.versions = try? await versions.value }
@@ -370,6 +399,8 @@ final class AppModel {
             // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
             for _ in 0 ..< 12 where answer.versions == nil { try? await Task.sleep(for: .milliseconds(50)) }
             isPreparing = false
+            // Inzwischen kam ein neuerer Wunsch oder die Abmeldung.
+            guard purpose == .download || wish == wishes else { return }
             let request = SourceRequest(purpose: purpose, item: item, fromBeginning: fromBeginning, versions: versions)
             guard let found = answer.versions, found.count < 2, !always else {
                 sourceRequest = request

@@ -44,6 +44,8 @@ jobs:
         run: find App -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
       - name: Logik der App kompilieren
         run: bash Scripts/logik.sh
+      - name: Verspätete Antworten, Ausfälle und zwei Konten
+        run: bash Scripts/logik.sh Scripts/proben/Proben.swift
       - run: swift test --package-path JellyfinKit
         env:
           PLUUU_LIVE: ${{ inputs.live && '1' || '' }}

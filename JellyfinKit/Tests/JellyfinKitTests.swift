@@ -457,6 +457,18 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(Guide.evening(try time("2026-12-28T22:00:00Z"), calendar: calendar), try time("2026-12-29T19:15:00Z"))
     }
 
+    /// Punkt 23 aus dem Fehlerbericht: Auch in der Nacht, in der die Uhr umgestellt wird, zählt die Uhrzeit und nicht die Zahl der Stunden.
+    func testClockChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        for (year, month, day) in [(2026, 3, 28), (2026, 10, 24), (2026, 2, 1)] {
+            let evening = try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 23)))
+            func parts(_ date: Date) -> DateComponents { calendar.dateComponents([.month, .day, .hour, .minute], from: date) }
+            XCTAssertEqual(parts(Guide.evening(evening, calendar: calendar)), DateComponents(month: month, day: day + 1, hour: 20, minute: 15))
+            XCTAssertEqual(parts(Guide.dayEnd(calendar.startOfDay(for: evening), calendar: calendar)), DateComponents(month: month, day: day + 1, hour: 5, minute: 0))
+        }
+    }
+
     func testChannelSearch() throws {
         let channel = try decode(JellyfinItem.self, #"{"Id":"1","Name":"Küste TV","ChannelNumber":"12","UserData":{"IsFavorite":true}}"#)
         XCTAssertEqual(channel.userData?.isFavorite, true)

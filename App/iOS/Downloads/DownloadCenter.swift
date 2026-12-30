@@ -24,9 +24,10 @@ struct Download: Codable, Identifiable {
     var subtitles: [Subtitle] = []
     var received: Int64 = 0
     var expected: Int64 = 0
-    /// Zuletzt geschaute Stelle, solange der Server sie noch nicht kennt.
+    /// Was der Server noch nicht kennt, getrennt nach Konto.
+    var marks: [String: OfflineMark]?
+    /// Aus Fassungen vor 0.11, ohne Angabe, welchem Konto es gehört. Hilft nur noch hier beim Weiterschauen und wird nicht gesendet.
     var position: Double?
-    /// Ohne Verbindung bis zum Ende geschaut, der Server weiß es noch nicht.
     var isWatched: Bool?
     var addedAt = Date.now
 
@@ -67,6 +68,17 @@ final class DownloadCenter: NSObject {
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var lastUpdate = Date.distantPast
     @ObservationIgnored private var isAllowed: Bool?
+    @ObservationIgnored private lazy var progress = OfflineProgress(
+        all: { [unowned self] in downloads.map { .init(id: $0.id, sourceID: $0.sourceID, marks: $0.marks ?? [:]) } },
+        change: { [unowned self] id, change in
+            update(id) {
+                var marks = $0.marks ?? [:]
+                change(&marks)
+                ($0.marks, $0.position, $0.isWatched) = (marks.isEmpty ? nil : marks, nil, nil)
+            }
+        },
+        client: { [unowned self] in client() }
+    )
 
     private static let root = URL.applicationSupportDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
     private static let index = root.appending(path: "index.json")
@@ -407,23 +419,13 @@ extension DownloadCenter: OfflineLibrary {
         )
     }
 
-    func position(of item: JellyfinItem) -> Double? { self[item.id]?.position }
+    func position(of item: JellyfinItem) -> Double? { progress.position(item.id) ?? self[item.id]?.position }
 
-    func remember(_ position: Double, of duration: Double, for item: JellyfinItem) {
-        // Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn.
-        let isWatched = duration > 0 && position / duration > 0.92
-        update(item.id) {
-            $0.position = isWatched ? 0 : position
-            $0.isWatched = isWatched
-        }
+    func remember(_ position: Double, of duration: Double, for item: JellyfinItem, client: JellyfinClient) -> String? {
+        progress.remember(position, of: duration, id: item.id, client: client)
     }
 
-    func markSynced(_ itemId: String) {
-        update(itemId) {
-            $0.position = nil
-            $0.isWatched = nil
-        }
-    }
+    func markSynced(_ itemId: String, client: JellyfinClient, revision: String?) { progress.markSynced(itemId, client: client, revision: revision) }
 
     func episode(after item: JellyfinItem) -> JellyfinItem? {
         guard let series = item.seriesId else { return nil }
@@ -433,22 +435,7 @@ extension DownloadCenter: OfflineLibrary {
     }
 
     /// Meldet dem Server nach, was ohne Verbindung geschaut wurde.
-    func syncPositions() async {
-        guard let client = client() else { return }
-        for download in downloads {
-            let position = download.position ?? 0
-            do {
-                if download.isWatched == true {
-                    try await client.setPlayed(true, itemId: download.id)
-                } else if position > 0 {
-                    try await client.reportOffline(itemId: download.id, mediaSourceId: download.sourceID, seconds: position)
-                } else {
-                    continue
-                }
-            } catch { return }
-            markSynced(download.id)
-        }
-    }
+    func syncPositions() async { await progress.sync() }
 }
 
 /// Das System weckt die App hierüber, wenn Downloads im Hintergrund fertig geworden sind.

@@ -26,6 +26,14 @@ public struct RemoteDevice: Decodable, Hashable, Identifiable, Sendable {
     public var isPaused: Bool { playState?.isPaused == true }
     public var seconds: Double { Ticks.seconds(playState?.positionTicks ?? 0) }
     public func can(_ command: String) -> Bool { supportedCommands?.contains(command) == true }
+
+    /// Dieses Gerät in einer neuen Liste. Nach einem Neustart hat es eine andere Sitzung, dann zählt die Gerätekennung, aber nur, wenn sie eindeutig ist.
+    public func find(in devices: [RemoteDevice]) -> RemoteDevice? {
+        if !id.isEmpty, let same = devices.first(where: { $0.id == id }) { return same }
+        guard let deviceId, !deviceId.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let found = devices.filter { $0.deviceId == deviceId }
+        return found.count == 1 ? found[0] : nil
+    }
 }
 
 /// Was ein anderes Gerät von dieser App möchte.
@@ -44,7 +52,10 @@ public enum RemoteOrder: Equatable, Sendable {
         case "GeneralCommand":
             guard let name = data["Name"].text else { return nil }
             var arguments: [String: String] = [:]
-            for (key, value) in data["Arguments"].value as? [String: Any] ?? [:] where !(value is NSNull) { arguments[key.lowercased()] = "\(value)" }
+            for (key, value) in data["Arguments"].value as? [String: Any] ?? [:] where !(value is NSNull) {
+                // „Volume“ und „volume“ zugleich: Niemand weiß, was gemeint ist.
+                guard arguments.updateValue("\(value)", forKey: key.lowercased()) == nil else { return nil }
+            }
             return .general(name: name, arguments: arguments)
         default: return nil
         }
@@ -106,7 +117,12 @@ public final class ServerSocket {
     private let connected: @MainActor () async -> Void
     private let received: @MainActor (String, RawJSON) -> Void
     private var running: Task<Void, Never>?
-    private var socket: URLSessionWebSocketTask?
+    private(set) var socket: URLSessionWebSocketTask?
+    /// Mit Absicht geschlossen, zum Beispiel beim Abmelden. Dann baut sie sich nicht wieder auf.
+    private var isClosed = false
+    private(set) var starts = 0
+    /// Lässt sich für Prüfungen ersetzen.
+    var isAlive = ServerSocket.answers
 
     /// - Parameter connected: Die Leitung steht, auch nach einem Abriss wieder.
     public init(client: JellyfinClient, connected: @escaping @MainActor () async -> Void, received: @escaping @MainActor (String, RawJSON) -> Void) {
@@ -117,6 +133,8 @@ public final class ServerSocket {
     }
 
     private func start() {
+        guard !isClosed else { return }
+        starts += 1
         running?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
@@ -133,6 +151,7 @@ public final class ServerSocket {
     }
 
     public func close() {
+        isClosed = true
         running?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
@@ -142,13 +161,13 @@ public final class ServerSocket {
     public func check() {
         guard let socket else { return start() }
         Task {
-            let isAlive = await Self.answers(socket)
+            let stands = await isAlive(socket)
             // Vielleicht steht inzwischen schon eine neue.
-            if !isAlive, self.socket === socket || self.socket == nil { start() }
+            if !stands, self.socket === socket || self.socket == nil { start() }
         }
     }
 
-    private nonisolated static func answers(_ socket: URLSessionWebSocketTask) async -> Bool {
+    nonisolated static func answers(_ socket: URLSessionWebSocketTask) async -> Bool {
         await withTaskGroup(of: Bool.self) { group in
             group.addTask { (try? await socket.send(.string(#"{"MessageType":"KeepAlive"}"#))) != nil }
             group.addTask {

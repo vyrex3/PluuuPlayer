@@ -59,7 +59,16 @@ final class LiveModel {
 
     func reload() async {
         open(isForced: true)
-        while isLoading { try? await Task.sleep(for: .milliseconds(200)) }
+        // Bricht jemand die Geste ab, endet nur das Warten. Geladen wird trotzdem zu Ende.
+        while isLoading { guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return } }
+    }
+
+    /// Wartet, bis dieser Sender in der Liste steht. Beim Umschalten kurz nach dem Start ist sie oft noch nicht da.
+    func waitForList(with channelId: String) async {
+        func isKnown() -> Bool { channels?.contains { $0.id == channelId } == true }
+        // Nach einem Fehler hilft vielleicht ein zweiter Versuch, eine bekannte Liste reicht.
+        if !isKnown() { open(isForced: true) }
+        while isLoading, !isKnown() { guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return } }
     }
 
     private func load() async {

@@ -16,8 +16,9 @@ protocol OfflineLibrary: AnyObject {
     func plan(for item: JellyfinItem) -> PlaybackPlan?
     /// Stelle, die der Server noch nicht kennt.
     func position(of item: JellyfinItem) -> Double?
-    func remember(_ position: Double, of duration: Double, for item: JellyfinItem)
-    func markSynced(_ itemId: String)
+    /// - Returns: Kennung dieses Standes für `markSynced`.
+    func remember(_ position: Double, of duration: Double, for item: JellyfinItem, client: JellyfinClient) -> String?
+    func markSynced(_ itemId: String, client: JellyfinClient, revision: String?)
     func episode(after item: JellyfinItem) -> JellyfinItem?
 }
 
@@ -73,6 +74,7 @@ final class PlaybackController: ObservableObject {
     private var generation = 0
     private var hasReportedStart = false
     private var progressTask: Task<Void, Never>?
+    private let reports = ReportLine()
     private var subscriptions: Set<AnyCancellable> = []
     private var noticeTask: Task<Void, Never>?
     /// Beim Durchprobieren der Quellen sind einzelne Fehler normal und werden nicht gezeigt.
@@ -118,6 +120,10 @@ final class PlaybackController: ObservableObject {
         let previous = item.seriesId != nil && item.seriesId == self.item?.seriesId ? plan?.source : nil
         track(.stop)
         finishReporting()
+        // Ab hier gilt nur noch dieser Start, auch wenn ein früherer noch auf den Server wartet.
+        generation += 1
+        let current = generation
+        isFinished = false
         self.client = client
         self.item = item
         self.settings = settings
@@ -128,8 +134,11 @@ final class PlaybackController: ObservableObject {
         let local = version == nil ? offline?.plan(for: item) : nil
         // Ohne Verbindung würde die Frage nach dem Genre der Serie nur aufhalten.
         upscaling = settings.upscaling
-        if local == nil { upscaling = await preferredUpscaling(for: item, client: client, settings: settings) }
-        guard !Task.isCancelled else { return }
+        if local == nil {
+            let preferred = await preferredUpscaling(for: item, client: client, settings: settings)
+            guard current == generation, !Task.isCancelled else { return }
+            upscaling = preferred
+        }
         let resume = (local == nil ? nil : offline?.position(of: item)) ?? item.resumeSeconds
         await open(
             version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : resume, local: local
@@ -633,29 +642,38 @@ final class PlaybackController: ObservableObject {
         hasReportedStart = true
         openChannel = nil
         progressTask = Task { [weak self] in
-            guard let start = self?.reportedPosition else { return }
-            try? await client.reportStart(plan, method: method, seconds: start)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled, let self else { return }
-                try? await client.reportProgress(
-                    plan, method: method, seconds: self.reportedPosition,
-                    isPaused: self.engine.state == .paused, volume: self.volume, isMuted: self.isMuted
-                )
+                self.reportProgress()
             }
+        }
+        reports.send { [weak self] in
+            guard let start = self?.reportedPosition else { return }
+            try await client.reportStart(plan, method: method, seconds: start)
+            // Der Start sagt immer „läuft“. Wer vorher schon angehalten hat, meldet es gleich hinterher.
+            if let self, engine.state == .paused { reportProgress() }
         }
     }
 
-    /// Meldet Pause, Sprung und Lautstärke gleich. Sonst sähe man auf der Fernbedienung am anderen Gerät bis zu zehn Sekunden den alten Stand.
-    private func reportSoon() {
+    private func reportProgress() {
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
+        reports.update { [weak self] in
+            guard let self, hasReportedStart, self.plan?.playSessionId == plan.playSessionId else { return }
+            try await client.reportProgress(plan, method: method, seconds: reportedPosition, isPaused: engine.state == .paused, volume: volume, isMuted: isMuted)
+        }
+    }
+
+    /// Meldet Pause, Sprung und Lautstärke gleich. Sonst sähe man auf der Fernbedienung am anderen Gerät bis zu zehn Sekunden den alten Stand. Eine Pause kommt
+    /// kurz danach noch einmal: Jellyfin zählt selbst jede Sekunde weiter, und trifft das genau auf die Pause, steht dort bis zur nächsten Meldung wieder „läuft“.
+    private func reportSoon() {
+        guard hasReportedStart else { return }
         soon?.cancel()
         soon = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled, let self, self.hasReportedStart, self.plan?.playSessionId == plan.playSessionId else { return }
-            try? await client.reportProgress(
-                plan, method: method, seconds: self.reportedPosition, isPaused: self.engine.state == .paused, volume: self.volume, isMuted: self.isMuted
-            )
+            if !Task.isCancelled { self?.reportProgress() }
+            try? await Task.sleep(for: .milliseconds(1500))
+            if !Task.isCancelled, let self, engine.state == .paused { reportProgress() }
         }
     }
 
@@ -682,12 +700,11 @@ final class PlaybackController: ObservableObject {
         guard hasReportedStart, let plan, let client, let method = active?.method else { return }
         hasReportedStart = false
         let position = reportedPosition
-        if method == .local, let item { offline?.remember(position, of: duration, for: item) }
+        let revision = method == .local ? item.flatMap { offline?.remember(position, of: duration, for: $0, client: client) } : nil
+        let sent = reports.send { try await client.reportStop(plan, method: method, seconds: position) }
         released = Task { [weak self] in
-            do {
-                try await client.reportStop(plan, method: method, seconds: position)
-                if method == .local { self?.offline?.markSynced(plan.itemId) }
-            } catch {}
+            let isKnown = await sent.value
+            if isKnown, method == .local { self?.offline?.markSynced(plan.itemId, client: client, revision: revision) }
             if plan.source.isLive { return }
             self?.onProgressSaved?()
         }
