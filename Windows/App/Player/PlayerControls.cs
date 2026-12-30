@@ -640,7 +640,13 @@ internal sealed class TrackPanel : View
     private string State => string.Join("|", _playback.AudioTracks.Concat(_playback.SubtitleTracks).Select(track => $"{track.Type}{track.Id}{track.IsSelected}"))
         + _playback.Selection + _playback.Plan?.Source.Id + _playback.Speed + _playback.Upscaling + _playback.PassesAudioThrough + _playback.VideoFormat + _playback.AudioFormat
         + _playback.UpscalingStatus + _playback.IsTranscoding + _playback.IsSeekable + _playback.Quality + _playback.Dts + _playback.Buffer + _playback.Recording
-        + _playback.Shape + AppModel.Shared.Settings.Intro + AppModel.Shared.Settings.Outro + AppModel.Shared.Settings.Stats;
+        + _playback.Shape + AppModel.Shared.Settings.Intro + AppModel.Shared.Settings.Outro + AppModel.Shared.Settings.Stats + $"|{_playback.AudioDelay}|{_playback.SubtitleDelay}|{SleepClock.Shared.Current?.Title(DateTimeOffset.Now)}";
+
+    private void Sleep(SleepTimer? timer)
+    {
+        SleepClock.Shared.Set(timer);
+        Update();
+    }
 
     private static void Reshape(Func<AudioShape, AudioShape> change)
     {
@@ -730,8 +736,8 @@ internal sealed class TrackPanel : View
                 Form.Picker("Abspann und Vorschau", AppModel.Shared.Settings.Outro, value => value.Title(), value => Save(known => known with { Outro = value }))),
             Form.Section("Anzeige über dem Film", null, Enum.GetValues<StatsMode>().Select(value => Row(value.Title(), value == AppModel.Shared.Settings.Stats, () => Save(known => known with { Stats = value })))),
             _playback.IsLive ? null : Form.Section("Einschlaf-Timer", "Hält den Film von selbst an, falls du einschläfst.",
-                SleepTimer.Minutes.Select(minutes => Row($"In {minutes} Minuten", false, () => _sleep.Set(SleepTimer.In(minutes, DateTimeOffset.Now))))
-                    .Prepend(Row("Am Ende des Titels", _sleep.Current is { Until: null }, () => _sleep.Set(new SleepTimer(null)))).Prepend(_sleep.Current is { Until: not null } timer ? Row(timer.Title(DateTimeOffset.Now), true, () => { }) : null).Prepend(Row("Aus", _sleep.Current is null, () => _sleep.Set(null)))),
+                SleepTimer.Minutes.Select(minutes => Row($"In {minutes} Minuten", false, () => Sleep(SleepTimer.In(minutes, DateTimeOffset.Now))))
+                    .Prepend(Row("Am Ende des Titels", _sleep.Current is { Until: null }, () => Sleep(new SleepTimer(null)))).Prepend(_sleep.Current is { Until: not null } timer ? Row(timer.Title(DateTimeOffset.Now), true, () => { }) : null).Prepend(Row("Aus", _sleep.Current is null, () => Sleep(null)))),
             _playback.IsLive ? null : Form.Section("Zeit verschieben", "Kommt der Ton oder der Untertitel zu früh, schieb ihn nach hinten (plus). Gilt für diesen Titel.",
                 Shift("Ton", _playback.AudioDelay, 0.05, value => _playback.SetDelays(value, _playback.SubtitleDelay)), Shift("Untertitel", _playback.SubtitleDelay, 0.25, value => _playback.SetDelays(_playback.AudioDelay, value))),
             _playback.IsLive || _playback.Active?.Method == StreamMethod.Local ? null : Form.Section("Untertitel im Internet suchen", _search ?? "Dein Server sucht und lädt sie. Dafür braucht er ein Plugin wie „Open Subtitles“ und du das Recht, Untertitel zu verwalten.",
