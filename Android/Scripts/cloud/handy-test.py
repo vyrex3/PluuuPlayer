@@ -1089,6 +1089,7 @@ def catalog_on():
     d.stop()
     d.start()
     d.find("Weiter geht's!", 40)
+    up(4)
     reveal("Aktuell beliebt")
     time.sleep(1)
     d.shot("71 Neue Reihen")

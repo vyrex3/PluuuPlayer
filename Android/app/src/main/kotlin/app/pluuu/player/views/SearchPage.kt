@@ -151,7 +151,8 @@ fun SearchPage() {
         val ids = hits.map { it.id }.toSet()
         val numbers = hits.mapNotNull { hit -> hit.providerIds.orEmpty().entries.firstOrNull { it.key.equals("tmdb", ignoreCase = true) }?.value?.let { "${if (hit.kind == ItemKind.Movie) "movie" else "tv"}-$it" } }.toSet()
         global?.takeIf { globalFor == query }?.items.orEmpty().filter { item ->
-            item.itemId !in ids && item.key !in numbers && when (scope) {
+            // Serien bleiben auch dann stehen, wenn Jellyfin sie kennt: Dort gibt es oft nur einzelne Folgen, hier alle.
+            (!item.isMovie || item.itemId !in ids && item.key !in numbers) && when (scope) {
                 Category.Movies -> item.isMovie && !item.isAnime
                 Category.Series -> !item.isMovie && !item.isAnime
                 Category.Anime -> item.isAnime
