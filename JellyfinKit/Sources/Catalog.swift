@@ -143,7 +143,7 @@ public struct CatalogError: LocalizedError, Equatable, Sendable {
         case "mapping": "Der Server konnte diese Folge nicht eindeutig zuordnen."
         case "limit": "Zugriffslimit erreicht." + later
         case "setup": "In Radarr oder Sonarr fehlt noch ein Ordner oder ein Qualitätsprofil."
-        case "offline": "Die Servererweiterung antwortet nicht. Läuft Tailscale auf diesem Gerät?"
+        case "offline": "Die Servererweiterung antwortet nicht. Ist sie auf deinem Server installiert und gestartet?"
         case "missing": "Auf diesem Server läuft die Erweiterung „Pluuu Entdecken“ nicht."
         case "upstream": "Der Katalog auf dem Server antwortet gerade nicht."
         default: "Auf dem Server ist etwas schiefgegangen."

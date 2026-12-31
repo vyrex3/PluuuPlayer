@@ -32,7 +32,11 @@ struct AppTextField: View {
         if app.settings.values.usesOwnKeyboard, Self.isOffered {
             Button { isTyping = true } label: {
                 HStack {
+                    #if os(tvOS)
+                    if text.isEmpty { hint } else { RowText(text: isSecret ? String(repeating: "•", count: text.count) : text) }
+                    #else
                     if text.isEmpty { (prompt ?? Text(title)).opacity(0.6) } else { Text(isSecret ? String(repeating: "•", count: text.count) : text) }
+                    #endif
                     Spacer(minLength: 0)
                 }
                 .lineLimit(1)
@@ -49,10 +53,19 @@ struct AppTextField: View {
             .sheet(isPresented: $isTyping) { keyboard.presentationDetents([.height(330)]).presentationBackgroundInteraction(.enabled) }
             #endif
         } else if isSecret {
-            SecureField(title, text: $text, prompt: prompt).onSubmit(submit)
+            SecureField(title, text: $text, prompt: hint).onSubmit(submit)
         } else {
-            TextField(title, text: $text, prompt: prompt).onSubmit(submit)
+            TextField(title, text: $text, prompt: hint).onSubmit(submit)
         }
+    }
+
+    /// Am Apple TV ist das gewählte Feld weiß. Die hellen Farben der Zeilen sieht man dort nicht, ein mittleres Grau auf jedem Grund.
+    private var hint: Text? {
+        #if os(tvOS)
+        (prompt ?? Text(title)).foregroundStyle(Color(white: 0.5))
+        #else
+        prompt
+        #endif
     }
 
     private var keyboard: some View {
@@ -62,6 +75,18 @@ struct AppTextField: View {
         }
     }
 }
+
+#if os(tvOS)
+/// Eingetragener Text in einer Zeile, schwarz, solange sie weiß hervorgehoben ist.
+private struct RowText: View {
+    let text: String
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        if isFocused { Text(text).foregroundStyle(.black) } else { Text(text) }
+    }
+}
+#endif
 
 /// Tastatur der App, mit Umlauten und den Zeichen für Adressen.
 struct AppKeyboard: View {
