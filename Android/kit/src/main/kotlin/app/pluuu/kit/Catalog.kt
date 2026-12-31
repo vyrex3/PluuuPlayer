@@ -88,7 +88,7 @@ class CatalogException(val code: String, val retryAfter: Int? = null) : Exceptio
             "mapping" -> "Der Server konnte diese Folge nicht eindeutig zuordnen."
             "limit" -> "Zugriffslimit erreicht." + later(retryAfter)
             "setup" -> "In Radarr oder Sonarr fehlt noch ein Ordner oder ein Qualitätsprofil."
-            "offline" -> "Die Servererweiterung antwortet nicht. Läuft Tailscale auf diesem Gerät?"
+            "offline" -> "Die Servererweiterung antwortet nicht. Ist sie auf deinem Server installiert und gestartet?"
             "missing" -> "Auf diesem Server läuft die Erweiterung „Pluuu Entdecken“ nicht."
             "upstream" -> "Der Katalog auf dem Server antwortet gerade nicht."
             else -> "Auf dem Server ist etwas schiefgegangen."
