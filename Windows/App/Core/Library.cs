@@ -5,7 +5,7 @@ using PluuuPlayer.JellyfinKit;
 namespace PluuuPlayer.Core;
 
 /// <summary>Bereiche, nach denen die App alle Mediatheken sortiert.</summary>
-public enum Category { Movies, Series, Anime, Live }
+public enum Category { Movies, Series, Anime, Live, Favorites }
 
 public static class Categories
 {
@@ -13,18 +13,32 @@ public static class Categories
 
     public static string Title(this Category category) => category switch
     {
-        Category.Movies => "Filme", Category.Series => "Serien", Category.Anime => "Anime", _ => "Live-TV",
+        Category.Movies => "Filme", Category.Series => "Serien", Category.Anime => "Anime", Category.Favorites => "Favoriten", _ => "Live-TV",
     };
 
     public static string Symbol(this Category category) => category switch
     {
-        Category.Movies => Symbols.Film, Category.Series => Symbols.Television, Category.Anime => Symbols.SparklesTv, _ => Symbols.Broadcast,
+        Category.Movies => Symbols.Film, Category.Series => Symbols.Television, Category.Anime => Symbols.SparklesTv, Category.Favorites => Symbols.Heart, _ => Symbols.Broadcast,
     };
 
     public static string[] Types(this Category category) => category switch
     {
         Category.Movies => ["Movie"], Category.Series => ["Series"], Category.Anime => ["Series", "Movie"], _ => [],
     };
+
+    /// <summary>Ob ein Suchtreffer in diesen Bereich gehört.</summary>
+    /// <param name="anime">Kennungen der Titel, die Anime sind. An einer Folge selbst steht das nicht.</param>
+    public static bool Includes(this Category category, JellyfinItem item, IReadOnlySet<string> anime)
+    {
+        var isAnime = item.IsAnime || anime.Contains(item.Id) || item.SeriesId is { } series && anime.Contains(series);
+        return category switch
+        {
+            Category.Movies => item.Kind == ItemKind.Movie && !isAnime,
+            Category.Series => item.Kind is ItemKind.Series or ItemKind.Season or ItemKind.Episode && !isAnime,
+            Category.Anime => isAnime && item.Kind != ItemKind.Collection,
+            _ => false,
+        };
+    }
 }
 
 public static class ItemStates
@@ -56,6 +70,13 @@ public sealed record Shelf(string Id, ShelfKind Kind, List<JellyfinItem> Items, 
     };
 }
 
+/// <summary>Sortierung und Filter einer Liste.</summary>
+public sealed record ListChoice(TitleSort Sort = TitleSort.Name, bool IsReversed = false, string? Genre = null)
+{
+    public TitleFilter Filter { get; init; } = new();
+    public bool IsFiltered => Filter.IsActive || Genre is not null;
+}
+
 /// <summary>Inhalt einer Kategorie. Bleibt im Speicher, damit der Wechsel zwischen Kategorien sofort geht.</summary>
 public sealed class CategoryModel(Category category, JellyfinClient client)
 {
@@ -65,8 +86,8 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
     public List<JellyfinItem> Items { get; private set; } = [];
     public string? Failure { get; private set; }
     public bool IsFinished { get; private set; }
-    public string? Genre { get; private set; }
-    public TitleSort Sort { get; private set; } = TitleSort.Name;
+    public ListChoice Choice { get; private set; } = new();
+    public FilterChoices Choices { get; private set; } = FilterChoices.None;
 
     /// <summary>Reihen oder Genres sind neu.</summary>
     public event Action? HeadChanged;
@@ -95,9 +116,11 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
             HeadChanged?.Invoke();
         }
         var genres = client.Genres(Category.Types());
+        var choices = client.FilterChoices(null, Category.Types());
         await LoadShelves();
+        Choices = await choices;
         try { Genres = (await genres).Where(genre => !genre.Contains("anime", StringComparison.OrdinalIgnoreCase)).ToList(); }
-        catch (Exception) { return; }
+        catch (Exception) { }
         HeadChanged?.Invoke();
     }
 
@@ -114,10 +137,10 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
     /// <summary>Ob ein Titel in dieser Kategorie steht, soweit sie schon geladen ist.</summary>
     public bool Knows(string id) => Items.Any(item => item.Id == id) || Shelves.Any(shelf => shelf.Items.Any(item => item.Id == id));
 
-    public void Show(string? genre, TitleSort sort)
+    public void Show(ListChoice choice)
     {
-        if (genre == Genre && sort == Sort) return;
-        (Genre, Sort) = (genre, sort);
+        if (choice == Choice) return;
+        Choice = choice;
         Restart();
         HeadChanged?.Invoke();
     }
@@ -141,7 +164,7 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
         var run = _run;
         try
         {
-            var pager = _pager ?? await MakePager(Sort, Genre);
+            var pager = _pager ?? await WantedPager(Choice);
             var page = await pager.Next((query, start, limit) => client.Titles(query, start, limit));
             if (run != _run) return;
             _pager = pager;
@@ -157,11 +180,18 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
         ItemsChanged?.Invoke();
     }
 
-    private async Task<TitlePager> MakePager(TitleSort sort, string? genre, int limit = 60)
+    /// <summary>Die Titel mit allem, was gerade ausgewählt ist.</summary>
+    private async Task<TitlePager> WantedPager(ListChoice choice)
+    {
+        var (queries, includes) = await Selection(choice.Sort, choice.Genre);
+        return new TitlePager(await client.Resolved(queries.Select(query => query with { IsReversed = choice.IsReversed, Filter = choice.Filter })), includes: includes);
+    }
+
+    private async Task<(List<TitleQuery> Queries, Func<JellyfinItem, bool>? Includes)> Selection(TitleSort sort, string? genre)
     {
         var types = Category.Types();
         // Anime hat eine eigene Kategorie und soll bei Filmen und Serien nicht noch einmal auftauchen.
-        if (Category != Category.Anime) return new TitlePager([new TitleQuery(types, Genre: genre, Sort: sort)], limit, item => !item.IsAnime);
+        if (Category != Category.Anime) return ([new TitleQuery(types, Genre: genre, Sort: sort)], item => !item.IsAnime);
         try
         {
             _animeLibraries ??= (await client.Libraries())
@@ -172,9 +202,9 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
         if (genre is not null)
         {
             // Der Server kann nicht nach zwei Genres zugleich suchen, deshalb sortiert die App den Rest aus.
-            return own.Count > 0 ? new TitlePager(own, limit) : new TitlePager([new TitleQuery(types, Genre: genre, Sort: sort)], limit, item => item.IsAnime);
+            return own.Count > 0 ? (own, null) : ([new TitleQuery(types, Genre: genre, Sort: sort)], item => item.IsAnime);
         }
-        return new TitlePager([.. own, new TitleQuery(types, Genre: "Anime", Sort: sort), new TitleQuery(types, Tag: "anime", Sort: sort)], limit);
+        return ([.. own, new TitleQuery(types, Genre: "Anime", Sort: sort), new TitleQuery(types, Tag: "anime", Sort: sort)], null);
     }
 
     private async Task LoadShelves()
@@ -191,7 +221,7 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
 
     private async Task<Shelf?> ResumeShelf()
     {
-        if (Category is Category.Anime or Category.Live) return null;
+        if (Category is not (Category.Movies or Category.Series)) return null;
         try
         {
             var items = await client.ResumeItems([Category == Category.Movies ? "Movie" : "Episode"]);
@@ -204,11 +234,130 @@ public sealed class CategoryModel(Category category, JellyfinClient client)
     {
         try
         {
-            var pager = await MakePager(sort, null, 30);
+            var (queries, includes) = await Selection(sort, null);
+            var pager = new TitlePager(queries, 30, includes);
             var page = await pager.Next((query, start, limit) => client.Titles(query, start, limit));
             return page.Count == 0 ? null : new Shelf(id, kind, page.Take(20).ToList(), name);
         }
         catch (Exception) { return null; }
+    }
+}
+
+/// <summary>Inhalt eines Ordners, einer Sammlung oder einer Wiedergabeliste.</summary>
+public sealed class FolderModel(JellyfinClient client, JellyfinItem parent)
+{
+    public JellyfinItem Parent { get; } = parent;
+    public List<JellyfinItem> Items { get; private set; } = [];
+    public string? Failure { get; private set; }
+    public bool IsFinished { get; private set; }
+    public ListChoice Choice { get; private set; } = new();
+    public FilterChoices Choices { get; private set; } = FilterChoices.None;
+
+    public event Action? HeadChanged;
+    public event Action? ItemsChanged;
+
+    private TitlePager? _pager;
+    /// <summary>Ob der Server die Titel nach ihrer Art herausgibt. Mediatheken aus Plugins können das oft nicht.</summary>
+    private bool? _knowsTypes;
+    private bool _isLoading;
+    private int _run;
+    private int? _version;
+
+    private string[] Types => Parent.CollectionType switch { "movies" => ["Movie"], "tvshows" => ["Series"], _ => [] };
+
+    public async Task Open(int version)
+    {
+        if (_version == version) return;
+        var isFirst = _version is null;
+        _version = version;
+        if (!isFirst)
+        {
+            // Nach dem Anschauen stimmen die Häkchen wieder.
+            var before = Items;
+            var fresh = await client.WithFreshStates(before);
+            if (!ReferenceEquals(before, Items)) return;
+            Items = fresh;
+            ItemsChanged?.Invoke();
+            return;
+        }
+        LoadMore();
+        if (Parent.IsPlaylist) return;
+        Choices = await client.FilterChoices(Parent.Id, Types);
+        HeadChanged?.Invoke();
+    }
+
+    public void Show(ListChoice choice)
+    {
+        if (choice == Choice) return;
+        Choice = choice;
+        _run++;
+        (_isLoading, _pager, Items, IsFinished) = (false, null, [], false);
+        LoadMore();
+        HeadChanged?.Invoke();
+    }
+
+    public async void LoadMore()
+    {
+        if (_isLoading || IsFinished) return;
+        (_isLoading, Failure) = (true, null);
+        ItemsChanged?.Invoke();
+        var run = _run;
+        var isFirst = Items.Count == 0;
+        try
+        {
+            if (Parent.IsPlaylist)
+            {
+                var found = await client.PlaylistItems(Parent.Id);
+                if (run != _run) return;
+                (Items, IsFinished) = (found, true);
+            }
+            else
+            {
+                var pager = _pager ?? await MakePager(Choice);
+                var page = await pager.Next((query, start, limit) => client.Titles(query, start, limit));
+                if (run != _run) return;
+                _pager = pager;
+                Items = [.. Items, .. page];
+                IsFinished = pager.IsFinished || page.Count == 0;
+            }
+        }
+        catch (Exception error)
+        {
+            if (run != _run) return;
+            Failure = Formats.ErrorText(error);
+        }
+        _isLoading = false;
+        ItemsChanged?.Invoke();
+        // Knöpfe wie „Alle abspielen“ gibt es erst mit Titeln.
+        if (isFirst) HeadChanged?.Invoke();
+    }
+
+    private async Task<TitlePager> MakePager(ListChoice choice)
+    {
+        if (Types.Length > 0) _knowsTypes ??= (await client.Titles(new TitleQuery(Types, Parent.Id), limit: 1)).Count > 0;
+        if (_knowsTypes == true) return new TitlePager(await client.Resolved([new TitleQuery(Types, Parent.Id, choice.Genre, Sort: choice.Sort, IsReversed: choice.IsReversed, Filter: choice.Filter)]));
+        // Solche Ordner filtert die App selbst, der Server würde dort Falsches oder gar nichts liefern.
+        var started = choice.Filter.Watched == WatchState.Started ? (await client.StartedSeries()).ToHashSet() : null;
+        return new TitlePager([new TitleQuery([], Parent.Id, Sort: choice.Sort, IsReversed: choice.IsReversed, IsDeep: false)],
+            includes: item => choice.Filter.Includes(item, started) && (choice.Genre is null || item.Genres?.Contains(choice.Genre) == true));
+    }
+}
+
+/// <summary>Alles mit einem Herz, dazu Wiedergabelisten und Sammlungen.</summary>
+public static class FavoriteShelves
+{
+    public static async Task<List<Shelf>> Load(JellyfinClient client)
+    {
+        Task<List<JellyfinItem>> Favorites(string type) => client.Titles(new TitleQuery([type], Filter: new TitleFilter(OnlyFavorites: true)), limit: 200);
+        // Fehlt dem Server eine dieser Arten, sollen die Favoriten trotzdem erscheinen.
+        async Task<List<JellyfinItem>> Lists(string type)
+        {
+            try { return await client.Lists(type); }
+            catch (Exception) { return []; }
+        }
+        var found = await Task.WhenAll(Favorites("Movie"), Favorites("Series"), Favorites("Episode"), Favorites("Video"), Lists("Playlist"), Lists("BoxSet"));
+        string[] names = ["Filme", "Serien", "Folgen", "Videos", "Playlists", "Sammlungen"];
+        return names.Select((name, index) => new Shelf(name, ShelfKind.Named, found[index], name, IsWide: index is 2 or 3)).Where(shelf => shelf.Items.Count > 0).ToList();
     }
 }
 
@@ -222,7 +371,7 @@ public sealed class TitleIndex
     /// <summary>Liest die gemerkte Liste und erneuert sie höchstens alle paar Stunden.</summary>
     public async Task Open(JellyfinClient client)
     {
-        string key = client.CacheKey("titel"), genreKey = client.CacheKey("genres");
+        string key = client.CacheKey("titel-2"), genreKey = client.CacheKey("genres");
         if (_opened == key) return;
         _opened = key;
         Items = await DiskCache.Load<List<JellyfinItem>>(key) ?? [];

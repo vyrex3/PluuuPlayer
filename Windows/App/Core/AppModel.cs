@@ -269,6 +269,17 @@ public sealed class AppModel
         catch (JellyfinException error) { return Formats.ErrorText(error); }
     }
 
+    /// <summary>Spielt eine Liste der Reihe nach.</summary>
+    public void PlayAll(IReadOnlyList<JellyfinItem> items)
+    {
+        if (items.Count == 0) return;
+        Mix = new Mix([.. items]);
+        Play(items[0], fromBeginning: true);
+    }
+
+    /// <summary>Bereich, in dem die Suche sucht. null: überall.</summary>
+    public Category? SearchScope { get; set; }
+
     // Abspielen und laden
 
     public void Play(JellyfinItem item, bool fromBeginning = false)
@@ -329,7 +340,7 @@ public sealed class AppModel
     {
         if (Client is not { } client || _isPreparing) return;
         _isPreparing = true;
-        var versions = client.Versions(item.Id);
+        var versions = client.Files(item);
         // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
         await Task.WhenAny(versions, Task.Delay(600));
         _isPreparing = false;
@@ -344,11 +355,11 @@ public sealed class AppModel
         {
             // Wer inzwischen ein anderes Gerät gewählt oder die Verbindung getrennt hat, meint diesen Auftrag nicht mehr.
             if (Connect.Target is not { } target || device.FindIn([target]) is null) return;
-            Connect.Play(request.Item, request.IsRunning ? Connect.Position : request.FromBeginning ? 0 : request.Item.ResumeSeconds, version?.Id);
+            Connect.Play(version?.Owner ?? request.Item, request.IsRunning ? Connect.Position : request.FromBeginning ? 0 : request.Item.ResumeSeconds, version?.Id);
             request.Started?.Invoke();
         }
-        else if (request.IsDownload) Downloads.Add(request.Item, version);
-        else PlayRequested?.Invoke(new PlayRequest(request.Item, request.FromBeginning, version?.Id));
+        else if (request.IsDownload) Downloads.Add(version?.Owner ?? request.Item, version);
+        else PlayRequested?.Invoke(new PlayRequest(version?.Owner ?? request.Item, request.FromBeginning, version?.Id));
     }
 
     public void NotifyLibraryChanged()

@@ -45,6 +45,8 @@ public sealed record JellyfinItem
     public string? Name { get; init; }
     public string? Type { get; init; }
     public string? CollectionType { get; init; }
+    /// <summary>Bei Wiedergabelisten: „Video“ oder „Audio“.</summary>
+    public string? MediaType { get; init; }
     /// <summary>Titel in der Sprache des Landes, aus dem der Film kommt.</summary>
     public string? OriginalTitle { get; init; }
     public string? Overview { get; init; }
@@ -91,11 +93,14 @@ public sealed record JellyfinItem
         "Episode" => ItemKind.Episode,
         "Video" or "MusicVideo" or "Trailer" or "Recording" => ItemKind.Video,
         "TvChannel" or "LiveTvChannel" => ItemKind.Channel,
-        "CollectionFolder" or "UserView" or "Folder" or "BoxSet" => ItemKind.Collection,
+        "CollectionFolder" or "UserView" or "Folder" or "BoxSet" or "Playlist" => ItemKind.Collection,
         _ => ItemKind.Other,
     };
 
     [JsonIgnore] public bool IsPlayable => Kind is ItemKind.Movie or ItemKind.Episode or ItemKind.Video or ItemKind.Channel;
+    [JsonIgnore] public bool IsPlaylist => Type == "Playlist";
+    /// <summary>Was sich als gesehen markieren lässt.</summary>
+    [JsonIgnore] public bool CanBePlayed => Kind is ItemKind.Movie or ItemKind.Episode or ItemKind.Video or ItemKind.Series or ItemKind.Season;
     [JsonIgnore] public double? RuntimeSeconds => RunTimeTicks is { } ticks ? Ticks.Seconds(ticks) : null;
     [JsonIgnore] public double ResumeSeconds => Ticks.Seconds(UserData?.PlaybackPositionTicks ?? 0);
 
@@ -169,6 +174,8 @@ public sealed record JellyfinMediaSource
     public string? LiveStreamId { get; init; }
     public bool? IsInfiniteStream { get; init; }
     public List<JellyfinStream>? MediaStreams { get; init; }
+    /// <summary>Gesetzt, wenn die Datei zu einem anderen Eintrag desselben Titels gehört. Abgespielt wird dann dieser.</summary>
+    [JsonIgnore] public JellyfinItem? Owner { get; init; }
 
     [JsonIgnore] public bool IsLive => LiveStreamId is not null || IsInfiniteStream == true;
     [JsonIgnore] public JellyfinStream? VideoStream => MediaStreams?.FirstOrDefault(stream => stream.Type == "Video");

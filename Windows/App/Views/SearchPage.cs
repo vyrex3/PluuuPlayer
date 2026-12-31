@@ -82,10 +82,15 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         (_results.Parent as ScrollViewer)?.Content = null;
         var box = Ui.Layers(new Border { Background = Colors.Surface.Brush, CornerRadius = new CornerRadius(14) }, _field);
         TextElement.SetForeground(box, Colors.Surface.Text.Brush());
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+        (_scopes.Parent as Panel)?.Children.Remove(_scopes);
+        _scopes.Child = Scopes();
+        _scopes.Margin = new Thickness(Metrics.Edge, 0, Metrics.Edge, 12);
+        Grid.SetRow(_scopes, 1);
+        layout.Children.Add(_scopes);
         layout.Children.Add(box.Within(720).Margin(Metrics.Edge, 4, Metrics.Edge, 12));
         var scroll = Ui.Scroll(_results);
-        Grid.SetRow(scroll, 1);
+        Grid.SetRow(scroll, 2);
         layout.Children.Add(scroll);
         Show();
         return layout;
@@ -95,15 +100,39 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
     {
         if (!IsShown) return;
         var query = Query;
+        var shown = Shown();
         _results.Child = query.Length == 0 ? Ui.Column(24, Recent(), Genres(App.Titles.Genres, "Stöbern"), Ideas()).Margin(0, 8, 0, 40)
             : _failure is not null && _hits.Count == 0 ? new FailureView(_failure, Search)
-            : _finished == query && _hits.Count == 0 && _people.Count == 0 ? new EmptyView($"Zu „{query}“ gibt es auf dem Server nichts.",
+            : _finished == query && shown.Count == 0 && (_people.Count == 0 || App.SearchScope is not null) ? new EmptyView(App.SearchScope is { } scope ? $"Zu „{query}“ gibt es unter „{scope.Title()}“ nichts." : $"Zu „{query}“ gibt es auf dem Server nichts.",
                 [
+                    .. App.SearchScope is not null && _hits.Count > 0 ? new[] { new ThemedButton("Überall suchen", true, () => { App.SearchScope = null; ScopeChanged(); }) } : [],
                     .. _correction is { } title ? new[] { new ThemedButton($"Meintest du „{title}“?", true, () => Use(title)) } : [],
                     .. App.Wishes.IsConnected ? new[] { new ThemedButton($"„{query}“ wünschen", _correction is null, () => Open(new WishListPage(Client, query)), Symbols.Plus) } : [],
                 ])
-            : _showsAll ? Ui.Column(0, Posters(_hits)).Margin(0, 8, 0, 40) : Suggestions(query);
+            : _showsAll ? Ui.Column(0, Posters(shown)).Margin(0, 8, 0, 40) : Suggestions(query, shown);
     }
+
+    /// <summary>Treffer im gewählten Bereich.</summary>
+    private List<JellyfinItem> Shown()
+    {
+        if (App.SearchScope is not { } scope) return _hits;
+        var anime = _hits.Concat(App.Titles.Items).Where(item => item.IsAnime).Select(item => item.Id).ToHashSet();
+        return _hits.Where(item => scope.Includes(item, anime)).ToList();
+    }
+
+    public void ScopeChanged()
+    {
+        _scopes.Child = Scopes();
+        Show();
+    }
+
+    private readonly Decorator _scopes = new();
+
+    private Control Scopes() => Ui.Flow(10, new Category?[] { null, Category.Movies, Category.Series, Category.Anime }.Select(scope => new ThemedButton(scope?.Title() ?? "Alles", App.SearchScope == scope, () =>
+    {
+        App.SearchScope = scope;
+        ScopeChanged();
+    })));
 
     private void Use(string term)
     {
@@ -137,13 +166,13 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
 
     // Vorschläge beim Tippen
 
-    private Control Suggestions(string query)
+    private Control Suggestions(string query, List<JellyfinItem> shown)
     {
         Control? list = null;
-        if (_hits.Count > 0)
+        if (shown.Count > 0)
         {
             var rows = Ui.Column(0);
-            foreach (var item in _hits.Take(7))
+            foreach (var item in shown.Take(7))
             {
                 rows.Children.Add(new SquishButton(new SuggestionRow(Client, item, query), () =>
                 {
@@ -159,7 +188,7 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         var folded = SearchRanking.Matches(App.Titles.Genres.Select(genre => new JellyfinItem { Id = genre, Name = genre }), query, 12);
         var wish = _finished == query && App.Wishes.IsConnected
             ? new ThemedButton($"Nicht dabei? „{query}“ wünschen", false, () => Open(new WishListPage(Client, query)), Symbols.Plus).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : null;
-        return Ui.Column(24, list, wish, Genres(folded.Select(genre => genre.Title).ToList(), "Genres"), _people.Count == 0 ? null : new CastRow(Client, _people, "Personen"))
+        return Ui.Column(24, list, wish, Genres(folded.Select(genre => genre.Title).ToList(), "Genres"), _people.Count == 0 || App.SearchScope is not null ? null : new CastRow(Client, _people, "Personen"))
             .Margin(0, 8, 0, 40);
     }
 
@@ -192,10 +221,16 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         await Task.Delay(250);
         if (run != _run) return;
         var people = Client.People(query);
+        var lists = Task.WhenAll(Lists("BoxSet"), Lists("Playlist"));
+        async Task<List<JellyfinItem>> Lists(string type)
+        {
+            try { return await Client.Lists(type, query, 12); }
+            catch (Exception) { return []; }
+        }
         try
         {
-            var page = await Client.Items(types: ["Movie", "Series", "Episode"], searchTerm: query);
-            var hits = SearchRanking.Ranked(page.Items.Concat(known), query);
+            var titles = await Client.Find(query);
+            var hits = SearchRanking.Ranked([.. titles, .. known, .. (await lists).SelectMany(list => list)], query);
             var correction = hits.Count == 0 ? await App.Titles.Correction(query) : null;
             List<JellyfinPerson> found = [];
             try { found = await people; }
@@ -217,7 +252,8 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         {
             var kind = item.Kind switch
             {
-                ItemKind.Series => "Serie", ItemKind.Episode => string.Join(" · ", new[] { item.SeriesName, item.EpisodeLabel }.OfType<string>()), _ => "Film",
+                ItemKind.Series => "Serie", ItemKind.Episode => string.Join(" · ", new[] { item.SeriesName, item.EpisodeLabel }.OfType<string>()),
+                ItemKind.Collection => item.IsPlaylist ? "Playlist" : "Sammlung", _ => "Film",
             };
             var details = string.Join(" · ", new[] { kind, item.ProductionYear?.ToString() }.OfType<string>());
             var poster = new Border

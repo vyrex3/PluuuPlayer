@@ -19,7 +19,9 @@ public class JellyfinException(string message, bool isUnauthorized = false, int 
     public static JellyfinException Http(int status) => new(status == 403
         ? "Dein Benutzer darf das auf diesem Server nicht. Der Verwalter kann es in Jellyfin freischalten." : $"Der Server meldet einen Fehler (HTTP {status}).", status: status);
     public static JellyfinException NotPlayable(string? reason = null) =>
-        new($"Dieser Titel lässt sich nicht abspielen{(reason is null ? "" : $" ({reason})")}.");
+        new($"Dieser Titel lässt sich nicht abspielen{(reason is null ? "" : $" ({reason})")}.") { IsNotPlayable = true };
+    /// <summary>Der Server hat geantwortet, kennt aber keine Datei dazu.</summary>
+    public bool IsNotPlayable { get; private init; }
 }
 
 public sealed record ClientInfo(string Client, string Device, string DeviceId, string Version);
@@ -168,7 +170,7 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
             ("startIndex", $"{startIndex}"), ("limit", $"{limit}"), .. Types(types),
         ];
         if (parentId is not null) query.Add(("parentId", parentId));
-        if (searchTerm is not null) query.Add(("searchTerm", searchTerm));
+        if (searchTerm is not null) query.AddRange([("searchTerm", searchTerm), ("fields", "OriginalTitle"), ("fields", "Genres"), ("fields", "Tags"), ("fields", "ProviderIds")]);
         return Page("/Items", query);
     }
 
@@ -193,12 +195,14 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
     {
         List<(string, string?)> items =
         [
-            .. Lean, ("recursive", "true"), ("startIndex", $"{startIndex}"), ("limit", $"{limit}"), ("enableTotalRecordCount", "false"),
+            .. Lean, ("recursive", query.IsDeep ? "true" : "false"), ("startIndex", $"{startIndex}"), ("limit", $"{limit}"), ("enableTotalRecordCount", "false"),
             ("fields", "Genres"), ("fields", "Tags"), ("fields", "ProviderIds"), .. query.SortParameters, .. Types(query.Types),
         ];
         if (query.ParentId is { } parentId) items.Add(("parentId", parentId));
         if (query.Genre is { } genre) items.Add(("genres", genre));
         if (query.Tag is { } tag) items.Add(("tags", tag));
+        if (query.Ids is { } ids) items.Add(("ids", string.Join(',', ids)));
+        items.AddRange(query.Filter?.Parameters(isStarted: query.Ids is not null) ?? []);
         return (await Page("/Items", items)).Items;
     }
 
@@ -210,13 +214,13 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
     public async Task<List<JellyfinItem>> TitleIndex(int limit = 4000) => (await Page("/Items",
     [
         ("recursive", "true"), .. Types(["Movie", "Series"]), ("enableUserData", "false"), ("enableTotalRecordCount", "false"),
-        ("enableImageTypes", "Primary"), ("imageTypeLimit", "1"), ("fields", "ProviderIds"), ("limit", $"{limit}"),
+        ("enableImageTypes", "Primary"), ("imageTypeLimit", "1"), ("fields", "ProviderIds"), ("fields", "OriginalTitle"), ("fields", "Genres"), ("limit", $"{limit}"),
     ])).Items;
 
     /// <summary>Treffer samt ihren Kennungen, um einen Titel aus einem anderen Katalog sicher wiederzuerkennen.</summary>
     public async Task<List<JellyfinItem>> Lookup(string title, bool isMovie, int limit = 24) => (await Page("/Items",
     [
-        .. Lean, ("recursive", "true"), ("searchTerm", title), .. Types([isMovie ? "Movie" : "Series"]), ("enableTotalRecordCount", "false"), ("fields", "ProviderIds"), ("limit", $"{limit}"),
+        .. Lean, ("recursive", "true"), ("searchTerm", title), .. Types([isMovie ? "Movie" : "Series"]), ("enableTotalRecordCount", "false"), ("fields", "ProviderIds"), ("fields", "OriginalTitle"), ("fields", "Genres"), ("fields", "Tags"), ("limit", $"{limit}"),
     ])).Items;
 
     public async Task<List<JellyfinPerson>> People(string term, int limit = 8) =>

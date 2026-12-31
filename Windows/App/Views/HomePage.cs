@@ -29,7 +29,7 @@ internal sealed class ShelfList(JellyfinClient client)
     private static bool IsSame(Shelf left, Shelf right) => left.Kind == right.Kind && left.Name == right.Name
         && left.Items.Select(Key).SequenceEqual(right.Items.Select(Key));
 
-    private static (string, double?, bool?) Key(JellyfinItem item) => (item.Id, item.UserData?.PlayedPercentage, item.UserData?.Played);
+    private static (string, double?, bool?, bool?) Key(JellyfinItem item) => (item.Id, item.UserData?.PlayedPercentage, item.UserData?.Played, item.UserData?.IsFavorite);
 }
 
 public sealed class HomePage(JellyfinClient client) : Page(client)
@@ -180,13 +180,13 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
     }
 }
 
-/// <summary>Die vier Kategorien als große Knöpfe auf der Startseite.</summary>
+/// <summary>Vier Kategorien als große Knöpfe auf der Startseite.</summary>
 internal sealed class CategoryTiles : View
 {
     protected override Control Build()
     {
         var grid = new Avalonia.Controls.Primitives.UniformGrid { Rows = 1, ColumnSpacing = 14 };
-        foreach (var category in Categories.All)
+        foreach (var category in Categories.All.Where(category => category != Category.Favorites))
         {
             var box = new Border
             {

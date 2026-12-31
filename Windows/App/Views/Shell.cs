@@ -12,7 +12,7 @@ using PluuuPlayer.JellyfinKit;
 
 namespace PluuuPlayer.Views;
 
-public enum Area { Home, Movies, Series, Anime, Live, Folders, Discover, Together, Downloads, Search, Settings }
+public enum Area { Home, Movies, Series, Anime, Live, Favorites, Folders, Discover, Together, Downloads, Search, Settings }
 
 /// <summary>Eine Seite in der Mediathek.</summary>
 public abstract class Page(JellyfinClient client) : View
@@ -107,6 +107,7 @@ public sealed class Shell : Grid
         Area.Series => new CategoryPage(_client, Category.Series),
         Area.Anime => new CategoryPage(_client, Category.Anime),
         Area.Live => new LiveTvPage(_client),
+        Area.Favorites => new FavoritesPage(_client),
         Area.Folders => new FoldersPage(_client),
         Area.Discover => new DiscoverPage(_client),
         Area.Together => new TogetherPage(_client),
@@ -133,8 +134,16 @@ public sealed class Shell : Grid
     public bool OpenAt(int index) => index < Sidebar.Order.Length && Open(Sidebar.Order[index]);
     public void Open(Category category) => Open(category switch
     {
-        Category.Movies => Area.Movies, Category.Series => Area.Series, Category.Anime => Area.Anime, _ => Area.Live,
+        Category.Movies => Area.Movies, Category.Series => Area.Series, Category.Anime => Area.Anime, Category.Favorites => Area.Favorites, _ => Area.Live,
     });
+
+    /// <summary>Öffnet die Suche, die nur in diesem Bereich sucht.</summary>
+    public void Search(Category scope)
+    {
+        AppModel.Shared.SearchScope = scope;
+        Open(Area.Search);
+        if (Stack[^1] is SearchPage search) search.ScopeChanged();
+    }
 
     public void Push(Page page)
     {
@@ -246,7 +255,7 @@ internal sealed class PageHeader : View
 internal sealed class Sidebar : View
 {
     public static readonly Area[] Order =
-        [Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Together, Area.Downloads, Area.Search, Area.Settings];
+        [Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Favorites, Area.Folders, Area.Discover, Area.Together, Area.Downloads, Area.Search, Area.Settings];
 
     private readonly Shell _shell;
 
@@ -314,6 +323,7 @@ internal sealed class Sidebar : View
             Area.Series => (Category.Series.Symbol(), "Serien"),
             Area.Anime => (Category.Anime.Symbol(), "Anime"),
             Area.Live => (Category.Live.Symbol(), "Live-TV"),
+            Area.Favorites => (Category.Favorites.Symbol(), "Favoriten"),
             Area.Folders => (symbols.Libraries, "Ordner"),
             Area.Discover => (Symbols.Compass, "Erkunden"),
             Area.Together => (Symbols.Cast, "Verbinden"),

@@ -90,7 +90,7 @@ internal sealed class SourcePicker : View
             {
                 _failure = null;
                 Refresh();
-                Load(_client.Versions(_request.Item.Id));
+                Load(_client.Files(_request.Item));
             });
         else if (_versions is null)
             body = new ThemedPanel(Ui.Row(14, new BusyRing(28), Ui.Text("Quellen werden geladen …", 16, FontWeight.Bold)));

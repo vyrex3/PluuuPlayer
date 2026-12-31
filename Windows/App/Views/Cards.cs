@@ -218,7 +218,8 @@ public sealed class ItemCard : View
         if (_item.UserData?.PlayedPercentage is > 0 and < 100 and var percentage)
             picture.Children.Add(new ProgressLine(percentage / 100).Align(vertical: VerticalAlignment.Bottom)
                 .Margin(10, 0, 10, Theme.Spec.Frame == FrameKind.Drip ? 20 : 10));
-        if (_item.UserData?.Played == true) picture.Children.Add(new PlayedMark().Align(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(0, 7, 7, 0));
+        if (_item.UserData?.Played == true) picture.Children.Add(new PlayedMark(Symbols.Check).Align(HorizontalAlignment.Right, VerticalAlignment.Top).Margin(0, 7, 7, 0));
+        if (Chosen is null && _item.UserData?.IsFavorite == true) picture.Children.Add(new PlayedMark(Symbols.Heart).Align(HorizontalAlignment.Left, VerticalAlignment.Top).Margin(7, 7, 0, 0));
 
         if (Chosen is not null) picture.Children.Add(new Border
         {
@@ -239,14 +240,55 @@ public sealed class ItemCard : View
         else Shell.Of(this)?.Push(Page.For(_client, _item));
     }
 
-    private sealed class PlayedMark : View
+    private sealed class PlayedMark(string symbol) : View
     {
         protected override Control Build() => new Border
         {
             Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Colors.Accent.Brush,
-            BorderBrush = Theme.Outline.Brush(), BorderThickness = new Thickness(2), Child = Ui.Icon(Symbols.Check, 14, Colors.Accent.Text.Brush()).Center(),
+            BorderBrush = Theme.Outline.Brush(), BorderThickness = new Thickness(2), Child = Ui.Icon(symbol, 14, Colors.Accent.Text.Brush()).Center(),
         };
     }
+}
+
+/// <summary>Als gesehen markieren und Favoriten, überall gleich.</summary>
+internal static class Marks
+{
+    public static void SetPlayed(JellyfinClient client, Control owner, JellyfinItem item, bool isPlayed)
+    {
+        if (item.Kind is ItemKind.Series or ItemKind.Season) SetPlayed(client, owner, item.Title, [item.Id], isPlayed);
+        else Change(owner, () => client.SetPlayed(isPlayed, item.Id));
+    }
+
+    /// <summary>Fragt nach, bevor eine ganze Staffel oder Serie ihren Stand verliert.</summary>
+    public static void SetPlayed(JellyfinClient client, Control owner, string title, IReadOnlyList<string> ids, bool isPlayed) => MainWindow.Of(owner)?.Ask(
+        isPlayed ? "Als gesehen markieren?" : "Als ungesehen markieren?", $"Das gilt für alle Folgen: {title}. Gemerkte Stellen gehen dabei verloren.", isPlayed ? "Gesehen" : "Ungesehen", () => Change(owner, async () =>
+        {
+            foreach (var id in ids) await client.SetPlayed(isPlayed, id);
+        }));
+
+    public static void SetFavorite(JellyfinClient client, Control owner, JellyfinItem item, bool isFavorite) => Change(owner, () => client.SetFavorite(isFavorite, item.Id));
+
+    private static async void Change(Control owner, Func<Task> work)
+    {
+        var (shell, client) = (Shell.Of(owner), AppModel.Shared.Client);
+        try { await work(); }
+        catch (Exception error) { shell?.Say($"Das hat nicht geklappt: {Formats.ErrorText(error)}"); }
+        // Auch nach einem Fehler: Ein Teil der Folgen kann schon markiert sein.
+        if (ReferenceEquals(client, AppModel.Shared.Client)) AppModel.Shared.NotifyLibraryChanged();
+    }
+}
+
+/// <summary>Das Herz auf der Seite eines Titels, einer Sammlung oder einer Playlist.</summary>
+internal sealed class FavoriteButton(JellyfinClient client, JellyfinItem item) : View
+{
+    private bool _isFavorite = item.UserData?.IsFavorite == true;
+
+    protected override Control Build() => new ThemedButton(Ui.Icon(_isFavorite ? Symbols.Heart : Symbols.HeartLine, 22), false, () =>
+    {
+        _isFavorite = !_isFavorite;
+        Marks.SetFavorite(client, this, item, _isFavorite);
+        Refresh();
+    }).Named(_isFavorite ? "Aus den Favoriten nehmen" : "Zu den Favoriten");
 }
 
 /// <summary>Rechtsklick auf eine Kachel.</summary>
@@ -254,7 +296,7 @@ public static class ItemMenu
 {
     public static ContextMenu? For(JellyfinClient client, JellyfinItem item, Control owner)
     {
-        if (item.Kind is ItemKind.Collection or ItemKind.Other) return null;
+        if (item.Kind == ItemKind.Other || item.Kind == ItemKind.Collection && !item.IsPlaylist && item.Type != "BoxSet") return null;
         var menu = new ContextMenu();
         menu.Opening += (_, _) =>
         {
@@ -269,14 +311,11 @@ public static class ItemMenu
             if (item.IsPlayable) Add(item.ResumeSeconds > 5 ? "Weiterschauen" : "Abspielen", Symbols.Play, () => app.Play(item));
             if (item.IsPlayable && item.ResumeSeconds > 5) Add("Von vorn", Symbols.Retry, () => app.Play(item, fromBeginning: true));
             Add("Infos", Symbols.Info, () => Shell.Of(owner)?.Push(Page.For(client, item)));
-            if (item.Kind == ItemKind.Channel) return;
+            var isFavorite = item.UserData?.IsFavorite == true;
+            Add(isFavorite ? "Aus den Favoriten nehmen" : "Zu den Favoriten", isFavorite ? Symbols.HeartLine : Symbols.Heart, () => Marks.SetFavorite(client, owner, item, !isFavorite));
+            if (!item.CanBePlayed) return;
             var isPlayed = item.UserData?.Played == true;
-            Add(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", isPlayed ? Symbols.EyeLine : Symbols.Eye, async () =>
-            {
-                try { await client.SetPlayed(!isPlayed, item.Id); }
-                catch (JellyfinException) { return; }
-                app.NotifyLibraryChanged();
-            });
+            Add(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", isPlayed ? Symbols.EyeLine : Symbols.Eye, () => Marks.SetPlayed(client, owner, item, !isPlayed));
             if (item.IsPlayable && app.Downloads[item.Id] is null) Add("Herunterladen", Symbols.DownloadLine, () => app.Download(item));
         };
         return menu;

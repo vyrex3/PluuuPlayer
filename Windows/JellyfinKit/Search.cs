@@ -12,18 +12,22 @@ public static class SearchRanking
     /// </summary>
     public static List<JellyfinItem> Ranked(IEnumerable<JellyfinItem> items, string term)
     {
-        var folded = Folded(term);
-        return items.DistinctBy(item => (item.Type, Folded(item.Title), item.ProductionYear, item.SeriesName))
+        var folded = TitleText.Plain(term);
+        return items.DistinctBy(item => (item.Type, TitleText.Plain(item.Title), item.ProductionYear, item.SeriesName))
             .OrderBy(item => Rank(item, folded)).ToList();
     }
 
     /// <summary>Titel, die sofort als Vorschlag passen: Die Eingabe steht am Anfang, an einem Wortanfang oder mittendrin.</summary>
     public static List<JellyfinItem> Matches(IEnumerable<JellyfinItem> items, string term, int limit)
     {
-        var needle = Folded(term.Trim());
-        return needle.Length == 0 ? []
-            : Ranked(items.Where(item => Folded(item.Title).Contains(needle, StringComparison.Ordinal)), needle).Take(limit).ToList();
+        var words = TitleText.Words(term);
+        return words.Length == 0 ? [] : Ranked(items.Where(item => Fits(item, words)), term).Take(limit).ToList();
     }
+
+    /// <summary>Alle Wörter kommen im Titel oder im Originaltitel vor, in beliebiger Reihenfolge.</summary>
+    public static bool Fits(JellyfinItem item, IReadOnlyCollection<string> words) => Names(item).Any(name => words.All(word => name.Contains(word, StringComparison.Ordinal)));
+
+    private static IEnumerable<string> Names(JellyfinItem item) => new[] { item.Title, item.OriginalTitle }.OfType<string>().Select(TitleText.Plain);
 
     /// <summary>Der ähnlichste Titel bei einem Tippfehler, zum Beispiel „Neonregen" für „Neonrgen".</summary>
     public static string? Correction(string term, IEnumerable<JellyfinItem> items)
@@ -69,11 +73,9 @@ public static class SearchRanking
 
     private static int Rank(JellyfinItem item, string term)
     {
-        var title = Folded(item.Title);
-        if (title.StartsWith(term, StringComparison.Ordinal)) return 0;
-        for (var index = title.IndexOf(term, StringComparison.Ordinal); index > 0; index = title.IndexOf(term, index + 1, StringComparison.Ordinal))
-            if (!char.IsLetterOrDigit(title[index - 1])) return 1;
-        return title.Contains(term, StringComparison.Ordinal) ? 2 : 3;
+        var names = Names(item).ToList();
+        return names.Any(name => name.StartsWith(term, StringComparison.Ordinal)) ? 0
+            : names.Any(name => name.Contains(" " + term, StringComparison.Ordinal)) ? 1 : names.Any(name => name.Contains(term, StringComparison.Ordinal)) ? 2 : 3;
     }
 
     /// <summary>Kleinbuchstaben ohne Punkte und Akzente: "Föhn" wird "fohn".</summary>
@@ -89,19 +91,19 @@ public static class SearchRanking
 public enum TitleSort { Name, Newest, Rating, Year }
 
 /// <summary>Beschreibt eine Auswahl von Titeln über alle Mediatheken hinweg.</summary>
-public sealed record TitleQuery(string[] Types, string? ParentId = null, string? Genre = null, string? Tag = null, TitleSort Sort = TitleSort.Name)
+/// <param name="IsReversed">Umgekehrte Reihenfolge, zum Beispiel Z bis A.</param>
+/// <param name="Ids">Nur diese Titel.</param>
+/// <param name="IsDeep">false: nur, was direkt in diesem Ordner liegt.</param>
+public sealed record TitleQuery(
+    string[] Types, string? ParentId = null, string? Genre = null, string? Tag = null, TitleSort Sort = TitleSort.Name, bool IsReversed = false, TitleFilter? Filter = null,
+    string[]? Ids = null, bool IsDeep = true)
 {
     internal IEnumerable<(string, string?)> SortParameters
     {
         get
         {
-            var (key, order) = Sort switch
-            {
-                TitleSort.Newest => ("DateCreated", "Descending"),
-                TitleSort.Rating => ("CommunityRating", "Descending"),
-                TitleSort.Year => ("PremiereDate", "Descending"),
-                _ => ("SortName", "Ascending"),
-            };
+            var key = Sort switch { TitleSort.Newest => "DateCreated", TitleSort.Rating => "CommunityRating", TitleSort.Year => "PremiereDate", _ => "SortName" };
+            var order = Sort == TitleSort.Name != IsReversed ? "Ascending" : "Descending";
             // Bei Gleichstand bleibt die Reihenfolge fest, sonst kämen beim Blättern Titel doppelt.
             return [("sortBy", key), ("sortBy", "SortName"), ("sortOrder", order)];
         }

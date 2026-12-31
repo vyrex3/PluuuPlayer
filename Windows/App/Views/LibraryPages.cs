@@ -62,13 +62,14 @@ public sealed class CategoryPage : Page
     private void ShowHead()
     {
         _head.Children.Clear();
-        var sort = new ThemedButton(_model.Sort.Title(), symbol: Symbols.Sort);
-        sort.Flyout = Menus.Choice(Enum.GetValues<TitleSort>(), _model.Sort, choice => choice.Title(), choice => _model.Show(_model.Genre, choice));
-        sort.Named("Sortieren nach");
-        Control Chip(string title, string? genre) => new ThemedButton(title, _model.Genre == genre, () => _model.Show(genre, _model.Sort));
-        _head.Children.Add(new ScrollRow([sort, new ShuffleButton(null, [_model.Category == Category.Series ? "Episode" : "Movie"]) { IsVisible = _model.Category is Category.Movies or Category.Series }, Chip("Alle", null), .. _model.Genres.Select(genre => Chip(genre, genre))], 10));
-        if (_model.Genre is null) _head.Children.AddRange(_shelves.Rows(_model.Shelves));
-        _head.Children.Add(new SectionTitle(_model.Genre ?? $"Alle {_model.Category.Title()}").Margin(Metrics.Edge, 0, Metrics.Edge, 0));
+        var choice = _model.Choice;
+        Control Chip(string title, string? genre) => new ThemedButton(title, choice.Genre == genre, () => _model.Show(choice with { Genre = genre }));
+        _head.Children.Add(FilterBar.Row(choice, _model.Choices with { Genres = [] }, _model.Show,
+            new ThemedButton("Suchen", false, () => Shell.Of(this)?.Search(_model.Category), Symbols.Search),
+            _model.Category is Category.Movies or Category.Series ? new ShuffleButton(null, [_model.Category == Category.Series ? "Episode" : "Movie"]) : null));
+        _head.Children.Add(new ScrollRow([Chip("Alle", null), .. _model.Genres.Select(genre => Chip(genre, genre))], 10).Margin(0, -22, 0, 0));
+        if (!choice.IsFiltered) _head.Children.AddRange(_shelves.Rows(_model.Shelves));
+        _head.Children.Add(new SectionTitle(choice.Genre ?? $"Alle {_model.Category.Title()}").Margin(Metrics.Edge, 0, Metrics.Edge, 0));
     }
 
     private void ShowItems()
@@ -77,7 +78,7 @@ public sealed class CategoryPage : Page
         _state.Children.Clear();
         if (_model.Failure is { } failure) _state.Children.Add(new FailureView(failure, _model.LoadMore));
         else if (!_model.IsFinished) _state.Children.Add(new BusyRing().Margin(0, 20, 0, 20));
-        else if (_model.Items.Count == 0) _state.Children.Add(new EmptyView(_model.Category == Category.Anime
+        else if (_model.Items.Count == 0) _state.Children.Add(new EmptyView(_model.Choice.Filter.IsActive ? FilterBar.Nothing : _model.Category == Category.Anime
             ? "Die App erkennt Anime am Genre oder Schlagwort „Anime“ oder an einer Mediathek mit „Anime“ im Namen."
             : "Hier gibt es auf dem Server noch nichts."));
     }
@@ -185,13 +186,180 @@ public abstract class GridPage : Page
     }
 }
 
-/// <summary>Raster mit allen Titeln einer Mediathek oder Sammlung.</summary>
-public sealed class FolderPage(JellyfinClient client, JellyfinItem folder) : GridPage(client)
+/// <summary>Sortierung und Filter über einer Liste.</summary>
+internal static class FilterBar
 {
-    public override string Title => folder.Title;
-    protected override string EmptyMessage => "Dieser Ordner ist leer.";
-    protected override Control? Tools => new ShuffleButton(folder.Id, ["Movie", "Episode", "Video"]);
-    protected override async Task<List<JellyfinItem>> Next(int count) => (await Client.Titles(folder, count)).Items;
+    public const string Nothing = "Dazu passt hier nichts. Mit „Zurücksetzen“ siehst du wieder alles.";
+
+    /// <param name="more">Weitere Knöpfe am Ende.</param>
+    public static Control Row(ListChoice choice, FilterChoices choices, Action<ListChoice> changed, params Control?[] more)
+    {
+        var filter = choice.Filter;
+        ThemedButton Button<T>(string title, string symbol, string purpose, bool isOn, IEnumerable<T> values, T value, Func<T, string> name, Action<T> chosen)
+        {
+            var button = new ThemedButton(title, isOn, symbol: symbol) { Flyout = Menus.Choice(values, value, name, chosen) };
+            button.Named($"{purpose}: {title}");
+            return button;
+        }
+        var sort = Button(choice.Sort.Title(), Symbols.Sort, "Sortieren nach", false, Enum.GetValues<TitleSort>(), choice.Sort, value => value.Title(), value => changed(choice with { Sort = value }));
+        var reverse = new MenuItem { Header = "Umgekehrte Reihenfolge", Icon = choice.IsReversed ? Ui.Icon(Symbols.Check, 18) : null };
+        reverse.Click += (_, _) => changed(choice with { IsReversed = !choice.IsReversed });
+        ((MenuFlyout)sort.Flyout!).Items.Add(new Separator());
+        ((MenuFlyout)sort.Flyout!).Items.Add(reverse);
+        List<Control> row =
+        [
+            sort,
+            Button(filter.Watched == WatchState.All ? "Gesehen?" : filter.Watched.Title(), Symbols.Eye, "Nach Stand filtern", filter.Watched != WatchState.All, WatchStates.All, filter.Watched,
+                value => value.Title(), value => changed(choice with { Filter = filter with { Watched = value } })),
+            new ThemedButton("Favoriten", filter.OnlyFavorites, () => changed(choice with { Filter = filter with { OnlyFavorites = !filter.OnlyFavorites } }), filter.OnlyFavorites ? Symbols.Heart : Symbols.HeartLine)
+                .Named("Nur Favoriten"),
+        ];
+        if (choices.Genres.Count > 0)
+            row.Add(Button(choice.Genre ?? "Genre", Symbols.Masks, "Nach Genre filtern", choice.Genre is not null, choices.Genres.Prepend(null), choice.Genre, value => value ?? "Alle", value => changed(choice with { Genre = value })));
+        if (choices.Eras.Count > 0)
+            row.Add(Button(filter.Era?.Title ?? "Jahr", Symbols.Calendar, "Nach Jahr filtern", filter.Era is not null, choices.Eras.Prepend<Era?>(null), filter.Era, value => value?.Title ?? "Alle",
+                value => changed(choice with { Filter = filter with { Era = value } })));
+        if (choices.Ratings.Count > 0)
+            row.Add(Button(filter.Rating ?? "Altersfreigabe", Symbols.People, "Nach Altersfreigabe filtern", filter.Rating is not null, choices.Ratings.Prepend(null), filter.Rating, value => value ?? "Alle",
+                value => changed(choice with { Filter = filter with { Rating = value } })));
+        if (filter.IsActive || choices.Genres.Count > 0 && choice.Genre is not null)
+            row.Add(new ThemedButton("Zurücksetzen", false, () => changed(choice with { Filter = new TitleFilter(), Genre = choices.Genres.Count > 0 ? null : choice.Genre }), Symbols.Close));
+        return new ScrollRow(row.Concat(more.OfType<Control>()), 10);
+    }
+}
+
+/// <summary>Raster mit allen Titeln einer Mediathek, Sammlung oder Wiedergabeliste.</summary>
+public sealed class FolderPage : Page
+{
+    private readonly FolderModel _model;
+    private readonly StackPanel _head = new() { Spacing = 12 };
+    private readonly Panel _state = new();
+    private readonly PosterGrid _grid;
+    private ScrollViewer? _scroll;
+
+    public FolderPage(JellyfinClient client, JellyfinItem folder) : base(client)
+    {
+        _model = new FolderModel(client, folder);
+        _grid = new PosterGrid(client) { Margin = new Thickness(Metrics.Edge, 0) };
+        _grid.NearEnd += _model.LoadMore;
+        _model.HeadChanged += ShowHead;
+        _model.ItemsChanged += ShowItems;
+    }
+
+    public override string Title => _model.Parent.Title;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        App.LibraryChanged += Update;
+        Update();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        App.LibraryChanged -= Update;
+    }
+
+    private void Update() => _ = _model.Open(App.LibraryVersion);
+
+    protected override Control Build()
+    {
+        _scroll ??= Ui.Scroll(Ui.Column(16, _head, _grid, _state).Margin(0, 6, 0, 40));
+        (_scroll.Parent as Panel)?.Children.Remove(_scroll);
+        ShowHead();
+        ShowItems();
+        return Ui.Layers(_scroll);
+    }
+
+    private void ShowHead()
+    {
+        _head.Children.Clear();
+        var folder = _model.Parent;
+        // Sammlungen und Wiedergabelisten spielt man als Ganzes, Mediatheken nicht.
+        var isList = folder.IsPlaylist || folder.Type == "BoxSet";
+        if (isList)
+        {
+            var playable = _model.Items.Where(item => item.IsPlayable).ToList();
+            _head.Children.Add(Ui.Flow(12,
+                playable.Count == 0 ? null : new ThemedButton("Alle abspielen", true, () => App.PlayAll(playable), Symbols.Play),
+                playable.Count == 0 ? null : new ThemedButton("Zufällig", false, () => App.PlayAll([.. playable.Shuffle()]), Symbols.Wand),
+                new FavoriteButton(Client, folder)).Margin(Metrics.Edge, 0, Metrics.Edge, 0));
+        }
+        if (!folder.IsPlaylist) _head.Children.Add(FilterBar.Row(_model.Choice, _model.Choices, _model.Show, isList ? null : new ShuffleButton(folder.Id, ["Movie", "Episode", "Video"])));
+    }
+
+    private void ShowItems()
+    {
+        _grid.SetItems(_model.Items);
+        _state.Children.Clear();
+        if (_model.Failure is { } failure) _state.Children.Add(new FailureView(failure, _model.LoadMore));
+        else if (!_model.IsFinished) _state.Children.Add(new BusyRing(_model.Items.Count == 0 ? 52 : 36).Margin(0, 40, 0, 40));
+        else if (_model.Items.Count == 0) _state.Children.Add(new EmptyView(_model.Choice.IsFiltered ? FilterBar.Nothing : "Dieser Ordner ist leer."));
+    }
+}
+
+/// <summary>Alles mit einem Herz, dazu die Playlists und Sammlungen des Servers.</summary>
+public sealed class FavoritesPage(JellyfinClient client) : Page(client)
+{
+    private readonly ShelfList _shelves = new(client);
+    private List<Shelf>? _found;
+    private string? _failure;
+    private int? _version;
+    private ScrollViewer? _scroll;
+
+    public override string Title => "Favoriten";
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        App.LibraryChanged += Update;
+        Update();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        App.LibraryChanged -= Update;
+    }
+
+    private void Update()
+    {
+        if (_version != App.LibraryVersion) Load();
+    }
+
+    private async void Load()
+    {
+        var version = App.LibraryVersion;
+        (_version, _failure) = (version, null);
+        try
+        {
+            var found = await FavoriteShelves.Load(Client);
+            // Inzwischen fragt schon ein neuerer Aufruf.
+            if (version != _version) return;
+            _found = found;
+        }
+        catch (Exception error)
+        {
+            if (version != _version) return;
+            _failure = Formats.ErrorText(error);
+            // Beim nächsten Öffnen noch einmal versuchen.
+            _version = null;
+        }
+        Refresh();
+    }
+
+    protected override Control Build()
+    {
+        if (_found is null) return _failure is null ? new BusyMascot() : new FailureView(_failure, Load);
+        if (_found.Count == 0) return new MascotMessage("Noch keine Favoriten", "Klick mit der rechten Maustaste auf ein Plakat oder drück auf der Seite eines Films das Herz.");
+        var offset = _scroll?.Offset ?? default;
+        if (_scroll?.Content is Panel old) old.Children.Clear();
+        var list = Ui.Column(26, _shelves.Rows(_found).ToArray()).Margin(0, 6, 0, 40);
+        var scroll = _scroll = Ui.Scroll(list);
+        scroll.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => scroll.Offset = offset, DispatcherPriority.Loaded);
+        return scroll;
+    }
 }
 
 /// <summary>Alle Titel eines Genres, die besten zuerst.</summary>

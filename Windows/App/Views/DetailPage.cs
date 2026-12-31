@@ -103,7 +103,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         T First<T>(T control, int order) where T : Control => _hasEntered ? control : control.Entering(order);
         var info = Ui.Column(20,
             Ui.Flow(8, Facts(shown).Concat(shown.MediaSources?.FirstOrDefault() is { } source ? MediaBadges.For(source) : []).Select((fact, index) => First(new Sticker(fact), index))),
-            shown.IsPlayable ? First(PlayButtons(shown), 3) : shown.Kind == ItemKind.Series ? First(Ui.Flow(12, new ShuffleButton(shown.Id, ["Episode"]), Trailer(shown)), 3) : null,
+            shown.IsPlayable ? First(PlayButtons(shown), 3) : shown.Kind == ItemKind.Series ? First(Ui.Flow(12, new ShuffleButton(shown.Id, ["Episode"]), PlayedButton(shown), new FavoriteButton(Client, shown), Trailer(shown)), 3) : null,
             string.IsNullOrEmpty(shown.Overview) ? null : First(new ThemedPanel(Ui.Text(shown.Overview, 15.5)).Limited(), 5),
             _failure is null ? null : new ThemedPanel(Form.Message(Symbols.Warning, _failure)).Limited(),
             _sections is null ? _series : _sections, _characters).Margin(Metrics.Edge, 22, Metrics.Edge, 0);
@@ -168,7 +168,6 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     private Control PlayButtons(JellyfinItem shown)
     {
         var resume = shown.ResumeSeconds;
-        var isPlayed = shown.UserData?.Played == true;
         var quality = new ThemedButton(App.Settings.Quality.Title(), symbol: Symbols.Sliders);
         quality.Flyout = Menus.Choice(StreamQualities.All, App.Settings.Quality, value => value.GigabytesPerHour() is { } size ? $"{value.Title()} · höchstens {size:0.##} GB pro Stunde" : value.Title(), value =>
         {
@@ -181,7 +180,7 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
                 App.Connect.Target is not null ? Symbols.Cast : App.Party.IsActive ? Symbols.People : Symbols.Play),
             resume > 5 ? new ThemedButton("Von vorn", false, () => App.Play(shown, fromBeginning: true)) : null,
             quality, Trailer(shown),
-            new ThemedButton(Ui.Icon(isPlayed ? Symbols.Eye : Symbols.EyeLine, 22), false, () => SetPlayed(!isPlayed)).Named(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren"),
+            PlayedButton(shown), new FavoriteButton(Client, shown),
             new DownloadButton(shown));
     }
 
@@ -189,18 +188,10 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
     private Control? Trailer(JellyfinItem shown) => shown.RemoteTrailers?.Select(trailer => Uri.TryCreate(trailer.Url, UriKind.Absolute, out var url) && url.Scheme is "https" or "http" ? url : null).FirstOrDefault(url => url is not null) is { } address
         ? new ThemedButton("Trailer", false, () => TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(address), Symbols.Trailer) : null;
 
-    private async void SetPlayed(bool isPlayed)
+    private Control PlayedButton(JellyfinItem shown)
     {
-        try
-        {
-            await Client.SetPlayed(isPlayed, item.Id);
-            App.NotifyLibraryChanged();
-        }
-        catch (Exception error)
-        {
-            _failure = Formats.ErrorText(error);
-            Refresh();
-        }
+        var isPlayed = shown.UserData?.Played == true;
+        return new ThemedButton(Ui.Icon(isPlayed ? Symbols.Eye : Symbols.EyeLine, 22), false, () => Marks.SetPlayed(Client, this, shown, !isPlayed)).Named(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren");
     }
 }
 
@@ -266,8 +257,17 @@ internal sealed class SeriesSection(JellyfinClient client, JellyfinItem series) 
             [
                 .. _seasons.Count < 2 ? [] : _seasons.Select(other => new ThemedButton(other.Title, other == season, () => Select(other))),
                 shown is null ? null : new SeasonDownloadButton(season.Title, shown),
+                shown is not { Count: > 0 } ? null : PlayedButton(season, shown),
             ]),
             shown is null ? _missed.TryGetValue(season.Id, out var problem) ? new FailureView(problem, () => Select(season)) : new BusyRing().Margin(0, 20, 0, 20) : Ui.Column(14, shown.Select(episode => new EpisodeRow(client, episode))).Within(1000));
+    }
+
+    private Control PlayedButton(Season season, List<JellyfinItem> shown)
+    {
+        var isPlayed = shown.All(episode => episode.UserData?.Played == true);
+        // Selbst geordnete Staffeln kennt der Server nicht, dort zählt jede Folge einzeln.
+        return new ThemedButton(isPlayed ? "Staffel ist gesehen" : "Staffel als gesehen markieren", false, () => Marks.SetPlayed(
+            client, this, $"{series.Title}, {season.Title}", season.IsGrouped ? shown.Select(episode => episode.Id).ToList() : [season.Id], !isPlayed), isPlayed ? Symbols.Eye : Symbols.EyeLine);
     }
 
     private void Select(Season season)
