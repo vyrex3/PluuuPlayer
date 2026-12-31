@@ -76,6 +76,12 @@ final class PlayerExtrasTests: XCTestCase {
         XCTAssertTrue(DiscoverRow.library(for: .simkl).isEmpty)
     }
 
+    func testFindsTheTokenInPastedText() {
+        XCTAssertEqual(SignInPage.token(in: " eyJ0.ab-c_\n1234 "), "eyJ0.ab-c_1234")
+        XCTAssertEqual(SignInPage.token(in: "https://anilist.co/api/v2/oauth/pin#access_token=eyJ0.abc123&token_type=Bearer"), "eyJ0.abc123")
+        for wrong in ["", "kurz", "Das ist kein Token!"] { XCTAssertNil(SignInPage.token(in: wrong), wrong) }
+    }
+
     func testSignInPage() async {
         let taken = Taken()
         let page = SignInPage(service: "AniList", deviceName: "Apple TV <1>", signIn: "https://anilist.co/a?b=1&c=2", appLink: "pluuuplayer://tv?x", code: "0427") { text in

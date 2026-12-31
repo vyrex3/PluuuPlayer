@@ -94,6 +94,7 @@ struct TrackerView: View {
     @State private var hasCopied = false
     @State private var connection: Task<Void, Never>?
     @State private var failure: String?
+    @State private var pasted = ""
     /// Am Apple TV bleibt die Auswahl neben dem QR-Code, wenn der gedrückte Knopf verschwindet. Sonst ginge die Leiste auf und verdeckte ihn.
     @FocusState private var isCancelSelected: Bool
 
@@ -139,6 +140,9 @@ struct TrackerView: View {
             if let failure {
                 Section { Label(failure, systemImage: "exclamationmark.triangle.fill") }.themedRows()
             }
+            #if os(iOS)
+            if service == .aniList, let page = TrackerCenter.aniListPage, !app.trackers.isConnected(service) { otherWay(page) }
+            #endif
         }
         .themedPage()
         .navigationTitle(service.title)
@@ -172,6 +176,34 @@ struct TrackerView: View {
         if let message = app.trackers.messages[service] { Text(message).font(.callout) }
         Button("Abmelden", role: .destructive) { app.trackers.disconnect(service) }
     }
+
+    #if os(iOS)
+    /// Diese Anmeldung endet nicht in der App, sondern mit einem Text zum Kopieren. Sie geht auch, wenn der Rücksprung in die App nicht klappt.
+    private func otherWay(_ page: URL) -> some View {
+        Section {
+            Link(destination: page) { Label("1. \(service.title) öffnen", systemImage: "safari.fill") }
+            // Das Feld des Systems, denn in die Tastatur der App lässt sich nichts einsetzen.
+            SecureField("2. Text einsetzen", text: $pasted)
+            Button("3. Mit Text anmelden") {
+                guard let text = SignInPage.token(in: pasted) else { return failure = "Das ist nicht der ganze Text. Kopiere alles, was \(service.title) anzeigt." }
+                Task {
+                    let token = TrackerToken(accessToken: text)
+                    do {
+                        if try await app.trackers.client(for: service).accepts(token) {
+                            connection?.cancel()
+                            (pasted, failure) = ("", nil)
+                            app.trackers.connect(service, with: token)
+                        } else { failure = "\(service.title) nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz." }
+                    } catch { failure = error.localizedDescription }
+                }
+            }
+            .disabled(pasted.isEmpty)
+        } header: { ListNote("Klappt das nicht?") } footer: {
+            ListNote("Öffne \(service.title), erlaube „Pluuu Player TV“, kopiere den langen Text und setz ihn hier ein.")
+        }
+        .themedRows()
+    }
+    #endif
 
     #if os(tvOS)
     private func waiting(for code: DeviceCode) -> some View {
@@ -318,7 +350,7 @@ struct TrackerView: View {
     /// Das Handy öffnet eine Seite dieses Apple TV. Dort meldet man sich beim Dienst an und setzt den Text ein, den er zeigt.
     private func openPage(_ client: TrackerClient, _ handover: Handover) async -> SignInServer? {
         guard service == .aniList else { return nil }
-        let signIn = TrackerCenter.aniListPageID.map { "https://anilist.co/api/v2/oauth/authorize?client_id=\($0)&response_type=token" }
+        let signIn = TrackerCenter.aniListPage?.absoluteString
         let own = SignInPage(service: service.title, deviceName: app.clientInfo.device, signIn: signIn, appLink: handover.link.absoluteString) { [trackers = app.trackers, title = service.title, service] text in
             let token = TrackerToken(accessToken: text)
             do {

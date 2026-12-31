@@ -50,14 +50,19 @@ public actor SignInPage {
             return Self.answer(200, askForCode("Dieser Code steht nicht auf dem Fernseher."))
         }
         guard isPost, let sent = values["text"], !sent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return Self.answer(200, steps("")) }
-        // Manche kopieren die ganze Adresse mit.
-        var token = sent
-        if let start = sent.range(of: "access_token=") { token = String(sent[start.upperBound...].prefix { $0 != "&" && !$0.isWhitespace }) }
-        token = token.filter { !$0.isWhitespace }
-        let isWhole = token.range(of: "^[A-Za-z0-9_.\\-]{8,6000}$", options: .regularExpression) != nil
-        let problem = isWhole ? await accept(token) : "Das ist nicht der ganze Text. Kopiere alles, was \(service) anzeigt."
+        var problem: String? = "Das ist nicht der ganze Text. Kopiere alles, was \(service) anzeigt."
+        if let token = Self.token(in: sent) { problem = await accept(token) }
         if let problem { return Self.answer(200, steps(problem)) }
         return Self.answer(200, page("<h2>Fertig</h2><p>„\(Self.safe(deviceName))“ ist jetzt bei \(service) angemeldet. Du kannst diese Seite schließen.</p>"))
+    }
+
+    /// Das Token aus dem eingesetzten Text. Manche kopieren die ganze Adresse mit.
+    /// - Returns: nil, wenn es nicht der ganze Text ist.
+    public static func token(in text: String) -> String? {
+        var token = text
+        if let start = text.range(of: "access_token=") { token = String(text[start.upperBound...].prefix { $0 != "&" && !$0.isWhitespace }) }
+        token = token.filter { !$0.isWhitespace }
+        return token.range(of: "^[A-Za-z0-9_.\\-]{8,6000}$", options: .regularExpression) == nil ? nil : token
     }
 
     private func askForCode(_ problem: String) -> String {

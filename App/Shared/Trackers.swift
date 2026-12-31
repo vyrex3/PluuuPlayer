@@ -116,6 +116,8 @@ final class TrackerCenter {
     /// Zweite Kennung bei AniList, deren Anmeldung mit einem Text zum Kopieren endet. Damit geht es am Fernseher ohne App auf dem Handy. Leer: noch nicht eingerichtet.
     static var aniListPageID: String? { (Bundle.main.infoDictionary?["AniListPageID"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
 
+    static var aniListPage: URL? { aniListPageID.flatMap { URL(string: "https://anilist.co/api/v2/oauth/authorize?client_id=\($0)&response_type=token") } }
+
     /// Kennung, unter der Pluuu Player beim Dienst registriert ist. Kommt beim Bauen aus den Repository-Variablen.
     /// Sie ist öffentlich und kein Geheimnis. Fehlt sie, ist der Dienst in dieser Fassung nicht verfügbar.
     static func clientID(_ service: TrackerService) -> String? {

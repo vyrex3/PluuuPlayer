@@ -22,7 +22,7 @@ settings:
     SIMKL_CLIENT_ID: ""
     WETRAKR_CLIENT_ID: ""
     ANILIST_CLIENT_ID: ""
-    ANILIST_PAGE_ID: ""
+    ANILIST_PAGE_ID: "62534"
     MAL_CLIENT_ID: ""
 
 packages:
