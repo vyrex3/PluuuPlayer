@@ -522,7 +522,7 @@ public sealed class PlaybackController
         // Dateien nennen Deutsch mal "de", mal "ger", mal "deu".
         static string Codes(string language) => language switch
         {
-            "" => "", "de" => "de,ger,deu", "en" => "en,eng", "fr" => "fr,fre,fra", "es" => "es,spa", "it" => "it,ita", "ja" => "ja,jpn",
+            "" => "", "de" => "de,ger,deu,german,deutsch", "en" => "en,eng", "fr" => "fr,fre,fra", "es" => "es,spa", "it" => "it,ita", "ja" => "ja,jpn",
             "ko" => "ko,kor", "tr" => "tr,tur", "pl" => "pl,pol", "ru" => "ru,rus", _ => language,
         };
     }

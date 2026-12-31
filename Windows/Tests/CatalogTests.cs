@@ -53,6 +53,15 @@ public class CatalogTests
 
     private CatalogCenter Center() => new(() => _client, (client, address) => new CatalogClient(client, address, new HttpClient(_extension, disposeHandler: false)));
 
+    [Theory(DisplayName = "Deutscher Ton wird an jeder Schreibweise erkannt")]
+    [InlineData("de"), InlineData("deu"), InlineData("ger"), InlineData("German"), InlineData("Deutsch"), InlineData("de-DE"), InlineData("de-AT"), InlineData("de-CH")]
+    public void GermanInAnySpelling(string language)
+    {
+        Assert.Equal("DE", VersionInfo.LanguageCode(language));
+        AudioTrack[] tracks = [new(1, "eng", "eac3", null, 6, true), new(2, language, "eac3", null, 6, false, true), new(3, language, "ac3", null, 2), new(4, language, "eac3", null, 6)];
+        Assert.Equal(4, AudioTrack.Better(null, "de", tracks));
+    }
+
     [Fact(DisplayName = "Aus: keine einzige Anfrage")]
     public async Task OffMeansSilence()
     {
