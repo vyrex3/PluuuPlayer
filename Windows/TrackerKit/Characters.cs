@@ -11,7 +11,18 @@ namespace PluuuPlayer.Trackers;
 /// <param name="Powers">Was die Figur kann, auf Englisch. null, wenn der Text nichts dazu sagt.</param>
 /// <param name="About">Wer die Figur ist, auf Englisch und ohne verratene Wendungen.</param>
 public sealed record AnimeCharacter(
-    int Id, string Name, string? NativeName, string? Image, bool IsMain, string? Voice, IReadOnlyList<CharacterFact> Facts, string? Powers, string? About);
+    int Id, string Name, string? NativeName, string? Image, bool IsMain, string? Voice, IReadOnlyList<CharacterFact> Facts, string? Powers, string? About)
+{
+    /// <summary>Wie viele Mitglieder von AniList die Figur zu ihren Lieblingen zählen.</summary>
+    public int? Favourites { get; init; }
+    /// <summary>Je Sprache eine Stimme, Japanisch und Deutsch zuerst.</summary>
+    public IReadOnlyList<CharacterVoice> Voices { get; init; } = [];
+    /// <summary>Der ganze Text auf Englisch, Absatz für Absatz. Verratene Wendungen sind gekennzeichnet.</summary>
+    public IReadOnlyList<StoryPart> Story { get; init; } = [];
+}
+
+public sealed record CharacterVoice(string Name, string Language, string? Image);
+public sealed record StoryPart(string Text, bool IsSpoiler);
 
 public sealed record CharacterFact(string Label, string Value);
 
@@ -55,7 +66,7 @@ public static partial class CharacterText
         {
             if (Field().Match(line) is { Success: true } field)
             {
-                var (label, value) = (field.Groups[1].Value.Trim(), Clean(field.Groups[2].Value));
+                var (label, value) = (field.Groups[1].Value.Trim(), Clean(field.Groups[2].Value).TrimEnd('&', ',', ' '));
                 if (value.Length is 0 or > 160) continue;
                 var fact = new CharacterFact(Labels.GetValueOrDefault(label, label), value);
                 (PowerField().IsMatch(label) ? powers : facts).Add(fact);
@@ -67,6 +78,54 @@ public static partial class CharacterText
         // Ohne einen Satz über Kräfte steht dort nichts. Erfinden darf die App nichts.
         var said = Joined([.. powers.Select(power => $"{power.Label}: {power.Value}{(".!?".Contains(power.Value[^1]) ? "" : ".")}"), .. able]);
         return ([.. facts.Take(4)], said, Joined(about.Count > 0 ? about : able));
+    }
+
+    [GeneratedRegex(@"~!(.*?)(?:!~|$)", RegexOptions.Singleline)] private static partial Regex Hidden();
+
+    /// <summary>Der ganze Text ohne die kurzen Angaben. Was etwas verrät, steht in eigenen Teilen.</summary>
+    public static IReadOnlyList<StoryPart> Story(string? description)
+    {
+        var text = Link().Replace(TrackerClient.PlainText(description) ?? "", "$1");
+        List<StoryPart> parts = [];
+        var (start, label) = (0, "");
+        foreach (Match hidden in Hidden().Matches(text))
+        {
+            Tell(text[start..hidden.Index]);
+            var secret = string.Join("\n", hidden.Groups[1].Value.Split('\n').Select(Clean).Where(IsText));
+            // „Combat Style: Water & ~!Sun!~": Der Name der Angabe gehört auch vor den verdeckten Teil.
+            if (secret.Length > 0) parts.Add(new StoryPart(label + secret, true));
+            start = hidden.Index + hidden.Length;
+        }
+        Tell(text[start..]);
+        return parts;
+
+        void Tell(string shown)
+        {
+            label = "";
+            foreach (var line in shown.Split('\n'))
+            {
+                var isField = Field().Match(line) is { Success: true } field ? field.Groups[1].Value.Trim() : null;
+                var clean = Clean(line);
+                if (isField is null && clean.EndsWith(':')) isField = clean.TrimEnd(':', ' ');
+                label = isField is null ? "" : $"{Labels.GetValueOrDefault(isField, isField)}: ";
+                if (isField is null && IsText(clean)) parts.Add(new StoryPart(clean, false));
+            }
+        }
+        static bool IsText(string line) => line.Any(char.IsLetterOrDigit);
+    }
+
+    private static readonly Dictionary<string, string> Languages = new()
+    {
+        ["Japanese"] = "Japanisch", ["German"] = "Deutsch", ["English"] = "Englisch", ["Spanish"] = "Spanisch", ["French"] = "Französisch", ["Italian"] = "Italienisch", ["Portuguese"] = "Portugiesisch",
+        ["Korean"] = "Koreanisch", ["Chinese"] = "Chinesisch", ["Hungarian"] = "Ungarisch", ["Hebrew"] = "Hebräisch",
+    };
+
+    /// <summary>Je Sprache die erste Stimme. Japanisch, Deutsch und Englisch stehen vorn.</summary>
+    internal static IReadOnlyList<CharacterVoice> Voices(IEnumerable<CharacterVoice> all)
+    {
+        string[] first = ["Japanisch", "Deutsch", "Englisch"];
+        return [.. all.Select(voice => voice with { Language = Languages.GetValueOrDefault(voice.Language, voice.Language) }).DistinctBy(voice => voice.Language)
+            .OrderBy(voice => Array.IndexOf(first, voice.Language) is >= 0 and var place ? place : first.Length)];
     }
 
     private static string Clean(string text) => Regex.Replace(Marks().Replace(text, ""), @"\s+", " ").Trim();
@@ -105,8 +164,8 @@ public sealed class CharacterService(string appVersion, HttpClient? http = null,
     private static readonly HttpClient Shared = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly HttpClient _http = http ?? Shared;
 
-    private const string Fields = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } "
-        + "description(asHtml:false) } voiceActors(language:JAPANESE,sort:[RELEVANCE,ID]) { name { full } } } }";
+    private const string Fields = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } favourites "
+        + "description(asHtml:false) } voiceActors(sort:[RELEVANCE,ID]) { name { full } languageV2 image { large } } } }";
 
     /// <param name="ids">Kennungen des Servers, Schlüssel klein geschrieben. „anilist" und „mal" führen sicher zum richtigen Anime.</param>
     /// <returns>Leer, wenn der Anime nicht sicher zu finden ist.</returns>
@@ -168,11 +227,16 @@ public sealed class CharacterService(string appVersion, HttpClient? http = null,
         {
             if (edge?["node"] is not JsonObject node || node["id"]?.GetValue<int?>() is not { } id || node["name"]?["full"]?.GetValue<string?>() is not { Length: > 0 } name) continue;
             var (facts, powers, about) = CharacterText.Read(node["description"]?.GetValue<string?>());
-            // „default.jpg" ist bei AniList ein graues Fragezeichen.
-            var image = node["image"]?["large"]?.GetValue<string?>() ?? node["image"]?["medium"]?.GetValue<string?>();
-            yield return new AnimeCharacter(id, name.Trim(), node["name"]?["native"]?.GetValue<string?>(), image?.EndsWith("default.jpg", StringComparison.Ordinal) == true ? null : image,
-                edge["role"]?.GetValue<string?>() == "MAIN", (edge["voiceActors"] as JsonArray)?.FirstOrDefault()?["name"]?["full"]?.GetValue<string?>(), facts, powers, about);
+            var image = Picture(node["image"]?["large"]) ?? Picture(node["image"]?["medium"]);
+            var voices = CharacterText.Voices((edge["voiceActors"] as JsonArray ?? []).Select(voice => voice?["name"]?["full"]?.GetValue<string?>() is { Length: > 0 } actor
+                ? new CharacterVoice(actor.Trim(), voice["languageV2"]?.GetValue<string?>() ?? "Japanese", Picture(voice["image"]?["large"])) : null).OfType<CharacterVoice>());
+            yield return new AnimeCharacter(id, name.Trim(), node["name"]?["native"]?.GetValue<string?>(), image,
+                edge["role"]?.GetValue<string?>() == "MAIN", voices.FirstOrDefault(voice => voice.Language == "Japanisch")?.Name, facts, powers, about)
+            { Favourites = node["favourites"]?.GetValue<int?>(), Voices = voices, Story = CharacterText.Story(node["description"]?.GetValue<string?>()) };
         }
+
+        // „default.jpg" ist bei AniList ein graues Fragezeichen.
+        static string? Picture(JsonNode? address) => address?.GetValue<string?>() is { } found && !found.EndsWith("default.jpg", StringComparison.Ordinal) ? found : null;
     }
 
     private async Task<JsonNode?> Ask(string query, JsonObject variables, CancellationToken cancel)

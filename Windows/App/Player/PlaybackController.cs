@@ -71,6 +71,22 @@ public sealed class PlaybackController
     /// <summary>Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start.</summary>
     public JellyfinItem? Details { get; private set; }
     public event Action? DetailsLoaded;
+    /// <summary>Ob der laufende Titel ein Anime ist. Bei Folgen weiß das oft nur die Serie, deshalb steht es erst nach einem Moment fest.</summary>
+    public bool IsAnime { get; private set; }
+
+    private async void FindAnime(JellyfinItem item, JellyfinClient client)
+    {
+        IsAnime = item.Kind != ItemKind.Channel && AppModel.Shared.IsAnime(item);
+        if (IsAnime || item.SeriesId is not { } series) return;
+        try
+        {
+            var whole = await client.Item(series);
+            if (Item?.Id != item.Id || !AppModel.Shared.IsAnime(whole)) return;
+            IsAnime = true;
+            Changed?.Invoke();
+        }
+        catch (Exception error) when (error is JellyfinException or OperationCanceledException) { }
+    }
     /// <summary>Alle Quellen des Titels. Ist eine gewählt, nennt der Server beim Abspielen nur noch diese, die ganze Liste steht dann in den Angaben zum Titel.</summary>
     public IReadOnlyList<JellyfinMediaSource> Versions => Details?.MediaSources is { } all && all.Count > (Plan?.Versions.Count ?? 0) ? all : Plan?.Versions ?? [];
     /// <summary>Kapitel vom Server, sonst aus der Datei. Gibt es keine, stehen hier feste Abschnitte.</summary>
@@ -255,6 +271,7 @@ public sealed class PlaybackController
         _pausedAt = 0;
         SetDelays(0, 0);
         LoadDetails(item, client);
+        FindAnime(item, client);
         LoadParts(item, client);
         if ((settings.DetectsAtmos || settings.Shape.Layout == AudioLayout.Atmos) && !settings.PassesAudioThrough) _output = await AudioOutput.Ask();
         if (current != _generation) return;
@@ -797,6 +814,10 @@ public sealed class PlaybackController
             Device = device, Item = item.Id, Labels = FormatLabels, Picture = facts.GetValueOrDefault("Bild"), Sound = facts.GetValueOrDefault("Ton"), File = facts.GetValueOrDefault("Datei"),
             Way = UsesUpscaling ? $"{SourceTitle} · hochgerechnet ({Upscaling.Title()})" : SourceTitle, Audio = IsTranscoding ? Served(sounds, sound) : Own(AudioTracks), Subtitles = subtitles,
             Chapters = IsLive ? [] : Chapters.Select(chapter => new RemoteReport.Part(chapter.Start, chapter.Title)).ToList(), Quality = $"{Quality}", Layout = $"{Shape.Layout}",
+            // Ohne passende Karte bringt das Verfahren des Treibers nichts, dann steht es gar nicht erst zur Wahl.
+            Upscaling = Enum.GetValues<Upscaling>().Where(kind => kind == Upscaling || (kind != Upscaling.Nvidia || Graphics.HasNvidia) && (kind != Upscaling.Intel || Graphics.HasIntel))
+                .Select(kind => new RemoteChoice($"{kind}", kind.Title(), kind == Upscaling)).ToList(),
+            UpscalingStatus = UpscalingStatus,
         };
     }
 

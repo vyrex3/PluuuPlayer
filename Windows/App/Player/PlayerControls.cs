@@ -357,7 +357,7 @@ internal sealed class PlayerControls : View
         var isEpisode = item?.Kind == ItemKind.Episode;
         var isRecording = _playback.IsLive && item is not null && (_playback.Recording is not null || AppModel.Shared.Client is { } own && AppModel.Shared.Recordings(own).Running(item.Id) is not null);
         var stats = AppModel.Shared.Settings.Stats;
-        var tools = $"{isEpisode}{_fills}{_player.IsMini}{_player.IsFullScreen}{_playback.IsLive}{isRecording}{stats}";
+        var tools = $"{isEpisode}{_fills}{_player.IsMini}{_player.IsFullScreen}{_playback.IsLive}{isRecording}{stats}{_playback.IsAnime}";
         if (tools != _shownTools)
         {
             _shownTools = tools;
@@ -376,6 +376,7 @@ internal sealed class PlayerControls : View
                 _isCompact ? null : Tool(Symbols.Info, $"Anzeige: {stats.Title()}", CycleStats),
                 _isCompact ? null : Tool(Symbols.Music, "Welches Lied läuft?", FindSong),
                 _isCompact || _playback.IsLive ? null : Tool(Symbols.List, isEpisode ? "Folgen, Kapitel und Info" : "Kapitel, Info und Quelle", () => ToggleMenu(isEpisode ? PlayerTab.Episodes : PlayerTab.Chapters)),
+                _isCompact || _playback.IsLive || !_playback.IsAnime ? null : Tool(Symbols.People, "Charaktere ansehen", () => ToggleMenu(PlayerTab.Characters)),
                 _isCompact ? null : Tool(Symbols.Subtitles, "Sprache, Untertitel und Bild", () => ToggleMenu(PlayerTab.Tracks)),
                 Tool(_player.IsFullScreen ? Symbols.FullscreenExit : Symbols.Fullscreen, _player.IsFullScreen ? "Vollbild verlassen" : "Vollbild", _player.ToggleFullScreen));
         }

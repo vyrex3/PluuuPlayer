@@ -435,21 +435,23 @@ internal sealed class CharactersTab(PlaybackController playback, JellyfinClient 
     private static CharacterCenter Center => AppModel.Shared.Characters;
     private List<AnimeCharacter> _characters = [];
     private List<JellyfinPerson> _people = [];
-    private string? _open;
+    private AnimeCharacter? _open;
     private bool _isLoading = true;
     private ScrollViewer? _scroll;
+    /// <summary>Wo die Liste stand, bevor man eine Figur geöffnet hat.</summary>
+    private Vector? _offset;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        Center.Translated += Refresh;
+        Center.Translated += Translated;
         if (_isLoading) Load();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        Center.Translated -= Refresh;
+        Center.Translated -= Translated;
     }
 
     private async void Load()
@@ -470,30 +472,33 @@ internal sealed class CharactersTab(PlaybackController playback, JellyfinClient 
         foreach (var character in _characters.Where(character => character.IsMain).Take(8)) await Center.Translate(character.Powers ?? character.About, isAutomatic: true);
     }
 
-    private async void Open(AnimeCharacter character)
+    private void Open(AnimeCharacter? character)
     {
-        _open = _open == character.Id.ToString() ? null : character.Id.ToString();
+        if (character is not null) _offset = _scroll?.Offset;
+        _open = character;
         Refresh();
-        if (_open is null) return;
-        await Center.Translate(character.Powers, isAutomatic: false);
-        await Center.Translate(character.About, isAutomatic: false);
     }
+
+    /// <summary>Übersetzungen kommen nach und nach an. Eine geöffnete Figur kümmert sich selbst darum.</summary>
+    private void Translated() { if (_open is null) Refresh(); }
 
     protected override Control Build()
     {
-        var offset = _scroll?.Offset;
+        if (_open is { } shown)
+        {
+            var back = new ThemedButton("Alle Charaktere", false, () => Open(null), Symbols.ChevronLeft) { Focusable = false }.Align(HorizontalAlignment.Left);
+            (_scroll, var page) = (null, new CharacterProfile(shown, isNarrow: true));
+            return Ui.Scroll(Ui.Column(16, back, page).Margin(30, 4, 26, 28));
+        }
+        var offset = _scroll?.Offset ?? _offset;
         List<Control?> rows = [];
         if (_characters.Count > 0)
         {
             rows.AddRange(_characters.Select(character =>
             {
-                var (isOpen, kind) = (_open == character.Id.ToString(), character.IsMain ? "Hauptfigur" : "Nebenfigur");
-                var text = character.Powers ?? character.About;
-                Control? Part(string title, string? part) => part is null ? null : Ui.Column(2, Ui.Text(title, 13, FontWeight.Black), Ui.Text(Center.Text(part), 13));
-                Control? more = !isOpen ? text is null ? null : Ui.Text(Center.Text(text), 12.5, opacity: 0.9, lines: 3)
-                    : Ui.Column(8, Part("Kräfte", character.Powers), Part("Über die Figur", character.About), character.Voice is { } voice ? Ui.Text($"Stimme: {voice}", 12.5, FontWeight.SemiBold, 0.8) : null,
-                        text is null ? Ui.Text("AniList hat zu dieser Figur noch keinen Text.", 12.5) : null).Margin(0, 4, 0, 0);
-                return PlayerPanel.Row(Theme, PlayerPanel.Picture(character.Image, 62, 88), character.Name, character.Powers is null ? kind : $"{kind} · Kräfte", false, () => Open(character), more);
+                var (text, kind) = (character.Powers ?? character.About, character.IsMain ? "Hauptfigur" : "Nebenfigur");
+                return PlayerPanel.Row(Theme, PlayerPanel.Picture(character.Image, 62, 88), character.Name, character.Powers is null ? kind : $"{kind} · Kräfte", false, () => Open(character),
+                    text is null ? null : Ui.Text(Center.Text(text), 12.5, opacity: 0.9, lines: 3));
             }));
             rows.Add(Ui.Text("Quelle: AniList. Die deutschen Texte übersetzt MyMemory automatisch.", 12, FontWeight.SemiBold, 0.7).Margin(0, 8, 0, 0));
         }

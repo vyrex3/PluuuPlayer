@@ -83,7 +83,10 @@ try {
     Test-That 'Wendungen der Geschichte verrät die App nicht' (-not ($names -match 'princess'))
     Test-That 'Ohne Angaben erfindet sie nichts' ($names -contains 'Nebenfigur · kurz vorgestellt' -and $names -contains 'Nebenfigur · noch keine Beschreibung')
     Use-App 'click:Mika Sato' 'wait:2500' "shot:$Output\c2 Figur.png"
-    Test-Shown 'Die Karte zeigt alles zu einer Figur' '佐藤ミカ', 'Kräfte', 'Über die Figur', 'Stimme: Akane Mori', 'Rang: Captain'
+    Test-Shown 'Die Karte zeigt alles zu einer Figur' '佐藤ミカ', 'Kräfte', 'Über die Figur', 'Stimmen', 'Akane Mori', 'Japanisch', 'Deutsch', 'Rang: Captain', '16.614 Mitgliedern'
+    Test-That 'Der Spoiler ist verdeckt' (-not ((Get-Names) -match 'princess'))
+    Use-App 'click:Spoiler zeigen' 'wait:1500' "shot:$Output\c3 Spoiler.png"
+    Test-That 'Ein Klick zeigt ihn' (@((Get-Names) -match 'princess').Count -ge 1)
     Use-App 'click:Schließen' 'wait:800' 'click:Folgen' 'wait:1200'
     Test-Shown 'Zurück zu den Folgen' 'Folgen', 'Charaktere'
     # Die beiden dunklen Designs, je mit Startseite und einer Titelseite

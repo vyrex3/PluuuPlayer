@@ -25,6 +25,7 @@ public class RemoteReportTests
     {
         Device = "tv", Item = "m1", Labels = ["4K", "Dolby Vision"], Picture = "3840 × 2160", Sound = "TrueHD Atmos 7.1 → PCM 7.1", File = "Blu-ray Remux · MKV", Way = "Original, direkt",
         Audio = [new("0", "Deutsch", true), new("1", "Englisch")], Subtitles = [new("-1", "Aus", true)], Chapters = [new(0, "Vorspann"), new(95.5, "Das Signal")], Quality = "FullHdHigh", Layout = "Surround51",
+        Upscaling = [new("Off", "Aus"), new("Sharp", "Scharf", true)], UpscalingStatus = "720 wird hochgerechnet",
     };
 
     [Fact]
@@ -43,7 +44,7 @@ public class RemoteReportTests
     [Fact]
     public void OrdersSurviveTheTrip()
     {
-        PluuuOrder[] orders = [new PluuuOrder.Layout(AudioLayout.Atmos), new PluuuOrder.Quality(StreamQuality.FullHdHigh), new PluuuOrder.Audio("s3"), new PluuuOrder.Subtitles("-1"), new PluuuOrder.Report("a=b")];
+        PluuuOrder[] orders = [new PluuuOrder.Layout(AudioLayout.Atmos), new PluuuOrder.Quality(StreamQuality.FullHdHigh), new PluuuOrder.Audio("s3"), new PluuuOrder.Subtitles("-1"), new PluuuOrder.Report("a=b"), new PluuuOrder.Upscaling("sharp")];
         foreach (var order in orders) Assert.Equal(order, PluuuOrder.Read(order.Text));
         Assert.Equal("qualitaet=FullHdHigh", orders[1].Text);
         foreach (var text in new[] { "ton=Quadro", "ton=1", "qualitaet=8K", "tonspur=", "Hallo", "" }) Assert.Null(PluuuOrder.Read(text));
@@ -81,6 +82,18 @@ public class RemoteReportTests
     {
         Assert.Null(State(Device(item: """{"Id":"m2","Type":"Movie"}"""), report: Report).Report);
         Assert.Null(State(Device(), report: Report with { Device = "handy" }).Report);
+    }
+
+    [Fact]
+    public void UpscalingComesFromTheDevice()
+    {
+        Assert.Equal("hochskalieren=Sharp", new PluuuOrder.Upscaling("Sharp").Text);
+        var (able, waiting) = (State(Device(version: "0.20.0"), report: Report), State(Device(version: "0.20.0")));
+        Assert.Null(able.UpscalingNote);
+        Assert.Equal("Scharf", able.Upscaling.Single(choice => choice.IsOn).Name);
+        Assert.Equal("Das Gerät hat noch nicht geantwortet.", waiting.UpscalingNote);
+        Assert.Equal("Dieses Gerät kann nicht hochskalieren.", State(Device(version: "0.20.0"), report: Report with { Upscaling = [] }).UpscalingNote);
+        Assert.Equal("Braucht dort Pluuu Player 0.20.0, es läuft 0.19.0.", State(Device(version: "0.19.0"), report: Report with { Upscaling = [] }).UpscalingNote);
     }
 
     [Fact]

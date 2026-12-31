@@ -138,10 +138,13 @@ try {
         Wait-Report 'Die gewählte Quelle läuft' { param($last) $last.ItemId -eq 'z1' -and $last.MediaSourceId -eq 'z1b' }
         Use-App 'wait:3000' 'key:I' 'wait:600' 'click:Quelle' 'wait:900' "shot:$Output\a0 Quelle im Player.png"
         Test-Shown 'Im Player stehen danach alle drei' 'Nebel WEB', 'Nebel UHD', 'Nebel OmU'
-        Use-App 'click:Charaktere' 'wait:4500' "shot:$Output\a1 Charaktere.png"
+        # Der eigene Knopf in der Leiste führt bei Anime direkt zu den Figuren.
+        Use-App 'key:Escape' 'wait:600' 'click:Charaktere ansehen' 'wait:4500' "shot:$Output\a1 Charaktere.png"
         Test-Shown 'Im Player stehen die Figuren des Anime' 'Mika Sato', 'Hauptfigur · Kräfte', 'Ren Kuroda'
         Use-App 'click:Mika Sato' 'wait:2500' "shot:$Output\a2 Figur.png"
-        Test-Shown 'Eine Figur klappt auf' 'Kräfte', 'Über die Figur', 'Stimme: Akane Mori'
+        Test-Shown 'Eine Figur öffnet sich' 'Kräfte', 'Über die Figur', 'Akane Mori', '16.614 Mitgliedern'
+        Use-App 'click:Alle Charaktere' 'wait:900'
+        Test-Shown 'Zurück zur Liste' 'Ren Kuroda', 'Mika Sato'
         Use-App 'key:Escape' 'wait:600' 'key:Escape' 'wait:1500'
     }
 

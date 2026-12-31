@@ -29,7 +29,7 @@ internal sealed class RemoteSettings : View
         foreach (var (name, (_, until)) in _chosen.ToList()) if (until < now) _chosen.Remove(name);
         static string All(IEnumerable<RemoteChoice> choices) => string.Join("|", choices.Select(choice => $"{choice.Id}{choice.Name}{choice.IsOn}"));
         var shown = string.Join("\n", target.Id, target.NowPlayingItem?.Id, state.Picture, state.Sound, state.File, state.Way, All(state.Audio), All(state.Subtitles), state.Quality, state.Layout,
-            state.AudioNote, state.SubtitleNote, state.LayoutNote, state.QualityNote, state.Report is null, string.Join("|", _chosen.Select(entry => entry.Key + entry.Value.Name)));
+            state.AudioNote, state.SubtitleNote, state.LayoutNote, state.QualityNote, All(state.Upscaling), state.UpscalingNote, state.Report?.UpscalingStatus, state.Report is null, string.Join("|", _chosen.Select(entry => entry.Key + entry.Value.Name)));
         if (shown == _shown) return;
         _shown = shown;
         Refresh();
@@ -77,6 +77,12 @@ internal sealed class RemoteSettings : View
                 Keep("Umwandeln", quality.Title());
                 Connect.Do((client, device) => client.Order(device, new PluuuOrder.Quality(quality)));
             })))),
+            Setting(Symbols.Sparkles, "Hochskalieren", string.Join(" · ", new[] { state.Upscaling.FirstOrDefault(choice => choice.IsOn)?.Name ?? "Aus", state.Report?.UpscalingStatus }.OfType<string>()), state.UpscalingNote,
+                state.Upscaling.Select(choice => (choice.Name, choice.IsOn, (Action)(() =>
+                {
+                    Keep("Hochskalieren", choice.Name);
+                    Connect.Do((client, device) => client.Order(device, new PluuuOrder.Upscaling(choice.Id)));
+                })))),
         ]));
     }
 
@@ -161,8 +167,7 @@ internal sealed class RemoteDetails : StackPanel
     {
         if (figures.Count > 0)
         {
-            _figures.Child = Ui.Column(4, new SectionTitle("Charaktere").Margin(Metrics.Edge, 0, Metrics.Edge, 0), new ScrollRow(figures.Select(figure => new FigureTile(figure, () =>
-                MainWindow.Of(this)?.ShowSheet(new CharacterSheet(figure, () => MainWindow.Of(this)?.CloseSheet())))), 14));
+            _figures.Child = new CharacterList(figures).Within(980).Margin(Metrics.Edge, 0, Metrics.Edge, 0);
             return;
         }
         var people = (_whole?.People ?? []).Concat(_details?.People ?? []).Where(person => person.IsActor).DistinctBy(person => (person.Id, person.Role)).Take(30).ToList();
@@ -320,17 +325,6 @@ internal sealed class ChapterTile(Chapter chapter, Action choose) : View
         };
         TextElement.SetForeground(box, part.Text.Brush());
         return new SquishButton(box, choose).Named($"Kapitel: {chapter.Title}", showsTip: false);
-    }
-}
-
-internal sealed class FigureTile(AnimeCharacter figure, Action open) : View
-{
-    protected override Control Build()
-    {
-        var name = Ui.Text(figure.Name, 13, FontWeight.ExtraBold, lines: 2);
-        name.TextAlignment = TextAlignment.Center;
-        return new SquishButton(Ui.Column(5, new Border { Width = 92, Height = 92, CornerRadius = new CornerRadius(46), ClipToBounds = true, Child = new RemoteImage(figure.Image, 200) }.Align(HorizontalAlignment.Center),
-            name, Ui.Text(figure.IsMain ? "Hauptfigur" : "Nebenfigur", 11.5, FontWeight.SemiBold, 0.75).Align(HorizontalAlignment.Center)).Sized(116), open) { VerticalAlignment = VerticalAlignment.Top }.Named(figure.Name, showsTip: false);
     }
 }
 

@@ -37,6 +37,27 @@ public class CharacterTests
     }
 
     [Fact]
+    public void TheStoryKeepsSpoilersApart()
+    {
+        const string text = "__Combat Style:__ Water Breathing & ~!Sun Breathing!~\n\nTanjirou is kind. He wants to cure [Nezuko](https://anilist.co/character/127518).\n__Race:__ ~!Demon!~\nHe never gives up.\n\n~!Eventually he __wins__.\nEveryone cheers.!~";
+        Assert.Equal([new("Combat Style: Sun Breathing", true), new("Tanjirou is kind. He wants to cure Nezuko.", false), new("Art: Demon", true), new("He never gives up.", false), new("Eventually he wins.\nEveryone cheers.", true)], CharacterText.Story(text));
+        Assert.Equal("Water Breathing", Assert.Single(CharacterText.Read(text).Facts).Value);
+        Assert.Equal([new("Ohne Ende", true)], CharacterText.Story("~!Ohne Ende"));
+        Assert.Empty(CharacterText.Story(null));
+    }
+
+    [Fact]
+    public void OneVoiceForEachLanguage()
+    {
+        var found = CharacterService.Characters(JsonNode.Parse("""
+            {"edges":[{"role":"MAIN","node":{"id":5,"name":{"full":"Mika"},"favourites":16614},"voiceActors":[{"name":{"full":"E"},"languageV2":"English"},{"name":{"full":"I"},"languageV2":"Italian"},
+             {"name":{"full":"J"},"languageV2":"Japanese","image":{"large":"https://s4.anilist.co/j.png"}},{"name":{"full":"J2"},"languageV2":"Japanese"},{"name":{"full":"D"},"languageV2":"German","image":{"large":"https://s4.anilist.co/default.jpg"}}]}]}
+            """)).Single();
+        Assert.Equal([new("J", "Japanisch", "https://s4.anilist.co/j.png"), new("D", "Deutsch", null), new("E", "Englisch", null), new("I", "Italienisch", null)], found.Voices);
+        Assert.Equal((16614, "J"), (found.Favourites, found.Voice));
+    }
+
+    [Fact]
     public void KeepsWholeSentences()
     {
         var (_, powers, _) = CharacterText.Read(string.Join(" ", Enumerable.Range(1, 20).Select(number => $"Sword technique number {number} is strong.")));

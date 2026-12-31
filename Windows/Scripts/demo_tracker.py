@@ -293,7 +293,8 @@ def translate(text):
 
 def characters():
     return {"characters": {"pageInfo": {"hasNextPage": False}, "edges": [
-        {"role": role, "node": {"id": 900 + number, "name": {"full": name, "native": native}, "image": {"large": picture("anime", number + 1)}, "description": text}, "voiceActors": [{"name": {"full": voice}}] if voice else []}
+        {"role": role, "node": {"id": 900 + number, "name": {"full": name, "native": native}, "image": {"large": picture("anime", number + 1)}, "description": text, "favourites": 16614 - number * 900},
+         "voiceActors": [{"name": {"full": actor}, "languageV2": language, "image": {"large": picture("anime", 5)}} for actor, language in ((voice, "Japanese"), ("Clara Beispiel", "German"))] if voice else []}
         for number, (name, native, role, voice, text) in enumerate(CHARACTERS)]}}
 
 

@@ -108,6 +108,7 @@ try {
         Test-Order 'Sprache' 'Englisch · DTS-HD MA · 5.1 · Lossless' 'tonspur' '1'
         Test-Order 'Untertitel' 'Deutsch · Erzwungen' 'untertitel' '0'
         Test-Order 'Tonausgabe' '5.1' 'ton' 'Surround51'
+        Test-Order 'Hochskalieren' 'Filme und Serien, scharf' 'hochskalieren' 'sharp'
         Test-Order 'Umwandeln' '720p · 5 Mbit/s' 'qualitaet' 'Hd'
         Test-That 'Der Fernseher bestätigt das Umstellen' (Wait-Until { (Get-Names) -contains 'Vom Server umgewandelt' } 12)
         Use-App "shot:$Output\e6 Umgestellt.png"

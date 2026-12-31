@@ -33,6 +33,10 @@ public sealed record RemoteReport
     /// <summary>Name einer <see cref="StreamQuality"/> und eines <see cref="AudioLayout"/>.</summary>
     public string? Quality { get; init; }
     public string? Layout { get; init; }
+    /// <summary>Arten der Hochskalierung, die dieses Gerät kann, und was sie gerade bewirkt. Leer: Es kann keine. Seit 0.20.0.</summary>
+    public IReadOnlyList<RemoteChoice> Upscaling { get; init; } = [];
+    public string? UpscalingStatus { get; init; }
+    public const string UpscalesSince = "0.20.0";
 
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -55,6 +59,8 @@ public abstract record PluuuOrder(string Text)
     public sealed record Quality(StreamQuality Wanted) : PluuuOrder($"qualitaet={Wanted}");
     public sealed record Audio(string Id) : PluuuOrder($"tonspur={Id}");
     public sealed record Subtitles(string Id) : PluuuOrder($"untertitel={Id}");
+    /// <summary>Kennung aus <see cref="RemoteReport.Upscaling"/>. Jede Plattform hat eigene Arten.</summary>
+    public sealed record Upscaling(string Id) : PluuuOrder($"hochskalieren={Id}");
     /// <summary>Was läuft bei dir? Die Antwort geht an das Gerät mit dieser Kennung.</summary>
     public sealed record Report(string Device) : PluuuOrder($"frage={Device}");
 
@@ -65,7 +71,7 @@ public abstract record PluuuOrder(string Text)
         {
             "ton" when Enum.GetNames<AudioLayout>().Contains(value) => new Layout(Enum.Parse<AudioLayout>(value)),
             "qualitaet" when Enum.GetNames<StreamQuality>().Contains(value) => new Quality(Enum.Parse<StreamQuality>(value)),
-            "tonspur" => new Audio(value), "untertitel" => new Subtitles(value), "frage" => new Report(value), _ => null,
+            "tonspur" => new Audio(value), "untertitel" => new Subtitles(value), "hochskalieren" => new Upscaling(value), "frage" => new Report(value), _ => null,
         };
     }
 }
@@ -102,6 +108,8 @@ public sealed class RemoteState
     public string? SubtitleNote { get; }
     public string? LayoutNote { get; }
     public string? QualityNote { get; }
+    public IReadOnlyList<RemoteChoice> Upscaling { get; }
+    public string? UpscalingNote { get; }
 
     /// <param name="details">Der Titel mit allen Angaben, sobald er geladen ist.</param>
     public RemoteState(RemoteDevice device, JellyfinItem? details, RemoteReport? report, Func<string?, string?> language)
@@ -142,6 +150,8 @@ public sealed class RemoteState
         SubtitleNote = Subtitles.Count == 0 ? "Dieser Titel hat keine Untertitel." : Report is null && !device.Can("SetSubtitleStreamIndex") ? Fixed : null;
         LayoutNote = Needs("0.15.0");
         QualityNote = Needs(RemoteReport.Since);
+        Upscaling = Report?.Upscaling ?? [];
+        UpscalingNote = Needs(RemoteReport.UpscalesSince) ?? (Report is null ? "Das Gerät hat noch nicht geantwortet." : Upscaling.Count == 0 ? "Dieses Gerät kann nicht hochskalieren." : null);
     }
 
     private string? Needs(string version) => !_device.IsPluuu ? "Geht nur, wenn dort Pluuu Player läuft." : RemoteDevice.IsAtLeast(_device.ApplicationVersion, version) ? null

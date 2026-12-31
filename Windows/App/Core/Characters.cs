@@ -25,7 +25,7 @@ public sealed class CharacterCenter
     public async Task<List<AnimeCharacter>> Load(JellyfinItem item)
     {
         if (_known.TryGetValue(item.Id, out var known)) return known;
-        var key = "figuren-" + item.Id;
+        var key = "figuren2-" + item.Id;
         if (DiskCache.Age(key) < TimeSpan.FromDays(7) && await DiskCache.Load<List<AnimeCharacter>>(key) is { Count: > 0 } saved) return _known[item.Id] = saved;
         var ids = (item.ProviderIds ?? []).Where(id => !string.IsNullOrEmpty(id.Value)).GroupBy(id => id.Key.ToLowerInvariant()).ToDictionary(group => group.Key, group => group.First().Value!);
         var found = await _service.Load(TitleMatcher<JellyfinItem>.SeriesTitle(item.Title), item.OriginalTitle, item.ProductionYear, item.Kind == ItemKind.Movie, ids);

@@ -289,6 +289,12 @@ public sealed class MainWindow : Window
                 if (_player is not null) await playback.SetQuality(quality);
                 playback.Say($"Qualität: {quality.Title()}");
                 break;
+            case PluuuOrder.Upscaling { Id: var id } when Enum.GetNames<Upscaling>().Contains(id):
+                var upscaling = Enum.Parse<Upscaling>(id);
+                _app.Settings = _app.Settings with { Upscaling = upscaling };
+                if (_player is not null) playback.SetUpscaling(upscaling);
+                playback.Say($"Hochskalierung: {upscaling.Title()}");
+                break;
             case PluuuOrder.Audio { Id: var id } when _player is not null: playback.SelectReported(id, isAudio: true); break;
             case PluuuOrder.Subtitles { Id: var id } when _player is not null: playback.SelectReported(id, isAudio: false); break;
             case PluuuOrder.Report { Device: var asker } when _player is not null && _app.Client is { } client && playback.Report(client.Info.DeviceId) is { } report:
