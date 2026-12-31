@@ -74,7 +74,8 @@ try {
         Use-App 'click:Start' 'wait:1000' 'click:Filme' 'wait:2500'
         Test-That 'Lehnt nur ein Weg ab, bleibt man angemeldet' (@((Get-Names) -eq 'Serien').Count -gt 0)
         Set-Trouble 'weg=*'
-        Use-App 'click:Serien' 'wait:4000' "shot:$Output\f5 Abgelaufen.png"
+        # Die Listen stehen noch im Speicher. Erst eine neue Seite fragt den Server.
+        Use-App 'click:Serien' 'wait:1000' 'click:Hafenviertel, 2024' 'wait:4000' "shot:$Output\f5 Abgelaufen.png"
         Test-Name 'Gilt das Token nicht mehr, steht die Anmeldung da' '^Deine Anmeldung gilt nicht mehr'
         Test-That 'Das ungültige Konto ist nicht mehr gemerkt' (-not @((Get-Names) -match 'Gemerkte Konten').Count)
         Set-Trouble ''
