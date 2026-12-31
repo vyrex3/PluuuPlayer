@@ -178,6 +178,15 @@ class Server(unittest.TestCase):
         self.assertEqual(len(self.world.log), before, "Nach dem Abbruch fragt niemand weiter")
         self.assertIn(self.ask("POST", "resolve", {"type": "movie", "tmdbId": 9001})[1]["status"], ("queued", "searching"), "Ein Abbruch ist kein Fehlschlag")
 
+    def test_nobody_asks_anymore(self):
+        self.world.delivers = False
+        jobs = self.server.RequestHandlerClass.app.jobs
+        jobs.patience, jobs.grace = 0.5, 60
+        id = self.ask("POST", "resolve", {"type": "movie", "tmdbId": 9001})[1]["requestId"]
+        time.sleep(1.5)
+        self.assertEqual((jobs.jobs, jobs.requests), ({}, {}), "Ein ausgeschaltetes Gerät lässt keine Suche zurück")
+        self.assertEqual(self.ask("GET", f"resolve/{id}")[0], 404)
+
     def test_nonsense(self):
         for body in ({}, [], {"type": "movie"}, {"type": "tv", "tmdbId": 1399}, {"type": "movie", "tmdbId": "1001"}, {"type": "movie", "tmdbId": True}, {"type": "tv", "tmdbId": 1399, "tvdbId": 78857, "season": 1, "episode": 1}):
             self.assertEqual(self.ask("POST", "resolve", body)[0], 400, body)

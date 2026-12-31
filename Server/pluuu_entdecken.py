@@ -474,6 +474,7 @@ class Jobs:
         self.grace = float(settings.get("SUCHE_NACHLAUF_SEKUNDEN") or 240)
         self.library_wait = float(settings.get("BIBLIOTHEK_WARTEN_SEKUNDEN") or 45)
         self.pause = float(settings.get("SUCHE_PAUSE_SEKUNDEN") or 3600)
+        self.patience = float(settings.get("SUCHE_VERLASSEN_SEKUNDEN") or 180)
         self.beat = float(settings.get("SUCHE_TAKT_SEKUNDEN") or 5)
         self.lock, self.jobs, self.requests, self.failed = threading.Lock(), {}, {}, {}
 
@@ -483,9 +484,7 @@ class Jobs:
         key = (wanted["type"], wanted["tmdbId"], wanted.get("season"), wanted.get("episode"))
         with self.lock:
             now = time.time()
-            for id, (_, job, seen) in list(self.requests.items()):
-                if now - seen > 600 and (job.is_over or now - seen > 3600):
-                    self.leave(id)
+            self.sweep(now)
             code, until = self.failed.get(key, (None, 0))
             if until > now and key not in self.jobs:
                 return {"status": "failed", "code": code, "retryAfter": int(until - now)}
@@ -504,6 +503,18 @@ class Jobs:
             job.waiting[id] = user.id
             self.requests[id] = (user, job, now)
             return self.describe(id, job)
+
+    def sweep(self, now):
+        """Wer drei Minuten nicht mehr fragt, wartet nicht mehr, zum Beispiel weil das Gerät aus ist."""
+        for id, (_, _, seen) in list(self.requests.items()):
+            if now - seen > self.patience:
+                self.leave(id)
+
+    def rest(self, job):
+        """Pause bis zum nächsten Blick. True: Niemand wartet mehr."""
+        with self.lock:
+            self.sweep(time.time())
+        return job.stopped.wait(self.beat)
 
     def describe(self, id, job):
         return {"requestId": id, "status": job.state, "retryAfter": max(int(self.beat), 1), **({"code": job.code} if job.code else {})}
@@ -570,7 +581,7 @@ class Jobs:
         while True:
             if self.jellyfin.find(user, job.wanted, is_fresh=True):
                 return True
-            if time.time() >= end or job.stopped.wait(self.beat):
+            if time.time() >= end or self.rest(job):
                 return False
 
     def work(self, job, user):
@@ -597,7 +608,7 @@ class Jobs:
         service, command, place = self.arr.start(wanted, episodes)
         done = None
         while time.time() < end:
-            if job.stopped.wait(self.beat):
+            if self.rest(job):
                 return "failed", "cancelled", None
             if done is None:
                 state = (service.get(f"/api/v3/command/{command}") or {}).get("status")
