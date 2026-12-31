@@ -109,9 +109,15 @@ def main():
         raise SystemExit("An Anschluss 8790 läuft schon etwas anderes. Es ist nichts geändert.")
     served = run("tailscale", "serve", "status", "--json", isQuiet=True)
     taken = (json.loads(served) if served.strip().startswith("{") else {}).get("Web") or {}
-    others = [handler.get("Proxy") for host, site in taken.items() if host.endswith(":8790") for handler in site.get("Handlers", {}).values()]
-    if any(proxy != "http://127.0.0.1:8790" for proxy in others):
+    # Welcher Anschluss im Tailnet auf dem Server wohin führt. Oft liegt Jellyfin dort woanders, manchmal mit einem Dienst davor, der auf Suchen reagiert.
+    behind = {host.rsplit(":", 1)[-1]: site.get("Handlers", {}).get("/", {}).get("Proxy") or "?" for host, site in taken.items()}
+    if behind.get("8790", "http://127.0.0.1:8790") != "http://127.0.0.1:8790":
         raise SystemExit("Tailscale gibt Anschluss 8790 schon für etwas anderes frei. Es ist nichts geändert.")
+
+    if not SECRETS.exists():
+        for name, port in (("JELLYFIN", "8096"), ("SEERR", "5055"), ("RADARR", "7878"), ("SONARR", "8989")):
+            if behind.get(port, "").startswith("http://"):
+                values[f"{name}_URL"] = behind[port]
 
     print("1. Dienste suchen und Schlüssel prüfen")
     for name, path, private, isNeeded in SERVICES:

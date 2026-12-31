@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 
 KEYS = {5055: "seerr-geheim", 7878: "radarr-geheim", 8989: "sonarr-geheim"}
-OPEN = {8096: "/System/Info/Public", 5055: "/api/v1/status", 7878: "/ping", 8989: "/ping"}
+OPEN = {8096: "/System/Info/Public", 18096: "/System/Info/Public", 5055: "/api/v1/status", 7878: "/ping", 8989: "/ping"}
 STUB = """#!/bin/sh
 echo "$@" >> /tmp/tailscale.txt
 [ "$2 $3" = "status --json" ] && cat /tmp/serve.json 2> /dev/null
@@ -72,7 +72,10 @@ for port in OPEN:
 pathlib.Path("/tmp/tailscale").write_text(STUB)
 shell("sudo install -m 755 /tmp/tailscale /usr/local/bin/tailscale")
 
+# Wie auf einem echten Server: Vor Jellyfin sitzt ein anderer Dienst, und nur über ihn findet die Suche etwas.
+pathlib.Path("/tmp/serve.json").write_text('{"Web":{"server.example:8096":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18096"}}},"server.example:8444":{"Handlers":{"/":{"Proxy":"unix:/opt/etwas.sock"}}},"server.example:443":{"Handlers":{"/":{"Path":"/var/www"}}}}}')
 code, seen = setup([("Schlüssel von Seerr", "falsch"), ("Schlüssel von Seerr", KEYS[5055]), ("Schlüssel von Radarr", KEYS[7878]), ("Schlüssel von Sonarr", KEYS[8989])])
+assert "Jellyfin unter http://127.0.0.1:18096" in seen, "Nicht der Weg, den auch die App nimmt."
 assert code == 0 and "Fertig." in seen and "lehnt den Schlüssel ab" in seen
 assert not any(key in seen for key in KEYS.values()), "Ein Schlüssel steht auf dem Bildschirm."
 assert answer() == 401, "Der Dienst läuft nicht."
@@ -81,6 +84,7 @@ assert not any(shell(f"sudo journalctl -u pluuu-entdecken | grep {key}") for key
 assert "serve --bg --https=8790 http://127.0.0.1:8790" in pathlib.Path("/tmp/tailscale.txt").read_text()
 
 code, seen = setup([])
+assert "Jellyfin unter http://127.0.0.1:18096" in seen
 assert code == 0 and seen.count("nimmt den Schlüssel an") == 3, "Beim zweiten Mal fragt es noch einmal."
 assert setup([], "--entfernen")[0] == 0 and answer() == 0
 assert not shell("sudo ls /etc/pluuu-entdecken.env /opt/pluuu-entdecken /etc/systemd/system/pluuu-entdecken.service 2> /dev/null")
