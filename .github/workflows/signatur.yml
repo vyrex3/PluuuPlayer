@@ -24,4 +24,6 @@ jobs:
           python3 Scripts/ipa-packen.py alt.ipa neu.ipa
           for name in alt neu; do
             echo "=== $name"; "$z" -a -f -o "$name-signiert.ipa" "$name.ipa" 2>&1 | tail -25; echo "Ergebnis ${PIPESTATUS[0]}"; ls -la "$name-signiert.ipa" || true
+            echo "=== $name, erst entpackt"; mkdir "$name"; unzip -q "$name.ipa" -d "$name"; ls -l "$name"/Payload/PluuuPlayer.app/Frameworks/AetherLibzvbi.framework
+            "$z" -a -f -o "$name-ordner.ipa" "$name/Payload/PluuuPlayer.app" 2>&1 | grep -vE "SignFolder|Realloc|Success|No enough" | tail -25; echo "Ergebnis Ordner ${PIPESTATUS[0]}"
           done
