@@ -36,6 +36,15 @@ def ask(url, key=None):
         return 0
 
 
+def is_fetcher(url):
+    """Ob dort der Abrufdienst antwortet, der auf Suchen in Jellyfin reagiert."""
+    try:
+        with urllib.request.urlopen(url + "/bereit", timeout=10) as answer:
+            return {"pruefung", "katalog"} <= set(json.loads(answer.read(100_000)))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def read(text):
     """Einstellungen aus einer Datei mit NAME=Wert."""
     pairs = (line.split("=", 1) for line in text.splitlines() if "=" in line and not line.lstrip().startswith("#"))
@@ -144,6 +153,9 @@ def main():
             if behind.get(port, "").startswith("http://"):
                 values[f"{name}_URL"] = behind[port]
 
+    if not values.get("ABRUF_URL") and (url := behind.get("8686", "")).startswith("http://") and is_fetcher(url):
+        values["ABRUF_URL"] = url
+        print(f"Abrufdienst gefunden unter {url}. Er sucht und prüft die Quellen.")
     if not all(values.get(f"{name}_KEY") for name in ("SEERR", "RADARR", "SONARR")):
         print("Die Schlüssel von Seerr, Radarr und Sonarr liegen schon auf diesem Server. Die Erweiterung braucht sie und zeigt sie nirgends an.")
         if input("Enter: vorhandene Schlüssel übernehmen.  n und Enter: selbst eingeben. ").strip().lower() in ("", "j", "ja"):

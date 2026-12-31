@@ -10,7 +10,8 @@ Anleitung in `Server/README.md`. Geprüft nur mit nachgespielten Diensten: Erwei
 `apl-linux.sh "Titel"` (Apple-Logik, kostenlos). `and.sh` und `apple.sh` meinen noch die Branches von 0.17.0.
 **Die Erweiterung läuft seit dem 31.12.2026 auf dem Server des Nutzers** (mit seiner Zustimmung per `Server/einrichten.py`, geprüft mit dem Ablauf „Server“ auf Ubuntu). Sie antwortet im Tailnet. Vor Jellyfin sitzt
 dort ein anderer Dienst, deshalb liest die Einrichtung die Adressen aus den Freigaben von Tailscale. Ob Suchen und Abspielen am echten Server klappen, muss der Nutzer noch bestätigen.
-**Annahme:** Der Abrufdienst auf dem Server legt den Titel in Jellyfin an, sobald Radarr oder Sonarr etwas finden. Er hat keine beschriebene Schnittstelle, das muss am echten Server geprüft werden.
+**Der Abrufdienst des Nutzers** (gelesen am 31.12.2026): Eine Suche mit `SearchTerm` löst bei ihm eine eigene Quellensuche aus, ohne „S02E05“ immer nur für Folge 1 der ersten Staffel. Erfolge trägt er in Jellyfin ein.
+Er prüft einen Titel nach dem anderen, höchstens neun Quellen, das dauert bis zu drei Minuten. Deshalb fragt die Erweiterung ihn gezielt und sieht unter `/bereit` nach, ob er fertig ist (`Fetcher`).
 Nebenbei gesehen: Die Seite „Wünsche“ übergibt Seerr `language=de` bei den Reihen. Das filtert nach Originalsprache, dort stehen deshalb wohl nur deutschsprachig gedrehte Titel. Nicht geändert.
 
 **0.17.0** ist der neueste veröffentlichte Stand der Arbeitsbranches: Favoriten mit Playlists und Sammlungen, Filter (Stand, Jahr, Altersfreigabe, umgekehrt), Schnellmenü per langem Druck, ganze Staffel oder Serie gesehen und

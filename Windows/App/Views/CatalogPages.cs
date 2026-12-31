@@ -368,7 +368,7 @@ public sealed class CatalogConnectPage(JellyfinClient client) : Page(client)
         (_address.Parent as Decorator)?.Child = null;
         var catalog = App.Catalog;
         return Ui.Scroll(Form.Page(Form.Section("Pluuu Entdecken", "Die Erweiterung läuft auf demselben Rechner wie Jellyfin. Die App meldet sich dort mit deinem Jellyfin-Konto an, deshalb nimmt sie keine anderen Rechner an.",
-            catalog.IsReachable == true ? Form.Message(Symbols.CheckCircle, "Verbunden") : catalog.Failure is { } failure ? Form.Message(Symbols.Warning, failure) : null,
+            catalog.IsReachable == true ? Form.Message(Symbols.CheckCircle, "Verbunden") : catalog.Failure is { } failure ? Form.Message(Symbols.Warning, failure) : Form.Message(Symbols.Info, "Wird geprüft …"),
             new Border { Child = _address },
             _problem is null ? null : Form.Message(Symbols.Warning, _problem),
             new ThemedButton("Übernehmen und prüfen", true, () =>

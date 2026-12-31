@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 
 KEYS = {5055: "seerr-geheim", 7878: "radarr-geheim", 8989: "sonarr-geheim"}
-OPEN = {8096: "/System/Info/Public", 18096: "/System/Info/Public", 5055: "/api/v1/status", 7878: "/ping", 8989: "/ping"}
+OPEN = {18686: "/bereit", 8096: "/System/Info/Public", 18096: "/System/Info/Public", 5055: "/api/v1/status", 7878: "/ping", 8989: "/ping"}
 STUB = """#!/bin/sh
 echo "$@" >> /tmp/tailscale.txt
 [ "$2 $3" = "status --json" ] && cat /tmp/serve.json 2> /dev/null
@@ -24,7 +24,7 @@ class Service(http.server.BaseHTTPRequestHandler):
         good = self.path == OPEN[port] or self.headers.get("X-Api-Key") == KEYS.get(port, "-")
         self.send_response(200 if good else 401)
         self.end_headers()
-        self.wfile.write(b"{}")
+        self.wfile.write(b'{"pruefung":0,"katalog":3}')
 
     def log_message(self, *_):
         pass
@@ -73,12 +73,13 @@ pathlib.Path("/tmp/tailscale").write_text(STUB)
 shell("sudo install -m 755 /tmp/tailscale /usr/local/bin/tailscale")
 
 # Wie auf einem echten Server: Vor Jellyfin sitzt ein anderer Dienst, und nur über ihn findet die Suche etwas.
-pathlib.Path("/tmp/serve.json").write_text('{"Web":{"server.example:8096":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18096"}}},"server.example:8444":{"Handlers":{"/":{"Proxy":"unix:/opt/etwas.sock"}}},"server.example:443":{"Handlers":{"/":{"Path":"/var/www"}}}}}')
+pathlib.Path("/tmp/serve.json").write_text('{"Web":{"server.example:8096":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18096"}}},"server.example:8686":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18686"}}},"server.example:8444":{"Handlers":{"/":{"Proxy":"unix:/opt/etwas.sock"}}},"server.example:443":{"Handlers":{"/":{"Path":"/var/www"}}}}}')
 code, seen = setup([("vorhandene Schlüssel übernehmen", "n"), ("Schlüssel von Seerr", "falsch"), ("Schlüssel von Seerr", KEYS[5055]), ("Schlüssel von Radarr", KEYS[7878]), ("Schlüssel von Sonarr", KEYS[8989])])
 assert "Jellyfin unter http://127.0.0.1:18096" in seen, "Nicht der Weg, den auch die App nimmt."
 assert code == 0 and "Fertig." in seen and "lehnt den Schlüssel ab" in seen
 assert not any(key in seen for key in KEYS.values()), "Ein Schlüssel steht auf dem Bildschirm."
 assert answer() == 401, "Der Dienst läuft nicht."
+assert shell("sudo grep ^ABRUF_URL /etc/pluuu-entdecken.env") == "ABRUF_URL=http://127.0.0.1:18686"
 assert shell("sudo stat -c '%a %U' /etc/pluuu-entdecken.env") == "600 root"
 assert not any(shell(f"sudo journalctl -u pluuu-entdecken | grep {key}") for key in KEYS.values()), "Ein Schlüssel steht im Protokoll."
 assert "serve --bg --https=8790 http://127.0.0.1:8790" in pathlib.Path("/tmp/tailscale.txt").read_text()

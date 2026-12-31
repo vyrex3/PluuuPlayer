@@ -89,6 +89,12 @@ public sealed class CatalogCenter(Func<JellyfinClient?> client, Func<JellyfinCli
         if (!IsOn || _isLoading || !isForced && DateTime.UtcNow - _loadedAt < TimeSpan.FromMinutes(30)) return;
         var life = _life.Token;
         _isLoading = true;
+        // Die Meldung von vorhin sähe sonst aus wie die neue Antwort.
+        if (isForced)
+        {
+            (IsReachable, Failure) = (null, null);
+            Changed?.Invoke();
+        }
         var key = client() is { } server ? server.CacheKey("katalog") : "katalog";
         if (Shelves.Count == 0 && await DiskCache.Load<List<CatalogShelf>>(key) is { Count: > 0 } known && !life.IsCancellationRequested && Shelves.Count == 0)
         {

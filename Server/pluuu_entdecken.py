@@ -212,9 +212,11 @@ class Jellyfin:
         if not hits or wanted["type"] == "movie" or not wanted.get("episode"):
             return hits[0] if hits else None
         for series, is_checked in hits:
-            page = self.get(user, f"/Shows/{series}/Episodes", {"season": wanted["season"]}) or {}
+            # Sonarr zählt manchmal anders als TMDB, und Jellyfin übernimmt die Zählung von dort.
+            season, episode = wanted.get("place") or (wanted["season"], wanted["episode"])
+            page = self.get(user, f"/Shows/{series}/Episodes", {"season": season}) or {}
             for item in page.get("Items", []):
-                if item.get("IndexNumber") == wanted["episode"] and item.get("ParentIndexNumber") == wanted["season"] and item.get("LocationType") != "Virtual":
+                if item.get("IndexNumber") == episode and item.get("ParentIndexNumber") == season and item.get("LocationType") != "Virtual":
                     return item["Id"], is_checked
         return None
 
@@ -444,6 +446,13 @@ class Arr:
         dated = [entry for entry in entries if entry.get("seasonNumber") and date and (entry.get("airDate") or "")[:10] == date[:10]]
         return dated[0] if len(dated) == 1 else None
 
+    def place(self, wanted, episodes):
+        """Staffel und Folge in der Zählung von Sonarr. Kennt er die Serie noch nicht, bleibt es bei der von TMDB."""
+        if self.sonarr and wanted.get("tvdbId") and (series := self.sonarr.get("/api/v3/series", {"tvdbId": wanted["tvdbId"]})):
+            if hit := self.match(self.sonarr.get("/api/v3/episode", {"seriesId": series[0]["id"]}) or [], wanted, episodes):
+                return hit["seasonNumber"], hit["episodeNumber"]
+        return wanted["season"], wanted["episode"]
+
     def absolute(self, tvdb, number):
         """Staffel und Folge zu einer durchgezählten Nummer. Nur wenn Sonarr sie bestätigt, geraten wird nicht."""
         if not self.sonarr or not tvdb:
@@ -453,6 +462,24 @@ class Arr:
             if entry.get("absoluteEpisodeNumber") == number and entry.get("seasonNumber"):
                 return entry["seasonNumber"], entry["episodeNumber"]
         return None
+
+
+class Fetcher:
+    """Der Abrufdienst auf diesem Server. Er sucht und prüft selbst, sobald in Jellyfin jemand nach einem Titel sucht. Unter /bereit steht, ob er gerade prüft."""
+
+    def __init__(self, settings):
+        self.service = Service(settings["ABRUF_URL"]) if settings.get("ABRUF_URL") else None
+
+    def state(self):
+        """(prüft gerade etwas, Zahl der Erfolge)"""
+        data = self.service.get("/bereit") or {}
+        return bool(data.get("pruefung")), (data.get("katalog") or 0) + ((data.get("status") or {}).get("Erfolg") or 0)
+
+    @staticmethod
+    def question(details, place):
+        """So genau versteht er es: „Dark (2017) S01E03“. Ohne Folge nähme er die erste, ohne Jahr womöglich einen gleichnamigen Film."""
+        text = details["title"] + (f" ({details['year']})" if details["year"] else "")
+        return text + (f" S{place[0]:02}E{place[1]:02}" if place else "")
 
 
 class Job:
@@ -469,7 +496,9 @@ class Job:
 
 class Jobs:
     def __init__(self, jellyfin, catalog, arr, settings):
-        self.jellyfin, self.catalog, self.arr = jellyfin, catalog, arr
+        self.jellyfin, self.catalog, self.arr, self.fetcher = jellyfin, catalog, arr, Fetcher(settings)
+        # So lange darf der Abrufdienst untätig sein, bis die Suche als erfolglos gilt. Davor schlägt er Titel und Folgen nach.
+        self.idle = float(settings.get("ABRUF_RUHE_SEKUNDEN") or 75)
         self.limit = float(settings.get("SUCHE_HOECHSTENS_SEKUNDEN") or 900)
         self.grace = float(settings.get("SUCHE_NACHLAUF_SEKUNDEN") or 240)
         self.library_wait = float(settings.get("BIBLIOTHEK_WARTEN_SEKUNDEN") or 45)
@@ -584,6 +613,45 @@ class Jobs:
             if time.time() >= end or self.rest(job):
                 return False
 
+    def fetch(self, job, user, details, episodes, end):
+        """Fragt den Abrufdienst nach genau diesem Titel und folgt dem, was er tut."""
+        wanted, asked = job.wanted, set()
+        while True:
+            place = self.arr.place(wanted, episodes) if wanted["type"] == "tv" else None
+            if place in asked:
+                return "failed", "noSource", None
+            asked.add(place)
+            wanted["place"] = place
+            if self.jellyfin.find(user, wanted, is_fresh=True):
+                return "ready", None, None
+            _, before = self.fetcher.state()
+            job.state = "searching"
+            self.jellyfin.ask_for(user, self.fetcher.question(details, place))
+            quiet, misses = time.time(), 0
+            while True:
+                if time.time() >= end:
+                    return "failed", "timeout", None
+                if self.rest(job):
+                    return "failed", "cancelled", None
+                if self.jellyfin.find(user, wanted, is_fresh=True):
+                    return "ready", None, None
+                try:
+                    (is_busy, successes), misses = self.fetcher.state(), 0
+                except Problem:
+                    # Ein kurzer Aussetzer beendet die Suche nicht.
+                    misses += 1
+                    if misses > 5:
+                        raise
+                    continue
+                if is_busy:
+                    quiet, job.state = time.time(), "checking"
+                # Nach einem Erfolg braucht Jellyfin noch etwas, bis der Titel dort steht.
+                elif time.time() - quiet > (self.grace if successes > before else self.idle):
+                    break
+            # Bei Serien kennt Sonarr nach dem ersten Mal die Folgen. Zählt er anders, lohnt eine zweite Frage.
+            if place is None:
+                return "failed", "noSource", None
+
     def work(self, job, user):
         wanted, end = job.wanted, time.time() + self.limit
         details = self.catalog.details(wanted["type"], wanted["tmdbId"])
@@ -598,6 +666,8 @@ class Jobs:
             return "failed", "notAired", None
         # Zuerst der Weg, den der vorhandene Abrufdienst schon kennt: einmal in Jellyfin danach suchen.
         job.state = "searching"
+        if self.fetcher.service:
+            return self.fetch(job, user, details, episodes, end)
         self.jellyfin.ask_for(user, details["title"])
         if self.arrived(job, user, self.library_wait):
             return "ready", None, None

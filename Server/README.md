@@ -19,8 +19,9 @@ Eine Datei, nur Python ab 3.10, keine weiteren Pakete. Benutze sie nur mit Quell
 
 Mehrere Klicks und mehrere Benutzer teilen sich eine Suche. Nach einem Misserfolg wird eine Stunde lang nicht neu gesucht.
 
-**Annahme, die du prüfen musst:** Der Abrufdienst legt den Eintrag in Jellyfin an, sobald Radarr oder Sonarr etwas gefunden haben. Er beschreibt seine Schnittstelle nirgends, deshalb ließ sich das
-nicht nachlesen. Tut er das nicht, endet die Suche mit „Keine passende Quelle“.
+**Mit einem Abrufdienst (`ABRUF_URL`)** entfallen die Schritte 2 und 3: Die Erweiterung sucht in Jellyfin genau nach „Titel (Jahr) S02E05“, der Dienst davor reagiert darauf, prüft die Quellen selbst und trägt den Titel
+ein. Unter `/bereit` steht, ob er noch prüft. Ist er 75 Sekunden untätig und nichts da, gibt es gerade keine Quelle. Er prüft einen Titel nach dem anderen, und nach einem Misserfolg sucht er selbst erst nach einer
+Stunde, einem Tag und einer Woche wieder. `einrichten.py` findet ihn von selbst.
 
 ## Installieren (Ubuntu)
 

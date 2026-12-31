@@ -155,6 +155,40 @@ class Server(unittest.TestCase):
         self.assertEqual(answer["itemId"], "film-9001")
         self.assertEqual(self.world.count("radarr"), 0)
 
+    def fetching(self):
+        """Mit dem Abrufdienst, der selbst sucht."""
+        self.world.on_search = self.world.fetches
+        jobs = self.server.RequestHandlerClass.app.jobs
+        jobs.fetcher, jobs.idle, jobs.grace = entdecken.Fetcher({"ABRUF_URL": simulation.start(self.world, "abruf")[1]}), 0.8, 2
+
+    def test_fetcher_is_asked_for_exactly_this(self):
+        self.fetching()
+        answer, seen = self.wait(self.ask("POST", "resolve", {"type": "tv", "tmdbId": 1399, "season": 2, "episode": 5})[1]["requestId"])
+        self.assertEqual(answer["itemId"], "folge-1399-2-5")
+        self.assertIn("checking", seen)
+        self.assertEqual(self.world.count("Game of Thrones (2011) S02E05"), 1)
+        # Zwei Filme heißen gleich, das Jahr entscheidet.
+        twins = [item for item in simulation.MOVIES if sum(other["title"] == item["title"] for other in simulation.MOVIES) > 1]
+        self.assertTrue(twins)
+        for film in twins:
+            answer, _ = self.wait(self.ask("POST", "resolve", {"type": "movie", "tmdbId": film["id"]})[1]["requestId"])
+            self.assertEqual(answer["itemId"], f"film-{film['id']}")
+        self.assertEqual(self.world.count("/command") + self.world.count("radarr POST") + self.world.count("sonarr POST"), 0, "Radarr und Sonarr fragt nur der Abrufdienst")
+
+    def test_fetcher_without_success_ends_soon(self):
+        self.fetching()
+        begin = time.time()
+        answer, seen = self.wait(self.ask("POST", "resolve", {"type": "tv", "tmdbId": 1399, "season": 1, "episode": 1})[1]["requestId"])
+        self.assertEqual((answer["status"], answer["code"]), ("failed", "noSource"))
+        self.assertIn("checking", seen)
+        self.assertLess(time.time() - begin, 5, "Ist der Abrufdienst fertig, wartet niemand weiter")
+
+    def test_fetcher_counts_like_sonarr(self):
+        self.fetching()
+        self.server.RequestHandlerClass.app.arr.place = lambda wanted, episodes: (3, 7)
+        answer, _ = self.wait(self.ask("POST", "resolve", {"type": "tv", "tmdbId": 1399, "season": 2, "episode": 5})[1]["requestId"])
+        self.assertEqual(answer["itemId"], "folge-1399-3-7")
+
     def test_missing_source_blocks_nothing_else(self):
         wanted = {"type": "tv", "tmdbId": 1399, "season": 1, "episode": 1}
         answer, seen = self.wait(self.ask("POST", "resolve", wanted)[1]["requestId"])

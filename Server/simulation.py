@@ -40,6 +40,7 @@ class World:
         self.episodes = {}
         self.users = {"token-nela": {"Id": "nela", "Policy": {}}, "token-theo": {"Id": "theo", "Policy": {}}, "token-kind": {"Id": "kind", "Policy": {"MaxParentalRating": 12}}, "token-gesperrt": {"Id": "x", "Policy": {"IsDisabled": True}}}
         self.delivers, self.delay, self.on_search = True, 0.3, None
+        self.busy, self.successes = 0, 0
 
     def count(self, *parts):
         with self.lock:
@@ -60,6 +61,26 @@ class World:
         with self.lock:
             self.log.append(f"{service} {method} {path} {json.dumps(query)} {json.dumps(body)}")
         return getattr(self, service)(method, path, query, body, headers)
+
+    def abruf(self, method, path, query, body, headers):
+        return (200, {"bereit": True, "katalog": self.successes, "pruefung": self.busy, "status": {"Erfolg": self.successes, "Kein Treffer": 3}}) if path == "/bereit" else (404, {})
+
+    def fetches(self, term):
+        """Reagiert auf eine Suche in Jellyfin wie der Abrufdienst: ohne Folge nimmt er die erste, und Folge 1 von Game of Thrones ist überall kaputt."""
+        found = re.fullmatch(r"(.+?)(?: \((\d{4})\))?(?: S(\d+)E(\d+))?", term)
+        name, year, season, episode = found[1], found[2], int(found[3] or 1), int(found[4] or 1)
+
+        def work():
+            time.sleep(self.delay)
+            self.busy += 1
+            time.sleep(self.delay)
+            for kind, item in [("movie", item) for item in MOVIES if not found[3]] + [("tv", item) for item in SHOWS]:
+                if (item.get("title") or item.get("name")) == name and (item.get("releaseDate") or item.get("firstAirDate") or "").startswith(year or "") and (item["id"], season, episode) != (1399, 1, 1):
+                    self.deliver(kind, item["id"], *((season, episode) if kind == "tv" else ()))
+                    self.successes += 1
+                    break
+            self.busy -= 1
+        threading.Thread(target=work, daemon=True).start()
 
     def jellyfin(self, method, path, query, body, headers):
         match = re.search(r'Token="([^"]+)"', headers.get("Authorization") or "")
