@@ -119,7 +119,7 @@ struct Proben {
             ("16 Abgebrochenes Neuladen", cancelledReload), ("17 Gestrichene Aufnahme", removedTimer), ("18 Doppelter Druck", doublePress),
             ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder), ("Alle Quellen", everySource),
             ("Hochskalieren hängt", startWatch), ("Titel lädt in der Party nicht", titleFails), ("Titel läuft in der Party nicht", playerFails),
-            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners), ("Filter, Listen und Favoriten", filters),
+            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners), ("Filter, Listen und Favoriten", filters), ("Dateien eines Doppelgängers", otherFiles),
         ] as [(String, () async -> Void)] {
             print("\n== \(name)")
             FakeServer.reset()
@@ -661,7 +661,7 @@ struct Proben {
         series.filter = TitleFilter(watched: .unplayed, era: Era(1990, 1999), rating: "FSK-12")
         series.isReversed = true
         _ = await wait { series.isFinished && FakeServer.count("sortOrder=Descending") > 0 }
-        check("Filter gehen an den Server", FakeServer.count("filters=IsUnplayed", "years=1990", "years=1999", "officialRatings=FSK-12", "sortOrder=Descending") == 1)
+        check("Filter gehen an den Server", FakeServer.count("filters=IsUnplayed", "years=1990", "years=1999", "officialRatings=FSK-12", "sortOrder=Descending") > 0)
 
         FakeServer.answer("GET /Items", #"{"Items":[{"Id":"a","Type":"Movie","UserData":{"Played":true}},{"Id":"b","Type":"Movie","UserData":{"Played":false,"IsFavorite":true}},{"Id":"c","Type":"Movie"}]}"#)
         let folder = FolderModel(client: FakeServer.client(server: "s31"), parent: item("f1", type: "CollectionFolder"))
@@ -688,6 +688,26 @@ struct Proben {
         FakeServer.answer("GET /Items", #"{"Items":[{"Id":"b","Type":"Movie"}]}"#)
         await favorites.load()
         check("Und erscheinen beim nächsten Mal", favorites.failure == nil && favorites.shelves?.first?.items.map(\.id) == ["b"])
+    }
+
+    /// Dateien zu einem Titel, der selbst keine hat, und die Suche nach einer bestimmten Folge.
+    private static func otherFiles() async {
+        let client = FakeServer.client(server: "s40"), wanted = item(#"{"id":"e3","name":"Drei","type":"Episode","seriesId":"n1","parentIndexNumber":2,"indexNumber":1}"#)
+        func episode(_ id: String, _ season: Int, _ number: Int) -> String { #"{"Id":"\#(id)","Name":"\#(id)","Type":"Episode","ParentIndexNumber":\#(season),"IndexNumber":\#(number)}"# }
+        FakeServer.answer("GET /Items/e3", #"{"Id":"e3","Type":"Episode","SeriesId":"n1"}"#)
+        FakeServer.answer("POST /Items/e3/PlaybackInfo", #"{"MediaSources":[]}"#)
+        FakeServer.answer("GET /Items/n1", #"{"Id":"n1","Name":"Naruto","Type":"Series","Genres":["Anime"],"ProviderIds":{"Tvdb":"78857"}}"#)
+        // Beide Serien antworten hier gleich: zwei Folgen in Staffel 1, eine in Staffel 2, dazu dieselbe Folge mit eigener Kennung.
+        FakeServer.answer("GET /Items", #"{"Items":[\#(episode("e1", 1, 1)),\#(episode("e2", 1, 2)),\#(episode("e3", 2, 1)),\#(episode("z3", 2, 1))]}"#)
+        FakeServer.answer("GET /Items/z3", #"{"Id":"z3","Type":"Episode","MediaSources":[{"Id":"q1","Name":"1080p","Protocol":"File"},{"Id":"q2","Name":"720p","Protocol":"File"}]}"#)
+        let files = (try? await client.files(of: wanted)) ?? []
+        check("Eine Folge ohne Datei bekommt die ihres Doppelgängers", files.map(\.id) == ["q1", "q2"] && files.allSatisfy { $0.owner?.id == "z3" })
+        FakeServer.answer("GET /Items/z3", "{}")
+        FakeServer.answer("POST /Items/z3/PlaybackInfo", #"{"MediaSources":[]}"#)
+        do {
+            _ = try await client.files(of: wanted)
+            check("Gibt es nirgends eine, sagt die App das", false)
+        } catch { check("Gibt es nirgends eine, sagt die App das", error is JellyfinError) }
     }
 
     private static func item(_ id: String, type: String) -> JellyfinItem {

@@ -76,6 +76,8 @@ final class AppModel {
     /// Geöffneter Bereich und, auf dem iPhone, die Kategorie in der Mediathek. nil zeigt die Ordner des Servers.
     var area = AppArea.home
     var hubCategory: Category? = .movies
+    /// Bereich, in dem die Suche sucht. nil: überall.
+    var searchScope: Category?
     @ObservationIgnored private var categories: [Category: CategoryModel] = [:]
     @ObservationIgnored private var liveModel: LiveModel?
     @ObservationIgnored private var recordingCenter: RecordingCenter?
@@ -410,6 +412,11 @@ final class AppModel {
 
     var hasCategoryTabs = false
 
+    func search(in category: Category) {
+        searchScope = category
+        area = .search
+    }
+
     private func forgetLibrary() {
         turns += 1
         categories = [:]
@@ -418,6 +425,7 @@ final class AppModel {
         titles.close()
         resume.forget()
         area = .home
+        searchScope = nil
     }
 
     // MARK: - Anmeldung
@@ -621,7 +629,7 @@ final class AppModel {
         isPreparing = true
         if purpose == .play { turns += 1 }
         let turn = turns
-        let versions = Task { try await client.versions(of: item.id) }
+        let versions = Task { try await client.files(of: item) }
         let answer = Answer()
         Task { answer.versions = try? await versions.value }
         Task {
@@ -638,17 +646,18 @@ final class AppModel {
                 return
             }
             #if os(iOS)
-            if purpose == .download { return downloads.add(item, version: found.first) }
+            if purpose == .download { return downloads.add(found.first?.owner ?? item, version: found.first) }
             #endif
             if device != nil { return send(found.first, for: request) }
-            playRequest = PlayRequest(item: item, fromBeginning: fromBeginning)
+            let owner = found.first?.owner
+            playRequest = PlayRequest(item: owner ?? item, fromBeginning: fromBeginning, versionID: owner == nil ? nil : found.first?.id)
         }
     }
 
     func choose(_ version: JellyfinMediaSource?, for request: SourceRequest) {
         #if os(iOS)
         if request.purpose == .download {
-            downloads.add(request.item, version: version)
+            downloads.add(version?.owner ?? request.item, version: version)
             sourceRequest = nil
             return
         }
@@ -657,7 +666,7 @@ final class AppModel {
             sourceRequest = nil
             return send(version, for: request)
         }
-        chosenRequest = PlayRequest(item: request.item, fromBeginning: request.fromBeginning, versionID: version?.id)
+        chosenRequest = PlayRequest(item: version?.owner ?? request.item, fromBeginning: request.fromBeginning, versionID: version?.id)
         sourceRequest = nil
     }
 
@@ -668,7 +677,7 @@ final class AppModel {
         // Läuft diese Quelle dort schon, soll der Film nicht neu beginnen.
         if request.isRunning, version == nil || version?.id == request.playing { return }
         let start = request.isRunning ? connect.position() : request.fromBeginning ? 0 : request.item.resumeSeconds
-        connect.play(request.item, from: start, version: version?.id)
+        connect.play(version?.owner ?? request.item, from: start, version: version?.id)
         request.started?()
     }
 

@@ -227,6 +227,7 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "startIndex", value: String(startIndex)),
             URLQueryItem(name: "limit", value: String(limit)),
         ]
+        if searchTerm != nil { query += ["OriginalTitle", "Genres", "Tags", "ProviderIds"].map { URLQueryItem(name: "fields", value: $0) } }
         query += types.map { URLQueryItem(name: "includeItemTypes", value: $0) }
         if let parentId { query.append(URLQueryItem(name: "parentId", value: parentId)) }
         if let searchTerm { query.append(URLQueryItem(name: "searchTerm", value: searchTerm)) }
@@ -293,6 +294,8 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "enableImageTypes", value: "Primary"),
             URLQueryItem(name: "imageTypeLimit", value: "1"),
             URLQueryItem(name: "fields", value: "ProviderIds"),
+            URLQueryItem(name: "fields", value: "OriginalTitle"),
+            URLQueryItem(name: "fields", value: "Genres"),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
         return page.items
@@ -309,6 +312,9 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "enableImageTypes", value: "Backdrop"),
             URLQueryItem(name: "imageTypeLimit", value: "1"),
             URLQueryItem(name: "fields", value: "ProviderIds"),
+            URLQueryItem(name: "fields", value: "OriginalTitle"),
+            URLQueryItem(name: "fields", value: "Genres"),
+            URLQueryItem(name: "fields", value: "Tags"),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
         return page.items

@@ -7,9 +7,9 @@ public enum SearchRanking {
     public static func ranked(_ items: [JellyfinItem], for term: String) -> [JellyfinItem] {
         var seen = Set<String>()
         let unique = items.filter {
-            seen.insert("\($0.type ?? "")|\(folded($0.title))|\($0.productionYear ?? 0)|\($0.seriesName ?? "")").inserted
+            seen.insert("\($0.type ?? "")|\(TitleText.plain($0.title))|\($0.productionYear ?? 0)|\($0.seriesName ?? "")").inserted
         }
-        let term = folded(term)
+        let term = TitleText.plain(term)
         return unique.enumerated()
             .sorted { (rank($0.element, term), $0.offset) < (rank($1.element, term), $1.offset) }
             .map(\.element)
@@ -17,9 +17,14 @@ public enum SearchRanking {
 
     /// Titel, die sofort als Vorschlag passen: Die Eingabe steht am Anfang, an einem Wortanfang oder mittendrin.
     public static func matches(_ items: [JellyfinItem], for term: String, limit: Int) -> [JellyfinItem] {
-        let needle = folded(term.trimmingCharacters(in: .whitespaces))
-        guard !needle.isEmpty else { return [] }
-        return Array(ranked(items.filter { folded($0.title).contains(needle) }, for: needle).prefix(limit))
+        let words = TitleText.words(term)
+        guard !words.isEmpty else { return [] }
+        return Array(ranked(items.filter { fits($0, words) }, for: term).prefix(limit))
+    }
+
+    /// Alle Wörter kommen im Titel oder im Originaltitel vor, in beliebiger Reihenfolge.
+    public static func fits(_ item: JellyfinItem, _ words: [String]) -> Bool {
+        [item.name, item.originalTitle].compactMap { $0 }.map(TitleText.plain).contains { title in words.allSatisfy(title.contains) }
     }
 
     /// Der ähnlichste Titel bei einem Tippfehler, zum Beispiel „Neonregen" für „Neonrgen".
@@ -58,12 +63,10 @@ public enum SearchRanking {
     }
 
     private static func rank(_ item: JellyfinItem, _ term: String) -> Int {
-        let title = folded(item.title)
-        if title.hasPrefix(term) { return 0 }
-        if title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { $0.hasPrefix(term) }) {
-            return 1
-        }
-        return title.contains(term) ? 2 : 3
+        let names = [item.title, item.originalTitle].compactMap { $0 }.map(TitleText.plain)
+        if names.contains(where: { $0.hasPrefix(term) }) { return 0 }
+        if names.contains(where: { (" " + $0).contains(" " + term) }) { return 1 }
+        return names.contains { $0.contains(term) } ? 2 : 3
     }
 
     private static func folded(_ text: String) -> String {

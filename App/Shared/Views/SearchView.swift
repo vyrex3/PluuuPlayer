@@ -60,6 +60,12 @@ struct SearchView: View {
 
     private static let prompt = "Filme, Serien, Schauspieler, Genres"
     private var usesOwnKeyboard: Bool { app.settings.values.usesOwnKeyboard && AppTextField.isOffered }
+    /// Treffer im gewählten Bereich. nil zeigt alles.
+    private var shown: [JellyfinItem] {
+        guard let scope = app.searchScope else { return hits }
+        let anime = Set((hits + app.titles.items).filter(\.isAnime).map(\.id))
+        return hits.filter { scope.includes($0, anime: anime) }
+    }
     private var query: String { term.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
@@ -72,12 +78,13 @@ struct SearchView: View {
                     }
                     .themedPanel()
                 }
+                scopes
                 if query.isEmpty {
                     recentSearches
                     genreChips(app.titles.genres, title: "Stöbern")
                     ideaGrid
                 } else if showsAllHits {
-                    grid(hits)
+                    grid(shown)
                 } else {
                     suggestions
                 }
@@ -89,10 +96,13 @@ struct SearchView: View {
         .overlay {
             if let failure, !query.isEmpty, hits.isEmpty {
                 FailureView(message: failure) { Task { await search() } }
-            } else if !query.isEmpty, finishedQuery == query, hits.isEmpty, people.isEmpty {
-                MascotMessage(title: theme.style.spec.words.empty, message: "Zu „\(query)“ gibt es auf dem Server nichts.") {
+            } else if !query.isEmpty, finishedQuery == query, shown.isEmpty, people.isEmpty || app.searchScope != nil {
+                MascotMessage(title: theme.style.spec.words.empty, message: app.searchScope.map { "Zu „\(query)“ gibt es unter „\($0.title)“ nichts." } ?? "Zu „\(query)“ gibt es auf dem Server nichts.") {
                     if let correction {
                         Button("Meintest du „\(correction)“?") { term = correction }.buttonStyle(.themedProminent)
+                    }
+                    if app.searchScope != nil, !hits.isEmpty {
+                        Button("Überall suchen") { app.searchScope = nil }.buttonStyle(.themedProminent)
                     }
                     if app.wishes.isConnected {
                         NavigationLink(value: WishList.search(query)) { Label("„\(query)“ wünschen", systemImage: "plus") }.buttonStyle(ThemedButtonStyle(isProminent: correction == nil))
@@ -110,6 +120,16 @@ struct SearchView: View {
         .navigationTitle("Suche")
         .scrollDismissesKeyboard(.immediately)
         #endif
+    }
+
+    private var scopes: some View {
+        FlowLayout(spacing: 10 * Metrics.gapScale) {
+            ForEach([Category?.none, .movies, .series, .anime], id: \.self) { scope in
+                Button(scope?.title ?? "Alles") { app.searchScope = scope }
+                    .buttonStyle(ThemedButtonStyle(isProminent: app.searchScope == scope))
+                    .accessibilityAddTraits(app.searchScope == scope ? .isSelected : [])
+            }
+        }
     }
 
     // MARK: - Ohne Eingabe
@@ -175,9 +195,9 @@ struct SearchView: View {
 
     @ViewBuilder
     private var suggestions: some View {
-        if !hits.isEmpty {
+        if !shown.isEmpty {
             VStack(spacing: 0) {
-                ForEach(hits.prefix(7)) { item in
+                ForEach(shown.prefix(7)) { item in
                     NavigationLink(value: item) { SuggestionRow(client: client, item: item, query: query) }
                         .buttonStyle(SquishButtonStyle())
                         .simultaneousGesture(TapGesture().onEnded { app.searches.add(item.seriesName ?? item.title) })
@@ -196,7 +216,7 @@ struct SearchView: View {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
         genreChips(app.titles.genres.filter { $0.localizedStandardContains(query) }, title: "Genres")
-        if !people.isEmpty { CastRow(client: client, people: people, title: "Personen") }
+        if !people.isEmpty, app.searchScope == nil { CastRow(client: client, people: people, title: "Personen") }
     }
 
     private func showAll() {
@@ -226,11 +246,11 @@ struct SearchView: View {
         async let foundCollections = try? client.lists("BoxSet", matching: query, limit: 12)
         async let foundPlaylists = try? client.lists("Playlist", matching: query, limit: 12)
         do {
-            let page = try await client.items(types: ["Movie", "Series", "Episode"], searchTerm: query)
+            let found = try await client.find(query)
             guard !Task.isCancelled else { return }
             let lists = (await foundCollections ?? []) + (await foundPlaylists ?? [])
             guard !Task.isCancelled else { return }
-            hits = SearchRanking.ranked(page.items + known + lists, for: query)
+            hits = SearchRanking.ranked(found + known + lists, for: query)
             people = (try? await foundPeople) ?? []
             correction = nil
             if hits.isEmpty { correction = await app.titles.correction(for: query) }

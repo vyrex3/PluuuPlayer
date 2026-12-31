@@ -12,7 +12,7 @@ final class TitleIndex {
 
     /// Liest die gemerkte Liste und erneuert sie höchstens alle paar Stunden.
     func open(_ client: JellyfinClient) async {
-        let key = client.cacheKey("titel"), genreKey = client.cacheKey("genres")
+        let key = client.cacheKey("titel-2"), genreKey = client.cacheKey("genres")
         guard opened != key else { return }
         opened = key
         items = await DiskCache.load(key) ?? []

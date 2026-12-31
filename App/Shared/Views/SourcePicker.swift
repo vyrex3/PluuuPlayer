@@ -55,7 +55,7 @@ struct SourcePicker: View {
 
     private func load() async {
         do {
-            let found = try await attempt == 0 ? request.versions.value : client.versions(of: request.item.id)
+            let found = try await attempt == 0 ? request.versions.value : client.files(of: request.item)
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
             if found.count < 2, !request.isRunning, request.purpose == .download || app.settings.values.sourceChoice != .always {
                 app.choose(found.first, for: request)

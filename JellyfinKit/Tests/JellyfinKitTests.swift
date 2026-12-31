@@ -473,6 +473,46 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(page.map(\.id), ["5"])
     }
 
+    func testEpisodeTerms() {
+        XCTAssertEqual(EpisodeTerm("Naruto S01E02"), EpisodeTerm(title: "naruto", season: 1, number: 2))
+        XCTAssertEqual(EpisodeTerm("Naruto: Shippūden s2e13"), EpisodeTerm(title: "naruto shippuden", season: 2, number: 13))
+        XCTAssertEqual(EpisodeTerm("Naruto 1x02"), EpisodeTerm(title: "naruto", season: 1, number: 2))
+        XCTAssertEqual(EpisodeTerm("Naruto Staffel 1 Folge 20"), EpisodeTerm(title: "naruto", season: 1, number: 20))
+        XCTAssertEqual(EpisodeTerm("Naruto Folge 27"), EpisodeTerm(title: "naruto", season: nil, number: 27))
+        XCTAssertEqual(EpisodeTerm("Naruto 027"), EpisodeTerm(title: "naruto", season: nil, number: 27))
+        for text in ["Naruto", "1917", "Blade Runner 2049", "Naruto Folge", ""] { XCTAssertNil(EpisodeTerm(text), text) }
+    }
+
+    private func episode(_ id: String, _ season: Int, _ number: Int) throws -> JellyfinItem {
+        try decode(JellyfinItem.self, "{\"Id\":\"\(id)\",\"Type\":\"Episode\",\"ParentIndexNumber\":\(season),\"IndexNumber\":\(number)}")
+    }
+
+    func testCountsThroughSeasons() throws {
+        XCTAssertEqual(EpisodeCount.numbers([try episode("a", 1, 1), try episode("b", 1, 2), try episode("c", 2, 1), try episode("x", 0, 1)]), ["a": 1, "b": 2, "c": 3])
+        // Zählt die zweite Staffel schon weiter, stimmt die Nummer so.
+        XCTAssertEqual(EpisodeCount.numbers([try episode("a", 1, 1), try episode("b", 1, 2), try episode("c", 2, 3)]), ["a": 1, "b": 2, "c": 3])
+        // Fehlt etwas, wird nicht geraten.
+        XCTAssertEqual(EpisodeCount.numbers([try episode("a", 1, 1), try episode("b", 1, 3), try episode("c", 2, 1)]), ["a": 1])
+        XCTAssertEqual(EpisodeCount.numbers([try episode("c", 2, 1)]), [:])
+    }
+
+    func testSameTitleNeedsProof() throws {
+        let film = try movie("1", "Nordlicht", extra: #","ProductionYear":2025"#)
+        XCTAssertTrue(film.isSameTitle(as: try movie("2", "NORDLICHT!", extra: #","ProductionYear":2025"#)))
+        XCTAssertFalse(film.isSameTitle(as: try movie("2", "Nordlicht", extra: #","ProductionYear":1998"#)))
+        XCTAssertFalse(film.isSameTitle(as: try movie("2", "Nordlicht")))
+        let known = try movie("3", "Aurora", extra: #","ProviderIds":{"Tmdb":"7"}"#)
+        XCTAssertTrue(known.isSameTitle(as: try movie("4", "Nordlicht", extra: #","ProviderIds":{"Tmdb":"7","Imdb":"tt1"}"#)))
+        XCTAssertFalse(known.isSameTitle(as: try movie("4", "Aurora", extra: #","ProviderIds":{"Tmdb":"8"}"#)))
+    }
+
+    func testFindsWordsInAnyOrder() throws {
+        let titles = [try movie("1", "Naruto: Shippūden"), try movie("2", "Boruto", extra: #","OriginalTitle":"Naruto Next Generations""#), try movie("3", "Neonregen")]
+        XCTAssertEqual(SearchRanking.matches(titles, for: "naruto shippuden", limit: 9).map(\.id), ["1"])
+        XCTAssertEqual(SearchRanking.matches(titles, for: "shippuden naruto", limit: 9).map(\.id), ["1"])
+        XCTAssertEqual(SearchRanking.matches(titles, for: "naruto", limit: 9).map(\.id), ["1", "2"])
+    }
+
     func testErasStayShort() {
         XCTAssertEqual(Era.choices([1998, 2026, 2024, 2019, 2012, 1994, 0]).map(\.title), ["2026", "2024", "2010er", "1990er"])
         XCTAssertEqual(Era.choices([2010, 2009]).map(\.title), ["2010", "2000er"])

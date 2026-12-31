@@ -225,6 +225,8 @@ public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     public let liveStreamId: String?
     public let isInfiniteStream: Bool?
     public internal(set) var mediaStreams: [JellyfinStream]?
+    /// Gesetzt, wenn die Datei zu einem anderen Eintrag desselben Titels gehört. Abgespielt wird dann dieser.
+    public internal(set) var owner: JellyfinItem?
 
     public var isLive: Bool { liveStreamId != nil || isInfiniteStream == true }
     /// Datenrate der ganzen Datei in Bit je Sekunde. Nennt der Server sie nicht, ergibt sie sich aus Größe und Länge.

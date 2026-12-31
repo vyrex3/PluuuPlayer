@@ -36,6 +36,18 @@ enum Category: String, CaseIterable, Identifiable, Hashable {
         case .live, .favorites: []
         }
     }
+
+    /// Ob ein Suchtreffer in diesen Bereich gehört.
+    /// - Parameter anime: Kennungen der Titel, die Anime sind. An einer Folge selbst steht das nicht.
+    func includes(_ item: JellyfinItem, anime: Set<String>) -> Bool {
+        let isAnime = item.isAnime || anime.contains(item.id) || item.seriesId.map(anime.contains) == true
+        return switch self {
+        case .movies: item.kind == .movie && !isAnime
+        case .series: [.series, .season, .episode].contains(item.kind) && !isAnime
+        case .anime: isAnime && item.kind != .collection
+        case .live, .favorites: false
+        }
+    }
 }
 
 extension TitleQuery.Sort {
