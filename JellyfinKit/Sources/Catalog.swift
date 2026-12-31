@@ -224,6 +224,8 @@ public struct CatalogClient: Sendable {
         let _: Nothing = try await send("DELETE", "resolve/\(requestId)")
     }
 
+    private struct Failure: Decodable { let code: String? }
+
     private func send<Answer: Decodable>(_ method: String, _ path: String, _ query: [String: String] = [:], body: Data? = nil) async throws -> Answer {
         guard var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { throw CatalogError("missing") }
         parts.path += "/api/v1/" + path
@@ -246,7 +248,6 @@ public struct CatalogClient: Sendable {
         }
         let http = response as? HTTPURLResponse
         guard let status = http?.statusCode, 200 ..< 300 ~= status else {
-            struct Failure: Decodable { let code: String? }
             let code = (try? JSONDecoder().decode(Failure.self, from: data))?.code
             throw CatalogError(code ?? "missing", retryAfter: http?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init))
         }
