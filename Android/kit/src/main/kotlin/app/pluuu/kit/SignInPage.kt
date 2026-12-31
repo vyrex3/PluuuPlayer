@@ -74,9 +74,8 @@ class SignInPage(
             }
             method != "POST" || values["text"].isNullOrBlank() -> steps("")
             else -> {
-                // Manche kopieren die ganze Adresse mit.
-                val text = values["text"].orEmpty().let { Regex("access_token=([^&\\s]+)").find(it)?.groupValues?.get(1) ?: it }.filterNot(Char::isWhitespace)
-                val problem = if (Regex("[\\w.\\-]{8,6000}").matches(text)) accept(text) else "Das ist nicht der ganze Text. Kopiere alles, was $service anzeigt."
+                val text = tokenIn(values["text"].orEmpty())
+                val problem = if (text != null) accept(text) else "Das ist nicht der ganze Text. Kopiere alles, was $service anzeigt."
                 if (problem == null) page("<h2>Fertig</h2><p>„${safe(deviceName)}“ ist jetzt bei $service angemeldet. Du kannst diese Seite schließen.</p>") else steps(problem)
             }
         }
@@ -145,6 +144,10 @@ a.second{background:#7a55ee;color:#fff}input,textarea{box-sizing:border-box;widt
             val text = data.toString("ISO-8859-1")
             return if (end < 0) text to "" else text.take(end) to text.drop(end + 4).take(wanted)
         }
+
+        /** Das Token aus dem eingesetzten Text. Manche kopieren die ganze Adresse mit. null: Es ist nicht der ganze Text. */
+        fun tokenIn(text: String): String? =
+            (Regex("access_token=([^&\\s]+)").find(text)?.groupValues?.get(1) ?: text).filterNot(Char::isWhitespace).takeIf { Regex("[\\w.\\-]{8,6000}").matches(it) }
 
         /** Adresse dieses Geräts im Heimnetz, Kabel vor WLAN. */
         fun localAddress(): String? = runCatching {

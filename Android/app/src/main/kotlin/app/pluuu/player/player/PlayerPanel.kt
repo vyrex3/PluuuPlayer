@@ -128,8 +128,10 @@ fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel
                     val selected = remember { FocusRequester() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // Kommt man mit der Fernbedienung nach oben, steht die Auswahl auf dem offenen Reiter.
+                        // Der offene Reiter ist gleich zu sehen, auch wenn nicht alle nebeneinander passen.
+                        val row = rememberLazyListState((tabs.indexOf(tab) - 1).coerceAtLeast(0))
                         LazyRow(
-                            Modifier.weight(1f).focusProperties { onEnter = { selected.requestFocus() } }.focusGroup(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                            Modifier.weight(1f).focusProperties { onEnter = { selected.requestFocus() } }.focusGroup(), row, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (isTv) 8.dp else 6.dp),
                         ) {
                             items(tabs) { entry -> ThemedButton(entry.title, { chosen = entry }, if (entry == tab) Modifier.focusRequester(selected) else Modifier, isProminent = entry == tab) }

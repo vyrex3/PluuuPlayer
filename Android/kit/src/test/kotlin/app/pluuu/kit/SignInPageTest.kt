@@ -28,6 +28,13 @@ class SignInPageTest {
     }
 
     @Test
+    fun findsTheTokenInPastedText() {
+        assertEquals("eyJ0.ab-c_1234", SignInPage.tokenIn(" eyJ0.ab-c_\n1234 "))
+        assertEquals("eyJ0.abc123", SignInPage.tokenIn("https://anilist.co/api/v2/oauth/pin#access_token=eyJ0.abc123&token_type=Bearer"))
+        for (wrong in listOf("", "kurz", "Das ist kein Token!")) assertEquals(null, SignInPage.tokenIn(wrong))
+    }
+
+    @Test
     fun takesTheTextFromThePhone() {
         val received = mutableListOf<String>()
         val (page, scope) = page { text -> if (text == "falscher-text") "AniList nimmt diesen Text nicht an." else null.also { received += text } }

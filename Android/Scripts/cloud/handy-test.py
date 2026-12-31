@@ -350,9 +350,9 @@ def characters():
     d.shot("37 Figur groß")
     d.find("Akane Mori", 5) if "Akane Mori" in d.texts() else up()
     d.shot("37 Figur unten")
-    assert not any("princess" in text for text in d.texts()), "Der Spoiler steht offen da."
+    assert not any("princess" in text or "Prinzessin" in text for text in d.texts()), "Der Spoiler steht offen da."
     d.tap("Spoiler zeigen")
-    wait("Ein Tipp zeigt den Spoiler", lambda: any("princess" in text for text in d.texts()), 10)
+    wait("Ein Tipp zeigt den Spoiler", lambda: any("princess" in text or "Prinzessin" in text for text in d.texts()), 10)
     d.key("BACK", "BACK")
     # Ein echter Anime mit den Bildern und Texten von AniList. Nur fürs Auge, die fremden Dienste dürfen gerade ausfallen.
     try:
@@ -855,7 +855,7 @@ def panel_anime():
     time.sleep(3)
     d.shot("68 Figuren")
     d.tap("Mika Sato")
-    d.find("Über die Figur", 15)
+    d.find("16.614 Mitgliedern", 15)
     d.shot("69 Figur")
     d.tap("Alle Charaktere")
     d.find("Ren Kuroda", 10)

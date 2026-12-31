@@ -127,7 +127,7 @@ private const val MOST_LETTERS = 1200
 
 /** Alles über eine Figur, aufgebaut wie bei AniList: Bild, Namen, Beliebtheit, Text und Stimmen. Was etwas verrät, bleibt verdeckt, bis man es antippt. */
 @Composable
-fun CharacterProfile(character: AnimeCharacter) {
+fun CharacterProfile(character: AnimeCharacter, isOnPanel: Boolean = false) {
     val center = LocalApp.current.characters
     val isTv = LocalIsTv.current
     var revealed by remember(character.id) { mutableStateOf(emptySet<Int>()) }
@@ -169,7 +169,8 @@ fun CharacterProfile(character: AnimeCharacter) {
             val title = if (place == 0) "Über die Figur" else null
             if (!entry.isSpoiler) part(title, entry.text) else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (title != null) Words(title, size = 16.sp, weight = FontWeight.Black)
-                val color = LocalTheme.current.colors.surface
+                // Der Kasten soll sich in beiden Fenstern abheben.
+                val color = LocalTheme.current.colors.run { if (isOnPanel) background else surface }
                 val isOpen = place in revealed
                 Pressable({ revealed = revealed + place }, Modifier.fillMaxWidth(), label = if (isOpen) null else "Spoiler zeigen", shape = rounded(10f), focusScale = 1.01f) {
                     CompositionLocalProvider(LocalInk provides color.text) {
@@ -201,7 +202,7 @@ fun CharacterSheet(character: AnimeCharacter, onClose: () -> Unit) = Sheet(onClo
     val focus = remember { FocusRequester() }
     Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
         ThemedButton("Schließen", onClose, Modifier.focusRequester(focus), symbol = Symbols.Close)
-        CharacterProfile(character)
+        CharacterProfile(character, isOnPanel = true)
     }
     if (LocalIsTv.current) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }

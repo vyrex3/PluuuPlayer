@@ -589,11 +589,13 @@ private fun TrackerPage(service: TrackerService) {
     fun launchPage(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     suspend fun copy(text: String) = runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Code", text))) }
 
+    // Diese Anmeldung endet nicht in der App, sondern mit einem Text zum Kopieren.
+    val signIn = BuildConfig.ANILIST_PAGE_ID.takeIf { it.isNotEmpty() && service == TrackerService.AniList }?.let { "https://anilist.co/api/v2/oauth/authorize?client_id=$it&response_type=token" }
+
     /** Das Handy öffnet eine Seite dieses Fernsehers. Oder Pluuu Player auf dem Handy schickt die Anmeldung, siehe [app.pluuu.player.core.TrackerCenter.receive]. */
     suspend fun waitForPhone() {
         val shown = Handover(service, app.info.deviceId, app.info.device)
         val client = app.trackers.client(service)
-        val signIn = BuildConfig.ANILIST_PAGE_ID.takeIf { it.isNotEmpty() && service == TrackerService.AniList }?.let { "https://anilist.co/api/v2/oauth/authorize?client_id=$it&response_type=token" }
         val own = SignInPage(service.name, app.info.device, signIn, shown.link, scope) { text ->
             val token = TrackerToken(text)
             try {
@@ -725,6 +727,28 @@ private fun TrackerPage(service: TrackerService) {
             }
         }
         failure?.let { text -> Section { MessageRow(Symbols.Warning, text) } }
+        if (signIn != null && !isTv && !app.trackers.isConnected(service)) Section("Klappt das nicht?", "Dann geht es auch so: Öffne ${service.name}, erlaube „Pluuu Player TV“, kopiere den langen Text und setz ihn hier ein.") {
+            val pasted = rememberTextFieldState()
+            Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                ThemedButton("1. ${service.name} öffnen", { launchPage(signIn) }, symbol = Symbols.OpenOutside)
+                Field(pasted, "2. Text einsetzen", Modifier.fillMaxWidth(), isSecret = true)
+                ThemedButton("3. Mit Text anmelden", {
+                    val text = SignInPage.tokenIn(pasted.text.toString())
+                    if (text == null) failure = "Das ist nicht der ganze Text. Kopiere alles, was ${service.name} anzeigt."
+                    else scope.launch {
+                        failure = try {
+                            if (app.trackers.client(service).accepts(TrackerToken(text))) {
+                                job?.cancel()
+                                app.trackers.connect(service, TrackerToken(text))
+                                null
+                            } else "${service.name} nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz."
+                        } catch (_: IOException) {
+                            "Keine Verbindung zum Dienst."
+                        }
+                    }
+                }, isProminent = true)
+            }
+        }
     }
 }
 
