@@ -8,6 +8,8 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 Anleitung in `Server/README.md`. Geprüft nur mit nachgespielten Diensten: Erweiterung, Windows (ohne Fenster), Android im Emulator mit echter Wiedergabe (Teile „Entdecken“), Apple nur die Logik auf Linux.
 **iPhone und Apple TV sind gebaut, liefen aber noch nirgends, auch nicht im Simulator.** Hilfen: `and18.sh "Titel"` (Android), `nur.sh <Run-ID> Entdecken <Ordner>` (einzelne Prüfungen, im Titel `[Test 123] [Nur Entdecken]`),
 `apl-linux.sh "Titel"` (Apple-Logik, kostenlos). `and.sh` und `apple.sh` meinen noch die Branches von 0.17.0.
+**Die Erweiterung läuft seit dem 31.12.2026 auf dem Server des Nutzers** (mit seiner Zustimmung per `Server/einrichten.py`, geprüft mit dem Ablauf „Server“ auf Ubuntu). Sie antwortet im Tailnet. Vor Jellyfin sitzt
+dort ein anderer Dienst, deshalb liest die Einrichtung die Adressen aus den Freigaben von Tailscale. Ob Suchen und Abspielen am echten Server klappen, muss der Nutzer noch bestätigen.
 **Annahme:** Der Abrufdienst auf dem Server legt den Titel in Jellyfin an, sobald Radarr oder Sonarr etwas finden. Er hat keine beschriebene Schnittstelle, das muss am echten Server geprüft werden.
 Nebenbei gesehen: Die Seite „Wünsche“ übergibt Seerr `language=de` bei den Reihen. Das filtert nach Originalsprache, dort stehen deshalb wohl nur deutschsprachig gedrehte Titel. Nicht geändert.
 
