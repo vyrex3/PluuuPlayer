@@ -4,6 +4,8 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
+**0.19.0 liegt auf denselben drei Branches wie 0.18.0** (`versionCode` 190) und bringt: Hinweis auf neue Versionen (Regeln in `Windows/README.md` unter „Neue Versionen“), Geduld bei ungeprüften Quellen aus den
+„Entdecken“-Mediatheken (`IsUnchecked`), lesbare Eingabefelder am Apple TV. Geprüft: Windows in der Cloud samt Selbstaktualisierung (`update.yml`), Android im Emulator, Apple nur die Logik auf Linux.
 **0.18.0 liegt auf `entdecken/windows` (Hauptordner, dazu `Server/`), `entdecken/ios` und `entdecken/android` (`versionCode` 180).** Hochschieben hat der Nutzer am 31.12.2026 erlaubt. IPAs und APK 0.18.0 sind gebaut und übergeben. **Merge und alles am VPS nur mit seiner ausdrücklichen Zustimmung.** Neu ist „Erweiterte Suche & Entdecken“ mit Schalter und Servererweiterung, Regeln in `Windows/README.md`,
 Anleitung in `Server/README.md`. Geprüft nur mit nachgespielten Diensten: Erweiterung, Windows (ohne Fenster), Android im Emulator mit echter Wiedergabe (Teile „Entdecken“), Apple nur die Logik auf Linux.
 **iPhone und Apple TV sind gebaut, liefen aber noch nirgends, auch nicht im Simulator.** Hilfen: `and18.sh "Titel"` (Android), `nur.sh <Run-ID> Entdecken <Ordner>` (einzelne Prüfungen, im Titel `[Test 123] [Nur Entdecken]`),
@@ -14,7 +16,7 @@ dort ein anderer Dienst, deshalb liest die Einrichtung die Adressen aus den Frei
 Er prüft einen Titel nach dem anderen, höchstens neun Quellen, das dauert bis zu drei Minuten. Deshalb fragt die Erweiterung ihn gezielt und sieht unter `/bereit` nach, ob er fertig ist (`Fetcher`).
 Mit Zustimmung des Nutzers korrigiert (31.12.2026): Er kannte bei gesuchten Serien das Jahr nicht und übersprang heile Kopien mit gleichem Namen, jetzt probiert er bis zu 20 Fassungen. Alter Stand liegt daneben als
 `abruf.py.vor-korrektur`. Danach noch einmal (Sicherung `*.vor-tempo`): Er fragt Easynews zuerst und mehrere Fassungen gleichzeitig, versucht es bei Hängern neu, erkennt „oe“ für „ö“ und „and“ für „&“, nimmt genaue Wünsche
-sofort und prüft zwei Titel zugleich. Cars 3 stand danach nach 2 Sekunden in Jellyfin. Einbau und Probeläufe liegen in `Builds/Abrufdienst` (nicht im Repo). **Offen in der App:** Titel aus den „Entdecken“-Mediatheken in Jellyfin laufen über „Quellen werden geladen“ und nicht mit der Geduld für ungeprüfte Quellen (`isPatient`).
+sofort und prüft zwei Titel zugleich. Cars 3 stand danach nach 2 Sekunden in Jellyfin. Einbau und Probeläufe liegen in `Builds/Abrufdienst` (nicht im Repo).
 Nebenbei gesehen: Die Seite „Wünsche“ übergibt Seerr `language=de` bei den Reihen. Das filtert nach Originalsprache, dort stehen deshalb wohl nur deutschsprachig gedrehte Titel. Nicht geändert.
 
 **0.17.0** ist der neueste veröffentlichte Stand der Arbeitsbranches: Favoriten mit Playlists und Sammlungen, Filter (Stand, Jahr, Altersfreigabe, umgekehrt), Schnellmenü per langem Druck, ganze Staffel oder Serie gesehen und
@@ -50,7 +52,7 @@ Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
 | Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.17.0.exe`, beim Nutzer installiert ist 0.17.0 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.17.0.apk` (`versionCode` 170). Öffentlich ist 0.18.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.17.0.apk` (`versionCode` 170). Neueste: 0.19.0 (190) | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
 | iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.17.0 gebaut, Logik auf Linux geprüft. Im Simulator nur am Apple TV: Bilder der neuen Ansichten, langer Druck und Leiste. `testFilterInAFolder` brach an der Prüfung selbst ab, ist korrigiert und muss noch einmal laufen. iPhone und iPad zuletzt mit 0.16.0. Mit echten Filmen noch nicht |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
@@ -97,15 +99,15 @@ Stand, eine Anmeldung ist nicht nötig. Welche Ansichten fotografiert werden, st
 
 **Neue Versionen immer bei GitHub bereitstellen** (Wunsch des Nutzers vom 31.12.2026, dafür ist keine Nachfrage mehr nötig): Sind IPA, Apple TV, APK und Windows gebaut und geprüft,
 `python Builds/Hilfen/veroeffentlichen.py <Version> <Notizen.md>`. Es prüft Version, Schlüssel und Privates, legt das Release `v<Version>` an, ersetzt auch `pluuu.apk` im Release `apk` und testet die Links.
-Feste Adressen: `releases/latest/download/PluuuPlayer-iPhone.ipa`, `-AppleTV.ipa`, `-Android.apk`, `-Windows.exe`. 0.18.0 ist veröffentlicht. Die Apps selbst suchen noch nicht nach Updates.
+Feste Adressen: `releases/latest/download/PluuuPlayer-iPhone.ipa`, `-AppleTV.ipa`, `-Android.apk`, `-Windows.exe`. Dazu gehören `releases.win.json` und das `.nupkg`, ohne sie findet Windows keine neue Version. Ab 0.19.0 suchen die Apps selbst dort nach Updates.
 
 **Bitrise (seit 31.12.2026):** vierter Weg für Apple, 500 Minuten im Monat kostenlos, ein Bau braucht 8 bis 9. Bauanleitung ist `bitrise.yml` auf `entdecken/ios`, Ablauf „apple“, Xcode 27.2. Gestartet wird
 im Chrome des Nutzers mit „Start build“, das Projekt ist privat und hat keinen Zugriff auf GitHub. Die Dateien liegen dort unter „Artifacts“ als ZIP, nach dem Laden nur in `.ipa` umbenennen. Ohne geprüfte Karte
-gibt es nur sechs Läufe, drei sind verbraucht. CircleCI ist im Dezember aufgebraucht (158 Minuten), Codemagic füllt am 1. jedes Monats 250 Minuten auf.
+gibt es nur sechs Läufe, vier sind verbraucht. Das Einführungsfenster rechts verdeckt die Download-Knöpfe: Version der geladenen Datei prüfen. CircleCI ist im Dezember aufgebraucht (158 Minuten), Codemagic füllt am 1. jedes Monats 250 Minuten auf.
 
 **Als Nächstes:**
 1. Rückmeldung zu 0.17.0 abwarten. Danach `bilder/…` laufen lassen (iPhone, iPad und `testFilterInAFolder`). Gebaut wird über CircleCI (im Dezember 2026 sind die 150 Minuten aufgebraucht, neue ab 1.1.2027). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
-2. Apps melden neue Versionen noch nicht selbst (Vorschlag, noch nicht beauftragt).
+2. Beim nächsten Release nachfragen, ob die Selbstaktualisierung auf seinen Geräten geklappt hat.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
    Pause weiterschaut?

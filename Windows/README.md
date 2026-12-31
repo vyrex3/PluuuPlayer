@@ -122,6 +122,13 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - **Sprache:** Ist keine Tonsprache gewählt, gilt mit Schalter Deutsch.
 - Prüfungen: `Server/test_entdecken.py`, `CatalogTests.cs`, `CatalogTest.kt` (zweimal), `Proben.swift`. Zum Ausprobieren startet `Server/probe.py` Beispielserver und Erweiterung.
 
+## Neue Versionen (0.19.0, alle Fassungen)
+- Quelle ist immer das neueste Release bei GitHub (`releases/latest`). Dorthin geht keine Anmeldung und nichts über den Nutzer.
+- Windows (`Core/Updates.cs`): Velopack liest `releases.win.json`, lädt das `.nupkg` und startet nach Zustimmung neu. Beide Dateien müssen im Release liegen.
+- Android (`core/Updates.kt`): lädt die APK, vergleicht die Prüfsumme und übergibt sie an Android. Installiert wird erst nach der Frage des Systems.
+- iPhone und Apple TV: nur ein Hinweis, am Fernseher mit QR-Code. Eine App darf sich dort nicht selbst ersetzen.
+- Prüfen: `Scripts/cloud/update-test.ps1` (Ablauf `update.yml`), Android „Neue Version laden“ im Teil „Entdecken“.
+
 ## Wenn etwas schiefgeht (0.16.1, alle Fassungen)
 - **Hochskalieren (Apple):** `StartWatch` entscheidet. Nach dem Öffnen hat der Film 15 Sekunden für ein laufendes Bild, das Öffnen selbst 30. Danach läuft er ganz ohne Hochskalieren weiter,
   auch wenn die Engine mit einem Fehler abbricht. Nie auf die vorige Stufe zurück, denn auch die kann hängen. „Bis 720p“ gilt nur für Filme bis 720p, und dort zählt das Öffnen nicht mit.
