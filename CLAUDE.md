@@ -4,10 +4,9 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
-**0.18.0 liegt auf `entdecken/windows` (Hauptordner, dazu `Server/`), `entdecken/ios` und `entdecken/android` (`versionCode` 180).** Hochschieben hat der Nutzer am 31.12.2026 erlaubt, Apple bauen ab 1.1.2027
-über CircleCI. **Merge, Release und alles am VPS nur mit seiner ausdrücklichen Zustimmung.** Neu ist „Erweiterte Suche & Entdecken“ mit Schalter und Servererweiterung, Regeln in `Windows/README.md`,
+**0.18.0 liegt auf `entdecken/windows` (Hauptordner, dazu `Server/`), `entdecken/ios` und `entdecken/android` (`versionCode` 180).** Hochschieben hat der Nutzer am 31.12.2026 erlaubt. IPAs und APK 0.18.0 sind gebaut und übergeben. **Merge, Release und alles am VPS nur mit seiner ausdrücklichen Zustimmung.** Neu ist „Erweiterte Suche & Entdecken“ mit Schalter und Servererweiterung, Regeln in `Windows/README.md`,
 Anleitung in `Server/README.md`. Geprüft nur mit nachgespielten Diensten: Erweiterung, Windows (ohne Fenster), Android im Emulator mit echter Wiedergabe (Teile „Entdecken“), Apple nur die Logik auf Linux.
-**Die Ansichten für iPhone und Apple TV sind noch nie übersetzt worden.** Hilfen: `and18.sh "Titel"` (Android), `nur.sh <Run-ID> Entdecken <Ordner>` (einzelne Prüfungen, im Titel `[Test 123] [Nur Entdecken]`),
+**iPhone und Apple TV sind gebaut, liefen aber noch nirgends, auch nicht im Simulator.** Hilfen: `and18.sh "Titel"` (Android), `nur.sh <Run-ID> Entdecken <Ordner>` (einzelne Prüfungen, im Titel `[Test 123] [Nur Entdecken]`),
 `apl-linux.sh "Titel"` (Apple-Logik, kostenlos). `and.sh` und `apple.sh` meinen noch die Branches von 0.17.0.
 **Annahme:** Der Abrufdienst auf dem Server legt den Titel in Jellyfin an, sobald Radarr oder Sonarr etwas finden. Er hat keine beschriebene Schnittstelle, das muss am echten Server geprüft werden.
 Nebenbei gesehen: Die Seite „Wünsche“ übergibt Seerr `language=de` bei den Reihen. Das filtert nach Originalsprache, dort stehen deshalb wohl nur deutschsprachig gedrehte Titel. Nicht geändert.
@@ -89,6 +88,10 @@ Heimnetz an (QR-Code, Adresse und vierstelliger Code). Ganz ohne App geht es ers
 baut beide Apps (etwa 8 Minuten). Branches `bau/…` bauen die IPAs, `bilder/…` macht Bilder im Simulator und drückt am Apple TV die Tasten der Fernbedienung (zwei Läufe, je 6 bis 10 Minuten).
 `bash Builds/Hilfen/apple.sh "Titel" [bau|bilder]` im Hintergrund erledigt alles: sichern, hochschieben, warten. Dateien, Bilder und Fehler liegen danach in `Builds/CircleCI/<Nummer>`. `cci.sh` zeigt den
 Stand, eine Anmeldung ist nicht nötig. Welche Ansichten fotografiert werden, steht unter `nur:` in `.circleci/config.yml`.
+
+**Bitrise (seit 31.12.2026):** vierter Weg für Apple, 500 Minuten im Monat kostenlos, ein Bau braucht 8 bis 9. Bauanleitung ist `bitrise.yml` auf `entdecken/ios`, Ablauf „apple“, Xcode 27.2. Gestartet wird
+im Chrome des Nutzers mit „Start build“, das Projekt ist privat und hat keinen Zugriff auf GitHub. Die Dateien liegen dort unter „Artifacts“ als ZIP, nach dem Laden nur in `.ipa` umbenennen. Ohne geprüfte Karte
+gibt es nur sechs Läufe, drei sind verbraucht. CircleCI ist im Dezember aufgebraucht (158 Minuten), Codemagic füllt am 1. jedes Monats 250 Minuten auf.
 
 **Als Nächstes:**
 1. Rückmeldung zu 0.17.0 abwarten. Danach `bilder/…` laufen lassen (iPhone, iPad und `testFilterInAFolder`). Gebaut wird über CircleCI (im Dezember 2026 sind die 150 Minuten aufgebraucht, neue ab 1.1.2027). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
