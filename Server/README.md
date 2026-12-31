@@ -24,6 +24,14 @@ nicht nachlesen. Tut er das nicht, endet die Suche mit „Keine passende Quelle�
 
 ## Installieren (Ubuntu)
 
+Auf dem Server, die Schlüssel fragt das Programm verdeckt ab und prüft sie sofort:
+
+```bash
+sudo python3 einrichten.py
+```
+
+Noch einmal starten schadet nicht, `sudo python3 einrichten.py --entfernen` nimmt alles wieder zurück. Geprüft auf Ubuntu 24.04 mit `test_einrichten.py` (Ablauf „Server“). Wer es lieber von Hand macht:
+
 ```bash
 sudo mkdir -p /opt/pluuu-entdecken
 sudo cp pluuu_entdecken.py /opt/pluuu-entdecken/
