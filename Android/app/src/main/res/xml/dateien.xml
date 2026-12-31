@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur die geladene neue Version darf Android zum Installieren lesen. -->
+<paths>
+    <cache-path name="neu" path="neu/" />
+</paths>

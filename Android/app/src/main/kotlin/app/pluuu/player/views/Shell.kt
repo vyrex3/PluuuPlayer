@@ -217,6 +217,9 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
             if (client == null) LoginView() else CompositionLocalProvider(LocalClient provides client) {
                 key(client) { Shell(askForNotifications) }
                 app.sourceRequest?.let { SourcePicker(it) }
+                if (app.updates.isOffered) AskDialog(
+                    "Version ${app.updates.release?.version.orEmpty()} ist da", "Die App lädt sie von GitHub. Danach fragt dich das Gerät, ob es sie installieren soll.", "Aktualisieren", { app.updates.isOffered = false }, app.updates::install,
+                )
                 // Wer das Fenster schließt, wartet nicht mehr.
                 app.catalog.current?.takeIf { !it.isOver || it.failure != null }?.let { search -> CatalogSearchDialog(search) { app.catalog.close() } }
                 app.markRequest?.let { request ->
@@ -243,6 +246,7 @@ private fun Shell(askForNotifications: () -> Unit) {
     val holder = rememberSaveableStateHolder()
     val home = remember { HomeModel(requireNotNull(app.client)) }
     LaunchedEffect(Unit) { app.downloads.offline.sync() }
+    LaunchedEffect(Unit) { app.updates.look() }
     LaunchedEffect(Unit) {
         app.connect.places.collect { place -> navigator.open(if (place == "GoToSearch") Area.Search else if (place == "GoToSettings") Area.Settings else Area.Home) }
     }

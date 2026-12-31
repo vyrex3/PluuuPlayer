@@ -1134,6 +1134,32 @@ def catalog_missing():
     d.find("2. Folge 2", 10)
 
 
+def update():
+    """Es gibt nichts Neues. Danach hält sich die App für uralt, lädt die echte Datei von GitHub und übergibt sie an Android."""
+    d.tap("Start")
+    d.tap("Einstellungen")
+    d.find("Aussehen")
+    up(6)
+    reveal("Nach neuer Version suchen")
+    d.tap("Nach neuer Version suchen")
+    d.find("Du hast die neueste Version.", 30)
+    shell("settings put global pluuu_version 0.1.0")
+    try:
+        d.stop()
+        d.start()
+        d.find("Version ", 60)
+        d.shot("77 Neue Version")
+        d.tap("Aktualisieren")
+        seen = wait("Android fragt nach der Installation", lambda: "packageinstaller" in shell("dumpsys activity activities | grep -i mResumedActivity; dumpsys activity activities | grep -i topResumedActivity", check=False).lower(), 120)
+        time.sleep(2)
+        d.shot("78 Installieren")
+    finally:
+        shell("settings delete global pluuu_version")
+        d.stop()
+        d.start()
+        time.sleep(4)
+
+
 def catalog_away():
     flip()
     time.sleep(2)
@@ -1163,6 +1189,7 @@ elif sys.argv[2] == "Entdecken":
     d.check("Game of Thrones S2 E5 suchen und abspielen", catalog_play)
     d.check("Folge ohne Quelle", catalog_missing)
     d.check("Wieder ausschalten", catalog_away)
+    d.check("Neue Version laden", update)
 elif sys.argv[2] == "Folgen":
     d.check("Seitenfenster beim Film", panel_film)
     d.check("Seitenfenster bei der Serie", panel_series)

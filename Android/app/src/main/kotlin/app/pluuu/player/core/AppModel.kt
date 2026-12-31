@@ -101,6 +101,7 @@ class AppModel(context: Context) {
     val connect = ConnectCenter(this, scope)
     val wishes = WishCenter(scope) { client }
     val catalog = CatalogCenter(scope, { client }).also { it.found = ::playFound }
+    val updates = UpdateCenter(context, scope)
 
     /** Kurze Meldung, zum Beispiel „Theo ist dabei". Verschwindet von selbst. */
     var message by mutableStateOf<String?>(null)
@@ -448,7 +449,7 @@ class AppModel(context: Context) {
             return request.started()
         }
         val item = version?.owner ?: request.item
-        if (request.isDownload) downloads.add(item, version) else playRequest = PlayRequest(item, request.fromBeginning, version?.id)
+        if (request.isDownload) downloads.add(item, version) else playRequest = PlayRequest(item, request.fromBeginning, version?.id, isPatient = catalog.isOn && version?.isUnchecked == true)
     }
 
     fun libraryChanged() {

@@ -273,7 +273,12 @@ fun SettingsRoot() {
             LinkRow(Symbols.People, "Konto wechseln oder hinzufügen", note = "Dieses bleibt gemerkt", onClick = app::changeAccount)
             LinkRow(Symbols.Logout, "Abmelden", isDestructive = true) { asksSignOut = true }
         }
-        Section(null, "Pluuu Player ${BuildConfig.VERSION_NAME} für Android") { LinkRow(Symbols.Info, "Open-Source-Lizenzen") { open(Route.Settings(SettingsPage.Licenses)) } }
+        Section(null, "Pluuu Player ${BuildConfig.VERSION_NAME} für Android") {
+            val (release, progress) = app.updates.release to app.updates.progress
+            if (progress != null) MessageRow(Symbols.Download, "Neue Version wird geladen … ${(progress * 100).toInt()} %")
+            else if (release != null) LinkRow(Symbols.Download, "Auf Version ${release.version} aktualisieren", note = app.updates.message) { app.updates.install() }
+            else LinkRow(Symbols.Download, "Nach neuer Version suchen", note = app.updates.message) { app.updates.look(isAsked = true) }
+            LinkRow(Symbols.Info, "Open-Source-Lizenzen") { open(Route.Settings(SettingsPage.Licenses)) } }
     }
     if (asksSignOut) AskDialog("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem Gerät.", "Abmelden", { asksSignOut = false }, app::signOut)
 }

@@ -195,6 +195,9 @@ data class JellyfinMediaSource(
     @Transient val owner: JellyfinItem? = null,
 ) {
     val isLive: Boolean get() = liveStreamId != null || isInfiniteStream == true
+
+    /** Eine Quelle im Netz, die der Server noch nie geöffnet hat. Vorschläge prüft er erst dann, und das kann dauern. */
+    val isUnchecked: Boolean get() = !isLive && videoStream == null && (protocol == "Http" || path?.startsWith("http", ignoreCase = true) == true)
     val videoStream: JellyfinStream? get() = mediaStreams?.firstOrNull { it.type == "Video" }
     val audioStreams: List<JellyfinStream> get() = mediaStreams.orEmpty().filter { it.type == "Audio" }
     val subtitleStreams: List<JellyfinStream> get() = mediaStreams.orEmpty().filter { it.type == "Subtitle" }
