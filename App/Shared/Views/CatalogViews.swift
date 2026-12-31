@@ -431,6 +431,8 @@ struct CatalogConnectView: View {
                     Label("Verbunden", systemImage: "checkmark.circle.fill")
                 } else if let failure = app.catalog.failure {
                     Label(failure, systemImage: "exclamationmark.triangle.fill")
+                } else {
+                    Label("Wird geprüft …", systemImage: "hourglass")
                 }
                 AppTextField("Leer: neben Jellyfin, Anschluss 8790", text: $address) { apply() }.autocorrectionDisabled()
                 if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill") }

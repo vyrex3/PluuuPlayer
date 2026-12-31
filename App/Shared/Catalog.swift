@@ -117,6 +117,8 @@ final class CatalogCenter {
         if let loading { return await loading.value }
         guard isOn, isForced || Date.now.timeIntervalSince(loadedAt) > 1800, let client = client() else { return }
         let life = life, key = client.cacheKey("katalog")
+        // Die Meldung von vorhin sähe sonst aus wie die neue Antwort.
+        if isForced { (failure, isReachable) = (nil, nil) }
         let task = Task {
             if shelves.isEmpty, let saved: [CatalogShelf] = await DiskCache.load(key), life == self.life, shelves.isEmpty { shelves = saved }
             var problem: String?, fresh: [CatalogShelf] = []
