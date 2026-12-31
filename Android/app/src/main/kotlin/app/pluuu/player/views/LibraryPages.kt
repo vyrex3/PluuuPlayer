@@ -256,14 +256,15 @@ private fun FilterBar(choice: ListChoice, choices: FilterChoices, onChange: (Lis
             ThemedButton(null, { onChange(choice.copy(isReversed = !choice.isReversed)) }, isProminent = choice.isReversed, symbol = if (choice.isReversed) Symbols.ChevronUp else Symbols.ChevronDown, label = "Umgekehrte Reihenfolge")
         }
         menu(FilterMenu.Watched, if (filter.watched == WatchState.All) "Gesehen?" else filter.watched.title, Symbols.Eye, "Nach Stand filtern", filter.watched != WatchState.All)
+        // Weiter vorn als die übrigen Filter, sonst läge es auf dem Handy außerhalb des Bildes.
+        if (filter.isActive || choices.genres.isNotEmpty() && choice.genre != null)
+            item("zurück") { ThemedButton("Zurücksetzen", { onChange(choice.copy(filter = TitleFilter(), genre = if (choices.genres.isEmpty()) choice.genre else null)) }, symbol = Symbols.Close) }
         item("favoriten") {
             ThemedButton("Favoriten", { onChange(choice.copy(filter = filter.copy(onlyFavorites = !filter.onlyFavorites))) }, isProminent = filter.onlyFavorites, symbol = if (filter.onlyFavorites) Symbols.Heart else Symbols.HeartLine, label = "Nur Favoriten")
         }
         if (choices.genres.isNotEmpty()) menu(FilterMenu.Genre, choice.genre ?: "Genre", Symbols.Masks, "Nach Genre filtern", choice.genre != null)
         if (choices.eras.isNotEmpty()) menu(FilterMenu.Era, filter.era?.title ?: "Jahr", Symbols.Calendar, "Nach Jahr filtern", filter.era != null)
         if (choices.ratings.isNotEmpty()) menu(FilterMenu.Rating, filter.rating ?: "Altersfreigabe", Symbols.People, "Nach Altersfreigabe filtern", filter.rating != null)
-        if (filter.isActive || choices.genres.isNotEmpty() && choice.genre != null)
-            item("zurück") { ThemedButton("Zurücksetzen", { onChange(choice.copy(filter = TitleFilter(), genre = if (choices.genres.isEmpty()) choice.genre else null)) }, symbol = Symbols.Close) }
         more()
     }
     val close = { opened = null }

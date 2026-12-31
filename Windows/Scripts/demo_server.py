@@ -498,6 +498,8 @@ class Server(BaseHTTPRequestHandler):
         if parts[0] == "MediaSegments":
             found = [{"Id": f"{parts[1]}-{kind}", "ItemId": parts[1], "Type": kind, "StartTicks": start * TICKS, "EndTicks": end * TICKS} for kind, start, end in SEGMENTS.get(parts[1], ())]
             return self.reply({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
+        if path == "Items/Filters":
+            return self.reply({"Genres": ["Drama", "Krimi", "Science-Fiction"], "Tags": [], "OfficialRatings": ["FSK-12", "FSK-16", "FSK-6"], "Years": [2026, 2025, 2024, 2023, 2022, 2021, 2012, 1998]})
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
             if parts[1] == "m1":
@@ -510,8 +512,6 @@ class Server(BaseHTTPRequestHandler):
                 preview = {"320": {"Width": 320, "Height": 180, "TileWidth": 4, "TileHeight": 4, "ThumbnailCount": 60, "Interval": 2000, "Bandwidth": 1000}}
                 found = [found[0] | {"Trickplay": {id: preview for id in sources}, "RemoteTrailers": [{"Url": "https://www.youtube.com/watch?v=demo", "Name": "Trailer"}]}]
             return self.reply(found[0] if found else {}, 200 if found else 404)
-        if path == "Items/Filters":
-            return self.reply({"Genres": ["Drama", "Krimi", "Science-Fiction"], "Tags": [], "OfficialRatings": ["FSK-6", "FSK-12", "FSK-16"], "Years": [2026, 2025, 2024, 2023, 2022, 2021, 2012, 1998]})
         if parts[0] == "Playlists" and parts[-1] == "Items":
             return self.page([MOVIES[1], MOVIES[4], MOVIES[0]], query)
         if path == "Items":

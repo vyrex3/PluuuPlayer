@@ -61,7 +61,7 @@ def walk(key, wanted, most=14):
     raise AssertionError(f"„{wanted}“ mit {key} nicht erreicht, ausgewählt waren: {seen}")
 
 
-MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
+MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Favoriten", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
 
 
 def area(name):

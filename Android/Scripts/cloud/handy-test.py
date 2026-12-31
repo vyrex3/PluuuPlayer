@@ -73,7 +73,7 @@ def home():
 
 def library():
     d.tap("Mediathek")
-    d.find("Am besten bewertet", 30)
+    d.find("Frisch: Filme", 30)
     time.sleep(2)
     d.shot("05 Filme")
     up(2)
@@ -100,8 +100,8 @@ def mark():
     row = d.find("Anime")["y"]
     d.swipe(int(width * 0.2), row, int(width * 0.9), row)
     d.tap("Filme")
-    d.find("Am besten bewertet", 20)
-    up(2)
+    d.find("Frisch: Filme", 20)
+    up(3)
     d.find("Alle Filme")
     up()
     title = next(text for text in d.texts() if text.endswith(tuple(f" {number}, {year}" for number in range(1, 9) for year in range(1980, 2026))))

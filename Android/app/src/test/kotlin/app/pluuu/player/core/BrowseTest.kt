@@ -7,6 +7,7 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.TitleFilter
 import app.pluuu.kit.WatchState
 import app.pluuu.kit.files
+import app.pluuu.kit.filterChoices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,6 +44,15 @@ class BrowseTest {
         until("Ungesehen") { folder.isFinished }
         assertEquals(listOf("b", "c"), folder.items.map { it.id })
         assertEquals(0, asked("filters="))
+    }
+
+    @Test
+    fun readsWhatThereIsToFilter() = onSurface {
+        server.answers["GET /Items/Filters"] = FakeServer.Answer("""{"Genres":["Krimi","Drama"],"OfficialRatings":["FSK-12","FSK-6",""],"Years":[2026,2019]}""")
+        val choices = server.client().filterChoices("l1", listOf("Movie"))
+        assertEquals(listOf("Drama", "Krimi"), choices.genres)
+        assertEquals(listOf("FSK-6", "FSK-12"), choices.ratings)
+        assertEquals(listOf("2026", "2010er"), choices.eras.map { it.title })
     }
 
     @Test
