@@ -52,8 +52,9 @@ jobs:
     environment:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       WARTEN: "6"
-      FILM: "1"
-      PRUEFUNGEN: "testPlayerBarAtTheBottom testPanelButtonHasText"
+      # "1" spielt zusätzlich einen Film ab, das dauert drei Minuten länger.
+      FILM: ""
+      PRUEFUNGEN: "testLongPressOnAPoster testFilterInAFolder testAreasOnTheLeft"
       NUR: << parameters.nur >>
     steps:
       - checkout
@@ -80,14 +81,14 @@ workflows:
       - bilder:
           name: Bilder Apple TV
           system: tvOS
-          nur: controls:cartoon detail:cartoon menu:cartoon
+          nur: favorites:cartoon folder:cartoon playlist:cartoon movies:cartoon search:cartoon detail:cartoon
           filters:
             branches:
               only: [/bilder\/.*/, /tv\/.*/]
       - bilder:
           name: Bilder iPhone
           system: iOS
-          nur: controls:cartoon detail:cartoon menu:cartoon series:cartoon
+          nur: favorites:cartoon folder:cartoon playlist:cartoon movies:cartoon search:cartoon series:cartoon
           filters:
             branches:
               only: /bilder\/.*/

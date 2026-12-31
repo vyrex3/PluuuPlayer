@@ -127,6 +127,7 @@ struct SearchView: View {
             ForEach([Category?.none, .movies, .series, .anime], id: \.self) { scope in
                 Button(scope?.title ?? "Alles") { app.searchScope = scope }
                     .buttonStyle(ThemedButtonStyle(isProminent: app.searchScope == scope))
+                    .accessibilityLabel("In \(scope?.title ?? "allem") suchen")
                     .accessibilityAddTraits(app.searchScope == scope ? .isSelected : [])
             }
         }

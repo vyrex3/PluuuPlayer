@@ -64,6 +64,7 @@ private struct TitlesPage: View {
     private var filterBar: some View {
         FilterBar(sort: $model.sort, isReversed: $model.isReversed, filter: $model.filter, choices: model.choices) {
             Button { app.search(in: model.category) } label: { Label("Suchen", systemImage: "magnifyingglass") }.buttonStyle(.themed)
+                .accessibilityLabel("In \(model.category.title) suchen")
             if model.category == .movies || model.category == .series { ShuffleButton(parentId: nil, types: [model.category == .series ? "Episode" : "Movie"]) }
         }
         ScrollView(.horizontal) {
