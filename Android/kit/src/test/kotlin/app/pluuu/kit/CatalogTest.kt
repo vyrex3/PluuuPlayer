@@ -23,6 +23,11 @@ class CatalogTest {
     }
 
     @Test
+    fun germanInAnySpelling() {
+        for (language in listOf("de", "deu", "ger", "German", "Deutsch", "de-DE", "de-AT", "de-CH")) assertEquals(language, "DE", VersionInfo.languageCode(language))
+    }
+
+    @Test
     fun futureEpisodesWait() {
         assertTrue(CatalogEpisode(1, 2, date = "2027-01-08").isUpcoming("2026-12-31"))
         assertFalse(CatalogEpisode(1, 1, date = "2026-12-31").isUpcoming("2026-12-31"))

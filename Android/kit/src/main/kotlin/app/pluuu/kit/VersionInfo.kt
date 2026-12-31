@@ -90,7 +90,7 @@ class VersionInfo(source: JellyfinMediaSource) {
         }
 
         private val shortCodes = mapOf(
-            "ger" to "de", "deu" to "de", "eng" to "en", "fre" to "fr", "fra" to "fr", "spa" to "es", "ita" to "it", "jpn" to "ja", "kor" to "ko",
+            "ger" to "de", "deu" to "de", "german" to "de", "deutsch" to "de", "eng" to "en", "fre" to "fr", "fra" to "fr", "spa" to "es", "ita" to "it", "jpn" to "ja", "kor" to "ko",
             "tur" to "tr", "pol" to "pl", "rus" to "ru", "por" to "pt", "dut" to "nl", "nld" to "nl", "ara" to "ar", "chi" to "zh", "zho" to "zh",
             "hin" to "hi", "swe" to "sv", "dan" to "da", "nor" to "no", "fin" to "fi", "ukr" to "uk",
         )
