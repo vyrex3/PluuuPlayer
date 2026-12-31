@@ -179,7 +179,8 @@ struct PlayerControls: View {
         var tabs: [(PlayerTab, String)] = [(.chapters, "film.stack"), (.info, "info.circle.fill"), (.source, "server.rack")]
         if playback.item?.kind == .channel { tabs = [(.channels, "list.bullet"), (.guide, "calendar")] }
         if playback.item?.kind == .episode { tabs.insert((.episodes, "list.bullet"), at: 0) }
-        return HStack(spacing: 4) {
+        if playback.isAnime, playback.item?.kind != .channel { tabs.insert((.characters, "person.2.fill"), at: playback.item?.kind == .episode ? 1 : 0) }
+        return ScrollView(.horizontal) { HStack(spacing: 4) {
             ForEach(tabs, id: \.0) { tab, symbol in
                 Button {
                     touched()
@@ -190,8 +191,10 @@ struct PlayerControls: View {
                 }
                 .buttonStyle(SquishButtonStyle())
             }
-            Spacer(minLength: 0)
-        }
+        } }
+        // Hochkant passen bei Anime nicht alle nebeneinander.
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var subtitle: String? {

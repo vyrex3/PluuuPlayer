@@ -74,6 +74,21 @@ final class RemoteReportTests: XCTestCase {
         XCTAssertEqual(state.chapters([Chapter(start: 0, title: "Vom Server")], duration: 7200).map(\.title), ["Vom Server"])
     }
 
+    func testUpscalingComesFromTheDevice() throws {
+        XCTAssertEqual(PluuuOrder.upscaling("Sharp").text, "hochskalieren=Sharp")
+        XCTAssertEqual(PluuuOrder.read("hochskalieren=sharp"), .upscaling("sharp"))
+        var told = report
+        XCTAssertEqual(state(try device(version: "0.20.0"), nil, told).upscalingNote, "Dieses Gerät kann nicht hochskalieren.")
+        XCTAssertEqual(state(try device(version: "0.19.0"), nil, told).upscalingNote, "Braucht dort Pluuu Player 0.20.0, es läuft 0.19.0.")
+        XCTAssertEqual(state(try device(version: "0.20.0")).upscalingNote, "Das Gerät hat noch nicht geantwortet.")
+        told.upscaling = [RemoteChoice("Off", "Aus"), RemoteChoice("Sharp", "Scharf", isOn: true)]
+        told.upscalingStatus = "720 wird hochgerechnet"
+        XCTAssertEqual(RemoteReport.read(told.text), told)
+        let able = state(try device(version: "0.20.0"), nil, told)
+        XCTAssertNil(able.upscalingNote)
+        XCTAssertEqual(able.upscaling.first { $0.isOn }?.name, "Scharf")
+    }
+
     func testAReportAboutSomethingElseDoesNotCount() throws {
         XCTAssertNil(state(try device(item: #"{"Id":"m2","Type":"Movie"}"#), nil, report).report)
         var other = report

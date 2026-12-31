@@ -47,6 +47,10 @@ public struct RemoteReport: Codable, Equatable, Sendable {
     /// Name einer `StreamQuality` und eines `AudioLayout`.
     public var quality: String?
     public var layout: String?
+    /// Arten der Hochskalierung, die dieses Gerät kann, und was sie gerade bewirkt. Leer: Es kann keine. Seit `upscalesSince`.
+    public var upscaling: [RemoteChoice] = []
+    public var upscalingStatus: String?
+    public static let upscalesSince = "0.20.0"
 
     public init(device: String, item: String) { (self.device, self.item) = (device, item) }
 
@@ -65,6 +69,8 @@ public struct RemoteReport: Codable, Equatable, Sendable {
         chapters = try values.decodeIfPresent([Part].self, forKey: .chapters) ?? []
         quality = try values.decodeIfPresent(String.self, forKey: .quality)
         layout = try values.decodeIfPresent(String.self, forKey: .layout)
+        upscaling = try values.decodeIfPresent([RemoteChoice].self, forKey: .upscaling) ?? []
+        upscalingStatus = try values.decodeIfPresent(String.self, forKey: .upscalingStatus)
     }
 
     public var text: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
@@ -92,6 +98,8 @@ public enum PluuuOrder: Equatable, Sendable {
     public static let header = "pluuu-befehl"
 
     case layout(AudioLayout), quality(StreamQuality), audio(String), subtitles(String)
+    /// Kennung aus `RemoteReport.upscaling`. Jede Plattform hat eigene Arten.
+    case upscaling(String)
     /// Was läuft bei dir? Die Antwort geht an das Gerät mit dieser Kennung.
     case report(String)
 
@@ -101,6 +109,7 @@ public enum PluuuOrder: Equatable, Sendable {
         case .quality(let quality): "qualitaet=\(quality.remoteName)"
         case .audio(let id): "tonspur=\(id)"
         case .subtitles(let id): "untertitel=\(id)"
+        case .upscaling(let id): "hochskalieren=\(id)"
         case .report(let device): "frage=\(device)"
         }
     }
@@ -113,6 +122,7 @@ public enum PluuuOrder: Equatable, Sendable {
         case "qualitaet": return StreamQuality.allCases.first { $0.remoteName == parts[1] }.map(PluuuOrder.quality)
         case "tonspur": return .audio(parts[1])
         case "untertitel": return .subtitles(parts[1])
+        case "hochskalieren": return .upscaling(parts[1])
         case "frage": return .report(parts[1])
         default: return nil
         }
@@ -166,6 +176,8 @@ public struct RemoteState {
     public let subtitleNote: String?
     public let layoutNote: String?
     public let qualityNote: String?
+    public let upscaling: [RemoteChoice]
+    public let upscalingNote: String?
 
     /// - Parameter details: Der Titel mit allen Angaben, sobald er geladen ist.
     public init(device: RemoteDevice, details: JellyfinItem?, report: RemoteReport?, language: (String?) -> String?) {
@@ -222,6 +234,10 @@ public struct RemoteState {
         subtitleNote = self.subtitles.isEmpty ? "Dieser Titel hat keine Untertitel." : told == nil && !device.can("SetSubtitleStreamIndex") ? fixed : nil
         layoutNote = Self.needs("0.15.0", device)
         qualityNote = Self.needs(RemoteReport.since, device)
+        let upscaling = told?.upscaling ?? []
+        self.upscaling = upscaling
+        upscalingNote = Self.needs(RemoteReport.upscalesSince, device)
+            ?? (told == nil ? "Das Gerät hat noch nicht geantwortet." : upscaling.isEmpty ? "Dieses Gerät kann nicht hochskalieren." : nil)
     }
 
     private static func needs(_ version: String, _ device: RemoteDevice) -> String? {

@@ -15,6 +15,27 @@ public struct AnimeCharacter: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
+    public struct Voice: Codable, Hashable, Sendable {
+        public var name: String
+        public var language: String
+        public var image: URL?
+
+        public init(name: String, language: String, image: URL? = nil) { (self.name, self.language, self.image) = (name, language, image) }
+    }
+
+    public struct StoryPart: Codable, Hashable, Sendable {
+        public var text: String
+        public var isSpoiler: Bool
+
+        public init(_ text: String, isSpoiler: Bool = false) { (self.text, self.isSpoiler) = (text, isSpoiler) }
+    }
+
+    /// Wie viele Mitglieder von AniList die Figur zu ihren Lieblingen zählen.
+    public var favourites: Int?
+    /// Je Sprache eine Stimme, Japanisch und Deutsch zuerst.
+    public var voices: [Voice] = []
+    /// Der ganze Text auf Englisch, Absatz für Absatz. Verratene Wendungen sind gekennzeichnet.
+    public var story: [StoryPart] = []
     public let id: Int
     public let name: String
     public let nativeName: String?
@@ -78,7 +99,7 @@ enum CharacterText {
                 sentences += self.sentences(clean(line))
                 continue
             }
-            let label = parts[0].trimmingCharacters(in: .whitespaces), value = clean(parts[1])
+            let label = parts[0].trimmingCharacters(in: .whitespaces), value = clean(parts[1]).trimmingCharacters(in: CharacterSet(charactersIn: "&, "))
             guard !value.isEmpty, value.count <= 160 else { continue }
             let fact = AnimeCharacter.Fact(label: labels[label.lowercased()] ?? label, value: value)
             if matches(label, powerField) { powers.append(fact) } else { facts.append(fact) }
@@ -87,6 +108,49 @@ enum CharacterText {
         // Ohne einen Satz über Kräfte steht dort nichts. Erfinden darf die App nichts.
         let said = joined(powers.map { "\($0.label): \($0.value)" + (".!?".contains($0.value.last ?? " ") ? "" : ".") } + able)
         return Reading(facts: Array(facts.prefix(4)), powers: said, about: joined(about.isEmpty ? able : about))
+    }
+
+    /// Der ganze Text ohne die kurzen Angaben. Was etwas verrät, steht in eigenen Teilen.
+    static func story(_ description: String?) -> [AnimeCharacter.StoryPart] {
+        guard let description, let hidden = try? NSRegularExpression(pattern: "(?s)~!(.*?)(?:!~|$)") else { return [] }
+        let text = replaced(TrackerClient.plainText(description), "\\[([^\\]]*)\\]\\([^)]*\\)", "$1")
+        var parts: [AnimeCharacter.StoryPart] = [], label = "", start = text.startIndex
+        func isText(_ line: String) -> Bool { line.contains { $0.isLetter || $0.isNumber } }
+        func tell(_ shown: Substring) {
+            label = ""
+            for line in String(shown).components(separatedBy: "\n") {
+                let plain = clean(line)
+                let name = groups(line, field)?[0].trimmingCharacters(in: .whitespaces) ?? (plain.hasSuffix(":") ? plain.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) : nil)
+                label = name.map { "\(labels[$0.lowercased()] ?? $0): " } ?? ""
+                if name == nil, isText(plain) { parts.append(.init(plain)) }
+            }
+        }
+        for match in hidden.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let whole = Range(match.range, in: text), let inner = Range(match.range(at: 1), in: text) else { continue }
+            tell(text[start ..< whole.lowerBound])
+            let secret = String(text[inner]).components(separatedBy: "\n").map { clean($0) }.filter { isText($0) }.joined(separator: "\n")
+            // „Combat Style: Water & ~!Sun!~": Der Name der Angabe gehört auch vor den verdeckten Teil.
+            if !secret.isEmpty { parts.append(.init(label + secret, isSpoiler: true)) }
+            start = whole.upperBound
+        }
+        tell(text[start...])
+        return parts
+    }
+
+    private static let languages = [
+        "Japanese": "Japanisch", "German": "Deutsch", "English": "Englisch", "Spanish": "Spanisch", "French": "Französisch", "Italian": "Italienisch", "Portuguese": "Portugiesisch",
+        "Korean": "Koreanisch", "Chinese": "Chinesisch", "Hungarian": "Ungarisch", "Hebrew": "Hebräisch",
+    ]
+
+    /// Je Sprache die erste Stimme. Japanisch, Deutsch und Englisch stehen vorn.
+    static func voices(_ all: [AnimeCharacter.Voice]) -> [AnimeCharacter.Voice] {
+        var found: [AnimeCharacter.Voice] = []
+        for var voice in all {
+            voice.language = languages[voice.language] ?? voice.language
+            if !found.contains(where: { $0.language == voice.language }) { found.append(voice) }
+        }
+        let first = ["Japanisch", "Deutsch", "Englisch"]
+        return first.compactMap { language in found.first { $0.language == language } } + found.filter { !first.contains($0.language) }
     }
 
     private static func clean(_ text: String) -> String {
@@ -140,8 +204,8 @@ public struct CharacterService: Sendable {
         client = TrackerClient(service: .aniList, clientID: "", appVersion: appVersion, session: session)
     }
 
-    private static let fields = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } "
-        + "description(asHtml:false) } voiceActors(language:JAPANESE,sort:[RELEVANCE,ID]) { name { full } } } }"
+    private static let fields = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } favourites "
+        + "description(asHtml:false) } voiceActors(sort:[RELEVANCE,ID]) { name { full } languageV2 image { large } } } }"
 
     /// - Parameter ids: Kennungen des Servers, Schlüssel klein geschrieben. „anilist" und „mal" führen sicher zum richtigen Anime.
     /// - Returns: Leer, wenn der Anime nicht sicher zu finden ist.
@@ -189,11 +253,16 @@ public struct CharacterService: Sendable {
             guard let id = node["id"].int, let name = node["name"]["full"].text else { return nil }
             let text = CharacterText.read(node["description"].text)
             // „default.jpg" ist bei AniList ein graues Fragezeichen.
-            let image = (node["image"]["large"].text ?? node["image"]["medium"].text).flatMap { $0.hasSuffix("default.jpg") ? nil : URL(string: $0) }
-            return AnimeCharacter(
-                id: id, name: name.trimmingCharacters(in: .whitespaces), nativeName: node["name"]["native"].text, image: image, isMain: edge["role"].text == "MAIN",
-                voice: edge["voiceActors"].list.first?["name"]["full"].text, facts: text.facts, powers: text.powers, about: text.about
+            func picture(_ entry: JSONNode) -> URL? { entry.text.flatMap { $0.hasSuffix("default.jpg") ? nil : URL(string: $0) } }
+            let voices = CharacterText.voices(edge["voiceActors"].list.compactMap { voice in
+                voice["name"]["full"].text.map { .init(name: $0.trimmingCharacters(in: .whitespaces), language: voice["languageV2"].text ?? "Japanese", image: picture(voice["image"]["large"])) }
+            })
+            var character = AnimeCharacter(
+                id: id, name: name.trimmingCharacters(in: .whitespaces), nativeName: node["name"]["native"].text, image: picture(node["image"]["large"]) ?? picture(node["image"]["medium"]), isMain: edge["role"].text == "MAIN",
+                voice: voices.first { $0.language == "Japanisch" }?.name, facts: text.facts, powers: text.powers, about: text.about
             )
+            (character.favourites, character.voices, character.story) = (node["favourites"].int, voices, CharacterText.story(node["description"].text))
+            return character
         }
     }
 }

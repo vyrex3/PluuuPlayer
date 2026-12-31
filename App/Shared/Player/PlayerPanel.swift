@@ -436,7 +436,7 @@ private struct PanelInfo: View {
     }
 }
 
-private extension View {
+extension View {
     /// Macht Text für die Fernbedienung erreichbar. Sonst ließe sich eine lange Beschreibung nicht zu Ende lesen.
     @ViewBuilder
     func reachable() -> some View {
@@ -459,9 +459,29 @@ private struct PanelCharacters: View {
     @State private var figures: [AnimeCharacter] = []
     @State private var people: [JellyfinPerson] = []
     @State private var isLoading = true
-    @State private var opened: Int?
+    @State private var opened: AnimeCharacter?
 
     var body: some View {
+        // Die Liste bleibt darunter stehen, so kommt man an derselben Stelle zurück.
+        ZStack {
+            list.opacity(opened == nil ? 1 : 0).disabled(opened != nil).accessibilityHidden(opened != nil)
+            if let opened {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Button { self.opened = nil } label: { Label("Alle Charaktere", systemImage: "chevron.left") }.buttonStyle(.themed)
+                        CharacterProfile(character: opened)
+                    }
+                    .padding(Metrics.ringInset + 16)
+                }
+                #if os(tvOS)
+                .onExitCommand { self.opened = nil }
+                #endif
+            }
+        }
+        .task(id: playback.details?.id ?? playback.item?.id) { await load() }
+    }
+
+    private var list: some View {
         PanelList {
             if !figures.isEmpty {
                 ForEach(figures) { figure($0) }
@@ -476,7 +496,6 @@ private struct PanelCharacters: View {
                 if isLoading { ProgressView().frame(maxWidth: .infinity).padding() } else if people.isEmpty { PanelHint("Zu diesem Titel kennt dein Server keine Rollen.") }
             }
         }
-        .task(id: playback.details?.id ?? playback.item?.id) { await load() }
     }
 
     private func load() async {
@@ -494,31 +513,10 @@ private struct PanelCharacters: View {
 
     private func figure(_ character: AnimeCharacter) -> some View {
         let kind = character.isMain ? "Hauptfigur" : "Nebenfigur"
-        return PanelRow(title: character.name, details: character.powers == nil ? kind : "\(kind) · Kräfte") {
-            opened = opened == character.id ? nil : character.id
-            Task {
-                await app.characters.translate(character.powers, isAutomatic: false)
-                await app.characters.translate(character.about, isAutomatic: false)
-            }
-        } picture: {
+        return PanelRow(title: character.name, details: character.powers == nil ? kind : "\(kind) · Kräfte") { opened = character } picture: {
             RemoteImage(url: character.image).frame(width: 58 * Metrics.controlScale, height: 82 * Metrics.controlScale).clipShape(RoundedRectangle(cornerRadius: 8))
         } more: {
-            if opened == character.id {
-                part("Kräfte", character.powers)
-                part("Über die Figur", character.about)
-                if let voice = character.voice { Text("Stimme: \(voice)").font(.caption.weight(.semibold)).opacity(0.8) }
-                if character.powers == nil, character.about == nil { Text("AniList hat zu dieser Figur noch keinen Text.").font(.caption) }
-            } else if let text = character.powers ?? character.about {
-                Text(app.characters.text(text)).font(.caption).opacity(0.9).lineLimit(3)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func part(_ title: String, _ text: String?) -> some View {
-        if let text {
-            Text(title).font(.caption.weight(.black)).padding(.top, 4)
-            Text(app.characters.text(text)).font(.caption)
+            if let text = character.powers ?? character.about { Text(app.characters.text(text)).font(.caption).opacity(0.9).lineLimit(3) }
         }
     }
 }

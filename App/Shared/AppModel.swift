@@ -263,6 +263,20 @@ final class AppModel {
             settings.values.quality = quality
             if isWatching { Task { await playback.setQuality(quality) } }
             say("Qualität: \(quality.title)")
+        case .upscaling(let id):
+            guard let wanted = Upscaling(rawValue: id) else { return }
+            say("Hochskalieren: \(wanted.title)")
+            guard isWatching, wanted != .off else {
+                settings.values.upscaling = wanted
+                if isWatching { Task { await playback.setUpscaling(wanted) } }
+                return
+            }
+            Task {
+                await playback.setUpscaling(wanted)
+                // Erst merken, wenn der Film damit wirklich läuft. Sonst hinge jeder weitere Film beim Start.
+                try? await Task.sleep(for: .seconds(25))
+                if playback.upscaling == wanted, playback.upscalingProblem == nil { settings.values.upscaling = wanted }
+            }
         case .audio(let id): if isWatching { playback.selectReported(id, isAudio: true) }
         case .subtitles(let id): if isWatching { playback.selectReported(id, isAudio: false) }
         case .report(let asker):

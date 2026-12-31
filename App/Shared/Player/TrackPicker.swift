@@ -269,7 +269,7 @@ struct TrackPicker: View {
         } header: {
             ListNote("Hochskalierung")
         } footer: {
-            ListNote(upscalingStatus)
+            ListNote(playback.upscalingStatus)
         }
     }
 
@@ -350,21 +350,6 @@ struct TrackPicker: View {
         case nil:
             return ""
         }
-    }
-
-    private var upscalingStatus: String {
-        if let problem = playback.upscalingProblem { return problem }
-        guard let status = engine.activeUpscale else {
-            return "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, "
-                + "die schon so groß wie das Display sind."
-        }
-        if status.disabledReason != nil { return "Abgeschaltet, weil das Gerät nicht hinterherkam." }
-        return "\(Self.dimensions(status.sourceSize)) → \(Self.dimensions(status.targetSize))"
-            + (status.degraded ? " (vereinfacht)" : "")
-    }
-
-    private static func dimensions(_ size: CGSize) -> String {
-        "\(Int(size.width))×\(Int(size.height))"
     }
 }
 

@@ -35,6 +35,29 @@ final class CharacterTests: XCTestCase {
         for empty in [nil, "", "  "] { XCTAssertEqual(CharacterText.read(empty), CharacterText.Reading()) }
     }
 
+    func testTheStoryKeepsSpoilersApart() {
+        let text = "__Combat Style:__ Water Breathing & ~!Sun Breathing!~\n\nTanjirou is kind. He wants to cure [Nezuko](https://anilist.co/character/127518).\n__Race:__ ~!Demon!~\nHe never gives up.\n\n~!Eventually he __wins__.\nEveryone cheers.!~"
+        XCTAssertEqual(CharacterText.story(text), [
+            .init("Combat Style: Sun Breathing", isSpoiler: true), .init("Tanjirou is kind. He wants to cure Nezuko."), .init("Art: Demon", isSpoiler: true),
+            .init("He never gives up."), .init("Eventually he wins.\nEveryone cheers.", isSpoiler: true),
+        ])
+        XCTAssertEqual(CharacterText.read(text).facts.map(\.value), ["Water Breathing"])
+        XCTAssertEqual(CharacterText.story("~!Ohne Ende"), [.init("Ohne Ende", isSpoiler: true)])
+        XCTAssertEqual(CharacterText.story(nil), [])
+    }
+
+    func testOneVoiceForEachLanguage() throws {
+        let found = CharacterService.characters(try json("""
+        {"edges":[{"role":"MAIN","node":{"id":5,"name":{"full":"Mika"},"favourites":16614},"voiceActors":[{"name":{"full":"E"},"languageV2":"English"},{"name":{"full":"I"},"languageV2":"Italian"},
+         {"name":{"full":"J"},"languageV2":"Japanese","image":{"large":"https://s4.anilist.co/j.png"}},{"name":{"full":"J2"},"languageV2":"Japanese"},{"name":{"full":"D"},"languageV2":"German","image":{"large":"https://s4.anilist.co/default.jpg"}}]}]}
+        """))
+        XCTAssertEqual(found.first?.voices.map(\.name), ["J", "D", "E", "I"])
+        XCTAssertEqual(found.first?.voices.map(\.language), ["Japanisch", "Deutsch", "Englisch", "Italienisch"])
+        XCTAssertEqual(found.first?.voices.map { $0.image?.absoluteString }, ["https://s4.anilist.co/j.png", nil, nil, nil])
+        XCTAssertEqual(found.first?.favourites, 16614)
+        XCTAssertEqual(found.first?.voice, "J")
+    }
+
     func testKeepsWholeSentences() throws {
         let powers = try XCTUnwrap(CharacterText.read((1 ... 20).map { "Sword technique number \($0) is strong." }.joined(separator: " ")).powers)
         XCTAssertTrue((200 ... CharacterText.longest).contains(powers.count))

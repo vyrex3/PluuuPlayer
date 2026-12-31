@@ -70,8 +70,16 @@ enum Demo {
         return ProgramRequest(channel: channel, program: try! JellyfinClient.demoProgram(DemoServer.programs(on: "c2")[5]))
     }
 
-    /// Ausgedachte Figuren mit deutschen Texten.
-    static let characters = [
+    /// Ausgedachte Figuren mit deutschen Texten, Beliebtheit, Stimmen und einem Spoiler.
+    static let characters: [AnimeCharacter] = figures.enumerated().map { place, figure in
+        var figure = figure
+        figure.favourites = 16614 - place * 900
+        figure.voices = figure.voice.map { [.init(name: $0, language: "Japanisch", image: DemoServer.picture("s1")), .init(name: "Clara Beispiel", language: "Deutsch", image: DemoServer.picture("s2"))] } ?? []
+        figure.story = figure.about.map { [.init($0), .init("Am Ende erfährt man, wer das Nordtor geöffnet hat.", isSpoiler: true)] } ?? []
+        return figure
+    }
+
+    private static let figures = [
         AnimeCharacter(
             id: 1, name: "Rin Asagiri", nativeName: "朝霧 凛", image: DemoServer.picture("rin"), isMain: true, voice: "Mei Sakamoto",
             facts: [.init(label: "Beruf", value: "Klingenträgerin"), .init(label: "Rang", value: "Wächterin des Nordtors")],
@@ -121,6 +129,8 @@ enum Demo {
         report.subtitles = [RemoteChoice("-1", "Aus", isOn: true), RemoteChoice("0", "Deutsch · Erzwungen")]
         report.chapters = chapters.map { .init(start: $0.start, title: $0.title) }
         (report.quality, report.layout) = ("Original", "Automatic")
+        report.upscaling = Upscaling.allCases.map { RemoteChoice($0.rawValue, $0.title, isOn: $0 == .fullHD) }
+        report.upscalingStatus = "1920×1080 → 3840×2160"
         return report
     }
 

@@ -26,7 +26,7 @@ final class CharacterCenter {
 
     func load(_ item: JellyfinItem) async throws -> [AnimeCharacter] {
         if let found = known[item.id] { return found }
-        let key = "figuren-\(item.id)"
+        let key = "figuren2-\(item.id)"
         if DiskCache.age(key) < 604_800, let saved: [AnimeCharacter] = await DiskCache.load(key), !saved.isEmpty {
             known[item.id] = saved
             return saved

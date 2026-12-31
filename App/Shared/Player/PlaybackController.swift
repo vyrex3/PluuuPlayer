@@ -66,6 +66,8 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var notice: String?
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
+    /// Dann gibt es im Player den Knopf „Charaktere“.
+    @Published private(set) var isAnime = false
     /// Warum das gewählte Hochskalieren zurückgenommen wurde.
     @Published private(set) var upscalingProblem: String?
     private var upscalingGuard: Task<Void, Never>?
@@ -188,6 +190,7 @@ final class PlaybackController: ObservableObject {
         self.settings = settings
         self.isPatient = isPatient
         loadDetails(of: item, client: client)
+        findAnime(item, client: client)
         audioOutput = settings.audioOutput
         (shape, passthrough) = (settings.shape, settings.passthrough)
         learnRoute()
@@ -206,6 +209,16 @@ final class PlaybackController: ObservableObject {
         await open(
             version: version, like: previous, selection: TranscodeSelection(), at: fromBeginning ? 0 : resume, local: local
         )
+    }
+
+    /// Bei Folgen weiß oft nur die Serie, ob es ein Anime ist.
+    private func findAnime(_ item: JellyfinItem, client: JellyfinClient) {
+        isAnime = item.kind != .channel && item.isAnime
+        guard !isAnime, let series = item.seriesId else { return }
+        Task { [weak self] in
+            guard let whole = try? await client.item(series), whole.isAnime, let self, self.item?.id == item.id else { return }
+            self.isAnime = true
+        }
     }
 
     /// Beschreibung, Rollen und Kapitel. Listen liefern das nicht mit, und der Film soll nicht darauf warten.
@@ -706,6 +719,8 @@ final class PlaybackController: ObservableObject {
         report.subtitles = subtitles
         if !isLive { report.chapters = chapters.map { .init(start: $0.start, title: $0.title) } }
         (report.quality, report.layout) = (quality.remoteName, shape.layout.rawValue)
+        report.upscaling = Upscaling.allCases.map { RemoteChoice($0.rawValue, $0.title, isOn: $0 == upscaling) }
+        report.upscalingStatus = upscaling == .off && upscalingProblem == nil ? nil : upscalingStatus
         return report
     }
 
@@ -718,6 +733,17 @@ final class PlaybackController: ObservableObject {
         if wishes?(.speed) == true { return say("In der Watch Party läuft es bei allen gleich schnell.") }
         speed = min(newValue, engine.maxSupportedRate)
         engine.setRate(speed)
+    }
+
+    /// Was das Hochskalieren gerade bewirkt.
+    var upscalingStatus: String {
+        if let upscalingProblem { return upscalingProblem }
+        guard let status = engine.activeUpscale else {
+            return "Nicht aktiv. HDR und Dolby Vision bleiben immer unverändert, ebenso Videos, die schon so groß wie das Display sind."
+        }
+        if status.disabledReason != nil { return "Abgeschaltet, weil das Gerät nicht hinterherkam." }
+        func size(_ size: CGSize) -> String { "\(Int(size.width))×\(Int(size.height))" }
+        return "\(size(status.sourceSize)) → \(size(status.targetSize))" + (status.degraded ? " (vereinfacht)" : "")
     }
 
     func setUpscaling(_ newValue: Upscaling) async {

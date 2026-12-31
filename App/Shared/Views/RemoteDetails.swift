@@ -41,7 +41,7 @@ struct RemoteSettings: View {
     var fetch: (() -> Void)?
 
     private enum Kind: String, Identifiable {
-        case audio = "Sprache", subtitles = "Untertitel", layout = "Tonausgabe", quality = "Umwandeln"
+        case audio = "Sprache", subtitles = "Untertitel", layout = "Tonausgabe", quality = "Umwandeln", upscaling = "Hochskalieren"
         var id: Self { self }
     }
 
@@ -62,6 +62,7 @@ struct RemoteSettings: View {
             row("captions.bubble.fill", .subtitles, state.subtitles.first { $0.isOn }?.name ?? "Auswählen", state.subtitleNote)
             row("hifispeaker.2.fill", .layout, state.layout?.title ?? "Stereo, 5.1, 7.1 oder Dolby Atmos", state.layoutNote)
             row("slider.horizontal.3", .quality, state.quality?.title ?? "Original oder kleiner", state.qualityNote)
+            row("sparkles", .upscaling, [state.upscaling.first { $0.isOn }?.name ?? "Aus", state.report?.upscalingStatus].compactMap { $0 }.joined(separator: " · "), state.upscalingNote)
             if let changeSource { line("list.bullet", "Andere Quelle", state.source.map { VersionInfo($0).title } ?? "Zum Beispiel 4K oder 1080p", nil, action: changeSource) }
             if let fetch { line("arrow.down.left.square.fill", "Hier weiterschauen", "Holt den Film an derselben Stelle auf dieses Gerät", nil, action: fetch) }
         }
@@ -89,7 +90,7 @@ struct RemoteSettings: View {
         }
     }
 
-    private func title(_ kind: Kind) -> String { kind == .layout || kind == .quality ? "\(kind.rawValue) auf „\(target.name)“" : kind.rawValue }
+    private func title(_ kind: Kind) -> String { [.layout, .quality, .upscaling].contains(kind) ? "\(kind.rawValue) auf „\(target.name)“" : kind.rawValue }
 
     private func names(_ kind: Kind) -> [String] {
         switch kind {
@@ -97,6 +98,7 @@ struct RemoteSettings: View {
         case .subtitles: state.subtitles.map(\.name)
         case .layout: AudioLayout.allCases.map(\.title)
         case .quality: StreamQuality.allCases.map(\.description)
+        case .upscaling: state.upscaling.map(\.name)
         }
     }
 
@@ -106,6 +108,7 @@ struct RemoteSettings: View {
         case .subtitles: state.subtitles.firstIndex { $0.isOn }
         case .layout: state.layout.flatMap { AudioLayout.allCases.firstIndex(of: $0) }
         case .quality: state.quality.flatMap { StreamQuality.allCases.firstIndex(of: $0) }
+        case .upscaling: state.upscaling.firstIndex { $0.isOn }
         }
     }
 
@@ -123,6 +126,10 @@ struct RemoteSettings: View {
         case .quality:
             chosen[kind] = StreamQuality.allCases[place].title
             connect.order(.quality(StreamQuality.allCases[place]))
+        case .upscaling:
+            guard state.upscaling.indices.contains(place) else { return }
+            chosen[kind] = state.upscaling[place].name
+            connect.order(.upscaling(state.upscaling[place].id))
         }
     }
 
@@ -294,20 +301,7 @@ struct RemoteDetails: View {
     @ViewBuilder
     private var cast: some View {
         if !title.figures.isEmpty {
-            RemoteRow(title: "Charaktere") {
-                ForEach(title.figures) { figure in
-                    Button { app.character = figure } label: {
-                        VStack(spacing: 5) {
-                            RemoteImage(url: figure.image).frame(width: Metrics.personWidth, height: Metrics.personWidth).clipShape(Circle())
-                            Text(figure.name).font(.system(.caption, weight: .heavy)).lineLimit(2).multilineTextAlignment(.center)
-                            Text(figure.isMain ? "Hauptfigur" : "Nebenfigur").font(.caption2.weight(.semibold)).opacity(0.75)
-                        }
-                        .frame(width: Metrics.personWidth + 14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SquishButtonStyle())
-                }
-            }
+            RemoteFigures(figures: title.figures).frame(maxWidth: 760 * Metrics.controlScale).padding(.horizontal)
         } else if !people.isEmpty {
             CastRow(client: client, people: people, title: "Charaktere").padding(.horizontal)
         }

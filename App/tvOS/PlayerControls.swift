@@ -10,7 +10,7 @@ struct PlayerControls: View {
     let look: PlayerLook
     let close: () -> Void
 
-    private enum Field { case picture, skip, back, playPause, forward, record, song, panel, tracks, stats }
+    private enum Field { case picture, skip, back, playPause, forward, record, song, panel, figures, tracks, stats }
 
     @Environment(AppModel.self) private var app
     @State private var showsBar = false
@@ -186,6 +186,13 @@ struct PlayerControls: View {
                         panel = firstTab
                     } label: { Label(firstTab.title, systemImage: "list.bullet") }
                         .focused($focus, equals: .panel)
+                    if playback.isAnime, !isChannel {
+                        Button {
+                            lastInput = .now
+                            panel = .characters
+                        } label: { Label("Charaktere", systemImage: "person.2.fill") }
+                            .focused($focus, equals: .figures)
+                    }
                     button("Sprache, Untertitel und Bild", "captions.bubble.fill") { showsTracks = true }
                         .focused($focus, equals: .tracks)
                 }
