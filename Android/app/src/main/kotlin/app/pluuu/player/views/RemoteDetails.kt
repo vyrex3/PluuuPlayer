@@ -98,7 +98,7 @@ internal class RemoteTitle(val item: JellyfinItem) {
         val main = found.seriesId?.let { attempt { client.item(it) } } ?: found
         whole = main
         similar = attempt { client.similar(main.id) }.orEmpty()
-        if (app.isAnime(main)) figures = try {
+        if (app.isAnime(app.characters.recognize(main, client))) figures = try {
             app.characters.load(main)
         } catch (error: Exception) {
             if (error is CancellationException) throw error

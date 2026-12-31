@@ -161,6 +161,17 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
 
     suspend fun item(id: String): JellyfinItem = send("GET", "/Items/$id", userQuery)
 
+    /** Kennzeichnet einen Titel als Anime, wenn er in einer Mediathek mit „Anime“ im Namen liegt. Manche Server tragen gar kein Genre ein. */
+    suspend fun recognized(item: JellyfinItem): JellyfinItem {
+        if (item.isAnime || item.kind != ItemKind.Movie && item.kind != ItemKind.Series) return item
+        return try {
+            val above: List<JellyfinItem> = send("GET", "/Items/${item.id}/Ancestors", userQuery)
+            if (above.any { it.title.contains("anime", ignoreCase = true) }) item.asAnime() else item
+        } catch (_: JellyfinException) {
+            item
+        }
+    }
+
     suspend fun similar(itemId: String, limit: Int = 16): List<JellyfinItem> =
         page("/Items/$itemId/Similar", listOf("limit" to "$limit")).items.filter { it.id != itemId }
 

@@ -132,6 +132,14 @@ data class JellyfinItem(
         get() = (genres.orEmpty() + tags.orEmpty()).any { it.contains("anime", ignoreCase = true) } ||
             providerIds.orEmpty().any { (name, id) -> !id.isNullOrEmpty() && name.lowercase() in setOf("anilist", "anidb", "myanimelist") }
 
+    /** Nichts spricht dagegen: Das Genre fehlt oder heißt nur „Animation“. Dann hilft eine Nachfrage bei AniList. */
+    val couldBeAnime: Boolean
+        get() = isAnime || (kind == ItemKind.Movie || kind == ItemKind.Series) &&
+            (genres.isNullOrEmpty() || genres.any { it.contains("anim", ignoreCase = true) || it.contains("zeichentrick", ignoreCase = true) })
+
+    /** Derselbe Titel, als Anime gekennzeichnet. */
+    fun asAnime(): JellyfinItem = if (isAnime) this else copy(tags = tags.orEmpty() + "Anime")
+
     /** "S2 E5" für Episoden, sonst null. */
     val episodeLabel: String?
         get() = if (kind != ItemKind.Episode || indexNumber == null) null else parentIndexNumber?.let { "S$it E$indexNumber" } ?: "E$indexNumber"

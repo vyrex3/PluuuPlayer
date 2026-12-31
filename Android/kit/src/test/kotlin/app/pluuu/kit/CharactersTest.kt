@@ -99,6 +99,34 @@ class CharactersTest {
     }
 
     @Test
+    fun withoutAGenreNameYearAndKindMustFit() {
+        val media = Json.parseToJsonElement(
+            """[{"id":1,"format":"TV","seasonYear":2018,"title":{"romaji":"Tensei Shitara","english":"Reincarnated","native":null},"synonyms":[]},
+             {"id":2,"format":"MOVIE","seasonYear":2018,"title":{"romaji":"Kino","english":null,"native":null},"synonyms":[]},
+             {"id":3,"format":"SPECIAL","seasonYear":2016,"title":{"romaji":"Kleeblatt","english":null,"native":null},"synonyms":[]},
+             {"id":4,"format":"TV","seasonYear":2017,"title":{"romaji":"Kleeblatt","english":null,"native":null},"synonyms":[]}]""",
+        ) as JsonArray
+        assertEquals(4, CharacterService.best("Kleeblatt", 2017, false, media, isCertain = false))
+        assertEquals(4, CharacterService.best("Kleeblatt", 2018, false, media, isCertain = false))
+        assertNull(CharacterService.best("Kleeblatt", 2003, false, media, isCertain = false))
+        assertNull(CharacterService.best("Kleeblatt", null, false, media, isCertain = false))
+        assertNull(CharacterService.best("Kleeblatt", 2017, true, media, isCertain = false))
+        // Steht fest, dass es ein Anime ist, reicht der beste Treffer aus demselben Jahr.
+        assertEquals(listOf(1, 2, null, null), listOf(CharacterService.closest(2018, false, media), CharacterService.closest(2018, true, media), CharacterService.closest(2016, false, media), CharacterService.closest(null, false, media)))
+    }
+
+    @Test
+    fun onlyTitlesWithoutAClearGenreNeedAQuestion() {
+        for ((json, couldBe) in listOf(
+            """{"Id":"1","Type":"Series"}""" to true, """{"Id":"1","Type":"Series","Genres":["Animation","Komödie"]}""" to true, """{"Id":"1","Type":"Movie","Genres":["Zeichentrick"]}""" to true,
+            """{"Id":"1","Type":"Series","Genres":["Krimi"]}""" to false, """{"Id":"1","Type":"Episode"}""" to false,
+        )) {
+            val item = JellyfinJson.decodeFromString<JellyfinItem>(json)
+            assertEquals(json, Triple(couldBe, false, true), Triple(item.couldBeAnime, item.isAnime, item.asAnime().isAnime))
+        }
+    }
+
+    @Test
     fun readsTranslations() {
         assertEquals("Er ist „stark“.", Translator.read("""{"responseData":{"translatedText":"Er ist &bdquo;stark&ldquo;."},"quotaFinished":false}"""))
         assertNull(Translator.read("""{"responseData":{"translatedText":"Er"},"quotaFinished":true}"""))

@@ -341,7 +341,7 @@ private fun CharacterList(app: AppModel, client: JellyfinClient, item: JellyfinI
     val center = app.characters
     LaunchedEffect(item.id, item.people != null) {
         // Eine Folge nennt oft nur ihre Gäste. Die Hauptrollen stehen bei der Serie.
-        val whole = item.seriesId?.let { series -> attempt { client.item(series) } } ?: item
+        val whole = center.recognize(item.seriesId?.let { series -> attempt { client.item(series) } } ?: item, client)
         people = (whole.people.orEmpty() + item.people.orEmpty()).filter { it.isActor }.distinctBy { it.id to it.role }.take(40)
         if (app.isAnime(whole) || app.isAnime(item)) figures = try {
             center.load(whole)

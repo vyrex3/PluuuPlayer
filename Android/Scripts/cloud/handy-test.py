@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from geraet import PACKAGE, Device, adb, shell
@@ -1148,6 +1149,13 @@ def catalog_missing():
 
 def update():
     """Es gibt nichts Neues. Danach hält sich die App für uralt, lädt die echte Datei von GitHub und übergibt sie an Android."""
+    # GitHub lässt ohne Anmeldung nur 60 Fragen in der Stunde zu, und viele Testrechner teilen sich eine Adresse. Dann sagt diese Prüfung nichts über die App.
+    try:
+        urllib.request.urlopen("https://api.github.com/repos/vyrex3x/PluuuPlayer/releases/latest", timeout=20).close()
+    except urllib.error.HTTPError as error:
+        if error.code not in (403, 429):
+            raise
+        return print(f"    NICHT GEPRÜFT: GitHub lehnt diesen Testrechner gerade ab ({error.code})", flush=True)
     d.tap("Start")
     d.tap("Einstellungen")
     d.find("Aussehen")

@@ -189,12 +189,24 @@ class CharacterService(private val appVersion: String, http: OkHttpClient = Shar
 
     /**
      * @param ids Kennungen des Servers, Schlüssel klein geschrieben. „anilist" und „mal" führen sicher zum richtigen Anime.
+     * @param isCertain Es ist bestimmt ein Anime. Sonst müssen auch Jahr und Art stimmen, denn auch andere Filme heißen so.
      * @return Leer, wenn der Anime nicht sicher zu finden ist.
      */
-    suspend fun load(title: String, otherTitle: String?, year: Int?, isMovie: Boolean, ids: Map<String, String>): List<AnimeCharacter> {
+    suspend fun load(title: String, otherTitle: String?, year: Int?, isMovie: Boolean, ids: Map<String, String>, isCertain: Boolean = true): List<AnimeCharacter> {
         val mal = ids["mal"]?.toIntOrNull() ?: ids["myanimelist"]?.toIntOrNull()
         val id = ids["anilist"]?.toIntOrNull() ?: if (mal != null) null
-        else listOfNotNull(title, otherTitle).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { find(it, year, isMovie) } ?: return emptyList()
+        else {
+            var first: List<JsonElement>? = null
+            var match: Int? = null
+            for (name in listOfNotNull(title, otherTitle).filter { it.isNotEmpty() }.distinct()) {
+                val media = find(name)
+                first = first ?: media
+                match = best(name, year, isMovie, media, isCertain)
+                if (match != null) break
+            }
+            // Deutsche Titel kennt AniList nicht immer genau. Steht fest, dass es ein Anime ist, reicht der beste Treffer aus demselben Jahr.
+            match ?: first?.takeIf { isCertain }?.let { closest(year, isMovie, it) } ?: return emptyList()
+        }
         val found = mutableListOf<AnimeCharacter>()
         for (page in 1..2) {
             val characters = ask("query(\$m:Int,\$p:Int){ Media(${if (id != null) "id" else "idMal"}:\$m,type:ANIME){ $FIELDS } }") {
@@ -207,10 +219,8 @@ class CharacterService(private val appVersion: String, http: OkHttpClient = Shar
         return found.distinctBy { it.id }
     }
 
-    private suspend fun find(title: String, year: Int?, isMovie: Boolean): Int? = best(
-        title, year, isMovie,
-        ask("query(\$t:String){ Page(perPage:10){ media(search:\$t,type:ANIME){ id format seasonYear startDate { year } title { romaji english native } synonyms } } }") { put("t", title) }["Page"].list("media"),
-    )
+    private suspend fun find(title: String): List<JsonElement> =
+        ask("query(\$t:String){ Page(perPage:10){ media(search:\$t,type:ANIME){ id format seasonYear startDate { year } title { romaji english native } synonyms } } }") { put("t", title) }["Page"].list("media")
 
     private suspend fun ask(query: String, variables: JsonObjectBuilder.() -> Unit): JsonElement? {
         val body = buildJsonObject {
@@ -232,12 +242,19 @@ class CharacterService(private val appVersion: String, http: OkHttpClient = Shar
         private const val FIELDS = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:\$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } favourites " +
             "description(asHtml:false) } voiceActors(sort:[RELEVANCE,ID]) { name { full } languageV2 image { large } } } }"
 
+        private fun year(entry: JsonElement) = entry.number("seasonYear") ?: entry["startDate"].number("year")
+
+        internal fun closest(year: Int?, isMovie: Boolean, media: List<JsonElement>): Int? = if (year == null) null else media.firstOrNull { entry ->
+            year(entry) == year && entry.text("format").let { if (isMovie) it == "MOVIE" else it in setOf("TV", "TV_SHORT", "ONA") }
+        }?.number("id")
+
         /** Der Anime mit genau diesem Namen. Bei mehreren zählt das Jahr, sonst der älteste, denn der stellt die Figuren vor. */
-        internal fun best(title: String, year: Int?, isMovie: Boolean, media: List<JsonElement>): Int? {
+        internal fun best(title: String, year: Int?, isMovie: Boolean, media: List<JsonElement>, isCertain: Boolean = true): Int? {
             val wanted = AnimeMatcher.normalized(title)
-            fun year(entry: JsonElement) = entry.number("seasonYear") ?: entry["startDate"].number("year")
             fun names(entry: JsonElement) = listOf("romaji", "english", "native").mapNotNull { entry["title"].text(it) } + entry.list("synonyms").mapNotNull { (it as? JsonPrimitive)?.content }
-            return media.filter { entry -> names(entry).any { AnimeMatcher.normalized(it) == wanted } }.sortedWith(
+            return media.filter { entry -> names(entry).any { AnimeMatcher.normalized(it) == wanted } }.filter { entry ->
+                isCertain || (entry.text("format") == "MOVIE") == isMovie && year != null && year(entry)?.let { abs(it - year) <= 1 } == true
+            }.sortedWith(
                 compareBy({ if ((it.text("format") == "MOVIE") == isMovie) 0 else 1 }, { entry -> year(entry)?.let { other -> year?.let { abs(it - other) } } ?: 50 }, { year(it) ?: 9999 }),
             ).firstOrNull()?.number("id")
         }

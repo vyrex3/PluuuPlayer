@@ -454,8 +454,9 @@ class PlaybackController(private val context: Context, private val app: AppModel
             if (this@PlaybackController.item?.id == item.id) serverParts = found
         }
         isAnime = item.kind != ItemKind.Channel && app.isAnime(item)
-        if (!isAnime) item.seriesId?.let { series ->
-            app.scope.launch { if (attempt { client.item(series) }?.let(app::isAnime) == true && this@PlaybackController.item?.id == item.id) isAnime = true }
+        if (!isAnime && item.kind != ItemKind.Channel) app.scope.launch {
+            val whole = attempt { client.item(item.seriesId ?: item.id) }?.let { app.characters.recognize(it, client) } ?: return@launch
+            if (app.isAnime(whole) && this@PlaybackController.item?.id == item.id) isAnime = true
         }
         if (item.kind != ItemKind.Channel) app.scope.launch {
             // Beschreibung, Rollen und Kapitel liefern Listen nicht mit, und der Film soll nicht darauf warten.

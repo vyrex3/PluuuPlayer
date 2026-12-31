@@ -104,6 +104,7 @@ def episode(number, name, played=0, seen=False):
 
 EPISODES = [episode(n + 1, name, 61 if n == 3 else 0, n < 3) | {"SeasonId": "s1"} for n, name in enumerate(["Flut", "Strandgut", "Lotsen", "Ebbe", "Springtide", "Anker"])]
 SECOND = [episode(n + 1, name) | {"Id": f"y{n + 1}", "SeasonId": "s2", "ParentIndexNumber": 2} for n, name in enumerate(["Nebelhorn", "Trockendock", "Heimathafen"])]
+ANCESTORS = []
 LIBRARIES = [
     title("l1", "Filme", 2025, "CollectionFolder", CollectionType="movies"), title("l2", "Serien", 2025, "CollectionFolder", CollectionType="tvshows"),
     title("l3", "Beliebte Filme", 2025, "CollectionFolder", images=False), title("l4", "Neue Serien", 2025, "CollectionFolder", images=False),
@@ -504,6 +505,9 @@ class Server(BaseHTTPRequestHandler):
                 return self.reply({}, 403)
             return self.reply([{"Id": "srt_1", "Name": "Film.2025.German.srt", "ProviderName": "Open Subtitles", "Format": "srt", "DownloadCount": 1204, "IsHashMatch": True},
                                {"Id": "srt_2", "Name": "Film.2025.WEB.srt", "ProviderName": "Open Subtitles", "Format": "srt", "DownloadCount": 80, "HearingImpaired": True}])
+        if path.endswith("/Ancestors"):
+            ANCESTORS.append(parts[1])
+            return self.reply([title("la", "Anime" if parts[1] in [item["Id"] for item in ANIME] else "Serien", 2025, "CollectionFolder")])
         if path.endswith("/Similar"):
             return self.page(MOVIES[3:])
         if path.endswith("/RemoteImages"):
@@ -517,6 +521,9 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({"Genres": ["Drama", "Krimi", "Science-Fiction"], "Tags": [], "OfficialRatings": ["FSK-12", "FSK-16", "FSK-6"], "Years": [2026, 2025, 2024, 2023, 2022, 2021, 2012, 1998]})
         if len(parts) == 2 and parts[0] == "Items":
             found = [item for item in everything + channels() + MANY if item["Id"] == parts[1]]
+            # Manche Server tragen gar kein Genre ein. Dann verrät nur die Mediathek den Anime.
+            if parts[1] == "a1":
+                found = [{name: value for name, value in item.items() if name != "Genres"} for item in found]
             if parts[1] == "m1":
                 found = [found[0] | {"MediaSources": [found[0]["MediaSources"][0] | {"Id": key, "Name": name, "Size": int(size * 1e9)} | ({} if key == "a" else {"MediaStreams": []}) for key, size, name in VERSIONS]}]
             if parts[1] in ("z1", "z2"):

@@ -233,11 +233,11 @@ class TrackerCenter(private val scope: CoroutineScope, private val server: () ->
     /** Holt die Kennungen des Titels. Bei Folgen zählen die der Serie. */
     private suspend fun describe(item: JellyfinItem, client: JellyfinClient): TrackedItem? = try {
         fun ids(item: JellyfinItem) = item.providerIds.orEmpty().mapNotNull { (name, id) -> id?.let { name.lowercase() to it } }.toMap()
-        val details = client.item(item.id)
+        val details = client.recognized(client.item(item.id))
         val (seriesId, season, number) = Triple(details.seriesId, details.parentIndexNumber, details.indexNumber)
         if (details.kind != ItemKind.Episode) TrackedItem(details.title, details.productionYear, ids(details), null, details.isAnime)
         else if (seriesId == null || season == null || number == null) null
-        else client.item(seriesId).let { TrackedItem(it.title, it.productionYear, ids(it), TrackedEpisode(season, number, ids(details)), it.isAnime) }
+        else client.recognized(client.item(seriesId)).let { TrackedItem(it.title, it.productionYear, ids(it), TrackedEpisode(season, number, ids(details)), it.isAnime) }
     } catch (_: JellyfinException) {
         null
     }

@@ -111,7 +111,10 @@ fun DetailPage(item: JellyfinItem) {
         launch { series?.load() }
         if (bonus.isEmpty() && (item.kind == ItemKind.Movie || item.kind == ItemKind.Series)) launch { bonus = attempt { client.bonus(item.id) }.orEmpty() }
         try {
-            details = client.item(item.id)
+            val loaded = client.item(item.id)
+            // Was schon als Anime erkannt ist, bleibt es beim Neuladen.
+            details = if (details?.isAnime == true) loaded.asAnime() else loaded
+            details = app.characters.recognize(loaded, client)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             failure = Formats.errorText(error)
