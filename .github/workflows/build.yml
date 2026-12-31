@@ -133,7 +133,7 @@ jobs:
       - name: IPA packen
         run: |
           mkdir Payload
-          cp -R "$PRODUCTS/PluuuPlayer.app" Payload/
+          cp -R "$PRODUCTS/PluuuPlayer.app" Payload/ && chmod -R u+w Payload
           zip -qry "PluuuPlayer-${{ matrix.platform }}.ipa" Payload
 
       - uses: actions/upload-artifact@v7

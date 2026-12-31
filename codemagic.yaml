@@ -41,7 +41,7 @@ workflows:
       - name: IPA packen
         script: |
           mkdir -p Payload
-          cp -R "build/Build/Products/Release-$GERAET/PluuuPlayer.app" Payload/
+          cp -R "build/Build/Products/Release-$GERAET/PluuuPlayer.app" Payload/ && chmod -R u+w Payload
           zip -qry "PluuuPlayer-$SYSTEM.ipa" Payload
     artifacts:
       - PluuuPlayer-*.ipa
@@ -84,7 +84,7 @@ workflows:
               TRAKT_CLIENT_ID="$TRAKT_CLIENT_ID" SIMKL_CLIENT_ID="$SIMKL_CLIENT_ID" WETRAKR_CLIENT_ID="$WETRAKR_CLIENT_ID" ANILIST_CLIENT_ID="$ANILIST_CLIENT_ID" \
               > "build-$system.log" 2>&1; then
               rm -rf Payload; mkdir Payload
-              cp -R "build/Build/Products/Release-${ziel##*:}/PluuuPlayer.app" Payload/
+              cp -R "build/Build/Products/Release-${ziel##*:}/PluuuPlayer.app" Payload/ && chmod -R u+w Payload
               zip -qry "PluuuPlayer-$system.ipa" Payload
               echo "$system fertig"
             else

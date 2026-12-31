@@ -32,7 +32,7 @@ workflows:
               if xcodebuild build -project PluuuPlayer.xcodeproj -scheme "PluuuPlayer-$1" -configuration Release -destination "generic/platform=$1" -derivedDataPath build \
                 -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
                 TRAKT_CLIENT_ID="$TRAKT_CLIENT_ID" SIMKL_CLIENT_ID="$SIMKL_CLIENT_ID" WETRAKR_CLIENT_ID="$WETRAKR_CLIENT_ID" ANILIST_CLIENT_ID="$ANILIST_CLIENT_ID" > "build-$1.log" 2>&1; then
-                rm -rf Payload && mkdir Payload && cp -R "build/Build/Products/Release-$2/PluuuPlayer.app" Payload/ && zip -qry "$BITRISE_DEPLOY_DIR/PluuuPlayer-$1.zip" Payload && echo "$1 fertig"
+                rm -rf Payload && mkdir Payload && cp -R "build/Build/Products/Release-$2/PluuuPlayer.app" Payload/ && chmod -R u+w Payload && zip -qry "$BITRISE_DEPLOY_DIR/PluuuPlayer-$1.zip" Payload && echo "$1 fertig"
               else
                 echo "$1 fehlgeschlagen"; grep -E "error:" "build-$1.log" | sed "s#$PWD/##g" | sort -u | tee "$BITRISE_DEPLOY_DIR/fehler-$1.txt" | head -60; result=1
               fi

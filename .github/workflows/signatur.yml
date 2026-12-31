@@ -1,5 +1,5 @@
 name: Signieren prüfen
-# Unterschreibt die veröffentlichte iPhone-IPA mit zsign, wie es Signierdienste tun, vorher und nach dem Umpacken.
+# Unterschreibt die veröffentlichten IPAs mit zsign, wie es Signierdienste tun.
 on:
   push:
     branches: ["signatur/**"]
@@ -20,10 +20,10 @@ jobs:
       - name: Signieren
         run: |
           z=$(find "$RUNNER_TEMP/zsign" -name zsign -type f -perm -u+x | head -1); id -un
-          curl -sSfLo alt.ipa https://github.com/vyrex3x/PluuuPlayer/releases/download/v0.19.0/PluuuPlayer-iPhone.ipa
-          python3 Scripts/ipa-packen.py alt.ipa neu.ipa
-          for name in alt neu; do
-            echo "=== $name"; "$z" -a -f -o "$name-signiert.ipa" "$name.ipa" 2>&1 | tail -25; echo "Ergebnis ${PIPESTATUS[0]}"; ls -la "$name-signiert.ipa" || true
-            echo "=== $name, erst entpackt"; mkdir "$name"; unzip -q "$name.ipa" -d "$name"; ls -l "$name"/Payload/PluuuPlayer.app/Frameworks/AetherLibzvbi.framework
-            "$z" -a -f -o "$name-ordner.ipa" "$name/Payload/PluuuPlayer.app" 2>&1 | grep -vE "SignFolder|Realloc|Success|No enough" | tail -25; echo "Ergebnis Ordner ${PIPESTATUS[0]}"
+          for name in iPhone AppleTV; do
+            curl -sSfLo "$name.ipa" "https://github.com/vyrex3x/PluuuPlayer/releases/latest/download/PluuuPlayer-$name.ipa"
+            # Erst entpacken, dabei bleibt ein Schreibschutz erhalten. Daran scheiterte 0.19.0.
+            mkdir "$name"; unzip -q "$name.ipa" -d "$name"
+            "$z" -a -f -o "$name-ordner.ipa" "$name/Payload/PluuuPlayer.app" > "$name.log" 2>&1 && echo "gut $name" || { echo "FEHLER $name"; tail -20 "$name.log"; bad=1; }
           done
+          exit ${bad:-0}
