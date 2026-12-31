@@ -5,7 +5,7 @@ name: Android
 on:
   push:
     # „android-test“ für Prüfungen, die einen laufenden Bau nicht abbrechen sollen
-    branches: [android, android-test, "neu/**", "fehler/**"]
+    branches: [android, android-test, "neu/**", "entdecken/**", "fehler/**"]
 
 permissions:
   contents: read
