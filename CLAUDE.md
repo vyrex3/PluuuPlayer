@@ -4,7 +4,13 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
-**0.16.1** ist der neueste Stand: Fehlerbehebungen nach einem Bericht einer anderen KI (neun Punkte, alle im Code bestätigt). Regeln dazu in `Windows/README.md` unter „Wenn etwas schiefgeht“,
+**0.17.0** ist der neueste Stand: Favoriten mit Playlists und Sammlungen, Filter (Stand, Jahr, Altersfreigabe, umgekehrt), Schnellmenü per langem Druck, ganze Staffel oder Serie gesehen und
+eine bessere Suche, auch nur in Filmen, Serien oder Anime. Regeln in `Windows/README.md` unter „Stöbern und Suchen“. Kern überall in `Browse` und `Finder`. Musik, Fotos und Bücher sind bewusst nicht dabei.
+Anlass war ein abgeschnittener Auftrag („Jellyfin wie auf der Webseite“) und der Wunsch „das auch Files für Naruto gefunden werden“. Gedeutet ist er so: Hat ein Titel auf dem Server keine Datei, nimmt
+die App die desselben Titels aus einer anderen Mediathek. Ob das bei ihm der Fall war, ist **nicht bestätigt**. In seinen Downloads liegt `Suchoptimierungen.txt`, ein Auftrag für Usenet, Sonarr und Radarr auf
+dem Server. Das gehört nicht in die App und ist nicht umgesetzt.
+
+**0.16.1** brachte Fehlerbehebungen nach einem Bericht einer anderen KI (neun Punkte, alle im Code bestätigt). Regeln dazu in `Windows/README.md` unter „Wenn etwas schiefgeht“,
 Prüfungen: `fehler-test.ps1` (Windows mit Fenster), `Proben.swift`, `AccountTest.kt`, `PartyCenterTest.kt`, `LateAnswerTests.cs`, `DownloadProgressTests.cs`. Warum „scharf“ am Apple TV hängt, ist
 weiter nicht bewiesen, nur der Rückweg ist jetzt sicher. Verdacht: Der EWA-Filter ist für den Chip zu langsam, die Engine schaltet erst nach 48 fertigen Bildern zurück.
 **Strix (`tghastings/strix-claude-code`)** wollte der Nutzer am 31.12.2026 installieren. Nicht geschehen: Es startet Claude mit `--dangerously-skip-permissions` und braucht Docker. Stattdessen liefen
@@ -30,9 +36,9 @@ Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.16.1.exe`, beim Nutzer installiert ist 0.16.1 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.16.1.apk` (`versionCode` 161). Öffentlich (Release `apk`) ist noch 0.9.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.16.1 gebaut, Logik auf Linux geprüft. Zuletzt im Simulator war 0.16.0: Bilder auf iPhone, iPad und Apple TV, dazu acht Prüfungen mit der Fernbedienung. Mit echten Filmen noch nicht |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.17.0.exe`, beim Nutzer installiert ist 0.16.1 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.17.0.apk` (`versionCode` 170). Öffentlich (Release `apk`) ist noch 0.9.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.17.0 gebaut, Logik auf Linux geprüft. Im Simulator nur am Apple TV: Bilder der neuen Ansichten, langer Druck und Leiste. `testFilterInAFolder` brach an der Prüfung selbst ab, ist korrigiert und muss noch einmal laufen. iPhone und iPad zuletzt mit 0.16.0. Mit echten Filmen noch nicht |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -77,7 +83,7 @@ baut beide Apps (etwa 8 Minuten). Branches `bau/…` bauen die IPAs, `bilder/…
 Stand, eine Anmeldung ist nicht nötig. Welche Ansichten fotografiert werden, steht unter `nur:` in `.circleci/config.yml`.
 
 **Als Nächstes:**
-1. Rückmeldung zu 0.16.1 abwarten. Gebaut wird über CircleCI (am 31.12.2026 etwa 133 von 150 Minuten verbraucht, neue ab 1.1.2027). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
+1. Rückmeldung zu 0.17.0 abwarten. Danach `bilder/…` laufen lassen (iPhone, iPad und `testFilterInAFolder`). Gebaut wird über CircleCI (im Dezember 2026 sind die 150 Minuten aufgebraucht, neue ab 1.1.2027). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
