@@ -3,8 +3,14 @@
 Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#) und Android/Fire TV (Kotlin). Aufbau und Formate stehen in `README.md`,
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
-## Hier geht es weiter (Stand 30.12.2026)
-**0.16.0** ist der neueste Stand, nach einem Vergleich mit anderen Jellyfin-Apps (nur Funktionen übernommen, kein fremder Code, viele sind GPL): Einschlaf-Timer, Vorschaubilder beim Spulen, Ton
+## Hier geht es weiter (Stand 31.12.2026)
+**0.16.1** ist der neueste Stand: Fehlerbehebungen nach einem Bericht einer anderen KI (neun Punkte, alle im Code bestätigt). Regeln dazu in `Windows/README.md` unter „Wenn etwas schiefgeht“,
+Prüfungen: `fehler-test.ps1` (Windows mit Fenster), `Proben.swift`, `AccountTest.kt`, `PartyCenterTest.kt`, `LateAnswerTests.cs`, `DownloadProgressTests.cs`. Warum „scharf“ am Apple TV hängt, ist
+weiter nicht bewiesen, nur der Rückweg ist jetzt sicher. Verdacht: Der EWA-Filter ist für den Chip zu langsam, die Engine schaltet erst nach 48 fertigen Bildern zurück.
+**Strix (`tghastings/strix-claude-code`)** wollte der Nutzer am 31.12.2026 installieren. Nicht geschehen: Es startet Claude mit `--dangerously-skip-permissions` und braucht Docker. Stattdessen liefen
+Semgrep, Trivy und TruffleHog in der Cloud über alle drei Fassungen und den ganzen Verlauf, ohne echten Fund.
+
+**0.16.0** kam nach einem Vergleich mit anderen Jellyfin-Apps (nur Funktionen übernommen, kein fremder Code, viele sind GPL) und brachte: Einschlaf-Timer, Vorschaubilder beim Spulen, Ton
 und Untertitel verschieben, Untertitel im Internet suchen, Zufällig, „Schaust du noch?“, Trailer und Extras, nach einer Pause etwas zurück, mehrere Konten. Kern überall in `Extras`, Regeln in
 `Windows/README.md`. 0.15.2 brachte die neue Fernbedienung (zeigt und steuert, was auf dem anderen Gerät läuft, `RemoteReport`).
 **Offen:** Am Apple TV lädt der Film mit Hochskalieren „scharf“ endlos (Meldung des Nutzers). Im Simulator nicht nachstellbar, er hat keinen Videochip. Seit 0.15.2 schaltet die App nach 15 Sekunden
@@ -24,9 +30,9 @@ Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.16.0.exe`, beim Nutzer installiert ist 0.16.0 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
-| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.16.0.apk` (`versionCode` 160). Öffentlich (Release `apk`) ist noch 0.9.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
-| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.16.0. Im Simulator: Bilder auf iPhone, iPad und Apple TV, dazu acht Prüfungen mit der Fernbedienung. Mit echten Filmen noch nicht |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.16.1.exe`, beim Nutzer installiert ist 0.16.0 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
+| Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.16.1.apk` (`versionCode` 161). Öffentlich (Release `apk`) ist noch 0.9.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
+| iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.16.1 gebaut, Logik auf Linux geprüft. Zuletzt im Simulator war 0.16.0: Bilder auf iPhone, iPad und Apple TV, dazu acht Prüfungen mit der Fernbedienung. Mit echten Filmen noch nicht |
 
 **Fehlerbericht von ChatGPT:** Korrekturen liegen getrennt auf `fehler/windows`, `fehler/android` und `fehler/ios`, je ein Pull Request gegen `windows`, `android` und `ios-0.10.0`, und sind in
 die Branches oben übernommen. `fehler/windows` baut auf Pull Request 1 von ChatGPT auf. Ergebnis je Punkt: `Builds/ChatGPT/Ergebnis zum Fehlerbericht.md`. Zusammengeführt ist nichts.
@@ -71,7 +77,7 @@ baut beide Apps (etwa 8 Minuten). Branches `bau/…` bauen die IPAs, `bilder/…
 Stand, eine Anmeldung ist nicht nötig. Welche Ansichten fotografiert werden, steht unter `nur:` in `.circleci/config.yml`.
 
 **Als Nächstes:**
-1. Rückmeldung zu 0.16.0 abwarten. Gebaut wird über CircleCI (am 30.12.2026 etwa 125 von 150 Minuten verbraucht, neue ab 1.1.2027). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
+1. Rückmeldung zu 0.16.1 abwarten. Gebaut wird über CircleCI (am 31.12.2026 etwa 133 von 150 Minuten verbraucht, neue ab 1.1.2027). Codemagic nur noch nach Rückfrage (am 30.12.2026 waren 239 von 250 Minuten verbraucht, neue ab 1.1.2027).
 2. Die öffentliche APK (Release `apk`, noch 0.9.0) nur mit Zustimmung ersetzen.
 3. Rückmeldungen abwarten: Quelle bei Anime mit seinem Server, Dolby Atmos am Apple TV mit Receiver, QR-Codes mit einer echten Kamera, AniList vom Handy auf den Fernseher,
    Watch Party mit Freunden, Cover in Discord, Recht zum Aufnehmen, Seerr und Radarr mit seinem Server, am Apple TV: Verschwindet die Leiste im Player, wenn ein anderes Gerät nach einer
