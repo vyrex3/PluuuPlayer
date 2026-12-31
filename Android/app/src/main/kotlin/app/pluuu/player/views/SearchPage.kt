@@ -39,7 +39,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pluuu.kit.CatalogException
+import app.pluuu.kit.CatalogPage
 import app.pluuu.kit.ImageShape
+import app.pluuu.kit.ItemKind
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinPerson
 import app.pluuu.kit.SearchRanking
@@ -94,6 +97,22 @@ fun SearchPage() {
         // Manche Server haben noch keine persönlichen Vorschläge. Dann zeigt die App die am besten bewerteten Titel.
         ideas = attempt { client.suggestions() }?.takeIf { it.isNotEmpty() } ?: attempt { client.titles(TitleQuery(listOf("Movie", "Series"), sort = TitleSort.Rating), limit = 12) }.orEmpty()
     }
+    // Treffer aus dem Katalog, nur mit „Erweiterte Suche & Entdecken“
+    var global by remember { mutableStateOf<CatalogPage?>(null) }
+    var globalFailure by remember { mutableStateOf<String?>(null) }
+    var globalFor by remember { mutableStateOf("") }
+    LaunchedEffect(query, app.catalog.isOn, retry) {
+        if (!app.catalog.isOn || query.isEmpty()) return@LaunchedEffect
+        delay(350)
+        try {
+            global = app.catalog.search(query)
+            globalFailure = null
+        } catch (error: CatalogException) {
+            global = null
+            globalFailure = error.message
+        }
+        globalFor = query
+    }
     LaunchedEffect(query, retry) {
         failure = null
         correction = null
@@ -126,6 +145,26 @@ fun SearchPage() {
             val anime = (hits + app.titles.items).filter { it.isAnime }.map { it.id }.toSet()
             hits.filter { scope.includes(it, anime) }
         }
+    }
+    // Was der Katalog kennt und nicht schon als Treffer aus der Bibliothek dasteht.
+    val beyond = remember(hits, scope, global, globalFor == query) {
+        val ids = hits.map { it.id }.toSet()
+        val numbers = hits.mapNotNull { hit -> hit.providerIds.orEmpty().entries.firstOrNull { it.key.equals("tmdb", ignoreCase = true) }?.value?.let { "${if (hit.kind == ItemKind.Movie) "movie" else "tv"}-$it" } }.toSet()
+        global?.takeIf { globalFor == query }?.items.orEmpty().filter { item ->
+            item.itemId !in ids && item.key !in numbers && when (scope) {
+                Category.Movies -> item.isMovie && !item.isAnime
+                Category.Series -> !item.isMovie && !item.isAnime
+                Category.Anime -> item.isAnime
+                else -> true
+            }
+        }
+    }
+    val waitsForCatalog = app.catalog.isOn && query.isNotEmpty() && globalFor != query
+    val globalRow: @Composable () -> Unit = {
+        val problem = globalFailure
+        if (waitsForCatalog) Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() }
+        else if (problem != null) Box(Modifier.padding(horizontal = metrics.edge)) { Label(Symbols.Info, problem) }
+        else if (beyond.isNotEmpty()) CatalogRowView("Weltweit gefunden", beyond, global?.episode, if (global?.hasMore == true || beyond.size > 12) ({ open(Route.CatalogList("„$query“", null, query)) }) else null)
     }
     fun use(term: String) {
         input.setTextAndPlaceCursorAtEnd(term)
@@ -161,7 +200,7 @@ fun SearchPage() {
                 titles(ideas)
             }
             failure != null && hits.isEmpty() -> Centered { FailureView(failure!!) { retry++ } }
-            finished == query && shown.isEmpty() && (people.isEmpty() || scope != null) -> Centered {
+            finished == query && shown.isEmpty() && (people.isEmpty() || scope != null) && (!app.catalog.isOn || !waitsForCatalog && globalFailure == null && beyond.isEmpty()) -> Centered {
                 EmptyView(if (scope == null) "Zu „$query“ gibt es auf dem Server nichts." else "Zu „$query“ gibt es unter „${scope.title}“ nichts.") {
                     Flow {
                         if (scope != null && hits.isNotEmpty()) ThemedButton("Überall suchen", { app.searchScope = null }, isProminent = true)
@@ -170,7 +209,10 @@ fun SearchPage() {
                     }
                 }
             }
-            spreadFor == query -> PosterGrid(shown, {}) { titles(shown) }
+            spreadFor == query -> PosterGrid(shown, {}) {
+                titles(shown)
+                if (app.catalog.isOn) item("weltweit", { GridItemSpan(maxLineSpan) }) { globalRow() }
+            }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (shown.isNotEmpty()) item("vorschläge") {
                     ThemedPanel(Modifier.padding(horizontal = metrics.edge).widthIn(max = 720.dp), 8.dp) {
@@ -185,7 +227,8 @@ fun SearchPage() {
                             Pressable(::showAll, Modifier.fillMaxWidth(), focusScale = 1.01f) { Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { Label(Symbols.Search, "Alle Treffer für „$query“") } }
                         }
                     }
-                } else if (finished != query && failure == null) item("lädt") { Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) { BusyRing() } }
+                } else if (finished != query && failure == null && !app.catalog.isOn) item("lädt") { Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) { BusyRing() } }
+                if (app.catalog.isOn) item("weltweit") { globalRow() }
                 if (finished == query && app.wishes.isConnected) item("wünschen") {
                     Box(Modifier.padding(horizontal = metrics.edge)) { ThemedButton("Nicht dabei? „$query“ wünschen", { open(Route.WishList("„$query“ wünschen", null, query)) }, symbol = Symbols.Plus) }
                 }

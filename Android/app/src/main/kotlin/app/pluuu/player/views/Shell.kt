@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import app.pluuu.kit.CatalogItem
+import app.pluuu.kit.CatalogPlace
 import app.pluuu.kit.DiscoverItem
 import app.pluuu.kit.DiscoverRow
 import app.pluuu.kit.ItemKind
@@ -120,6 +122,11 @@ sealed interface Route {
     data object Recordings : Route { override val title = "Aufnahmen" }
     data object Wishes : Route { override val title = "Wünsche" }
     data object TraktLibrary : Route { override val title = "Trakt-Bibliothek" }
+    data class Catalog(val item: CatalogItem, val place: CatalogPlace? = null) : Route {
+        override val title get() = item.title
+        override val bleeds get() = true
+    }
+    data class CatalogList(override val title: String, val row: String?, val term: String = "") : Route
     data class WishList(override val title: String, val row: WishRow?, val term: String = "") : Route
     data class WishDetail(val item: WishItem) : Route {
         override val title get() = item.title
@@ -210,6 +217,8 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
             if (client == null) LoginView() else CompositionLocalProvider(LocalClient provides client) {
                 key(client) { Shell(askForNotifications) }
                 app.sourceRequest?.let { SourcePicker(it) }
+                // Wer das Fenster schließt, wartet nicht mehr.
+                app.catalog.current?.takeIf { !it.isOver || it.failure != null }?.let { search -> CatalogSearchDialog(search) { app.catalog.close() } }
                 app.markRequest?.let { request ->
                     AskDialog(
                         if (request.isPlayed) "Als gesehen markieren?" else "Als ungesehen markieren?", "Das gilt für alle Folgen: ${request.title}. Gemerkte Stellen gehen dabei verloren.",
@@ -412,6 +421,8 @@ private fun RouteContent(route: Route, home: HomeModel, navigator: Navigator, is
         Route.Recordings -> RecordingsPage()
         Route.Wishes -> WishesPage()
         Route.TraktLibrary -> TraktLibraryPage()
+        is Route.Catalog -> CatalogDetailPage(route.item, route.place)
+        is Route.CatalogList -> CatalogListPage(route)
         is Route.WishList -> WishListPage(route)
         is Route.WishDetail -> WishDetailPage(route.item)
         is Route.DiscoverList -> DiscoverListPage(route)

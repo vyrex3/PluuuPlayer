@@ -272,6 +272,20 @@ suspend fun JellyfinClient.reportOffline(itemId: String, mediaSourceId: String?,
  * Steht der beste Weg fest, warten Filme nicht mehr auf langsame Antworten der übrigen.
  */
 object StreamProbe {
+    private val patient = SharedHttp.newBuilder().readTimeout(10, TimeUnit.MINUTES).build()
+
+    /** Öffnet eine Quelle, die der Server erst dann prüft, und wartet bis zu zehn Minuten auf den Anfang der Antwort. */
+    suspend fun wake(candidate: StreamCandidate) {
+        try {
+            val request = Request.Builder().url(candidate.url).apply { candidate.headers.forEach { (name, value) -> header(name, value) } }.header("Range", "bytes=0-1023").build()
+            patient.newCall(request).await().closeLater()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: IOException) {
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     private val http = SharedHttp.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
 
     suspend fun support(candidates: List<StreamCandidate>): Map<StreamCandidate, RangeSupport> = coroutineScope {

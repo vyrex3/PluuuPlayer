@@ -147,7 +147,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         offered = null
     }
     FullScreen(playback, app.settings.matchesFrameRate && LocalIsTv.current)
-    LaunchedEffect(request) { playback.start(request.item, request.versionId, request.fromBeginning) }
+    LaunchedEffect(request) { playback.start(request.item, request.versionId, request.fromBeginning, request.isPatient) }
     // Nach vier Sekunden Ruhe verschwindet die Bedienung.
     LaunchedEffect(touches, playback.isPaused, playback.isBusy, menu, showsPanel) {
         if (playback.isPaused || playback.isBusy || menu != null || showsPanel) return@LaunchedEffect
@@ -173,7 +173,13 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         val next = if (app.settings.playsNextEpisode || isMixed) playback.nextEpisode() else null
         // Wurde inzwischen zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!playback.isFinished) return@LaunchedEffect
-        if (next == null) onClose()
+        if (next == null) {
+            // Kennt Jellyfin die nächste Folge noch nicht, sucht der Server sie jetzt.
+            val follow = if (app.settings.playsNextEpisode && app.sleep == null && !there.asksBeforeNext()) app.catalog.episodeAfter(playback.item?.id) else null
+            if (!playback.isFinished) return@LaunchedEffect
+            onClose()
+            if (follow != null) app.catalog.play(follow.first, follow.second.season, follow.second.episode)
+        }
         else if (app.sleep?.let { it.until == null } == true) {
             app.sleep = null
             question = PlayerQuestion("Gute Nacht!", "Der Einschlaf-Timer hat hier angehalten.", "Nächste Folge") { app.startNext(next) }

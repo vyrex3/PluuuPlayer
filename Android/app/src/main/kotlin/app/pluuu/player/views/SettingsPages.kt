@@ -143,6 +143,7 @@ sealed interface SettingsPage {
     data class Tracker(val service: TrackerService) : SettingsPage { override val title get() = service.name }
     data object Omniphile : SettingsPage { override val title = "Omniphile" }
     data object Wishes : SettingsPage { override val title = "Seerr, Radarr und Sonarr" }
+    data object Catalog : SettingsPage { override val title = "Servererweiterung" }
     data object Songs : SettingsPage { override val title = "Liederkennung" }
     data object Licenses : SettingsPage { override val title = "Lizenzen" }
 }
@@ -163,6 +164,7 @@ fun SettingsContent(page: SettingsPage) = when (page) {
     is SettingsPage.Tracker -> TrackerPage(page.service)
     SettingsPage.Omniphile -> OmniphilePage()
     SettingsPage.Wishes -> WishConnectPage()
+    SettingsPage.Catalog -> CatalogConnectPage()
     SettingsPage.Songs -> SongPage()
     SettingsPage.Licenses -> LicensesPage()
 }
@@ -240,6 +242,19 @@ fun SettingsRoot() {
         Section("Downloads", "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p.") {
             PickerRow("Qualität", DownloadQuality.entries, settings.downloadQuality, { it.title }) { value -> change { it.copy(downloadQuality = value) } }
             ToggleRow("Nur im WLAN laden", settings.downloadsOnlyOnWifi) { value -> change { it.copy(downloadsOnlyOnWifi = value) } }
+        }
+        Section(
+            "Jellyfin",
+            "Zeigt auch Filme, Serien und Anime außerhalb deiner Jellyfin-Bibliothek an. Beim Abspielen wird automatisch eine passende Quelle gesucht. Dafür muss auf deinem Server die Erweiterung „Pluuu Entdecken“ laufen.",
+        ) {
+            ToggleRow("Erweiterte Suche & Entdecken", app.catalog.isOn) { app.catalog.set(it) }
+            if (app.catalog.isOn) LinkRow(
+                Symbols.Server, "Servererweiterung", note = when (app.catalog.isReachable) {
+                    true -> "Verbunden"
+                    false -> app.catalog.failure
+                    null -> "Wird geprüft …"
+                }, isChecked = app.catalog.isReachable == true,
+            ) { open(Route.Settings(SettingsPage.Catalog)) }
         }
         Section("Liederkennung") { LinkRow(Symbols.Music, "Welches Lied läuft?") { open(Route.Settings(SettingsPage.Songs)) } }
         Section("Verbinden", "Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.") {

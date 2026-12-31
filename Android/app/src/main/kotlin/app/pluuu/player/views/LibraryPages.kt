@@ -55,6 +55,7 @@ import app.pluuu.kit.TitleFilter
 import app.pluuu.kit.TitlePager
 import app.pluuu.kit.TitleQuery
 import app.pluuu.kit.TitleSort
+import app.pluuu.kit.TitleText
 import app.pluuu.kit.WatchState
 import app.pluuu.player.core.Category
 import app.pluuu.player.core.FolderModel
@@ -116,6 +117,18 @@ fun HomePage(model: HomeModel, isWide: Boolean, onFigure: () -> Unit, onCategory
             if (shelf.kind != ShelfKind.Resume) shelf else shelf.copy(items = shelf.items.filter { it.id !in known }.map(app.resume::apply)).takeIf { it.items.isNotEmpty() }
         }
     }
+    LaunchedEffect(app.catalog.isOn) { app.catalog.load() }
+    // Nur mit „Entdecken“ steht hier auch, was ein Herz hat.
+    var favorites by remember { mutableStateOf<List<JellyfinItem>>(emptyList()) }
+    LaunchedEffect(app.catalog.isOn, app.libraryVersion) {
+        if (!app.catalog.isOn) return@LaunchedEffect
+        val filter = TitleFilter(onlyFavorites = true)
+        attempt { listOf("Movie", "Series").flatMap { client.titles(TitleQuery(listOf(it), filter = filter), limit = 40) } }?.let { favorites = it }
+    }
+    // Steht eine Reihe aus dem Katalog schon als Mediathek auf dem Server, reicht die.
+    val names = model.shelves.orEmpty().map { TitleText.plain(it.name) }
+    val catalog = if (app.catalog.isOn) app.catalog.shelves.filter { shelf -> names.none { it.endsWith(TitleText.plain(shelf.title)) } } else emptyList()
+    val open = LocalOpen.current
     if (shelves == null) return Centered { model.failure?.let { text -> FailureView(text) { scope.launch { model.load(app.libraryVersion, isForced = true) } } } ?: BusyMascot() }
     val list = @Composable {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = pageEnd), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -123,8 +136,10 @@ fun HomePage(model: HomeModel, isWide: Boolean, onFigure: () -> Unit, onCategory
             if (!isWide) item("figur") { MascotCorner(88.dp, onFigure, Modifier.padding(horizontal = metrics.edge)) }
             if (!isWide) item("kategorien") { CategoryTiles(onCategory) }
             items(shelves, { it.id }) { ShelfRow(it) }
+            if (app.catalog.isOn && favorites.isNotEmpty()) item("favoriten") { ItemRow("Favoriten", favorites) }
+            items(catalog, { "katalog-${it.id}" }) { shelf -> CatalogRowView(shelf.title, shelf.items) { open(Route.CatalogList(shelf.title, shelf.id)) } }
             if (!model.isComplete) item("lädt") { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { BusyRing() } }
-            else if (shelves.isEmpty()) item("leer") { Box(Modifier.fillMaxWidth(), Alignment.Center) { EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") } }
+            else if (shelves.isEmpty() && catalog.isEmpty()) item("leer") { Box(Modifier.fillMaxWidth(), Alignment.Center) { EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") } }
         }
     }
     if (LocalIsTv.current) list() else PullToRefreshBox(isRefreshing, {

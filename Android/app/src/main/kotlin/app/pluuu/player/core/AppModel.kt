@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
-data class PlayRequest(val item: JellyfinItem, val fromBeginning: Boolean, val versionId: String? = null)
+/** @param isPatient Der Server prüft die Quelle erst beim Öffnen. Das kann Minuten dauern. */
+data class PlayRequest(val item: JellyfinItem, val fromBeginning: Boolean, val versionId: String? = null, val isPatient: Boolean = false)
 
 /** Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon. */
 class SourceRequest(
@@ -99,6 +100,7 @@ class AppModel(context: Context) {
     val party = PartyCenter(AppPartyPlayer(this), scope)
     val connect = ConnectCenter(this, scope)
     val wishes = WishCenter(scope) { client }
+    val catalog = CatalogCenter(scope, { client }).also { it.found = ::playFound }
 
     /** Kurze Meldung, zum Beispiel „Theo ist dabei". Verschwindet von selbst. */
     var message by mutableStateOf<String?>(null)
@@ -123,6 +125,18 @@ class AppModel(context: Context) {
             serverName = it.serverName
         }
         downloads.adopt()
+        catalog.restart()
+    }
+
+    /** Beim Entdecken gehört deutscher Ton dazu, solange niemand eine andere Sprache gewählt hat. */
+    val audioLanguage: String get() = settings.audioLanguage.ifEmpty { if (catalog.isOn) "de" else "" }
+
+    /** Spielt, was die Servererweiterung gefunden hat, ohne noch einmal nachzufragen. */
+    private fun playFound(item: JellyfinItem, isChecked: Boolean) {
+        libraryChanged()
+        mix = null
+        if (connect.target != null || party.isActive) return play(item)
+        playRequest = PlayRequest(resume.apply(item), fromBeginning = false, isPatient = !isChecked)
     }
 
     // Kategorien
@@ -160,6 +174,7 @@ class AppModel(context: Context) {
         this.serverName = serverName
         this.client = watched(client)
         downloads.sessionChanged()
+        catalog.restart()
         connect.reopen()
     }
 
@@ -211,6 +226,7 @@ class AppModel(context: Context) {
         wishes.forget()
         client = null
         serverName = ""
+        catalog.restart()
         downloads.sessionChanged()
     }
 

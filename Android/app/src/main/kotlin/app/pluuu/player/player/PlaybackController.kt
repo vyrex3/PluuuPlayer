@@ -425,8 +425,12 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Weg, der gerade geprüft wird. */
     private var trying: StreamCandidate? = null
 
-    fun start(item: JellyfinItem, version: String? = null, fromBeginning: Boolean = false) {
+    /** Der Server prüft die Quelle erst, wenn sie jemand öffnet. */
+    private var isPatient = false
+
+    fun start(item: JellyfinItem, version: String? = null, fromBeginning: Boolean = false, isPatient: Boolean = false) {
         val client = app.client ?: return
+        this.isPatient = isPatient
         // Die nächste Folge läuft möglichst in derselben Qualität und Sprache weiter.
         val previous = plan?.source?.takeIf { item.seriesId != null && item.seriesId == this.item?.seriesId }
         track(TrackingEvent.Stop)
@@ -524,6 +528,13 @@ class PlaybackController(private val context: Context, private val app: AppModel
                 if (item.kind == ItemKind.Channel) withTimeoutOrNull(4000) { released?.join() }
                 val options = StreamOptions(app.settings.quality, serverConvertsDts = app.settings.dts == DtsOutput.DolbyDigital)
                 val plan = local ?: request(client, item, version, like, selection, options)
+                val sleeping = if (isPatient && local == null) plan.candidates.firstOrNull { it.method != StreamMethod.Transcode && it.method != StreamMethod.Local } else null
+                if (sleeping != null) {
+                    // Der Player wartet nicht lange genug. Deshalb hält die App selbst die Leitung, bis der Server die Quelle geprüft hat.
+                    say("Der Server prüft die Quelle. Das kann ein paar Minuten dauern …")
+                    StreamProbe.wake(sleeping)
+                    isPatient = false
+                }
                 val support = if (plan.source.isLive || local != null) emptyMap() else StreamProbe.support(plan.candidates)
                 this@PlaybackController.plan = plan
                 var ways = plan.ordered(support)
@@ -646,7 +657,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
         if (way.isPlaylist) media.setMimeType(MimeTypes.APPLICATION_M3U8)
         val settings = app.settings
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setPreferredAudioLanguage(settings.audioLanguage.ifEmpty { null })
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setPreferredAudioLanguage(app.audioLanguage.ifEmpty { null })
             .setPreferredTextLanguage(settings.subtitleLanguage.ifEmpty { null }).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, settings.subtitleLanguage.isEmpty())
             .setSelectUndeterminedTextLanguage(false).build()
         player.setPlaybackSpeed(1f)
@@ -924,7 +935,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         if (!choosesAudio || tracks.isEmpty()) return
         choosesAudio = false
         val current = tracks.indexOfFirst { it.isSelected }.takeIf { it >= 0 } ?: return
-        AudioTrack.better(current, app.settings.audioLanguage, tracks.mapIndexed { index, track -> track.forChoice(index) })?.let { select(tracks[it]) }
+        AudioTrack.better(current, app.audioLanguage, tracks.mapIndexed { index, track -> track.forChoice(index) })?.let { select(tracks[it]) }
     }
 
     fun select(track: PlayerTrack) {
