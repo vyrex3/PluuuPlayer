@@ -1,0 +1,27 @@
+name: Signieren prüfen
+# Unterschreibt die veröffentlichte iPhone-IPA mit zsign, wie es Signierdienste tun, vorher und nach dem Umpacken.
+on:
+  push:
+    branches: ["signatur/**"]
+permissions:
+  contents: read
+jobs:
+  signieren:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: zsign bauen
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libssl-dev libminizip-dev pkg-config > /dev/null
+          git clone -q https://github.com/zhlynn/zsign.git "$RUNNER_TEMP/zsign" && cd "$RUNNER_TEMP/zsign"
+          tag=$(git tag --sort=-v:refname | head -1); git checkout -q "$tag"; echo "zsign $tag"; ls; ls build/linux
+          (cd build/linux && make -s 2>&1 | tail -5); find . -name zsign -type f -perm -u+x
+      - name: Signieren
+        run: |
+          z=$(find "$RUNNER_TEMP/zsign" -name zsign -type f -perm -u+x | head -1); id -un
+          curl -sSfLo alt.ipa https://github.com/vyrex3x/PluuuPlayer/releases/download/v0.19.0/PluuuPlayer-iPhone.ipa
+          python3 Scripts/ipa-packen.py alt.ipa neu.ipa
+          for name in alt neu; do
+            echo "=== $name"; "$z" -a -f -o "$name-signiert.ipa" "$name.ipa" 2>&1 | tail -25; echo "Ergebnis ${PIPESTATUS[0]}"; ls -la "$name-signiert.ipa" || true
+          done
