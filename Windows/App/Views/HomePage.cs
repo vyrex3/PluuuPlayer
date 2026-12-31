@@ -125,8 +125,12 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         else Fill();
     }
 
+    private int _loads;
+
     private async void Load()
     {
+        // Lädt die Seite noch einmal, bevor die erste Antwort da ist, darf die ältere die neuere nicht überschreiben.
+        var load = ++_loads;
         _failure = null;
         // Die Seite vom letzten Mal steht sofort da. Im Hintergrund holt die App den neuen Stand.
         if (_rows is null && await DiskCache.Load<List<Shelf>>(CacheKey) is { Count: > 0 } saved && _rows is null) Show(saved, true);
@@ -140,6 +144,7 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
             }.Where(shelf => shelf.Items.Count > 0).ToList();
 
             // Beim ersten Öffnen erscheint jede Reihe, sobald sie da ist. Beim Auffrischen bleibt die alte Seite stehen, bis alles geladen ist.
+            if (load != _loads) return;
             var isFirst = _rows is null;
             if (isFirst) Show(top, false);
             var loaded = new Shelf?[libraries.Count];
@@ -148,14 +153,15 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
             {
                 if (await Row(library) is not { Items.Count: > 0 } row) return;
                 loaded[index] = row;
-                if (isFirst) Show(Current(), false);
+                if (isFirst && load == _loads) Show(Current(), false);
             }));
+            if (load != _loads) return;
             Show(Current(), true);
             DiskCache.Save(CacheKey, Current());
         }
         catch (Exception error)
         {
-            if (_rows is not null) return;
+            if (_rows is not null || load != _loads) return;
             _failure = Formats.ErrorText(error);
             Refresh();
         }
