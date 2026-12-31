@@ -119,9 +119,10 @@ class AppModel(context: Context) {
         val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: "${Build.MANUFACTURER} ${Build.MODEL}"
         info = ClientInfo("Pluuu Player", name, device.id, BuildConfig.VERSION_NAME)
         Vault.load<SavedSession>("anmeldung")?.let {
-            client = JellyfinClient(it.baseUrl, info, it.credentials)
+            client = watched(JellyfinClient(it.baseUrl, info, it.credentials))
             serverName = it.serverName
         }
+        downloads.adopt()
     }
 
     // Kategorien
@@ -155,7 +156,7 @@ class AppModel(context: Context) {
         Vault.save("anmeldung", session)
         remember(session)
         this.serverName = serverName
-        this.client = client
+        this.client = watched(client)
         downloads.sessionChanged()
         connect.reopen()
     }
@@ -197,6 +198,8 @@ class AppModel(context: Context) {
 
     private fun leave() {
         mix = null
+        playRequest = null
+        sourceRequest = null
         party.leave()
         connect.forget()
         connect.close()
@@ -206,6 +209,32 @@ class AppModel(context: Context) {
         wishes.forget()
         client = null
         serverName = ""
+        downloads.sessionChanged()
+    }
+
+    // Abgelaufene Anmeldung
+
+    private var isCheckingSession = false
+
+    /** Warum man wieder bei der Anmeldung steht. */
+    var loginNotice: String? = null
+
+    private fun watched(client: JellyfinClient) = client.apply { refused = { scope.launch(Dispatchers.Main) { checkSession(client) } } }
+
+    /** Lehnt der Server das Token überall ab, geht es zurück zur Anmeldung. */
+    private suspend fun checkSession(client: JellyfinClient) {
+        val credentials = client.credentials ?: return
+        if (client !== this.client || isCheckingSession) return
+        isCheckingSession = true
+        val isOver = try {
+            client.isSignedOut()
+        } finally {
+            isCheckingSession = false
+        }
+        if (!isOver || client !== this.client) return
+        forget(SavedSession(client.baseUrl, serverName, credentials))
+        loginNotice = "Deine Anmeldung gilt nicht mehr. Melde dich bitte neu an."
+        leave()
     }
 
     // Abspielen und laden

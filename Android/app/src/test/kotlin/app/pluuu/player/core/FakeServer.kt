@@ -33,7 +33,7 @@ internal class FakeServer {
     val answers = ConcurrentHashMap<String, Answer>()
     private val gates = ConcurrentHashMap<String, CountDownLatch>()
 
-    private val http = OkHttpClient.Builder().addInterceptor { chain ->
+    val http = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         val key = "${request.method} ${request.url.encodedPath}"
         val body = request.body?.let { Buffer().also(it::writeTo).readUtf8() }.orEmpty()

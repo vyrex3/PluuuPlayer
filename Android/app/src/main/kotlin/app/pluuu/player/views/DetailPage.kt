@@ -307,6 +307,10 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
     var failure by mutableStateOf<String?>(null)
         private set
     private val known = mutableStateMapOf<String, List<JellyfinItem>>()
+
+    /** Staffeln, deren Folgen nicht ankamen. Beim nächsten Öffnen fragt die App noch einmal. */
+    private val missed = mutableStateMapOf<String, String>()
+    val problem: String? get() = selected?.let { missed[it.id] }
     private var refresh by mutableIntStateOf(0)
 
     val episodes: List<JellyfinItem>? get() = refresh.let { selected?.let { known[it.id] } }
@@ -343,11 +347,12 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
     suspend fun select(season: Season, isForced: Boolean = false) {
         selected = season
         if (season.id.startsWith("nummer-") || known[season.id] != null && !isForced) return
+        missed.remove(season.id)
         try {
             known[season.id] = client.episodes(series.id, season.id)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            failure = Formats.errorText(error)
+            missed[season.id] = Formats.errorText(error)
         }
     }
 }
@@ -374,7 +379,13 @@ private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope, mo
         }
     }
     val episodes = model.episodes?.distinctBy { it.id }
-    if (episodes == null) item("folgen") { Box(Modifier.fillMaxWidth(), Alignment.Center) { BusyRing() } }
+    if (episodes == null) item("folgen") {
+        Box(Modifier.fillMaxWidth(), Alignment.Center) {
+            val problem = model.problem
+            if (problem == null) BusyRing()
+            else MascotMessage("Die Folgen kamen nicht an", problem) { ThemedButton("Erneut versuchen", { model.selected?.let { scope.launch { model.select(it) } } }) }
+        }
+    }
     else itemsIndexed(episodes, { _, item -> "folge-${item.id}" }) { index, episode -> EpisodeRow(episode, index) }
 }
 

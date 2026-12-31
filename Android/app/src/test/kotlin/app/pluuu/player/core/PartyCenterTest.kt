@@ -4,6 +4,7 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.player.player.PlayerWish
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +109,43 @@ class PartyCenterTest {
         player.itemId = "f9"
         party.receive("SyncPlayCommand", command("Unpause", "e9"))
         until("Der neue Eintrag gilt") { false in player.pauses }
+    }
+
+    private val ignored get() = server.asked.filter { it.startsWith("POST /SyncPlay/SetIgnoreWait") }.map { "true" in it }
+
+    /** Fehler 3 vom 31.12.2026: Sonst warten alle anderen endlos. */
+    @Test
+    fun groupDoesNotWaitForAMissingTitle() = onSurface { scope ->
+        val party = joined(scope)
+        // Der vorige Film läuft hier noch und wäre bereit.
+        player.itemId = "alt"
+        player.isOpen = true
+        player.isPaused = false
+        server.answers["GET /Items/f7"] = FakeServer.Answer("", 404)
+        party.receive("SyncPlayGroupUpdate", queue("f7", "e7"))
+        until("Die Gruppe wartet nicht mehr") { ignored == listOf(true) }
+        delay(900)
+        assertEquals("Der vorige Film meldete „bereit“ für den neuen", 0, server.count("POST /SyncPlay/Ready"))
+        assertTrue(player.isPaused)
+        assertEquals(1, player.said.size)
+        party.receive("SyncPlayGroupUpdate", queue("f1", "e1", Instant.now().plusSeconds(1)))
+        until("Beim nächsten Titel wieder dabei") { ignored == listOf(true, false) && server.count("POST /SyncPlay/Ready") == 1 }
+        party.leave()
+    }
+
+    @Test
+    fun groupDoesNotWaitForAFailedPlayer() = onSurface { scope ->
+        player.hasPicture = false
+        player.hasFailed = true
+        val party = watching(scope)
+        until("Die Gruppe wartet nicht mehr") { ignored == listOf(true) }
+        delay(600)
+        assertEquals(listOf(true), ignored)
+        assertEquals(0, server.count("POST /SyncPlay/Ready"))
+        player.hasPicture = true
+        player.hasFailed = false
+        until("Nach einem neuen Versuch wieder dabei") { ignored == listOf(true, false) && server.count("POST /SyncPlay/Ready") == 1 }
+        party.leave()
     }
 
     private val episode = JellyfinItem(id = "a1", name = "Folge", type = "Episode", seriesId = "s1")

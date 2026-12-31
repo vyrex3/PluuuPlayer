@@ -116,6 +116,9 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
     private var measuredAt = 0L
     private var isPaced = false
     private var isReturning = false
+
+    /** Die Gruppe wartet nicht auf dieses Gerät, weil der Player zu ist oder der Titel hier nicht läuft. */
+    private var isAside = false
     private var order = 0
     private var beating: Job? = null
 
@@ -148,7 +151,7 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
 
     /** Die Gruppe schaut etwas, aber der Player ist hier zu. */
     val canReturn: Boolean get() = isActive && entry != null && !playback.isOpen
-    private val isFollowing: Boolean get() = isActive && entry != null && playback.itemId?.let(::plainId) == entry?.itemId
+    private val isFollowing: Boolean get() = isActive && !isAside && entry != null && playback.itemId?.let(::plainId) == entry?.itemId
 
     // Beitreten und gehen
 
@@ -219,6 +222,7 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
         client = null
         isReturning = false
         isAway = false
+        isAside = false
         beating?.cancel()
         if (isPaced) playback.applySpeed(1f)
         playback.wishes = null
@@ -264,6 +268,7 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
                     if (run != this@PartyCenter.run) return@launch
                     found?.let { groupId = it.groupId }
                     client.partyIgnoresMe(false)
+                    if (run == this@PartyCenter.run) isAside = false
                 }
                 if (run == this@PartyCenter.run) failure = null
             } catch (error: Exception) {
@@ -280,8 +285,21 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
     }
 
     /** Wer den Player schließt, bleibt in der Party, hält die anderen aber nicht auf. */
-    fun stepAside() {
-        if (isActive) send { it.partyIgnoresMe(true) }
+    fun stepAside() = standAside(true)
+
+    /** Hält die Gruppe nicht länger auf, oder macht wieder mit. Der Reihe nach, sonst könnte beim Server das Falsche übrig bleiben. */
+    private fun standAside(aside: Boolean) {
+        val client = client ?: return
+        if (!isActive || aside == isAside) return
+        isAside = aside
+        order++
+        if (aside) {
+            owesReady = false
+            running = null
+            wanted = null
+            stuckSince = 0
+        }
+        scope.launch { membership.withLock { attempt { client.partyIgnoresMe(aside) } } }
     }
 
     /** Die App geht in den Hintergrund, ohne Bild-in-Bild. Auch schon geplante Befehle verfallen, sonst liefe der Ton dort wieder an. [comeBack] hebt es auf. */
@@ -377,8 +395,9 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
         this.queue = queue
         val entry = queue.current ?: return
         // Umsortieren und Anhängen ändert nichts an dem, was gerade läuft.
-        val isSame = entry == this.entry && playback.isOpen && playback.itemId != null
-        if (isSame && queue.reason !in setOf("NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem")) return
+        val isKnown = entry == this.entry && playback.isOpen && playback.itemId != null
+        val isSame = isKnown && !isAside
+        if (isKnown && queue.reason !in setOf("NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem")) return
         order++
         this.entry = entry
         running = null
@@ -393,9 +412,23 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
             playback.applySeek(queue.startSeconds)
             return
         }
-        send { client ->
-            val item = client.item(entry.itemId)
-            if (this.entry != entry || isAway) return@send
+        val client = client ?: return
+        val run = run
+        scope.launch {
+            val item = try {
+                client.item(entry.itemId)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (run != this@PartyCenter.run || this@PartyCenter.entry != entry || isAway) return@launch
+                // Sonst warten die anderen endlos auf dieses Gerät.
+                playback.applyPause(true)
+                standAside(true)
+                return@launch playback.say("Dieser Titel lässt sich hier nicht laden, die anderen schauen ohne dich weiter. ${Formats.errorText(error)}")
+            }
+            if (run != this@PartyCenter.run || this@PartyCenter.entry != entry || isAway) return@launch
+            standAside(false)
+            owesReady = true
+            wanted = queue.startSeconds
             playback.startsPaused = true
             playback.open(item, queue.startSeconds)
         }
@@ -458,9 +491,23 @@ class PartyCenter(private val playback: PartyPlayer, private val scope: Coroutin
             send { it.measure(clock) }
         }
         val entry = entry ?: return
-        if (isAway || !isFollowing) return
+        if (isAway) return
+        // Nach einem neuen Versuch läuft der Titel hier doch noch.
+        if (isAside && !isReturning && playback.isOpen && playback.itemId?.let(::plainId) == entry.itemId) {
+            playback.refresh()
+            if (playback.hasPicture && !playback.isBuffering && !playback.hasFailed) {
+                standAside(false)
+                owesReady = true
+                readyAfter = now
+            }
+        }
+        if (!isFollowing) return
         playback.refresh()
-        val isSet = playback.hasPicture && !playback.isBuffering && !playback.hasFailed
+        if (playback.hasFailed) {
+            standAside(true)
+            return playback.say("Dieser Titel läuft hier nicht. Die anderen schauen ohne dich weiter.")
+        }
+        val isSet = playback.hasPicture && !playback.isBuffering
         if (owesReady) {
             if (!isSet || now < readyAfter) return
             owesReady = false

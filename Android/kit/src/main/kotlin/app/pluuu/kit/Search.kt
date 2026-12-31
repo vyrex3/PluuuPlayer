@@ -98,6 +98,9 @@ data class TitleQuery(
 class TitlePager(queries: List<TitleQuery>, private val limit: Int = 60, private val includes: (JellyfinItem) -> Boolean = { true }) {
     private val queries = ArrayDeque(queries)
     private val known = mutableSetOf<String>()
+
+    /** Was die laufende Abfrage schon geliefert hat, auch Titel, die nicht passten. */
+    private val seen = mutableSetOf<String>()
     private var startIndex = 0
 
     val isFinished: Boolean get() = queries.isEmpty()
@@ -108,9 +111,12 @@ class TitlePager(queries: List<TitleQuery>, private val limit: Int = 60, private
             val query = queries.firstOrNull() ?: return emptyList()
             val page = load(query, startIndex, limit)
             startIndex += page.size
-            if (page.size < limit) {
+            // Manche Plugins können nicht blättern und schicken immer dieselbe Seite. Ohne etwas Neues ist hier Schluss.
+            val isNew = seen.addAll(page.map { it.id })
+            if (page.size < limit || !isNew) {
                 queries.removeFirst()
                 startIndex = 0
+                seen.clear()
             }
             val fresh = page.filter { includes(it) && known.add(it.id) }
             if (fresh.isNotEmpty()) return fresh

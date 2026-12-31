@@ -12,20 +12,22 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class OfflineMark(val position: Double = 0.0, val isWatched: Boolean = false, val revision: String = "")
 
+/** Server und Benutzer als Prüfsumme. Mehr braucht es zum Wiedererkennen nicht. */
+internal fun accountOf(client: JellyfinClient?): String? {
+    val user = client?.credentials?.userId?.takeIf { it.isNotEmpty() } ?: return null
+    return MessageDigest.getInstance("SHA-256").digest("${client.baseUrl}\n$user".toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
 /** Merkt sich, wie weit geladene Titel ohne Verbindung geschaut wurden, und meldet es dem richtigen Konto nach. Läuft auf dem Thread der Oberfläche. */
 class OfflineProgress(private val all: () -> List<Download>, private val update: (String, (Download) -> Download) -> Unit, private val client: () -> JellyfinClient?) {
     private var isSending = false
 
-    /** Server und Benutzer als Prüfsumme. Mehr braucht es zum Wiedererkennen nicht. */
-    private fun owner(client: JellyfinClient?): String? {
-        val user = client?.credentials?.userId?.takeIf { it.isNotEmpty() } ?: return null
-        return MessageDigest.getInstance("SHA-256").digest("${client.baseUrl}\n$user".toByteArray()).joinToString("") { "%02x".format(it) }
-    }
+    private fun owner(client: JellyfinClient?): String? = accountOf(client)
 
-    private fun mark(id: String, owner: String?): OfflineMark? = owner?.let { all().firstOrNull { download -> download.id == id }?.marks?.get(it) }
+    private fun mark(id: String, owner: String?): OfflineMark? = owner?.let { all().filter { download -> download.id == id }.firstNotNullOfOrNull { download -> download.marks[it] } }
 
     /** Stelle des angemeldeten Kontos. Bei Ständen aus Fassungen vor 0.11 steht nicht dabei, wem sie gehören. Sie helfen nur noch hier beim Weiterschauen. */
-    fun position(id: String): Double? = mark(id, owner(client()))?.position ?: all().firstOrNull { it.id == id }?.position
+    fun position(id: String): Double? = mark(id, owner(client()))?.position ?: all().firstOrNull { it.id == id && it.belongsTo(owner(client())) }?.position
 
     /**
      * Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn.

@@ -300,6 +300,26 @@ class JellyfinKitTest {
         assertEquals(listOf("5"), pager.next { _, start, limit -> all.drop(start).take(limit) }.map { it.id })
     }
 
+    /** Manche Plugins beachten `startIndex` nicht und schicken immer dieselbe volle Seite. */
+    @Test
+    fun pagerEndsWhenTheServerCannotPage() = runTest {
+        val all = List(4) { movie("$it", "T$it") }
+        val (first, second) = TitleQuery(listOf("Movie")) to TitleQuery(listOf("Series"))
+        var asked = 0
+        fun load(query: TitleQuery): List<JellyfinItem> {
+            check(++asked <= 20) { "Es fragt endlos weiter." }
+            // Die zweite Abfrage beginnt mit lauter Bekanntem und darf deshalb nicht enden.
+            return if (query == first || asked == 3) all.take(2) else all.drop(2)
+        }
+        val pager = TitlePager(listOf(first, second), limit = 2)
+        val found = mutableListOf<String>()
+        while (true) found += pager.next { query, _, _ -> load(query) }.map { it.id }.ifEmpty { break }
+        assertEquals(listOf("0", "1", "2", "3"), found)
+        assertTrue(pager.isFinished)
+        asked = 0
+        assertTrue(TitlePager(listOf(first), limit = 2) { false }.next { query, _, _ -> load(query) }.isEmpty())
+    }
+
     // Live-TV
 
     @Test

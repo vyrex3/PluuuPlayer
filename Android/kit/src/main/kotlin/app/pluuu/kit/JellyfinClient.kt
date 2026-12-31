@@ -40,6 +40,22 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
     val baseUrl: String = baseUrl.trimEnd('/')
     private val host: HttpUrl? = this.baseUrl.toHttpUrlOrNull()
 
+    /** Der Server hat das Token abgelehnt. Kommt von irgendeinem Faden. Ob die Anmeldung wirklich vorbei ist, sagt [isSignedOut]. */
+    @Volatile
+    var refused: (() -> Unit)? = null
+
+    /** Ob der Server dieses Token gar nicht mehr annimmt. Einzelne Adressen lehnen manchmal ab, obwohl die Anmeldung noch gilt. */
+    suspend fun isSignedOut(): Boolean {
+        val credentials = credentials ?: return false
+        return try {
+            // Eine Kopie ohne `refused`, sonst löste die Nachfrage gleich die nächste aus.
+            signedIn(credentials).sendWithoutResult("GET", "/Users/Me")
+            false
+        } catch (error: JellyfinException) {
+            error.isUnauthorized
+        }
+    }
+
     fun signedIn(credentials: Credentials) = JellyfinClient(baseUrl, info, credentials, http)
 
     // Anmelden
@@ -298,7 +314,10 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         }
         return when (status) {
             in 200..299 -> text
-            401 -> throw JellyfinException.unauthorized
+            401 -> {
+                if (credentials != null) refused?.invoke()
+                throw JellyfinException.unauthorized
+            }
             else -> throw JellyfinException.http(status)
         }
     }

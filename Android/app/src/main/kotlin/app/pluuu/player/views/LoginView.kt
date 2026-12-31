@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pluuu.kit.JellyfinClient
+import app.pluuu.kit.JellyfinException
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
 import app.pluuu.player.design.BusyRing
@@ -61,7 +62,10 @@ fun LoginView() {
     var server by remember { mutableStateOf<Pair<JellyfinClient, String>?>(null) }
     var code by remember { mutableStateOf<String?>(null) }
     var isWorking by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf(app.loginNotice.also { app.loginNotice = null }) }
+
+    // Warum es gerade keinen Code gibt. Die App versucht es trotzdem weiter.
+    var codeFailure by remember { mutableStateOf<String?>(null) }
     fun work(action: suspend () -> Unit) {
         if (isWorking) return
         isWorking = true
@@ -85,10 +89,19 @@ fun LoginView() {
     // Quick Connect läuft nebenbei: Am Fernseher tippt niemand gern ein Passwort.
     LaunchedEffect(server) {
         code = null
+        codeFailure = null
         val (client, title) = server ?: return@LaunchedEffect
         if (!client.isQuickConnectEnabled()) return@LaunchedEffect
         while (true) {
-            val state = attempt { client.startQuickConnect() } ?: return@LaunchedEffect
+            val state = try {
+                client.startQuickConnect()
+            } catch (error: JellyfinException) {
+                code = null
+                codeFailure = "Der Server gibt gerade keinen Code für Quick Connect heraus. ${Formats.errorText(error)}"
+                delay(5000)
+                continue
+            }
+            codeFailure = null
             code = state.code
             // Nach einigen Minuten verfällt der Code, dann holt die App einen neuen.
             repeat(90) {
@@ -146,6 +159,7 @@ fun LoginView() {
                             Words("Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", size = 13.sp, opacity = 0.8f)
                         }
                     }
+                    codeFailure?.let { Words(it, size = 13.sp, weight = FontWeight.Bold) }
                     Words("Mit Passwort", weight = FontWeight.ExtraBold)
                     Field(
                         name, "Benutzername", Modifier.fillMaxWidth(),

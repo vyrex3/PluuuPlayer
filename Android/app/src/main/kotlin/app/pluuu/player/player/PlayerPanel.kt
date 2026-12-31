@@ -204,7 +204,7 @@ private fun Episodes(app: AppModel, playback: PlaybackController, client: Jellyf
                 }
             }
         }) { focused ->
-            if (episodes == null) item("lädt") { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { if (series.failure == null) BusyRing() else Hint(series.failure!!) } }
+            if (episodes == null) item("lädt") { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { (series.failure ?: series.problem)?.let { Hint(it) } ?: BusyRing() } }
             else if (episodes.isEmpty()) item("leer") { Hint("Der Server kennt zu dieser Staffel keine Folgen.") }
             else itemsIndexed(episodes, { _, episode -> episode.id }) { index, episode ->
                 val progress = episode.userData?.playedPercentage ?: 0.0
