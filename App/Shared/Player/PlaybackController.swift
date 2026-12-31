@@ -348,7 +348,11 @@ final class PlaybackController: ObservableObject {
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))
             upscalingGuard?.cancel()
             // „Bis 720p“ ist fast immer an und betrifft wenige Filme. Dort zählt erst die Zeit nach dem Öffnen, eine langsame Quelle ist kein Hänger.
-            guardUpscaling(upscaling, at: position, loadingPatience: upscaling == .lowResolution ? nil : 30)
+            if upscaling != .lowResolution {
+                guardUpscaling(upscaling, at: position, loadingPatience: 30)
+            } else if let height = plan.source.videoStream?.height, height <= 720 {
+                guardUpscaling(upscaling, at: position, loadingPatience: nil)
+            }
 
             var candidates = plan.ordered(by: support)
             // Eine Auswahl für den Server gilt nur in dessen umgewandelter Fassung.
@@ -723,6 +727,8 @@ final class PlaybackController: ObservableObject {
                 try? await Task.sleep(for: .seconds(1))
                 // Ein neuer Start bringt seine eigene Wache mit.
                 guard !Task.isCancelled, let self, self.item?.id == title, self.generation == current else { return }
+                // Was der Server umwandelt, rechnet die Engine nicht hoch.
+                if self.isTranscoding { return }
                 let phase = self.engine.playbackPhase
                 answer = watch.next(.init(
                     isLoaded: self.active != nil, hasPicture: self.engine.hasFirstFrameReadyForDisplay, isPaused: phase == .paused, isPlaying: phase == .playing,
