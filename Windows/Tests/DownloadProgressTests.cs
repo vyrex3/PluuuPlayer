@@ -28,7 +28,7 @@ public class DownloadProgressTests
         try
         {
             var center = new DownloadCenter(() => active, () => new PlayerSettings(), index);
-            center.All.Add(new Download { Item = Film, Folder = Path.GetTempPath(), State = DownloadState.Finished });
+            center.Every.Add(new Download { Item = Film, Folder = Path.GetTempPath(), State = DownloadState.Finished });
             center.Remember(45, 600, Film);
             active = Client(b, "B");
             Assert.Null(center.Position(Film));
@@ -42,6 +42,52 @@ public class DownloadProgressTests
         finally { File.Delete(index); }
     }
 
+    [Fact(DisplayName = "Fehler 6: Downloads gehören dem Konto, das sie geladen hat")]
+    public async Task DownloadsBelongToTheirAccount()
+    {
+        // Antwortet nie. So bleibt stehen, was gerade lädt, und man sieht, welches Konto gefragt hat.
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        HttpClient Silent(string user) => new(new Answers(_ => { asked.Enqueue(user); return new TaskCompletionSource<HttpResponseMessage>().Task; }));
+        using HttpClient a = Silent("A"), b = Silent("B");
+        JellyfinClient first = Client(a, "A"), second = Client(b, "B");
+        var active = first;
+        var folder = Directory.CreateTempSubdirectory("pluuu-konten").FullName;
+        try
+        {
+            var index = Path.Combine(folder, "downloads.json");
+            var center = new DownloadCenter(() => active, () => new PlayerSettings { DownloadFolder = folder }, index);
+            // Aus einer Fassung vor 0.16.1, noch ohne Angabe.
+            center.Every.Add(new Download { Item = Film with { Id = "alt" }, Folder = Path.Combine(folder, "alt"), State = DownloadState.Finished });
+            center.SessionChanged();
+            center.Add(Film);
+            Assert.Equal(["alt", "film"], center.All.Select(download => download.Id));
+            Assert.Equal(["A"], asked);
+
+            active = second;
+            center.SessionChanged();
+            Assert.Empty(center.All);
+            Assert.Null(center["film"]);
+            Assert.False(center.IsFinished("alt"));
+            Assert.Equal(0, center.ActiveCount);
+            Assert.Equal(["A"], asked);
+
+            // Dasselbe noch einmal für das andere Konto, mit eigenem Ordner.
+            center.Add(Film);
+            // Die hängende Frage des alten Kontos darf das neue nicht aufhalten.
+            await FakeServer.Until(() => asked.Count == 2);
+            Assert.Equal(["A", "B"], asked);
+            Assert.Equal(2, center.Every.Where(download => download.Id == "film").Select(download => download.Folder).Distinct().Count());
+            center.Remove("film");
+            Assert.Empty(center.All);
+
+            active = first;
+            var again = new DownloadCenter(() => active, () => new PlayerSettings { DownloadFolder = folder }, index);
+            Assert.Equal(["alt", "film"], again.All.Select(download => download.Id));
+            Assert.Equal(DownloadState.Waiting, again["film"]!.State);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     [Fact]
     public async Task OldAcknowledgementKeepsNewerPosition()
     {
@@ -53,7 +99,7 @@ public class DownloadProgressTests
         try
         {
             var center = new DownloadCenter(() => client, () => new PlayerSettings(), index);
-            center.All.Add(new Download { Item = Film, Folder = Path.GetTempPath(), State = DownloadState.Finished });
+            center.Every.Add(new Download { Item = Film, Folder = Path.GetTempPath(), State = DownloadState.Finished });
             center.Remember(45, 600, Film);
             var saving = center.SyncPositions();
             await called.Task.WaitAsync(TestContext.Current.CancellationToken);

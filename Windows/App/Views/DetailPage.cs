@@ -223,6 +223,8 @@ internal sealed class SeriesSection(JellyfinClient client, JellyfinItem series) 
     }
 
     private readonly Dictionary<string, List<JellyfinItem>> _episodes = [];
+    /// <summary>Staffeln, deren Folgen nicht ankamen. Beim nächsten Öffnen fragt die App noch einmal.</summary>
+    private readonly Dictionary<string, string> _missed = [];
     private List<Season> _seasons = [];
     private Season? _selected;
     private bool _isSearching = true;
@@ -265,12 +267,13 @@ internal sealed class SeriesSection(JellyfinClient client, JellyfinItem series) 
                 .. _seasons.Count < 2 ? [] : _seasons.Select(other => new ThemedButton(other.Title, other == season, () => Select(other))),
                 shown is null ? null : new SeasonDownloadButton(season.Title, shown),
             ]),
-            shown is null ? new BusyRing().Margin(0, 20, 0, 20) : Ui.Column(14, shown.Select(episode => new EpisodeRow(client, episode))).Within(1000));
+            shown is null ? _missed.TryGetValue(season.Id, out var problem) ? new FailureView(problem, () => Select(season)) : new BusyRing().Margin(0, 20, 0, 20) : Ui.Column(14, shown.Select(episode => new EpisodeRow(client, episode))).Within(1000));
     }
 
     private void Select(Season season)
     {
         _selected = season;
+        _missed.Remove(season.Id);
         Refresh();
         LoadEpisodes(false);
     }
@@ -324,8 +327,9 @@ internal sealed class SeriesSection(JellyfinClient client, JellyfinItem series) 
             var found = await client.Episodes(series.Id, season.Id);
             if (found.Count == 0) found = (await client.AllEpisodes(series.Id)).Where(episode => episode.ParentIndexNumber == season.Number).ToList();
             _episodes[season.Id] = found;
+            _missed.Remove(season.Id);
         }
-        catch (JellyfinException) { _episodes.TryAdd(season.Id, []); }
+        catch (JellyfinException error) { _missed[season.Id] = Formats.ErrorText(error); }
         if (_selected == season) Refresh();
     }
 }

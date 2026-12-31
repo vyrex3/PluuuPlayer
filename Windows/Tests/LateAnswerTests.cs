@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using PluuuPlayer.Core;
 using PluuuPlayer.JellyfinKit;
 using PluuuPlayer.Player;
@@ -111,6 +112,61 @@ public class LateAnswerTests
         await FakeServer.Settle();
         Assert.Equal(1, _server.Count("POST /SyncPlay/SetNewQueue"));
         Assert.Empty(said);
+    }
+
+    [Fact(DisplayName = "Fehler 3: Lädt der Titel hier nicht, wartet die Gruppe nicht auf dieses Gerät")]
+    public async Task GroupDoesNotWaitForMissingTitle()
+    {
+        _server.Answer("GET /SyncPlay/List", """[{"GroupId":"g","GroupName":"Pluuu ABCDE"}]""");
+        _server.Answer("GET /Items/f1", "", System.Net.HttpStatusCode.NotFound);
+        _server.Answer("GET /Items/f2", """{"Id":"f2","Type":"Movie"}""");
+        static JsonNode? Queue(string item, string time) => JsonNode.Parse($$$"""
+            {"Type":"PlayQueue","Data":{"Reason":"NewPlaylist","LastUpdate":"{{{time}}}","PlayingItemIndex":0,"Playlist":[{"ItemId":"{{{item}}}","PlaylistItemId":"e-{{{item}}}"}]}}
+            """);
+        const string ignore = "POST /SyncPlay/SetIgnoreWait";
+        var party = new PartyCenter(new PlaybackController());
+        List<string> said = [], opened = [];
+        party.Said += said.Add;
+        party.Opened += request => opened.Add(request.Item.Id);
+        await party.Join(_server.Client(), "ABCDE");
+        party.Receive("SyncPlayGroupUpdate", Queue("f1", "2026-12-31T12:00:00Z"));
+        await FakeServer.Until(() => _server.Count(ignore, "true") == 1);
+        await FakeServer.Settle();
+        Assert.Single(said);
+        Assert.Empty(opened);
+        Assert.Equal(0, _server.Count("POST /SyncPlay/Ready"));
+
+        party.Receive("SyncPlayGroupUpdate", Queue("f2", "2026-12-31T12:00:05Z"));
+        await FakeServer.Until(() => _server.Count(ignore, "false") == 1);
+        Assert.Equal(["f2"], opened);
+        Assert.Equal(1, _server.Count(ignore, "true"));
+        await party.Leave();
+    }
+
+    // Anmeldung
+
+    [Fact(DisplayName = "Fehler 4: Nur ein überall abgelehntes Token beendet die Anmeldung")]
+    public async Task RevokedTokenIsNoticed()
+    {
+        var refusals = 0;
+        var client = _server.Client().SignedIn(new Credentials("u", "Nela", "token"));
+        client.Refused = () => refusals++;
+        _server.Answer("GET /Items/f1", "", System.Net.HttpStatusCode.Unauthorized);
+        await Assert.ThrowsAsync<JellyfinException>(async () => await client.Item("f1"));
+        Assert.Equal(1, refusals);
+        Assert.False(await client.IsSignedOut());
+        _server.Answer("GET /Users/Me", "", System.Net.HttpStatusCode.ServiceUnavailable);
+        Assert.False(await client.IsSignedOut());
+        _server.Answer("GET /Users/Me", "", System.Net.HttpStatusCode.Unauthorized);
+        Assert.True(await client.IsSignedOut());
+        Assert.Equal(1, refusals);
+
+        // Ein falsches Passwort ist keine abgelaufene Anmeldung.
+        var guest = _server.Client();
+        guest.Refused = () => refusals++;
+        _server.Answer("POST /Users/AuthenticateByName", "", System.Net.HttpStatusCode.Unauthorized);
+        await Assert.ThrowsAsync<JellyfinException>(() => guest.SignIn("Nela", "falsch", TestContext.Current.CancellationToken));
+        Assert.Equal(1, refusals);
     }
 
     // Aufnahmen

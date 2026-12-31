@@ -359,6 +359,28 @@ public class JellyfinKitTests
         Assert.Equal(["5"], page.Select(item => item.Id));
     }
 
+    [Fact(DisplayName = "Fehler 8: Kann ein Plugin nicht blättern, hört das Laden trotzdem auf")]
+    public async Task PagerEndsWhenTheServerCannotPage()
+    {
+        var all = Enumerable.Range(0, 4).Select(index => Movie($"{index}", $"T{index}")).ToList();
+        TitleQuery first = new(["Movie"]), second = new(["Series"]);
+        var asked = 0;
+        Task<List<JellyfinItem>> Load(TitleQuery query)
+        {
+            Assert.True(++asked <= 20, "Es fragt endlos weiter.");
+            // Die zweite Abfrage beginnt mit lauter Bekanntem und darf deshalb nicht enden.
+            return Task.FromResult(query == first || asked == 3 ? all.Take(2).ToList() : all.Skip(2).ToList());
+        }
+        var pager = new TitlePager([first, second], limit: 2);
+        List<string> found = [];
+        while (await pager.Next((query, _, _) => Load(query)) is { Count: > 0 } page) found.AddRange(page.Select(item => item.Id));
+        Assert.Equal(["0", "1", "2", "3"], found);
+        Assert.True(pager.IsFinished);
+
+        asked = 0;
+        Assert.Empty(await new TitlePager([first], limit: 2, _ => false).Next((query, _, _) => Load(query)));
+    }
+
     // Live-TV
 
     [Fact]

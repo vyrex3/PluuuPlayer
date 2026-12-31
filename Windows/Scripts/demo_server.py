@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 HANGS = {"bis": 0}
+TROUBLE = {"weg": "", "status": 503}
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
@@ -254,7 +255,22 @@ class Server(BaseHTTPRequestHandler):
         except (ConnectionError, OSError):
             pass
 
+    def disturbed(self):
+        """/stoerung?weg=Episodes&status=503: Alle Wege mit diesem Wort schlagen fehl. „weg=*“ lehnt jede Anmeldung ab, ohne „weg“ ist alles wieder gut."""
+        url = urlparse(self.path)
+        if url.path == "/stoerung":
+            query = parse_qs(url.query)
+            TROUBLE.update(weg=query.get("weg", [""])[0], status=int(query.get("status", ["503"])[0]))
+            self.reply({})
+            return True
+        if TROUBLE["weg"] not in ("", "*") and TROUBLE["weg"] in url.path:
+            self.reply({}, TROUBLE["status"])
+            return True
+        return False
+
     def signed_in(self):
+        if TROUBLE["weg"] == "*":
+            return False
         return 'Token="demo"' in (self.headers.get("Authorization") or "")
 
     def do_POST(self):
@@ -262,6 +278,8 @@ class Server(BaseHTTPRequestHandler):
             return tracker.handle(self, "POST")
         url, data = urlparse(self.path), self.body()
         path = url.path.strip("/")
+        if self.disturbed():
+            return
         self.mark(True)
         if path == "Users/AuthenticateByName":
             if data.get("Pw") != "test":
@@ -348,6 +366,8 @@ class Server(BaseHTTPRequestHandler):
         time.sleep(options.langsam)
         if self.path.startswith("/tracker/") and "image.tmdb.org" not in self.path and "wsrv.nl" not in self.path:
             return tracker.handle(self, "GET")
+        if self.disturbed():
+            return
         url = urlparse(self.path)
         if url.path == "/haengen":
             # /haengen?sekunden=20: So lange kommt vom Film nichts mehr an.

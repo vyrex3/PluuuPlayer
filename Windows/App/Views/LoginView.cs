@@ -22,6 +22,10 @@ public sealed class LoginView : View
     private bool _isWorking;
     private CancellationTokenSource? _quickConnect;
     private TextBlock? _codeText;
+    /// <summary>Warum es gerade keinen Code gibt. Die App versucht es trotzdem weiter.</summary>
+    private string? _codeFailure;
+
+    public LoginView() => _failure = AppModel.Shared.TakeLoginNotice();
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -91,14 +95,15 @@ public sealed class LoginView : View
             Form.Link(Symbols.Server, "Anderer Server", () =>
             {
                 _quickConnect?.Cancel();
-                (_server, _code, _failure) = (null, null, null);
+                (_server, _code, _codeFailure, _failure) = (null, null, null, null);
                 Refresh();
             }));
         if (server.OffersQuickConnect)
         {
             _codeText = new TextBlock { Text = _code ?? "· · ·", FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 36, FontWeight = FontWeight.Bold, LetterSpacing = 4 }
                 .Align(HorizontalAlignment.Center).Margin(0, 6, 0, 6);
-            yield return Form.Section("Quick Connect", "Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", _codeText);
+            yield return Form.Section("Quick Connect", "Gib den Code in Jellyfin auf einem angemeldeten Gerät unter Quick Connect ein.", _codeText,
+                _codeFailure is null ? null : Form.Message(Symbols.Warning, _codeFailure));
         }
         var password = "";
         void Submit() => SignIn(server, password);
@@ -142,7 +147,14 @@ public sealed class LoginView : View
         {
             try
             {
-                var request = await server.Client.StartQuickConnect(cancel);
+                QuickConnectState request;
+                try { request = await server.Client.StartQuickConnect(cancel); }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    ShowCodeFailure($"Der Server gibt gerade keinen Code heraus. {Formats.ErrorText(error)}");
+                    throw;
+                }
+                ShowCodeFailure(null);
                 ShowCode(request.Code);
                 while (true)
                 {
@@ -161,6 +173,13 @@ public sealed class LoginView : View
                 catch (OperationCanceledException) { return; }
             }
         }
+    }
+
+    private void ShowCodeFailure(string? text)
+    {
+        if (_codeFailure == text) return;
+        _codeFailure = text;
+        Refresh();
     }
 
     private void ShowCode(string? code)

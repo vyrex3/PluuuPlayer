@@ -113,6 +113,8 @@ public sealed class TitlePager(IEnumerable<TitleQuery> queries, int limit = 60, 
 {
     private readonly Queue<TitleQuery> _queries = new(queries);
     private readonly HashSet<string> _known = [];
+    /// <summary>Was die laufende Abfrage schon geliefert hat, auch Titel, die nicht passten.</summary>
+    private readonly HashSet<string> _seen = [];
     private int _startIndex;
 
     public bool IsFinished => _queries.Count == 0;
@@ -124,10 +126,14 @@ public sealed class TitlePager(IEnumerable<TitleQuery> queries, int limit = 60, 
         {
             var page = await load(query, _startIndex, limit);
             _startIndex += page.Count;
-            if (page.Count < limit)
+            // Manche Plugins können nicht blättern und schicken immer dieselbe Seite. Ohne etwas Neues ist hier Schluss.
+            var before = _seen.Count;
+            _seen.UnionWith(page.Select(item => item.Id));
+            if (page.Count < limit || _seen.Count == before)
             {
                 _queries.Dequeue();
                 _startIndex = 0;
+                _seen.Clear();
             }
             var fresh = page.Where(item => includes?.Invoke(item) != false && _known.Add(item.Id)).ToList();
             if (fresh.Count > 0) return fresh;

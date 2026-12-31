@@ -42,6 +42,19 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
     public ClientInfo Info { get; } = info;
     public Credentials? Credentials { get; } = credentials;
 
+    /// <summary>Der Server hat das Token abgelehnt. Kommt von irgendeinem Thread. Ob die Anmeldung wirklich vorbei ist, sagt <see cref="IsSignedOut"/>.</summary>
+    public Action? Refused { get; set; }
+
+    /// <summary>Ob der Server dieses Token gar nicht mehr annimmt. Einzelne Adressen lehnen manchmal ab, obwohl die Anmeldung noch gilt.</summary>
+    public async Task<bool> IsSignedOut()
+    {
+        if (Credentials is not { } credentials) return false;
+        // Eine Kopie ohne Refused, sonst löste die Nachfrage gleich die nächste aus.
+        try { await SignedIn(credentials).SendWithoutResult(HttpMethod.Get, "/Users/Me"); }
+        catch (JellyfinException error) { return error.IsUnauthorized; }
+        return false;
+    }
+
     public JellyfinClient SignedIn(Credentials credentials) => new(BaseUrl, Info, credentials, _http);
 
     // Server finden
@@ -404,6 +417,7 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
         catch (HttpRequestException) { throw new JellyfinException("Keine Verbindung zum Server."); }
         if (response.IsSuccessStatusCode) return response;
         response.Dispose();
+        if (response.StatusCode == HttpStatusCode.Unauthorized && Credentials is not null) Refused?.Invoke();
         throw response.StatusCode == HttpStatusCode.Unauthorized ? JellyfinException.Unauthorized : JellyfinException.Http((int)response.StatusCode);
     }
 }

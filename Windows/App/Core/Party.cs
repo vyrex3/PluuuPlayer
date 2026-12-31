@@ -30,6 +30,8 @@ public sealed class PartyCenter
     private DateTime _readyAfter, _stuckSince, _jumpedAt, _measuredAt;
     private bool _isPaced;
     private bool _isReturning;
+    /// <summary>Die Gruppe wartet nicht auf dieses Gerät, weil der Player zu ist oder der Titel hier nicht läuft.</summary>
+    private bool _isAside;
     private int _order;
     private int _plays;
     private int _run;
@@ -50,7 +52,7 @@ public sealed class PartyCenter
     public event Action<PlayRequest>? Opened;
 
     public bool IsActive => Phase == PartyPhase.Active;
-    private bool IsFollowing => IsActive && _entry is { } entry && _playback.Item?.Id is { } id && PartyId(id) == entry.ItemId;
+    private bool IsFollowing => IsActive && !_isAside && _entry is { } entry && _playback.Item?.Id is { } id && PartyId(id) == entry.ItemId;
 
     private static string PartyId(string id) => id.Replace("-", "").ToLowerInvariant();
 
@@ -63,7 +65,7 @@ public sealed class PartyCenter
         {
             if (!IsActive) return;
             // Wer den Player schließt, bleibt in der Party, hält die anderen aber nicht auf.
-            Send(client => client.PartyIgnoresMe(true));
+            StandAside(true);
             Changed?.Invoke();
         };
     }
@@ -139,6 +141,7 @@ public sealed class PartyCenter
     {
         _run++;
         _order++;
+        _isAside = false;
         _beat.Stop();
         (_isReturning, _measuredAt, _stuckSince, _jumpedAt) = (false, default, default, default);
         if (_isPaced) _playback.ApplySpeed(1);
@@ -172,6 +175,7 @@ public sealed class PartyCenter
             if (run != _run) return;
             if (group is { } found) _groupId = found.GroupId;
             await client.PartyIgnoresMe(false);
+            if (run == _run) _isAside = false;
             if (run == _run) { Failure = null; Changed?.Invoke(); }
         }
         catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException)
@@ -189,6 +193,18 @@ public sealed class PartyCenter
             _membership.Release();
             if (run == _run) _isReturning = false;
         }
+    }
+
+    /// <summary>Hält die Gruppe nicht länger auf, oder macht wieder mit. Der Reihe nach, sonst könnte beim Server das Falsche übrig bleiben.</summary>
+    private async void StandAside(bool isAside)
+    {
+        if (!IsActive || isAside == _isAside || _client is not { } client) return;
+        _isAside = isAside;
+        if (isAside) (_owesReady, _running, _wanted, _stuckSince) = (false, null, null, default);
+        _order++;
+        await _membership.WaitAsync();
+        try { await Quietly(client.PartyIgnoresMe(isAside)); }
+        finally { _membership.Release(); }
     }
 
     // Abspielen
@@ -302,8 +318,9 @@ public sealed class PartyCenter
         Changed?.Invoke();
         if (queue.Current is not { } entry) return;
         // Umsortieren und Anhängen ändert nichts an dem, was gerade läuft.
-        var isSame = entry == _entry && _playback.Item is not null;
-        if (isSame && queue.Reason is not ("NewPlaylist" or "SetCurrentItem" or "NextItem" or "PreviousItem")) return;
+        var isKnown = entry == _entry && _playback.Item is not null;
+        var isSame = isKnown && !_isAside;
+        if (isKnown && queue.Reason is not ("NewPlaylist" or "SetCurrentItem" or "NextItem" or "PreviousItem")) return;
         _order++;
         (_entry, _running, _last, _wanted, _owesReady, _readyAfter) = (entry, null, null, queue.StartSeconds, true, DateTime.UtcNow.AddMilliseconds(400));
         if (isSame)
@@ -318,10 +335,19 @@ public sealed class PartyCenter
             if (_client is not { } client) return;
             var item = await client.Item(entry.ItemId);
             if (run != _run || _entry != entry) return;
+            StandAside(false);
+            (_owesReady, _wanted) = (true, queue.StartSeconds);
             _playback.StartsPaused = true;
             Opened?.Invoke(new PlayRequest(item with { UserData = (item.UserData ?? new UserData(null, null, null, null)) with { PlaybackPositionTicks = Ticks.From(queue.StartSeconds) } }, FromBeginning: queue.StartSeconds < 1));
         }
-        catch (Exception error) { if (run == _run) Said?.Invoke(Formats.ErrorText(error)); }
+        catch (Exception error)
+        {
+            if (run != _run || _entry != entry) return;
+            // Sonst warten die anderen endlos auf dieses Gerät.
+            _playback.ApplyPause(true);
+            StandAside(true);
+            Said?.Invoke($"Dieser Titel lässt sich hier nicht laden, die anderen schauen ohne dich weiter. {Formats.ErrorText(error)}");
+        }
     }
 
     private void Follow(PartyCommand command)
@@ -378,8 +404,20 @@ public sealed class PartyCenter
             _measuredAt = now;
             Send(client => client.Measure(_clock));
         }
-        if (!IsFollowing || _entry is not { } entry) return;
         var isSet = _playback is { HasPicture: true, IsSeeking: false, IsBuffering: false, Failure: null };
+        // Nach „Erneut versuchen“ läuft der Titel hier doch noch.
+        if (_isAside && !_isReturning && isSet && _playback.Item?.Id is { } open && PartyId(open) == _entry?.ItemId)
+        {
+            StandAside(false);
+            (_owesReady, _readyAfter) = (true, now);
+        }
+        if (!IsFollowing || _entry is not { } entry) return;
+        if (_playback.Failure is not null)
+        {
+            StandAside(true);
+            Said?.Invoke("Dieser Titel läuft hier nicht. Die anderen schauen ohne dich weiter.");
+            return;
+        }
         if (_owesReady)
         {
             if (!isSet || now < _readyAfter) return;

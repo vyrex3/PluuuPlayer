@@ -20,6 +20,8 @@ public sealed record Download
     public required JellyfinItem Item { get; init; }
     /// <summary>Ordner dieses Titels. Bleibt gleich, auch wenn sich der Ordner für neue Downloads ändert.</summary>
     public required string Folder { get; init; }
+    /// <summary>Konto, das ihn geladen hat. Fehlt bei Downloads aus Fassungen bis 0.16, bis sich wieder jemand anmeldet.</summary>
+    public string? Owner { get; init; }
     public string? SourceId { get; init; }
     public string? SourceName { get; init; }
     public DownloadState State { get; init; }
@@ -62,7 +64,17 @@ public sealed class DownloadCenter : IOfflineLibrary
     private bool? _isAllowed;
     private bool _syncing;
 
-    public List<Download> All { get; private set; }
+    /// <summary>Downloads aller Konten. Ihr Ordner ist eindeutig, auch wenn zwei Konten denselben Titel laden.</summary>
+    internal List<Download> Every { get; }
+    /// <summary>Was das angemeldete Konto geladen hat.</summary>
+    public List<Download> All
+    {
+        get
+        {
+            var owner = Owner(_client());
+            return [.. Every.Where(download => download.Owner is null || download.Owner == owner)];
+        }
+    }
     /// <summary>Liste oder Zustand haben sich geändert.</summary>
     public event Action? Changed;
     /// <summary>Nur der Fortschritt eines Titels hat sich geändert.</summary>
@@ -72,15 +84,15 @@ public sealed class DownloadCenter : IOfflineLibrary
     {
         (_client, _settings) = (client, settings);
         _index = indexPath ?? Path.Combine(Folders.Settings, "downloads.json");
-        All = Json.Read<List<Download>>(_index) ?? [];
         // Beim Beenden angehaltene Downloads laufen nach dem Start von selbst weiter.
-        All = [.. All.Select(download => download.State == DownloadState.Loading ? download with { State = DownloadState.Waiting } : download)];
-        Dispatcher.UIThread.Post(Pump);
+        Every = [.. (Json.Read<List<Download>>(_index) ?? []).Select(download => download.State == DownloadState.Loading ? download with { State = DownloadState.Waiting } : download)];
+        Dispatcher.UIThread.Post(SessionChanged);
     }
 
     // Abfragen
 
     public Download? this[string id] => All.FirstOrDefault(download => download.Id == id);
+    private Download? At(string folder) => Every.FirstOrDefault(download => download.Folder == folder);
     public bool IsFinished(string id) => this[id]?.State == DownloadState.Finished;
     public int ActiveCount => All.Count(download => download.IsActive);
     public long UsedBytes => All.Where(download => download.State == DownloadState.Finished).Sum(download => download.Received);
@@ -112,9 +124,9 @@ public sealed class DownloadCenter : IOfflineLibrary
             }
             Remove(item.Id);
         }
-        All.Add(new Download
+        Every.Add(new Download
         {
-            Item = item, SourceId = version?.Id, SourceName = version is null ? null : new VersionInfo(version).Title,
+            Item = item, Owner = Owner(_client()), SourceId = version?.Id, SourceName = version is null ? null : new VersionInfo(version).Title,
             Folder = FreeFolder(Path.Combine(_settings().Downloads, FolderName(item))),
         });
         Save();
@@ -122,10 +134,10 @@ public sealed class DownloadCenter : IOfflineLibrary
     }
 
     /// <summary>Jeder Download bekommt seinen eigenen Ordner. Sonst hinge die neue Fassung am angefangenen Teil der alten.</summary>
-    private static string FreeFolder(string wanted)
+    private string FreeFolder(string wanted)
     {
         var folder = wanted;
-        for (var number = 2; Directory.Exists(folder); number++) folder = $"{wanted} ({number})";
+        for (var number = 2; Directory.Exists(folder) || At(folder) is not null; number++) folder = $"{wanted} ({number})";
         return folder;
     }
 
@@ -141,23 +153,24 @@ public sealed class DownloadCenter : IOfflineLibrary
 
     public void Pause(string id)
     {
-        Update(id, download => download with { State = DownloadState.Paused });
-        Cancel(id);
+        if (this[id] is not { } known) return;
+        Update(known.Folder, download => download with { State = DownloadState.Paused });
+        Cancel(known.Folder);
         Pump();
     }
 
     public void Resume(string id)
     {
-        if (this[id]?.State is not (DownloadState.Paused or DownloadState.Failed)) return;
-        Update(id, download => download with { State = DownloadState.Waiting, Message = null });
+        if (this[id] is not { State: DownloadState.Paused or DownloadState.Failed } known) return;
+        Update(known.Folder, download => download with { State = DownloadState.Waiting, Message = null });
         Pump();
     }
 
     public async void Remove(string id)
     {
         if (this[id] is not { } download) return;
-        Cancel(id);
-        All.Remove(download);
+        Cancel(download.Folder);
+        Every.Remove(download);
         Save();
         Pump();
         // Die Übertragung braucht einen Moment, bis sie die Datei losgelassen hat.
@@ -181,9 +194,9 @@ public sealed class DownloadCenter : IOfflineLibrary
         if (!Directory.EnumerateFileSystemEntries(download.Folder).Any()) Directory.Delete(download.Folder);
     }
 
-    private void Cancel(string id)
+    private void Cancel(string folder)
     {
-        if (_running.Remove(id, out var running)) running.Cancel();
+        if (_running.Remove(folder, out var running)) running.Cancel();
     }
 
     // Übertragen
@@ -196,24 +209,24 @@ public sealed class DownloadCenter : IOfflineLibrary
         foreach (var download in All.Where(download => download.State == DownloadState.Waiting).ToList())
         {
             if (_running.Count >= Parallel || _client() is not { } client) return;
-            if (_running.ContainsKey(download.Id)) continue;
+            if (_running.ContainsKey(download.Folder)) continue;
             var cancel = new CancellationTokenSource();
-            _running[download.Id] = cancel;
-            Run(download.Id, client, cancel);
+            _running[download.Folder] = cancel;
+            Run(download.Folder, client, cancel);
         }
     }
 
-    private async void Run(string id, JellyfinClient client, CancellationTokenSource cancel)
+    private async void Run(string folder, JellyfinClient client, CancellationTokenSource cancel)
     {
         try
         {
-            var ways = await Prepare(id, client, cancel.Token);
+            var ways = await Prepare(folder, client, cancel.Token);
             DownloadException? rejection = null;
             foreach (var way in ways)
             {
                 try
                 {
-                    await Transfer(id, way, cancel.Token);
+                    await Transfer(folder, way, cancel.Token);
                     rejection = null;
                     break;
                 }
@@ -224,27 +237,28 @@ public sealed class DownloadCenter : IOfflineLibrary
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return; }
         catch (Exception error)
         {
-            if (!cancel.IsCancellationRequested) Update(id, download => download with
+            if (!cancel.IsCancellationRequested) Update(folder, download => download with
             {
                 State = DownloadState.Failed,
                 Message = error is HttpRequestException or HttpIOException or OperationCanceledException
                     ? "Die Verbindung ist abgebrochen. Klicke auf „Noch mal versuchen“, es geht an derselben Stelle weiter." : Formats.ErrorText(error),
             });
         }
-        if (_running.GetValueOrDefault(id) == cancel) _running.Remove(id);
+        if (_running.GetValueOrDefault(folder) == cancel) _running.Remove(folder);
         Pump();
     }
 
-    private async Task<List<StreamCandidate>> Prepare(string id, JellyfinClient client, CancellationToken cancel)
+    private async Task<List<StreamCandidate>> Prepare(string folder, JellyfinClient client, CancellationToken cancel)
     {
         // Nacheinander, denn Plugins suchen ihre Quellen erst auf Anfrage und wären sonst überfordert.
         await _preparing.WaitAsync(cancel);
         try
         {
-            var download = this[id] ?? throw new OperationCanceledException();
-            _isAllowed ??= await client.AllowsDownloads();
-            if (_isAllowed == false) throw new DownloadException("Dein Server erlaubt diesem Benutzer keine Downloads.");
-            var plan = await client.PlaybackPlan(id, download.SourceId ?? _settings().DownloadQuality.Pick(await client.Versions(id))?.Id, cancel: cancel);
+            var download = At(folder) ?? throw new OperationCanceledException();
+            var isAllowed = _isAllowed ?? await client.AllowsDownloads().WaitAsync(cancel);
+            _isAllowed = isAllowed;
+            if (!isAllowed) throw new DownloadException("Dein Server erlaubt diesem Benutzer keine Downloads.");
+            var plan = await client.PlaybackPlan(download.Id, download.SourceId ?? _settings().DownloadQuality.Pick(await client.Versions(download.Id).WaitAsync(cancel))?.Id, cancel: cancel);
             var ways = plan.Candidates.Where(way => way.Method != StreamMethod.Transcode && !way.IsPlaylist).ToList();
             if (ways.Count == 0) throw new DownloadException("Diese Quelle gibt es nur als Stream. Wähle eine andere.");
             Directory.CreateDirectory(download.Folder);
@@ -253,24 +267,24 @@ public sealed class DownloadCenter : IOfflineLibrary
             if (plan.Source.Size is { } size && size - (part.Exists ? part.Length : 0) > FreeBytes - 1_000_000_000)
                 throw new DownloadException($"Zu wenig Speicher. Gebraucht werden {Formats.FileSize(size)}.");
             var details = download.Item;
-            try { details = await client.Item(id); }
+            try { details = await client.Item(download.Id).WaitAsync(cancel); }
             catch (JellyfinException) { }
             cancel.ThrowIfCancellationRequested();
-            Update(id, known => known with
+            Update(folder, known => known with
             {
                 Item = details, SourceId = plan.Source.Id, SourceName = new VersionInfo(plan.Source).Title, Expected = plan.Source.Size ?? known.Expected,
                 State = DownloadState.Loading, Message = null,
             });
-            SaveExtras(id, plan, details, client);
+            SaveExtras(folder, plan, details, client);
             return ways;
         }
         finally { _preparing.Release(); }
     }
 
     /// <summary>Überträgt die Datei. Ist ein Teil schon da, geht es dort weiter, solange der Server das erlaubt.</summary>
-    private async Task Transfer(string id, StreamCandidate way, CancellationToken cancel)
+    private async Task Transfer(string folder, StreamCandidate way, CancellationToken cancel)
     {
-        var download = this[id] ?? throw new OperationCanceledException();
+        var download = At(folder) ?? throw new OperationCanceledException();
         var part = Path.Combine(download.Folder, PartName);
         var known = File.Exists(part) ? new FileInfo(part).Length : 0;
 
@@ -290,8 +304,8 @@ public sealed class DownloadCenter : IOfflineLibrary
             {
                 // Die Datei auf dem Server ist eine andere als beim letzten Mal.
                 File.Delete(part);
-                Update(id, entry => entry with { Tag = null });
-                await Transfer(id, way, cancel);
+                Update(folder, entry => entry with { Tag = null });
+                await Transfer(folder, way, cancel);
                 return;
             }
             if (!response.IsSuccessStatusCode || type.StartsWith("text/", StringComparison.Ordinal) || type.Contains("json") || type.Contains("mpegurl"))
@@ -299,19 +313,19 @@ public sealed class DownloadCenter : IOfflineLibrary
             var continues = response.StatusCode == HttpStatusCode.PartialContent;
             if (!continues) known = 0;
             var expected = response.Content.Headers.ContentLength is { } length ? known + length : download.Expected;
-            Update(id, entry => entry with { Tag = tag, Expected = expected, Received = known });
-            var received = await Task.Run(() => Copy(id, response, part, continues, known, cancel), cancel);
+            Update(folder, entry => entry with { Tag = tag, Expected = expected, Received = known });
+            var received = await Task.Run(() => Copy(folder, response, part, continues, known, cancel), cancel);
             if (response.Content.Headers.ContentLength is not null && received < expected) throw new HttpRequestException("Unvollständig");
             known = received;
         }
         if (known < 50_000) throw new DownloadException("Die Quelle hat keine Datei geliefert. Versuch es mit einer anderen.");
 
-        var name1 = "video" + Extension(response, this[id]?.Item, download.SourceId);
+        var name1 = "video" + Extension(response, At(folder)?.Item, download.SourceId);
         File.Move(part, Path.Combine(download.Folder, name1), overwrite: true);
-        Update(id, entry => entry with { State = DownloadState.Finished, File = name1, Received = known, Expected = known, Message = null });
+        Update(folder, entry => entry with { State = DownloadState.Finished, File = name1, Received = known, Expected = known, Message = null });
     }
 
-    private async Task<long> Copy(string id, HttpResponseMessage response, string part, bool continues, long received, CancellationToken cancel)
+    private async Task<long> Copy(string folder, HttpResponseMessage response, string part, bool continues, long received, CancellationToken cancel)
     {
         await using var source = await response.Content.ReadAsStreamAsync(cancel);
         await using var target = new FileStream(part, continues ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
@@ -331,8 +345,8 @@ public sealed class DownloadCenter : IOfflineLibrary
             var now = received;
             Dispatcher.UIThread.Post(() =>
             {
-                var index = All.FindIndex(entry => entry.Id == id && entry.State == DownloadState.Loading);
-                if (index >= 0) Progressed?.Invoke(All[index] = All[index] with { Received = now });
+                var index = Every.FindIndex(entry => entry.Folder == folder && entry.State == DownloadState.Loading);
+                if (index >= 0) Progressed?.Invoke(Every[index] = Every[index] with { Received = now });
             });
         }
     }
@@ -346,12 +360,12 @@ public sealed class DownloadCenter : IOfflineLibrary
     }
 
     /// <summary>Bilder und Untertitel, damit auch ohne Verbindung alles da ist.</summary>
-    private async void SaveExtras(string id, PlaybackPlan plan, JellyfinItem item, JellyfinClient client)
+    private async void SaveExtras(string folder, PlaybackPlan plan, JellyfinItem item, JellyfinClient client)
     {
-        if (this[id]?.Folder is not { } folder) return;
+        if (At(folder) is null) return;
         async Task<bool> Fetch(string? url, string name)
         {
-            if (url is null || await ExternalFiles.Load(client, url) is not { Length: > 0 } data || this[id] is null) return false;
+            if (url is null || await ExternalFiles.Load(client, url) is not { Length: > 0 } data || At(folder) is null) return false;
             try { await File.WriteAllBytesAsync(Path.Combine(folder, name), data); }
             catch (IOException) { return false; }
             return true;
@@ -365,27 +379,43 @@ public sealed class DownloadCenter : IOfflineLibrary
             var name = $"untertitel-{number}.{ExternalFiles.Extension(subtitle.Format)}";
             if (await Fetch(subtitle.Url, name)) saved.Add(new(name, subtitle.Title, subtitle.Language, subtitle.Format, subtitle.IsForced, subtitle.IsHearingImpaired));
         }
-        Update(id, download => download with { Subtitles = saved });
+        Update(folder, download => download with { Subtitles = saved });
     }
 
-    private void Update(string id, Func<Download, Download> change)
+    private void Update(string folder, Func<Download, Download> change)
     {
-        var index = All.FindIndex(download => download.Id == id);
+        var index = Every.FindIndex(download => download.Folder == folder);
         if (index < 0) return;
-        All[index] = change(All[index]);
+        Every[index] = change(Every[index]);
         Save();
     }
 
     private void Save()
     {
-        Json.Write(_index, All);
+        Json.Write(_index, Every);
         Changed?.Invoke();
     }
 
-    /// <summary>Nach dem Abmelden gelten Erlaubnis und Anmeldung nicht mehr.</summary>
+    /// <summary>Ein anderes Konto, oder keines mehr. Was dem alten gehört, hält an und wartet, bis es sich wieder anmeldet.</summary>
     public void SessionChanged()
     {
         _isAllowed = null;
+        var owner = Owner(_client());
+        var hasChanged = false;
+        for (var index = 0; index < Every.Count; index++)
+        {
+            var download = Every[index];
+            if (download.Owner is null && owner is not null) download = download with { Owner = owner };
+            if (download.Owner != owner && download.Owner is not null)
+            {
+                Cancel(download.Folder);
+                if (download.State == DownloadState.Loading) download = download with { State = DownloadState.Waiting };
+            }
+            if (ReferenceEquals(download, Every[index])) continue;
+            Every[index] = download;
+            hasChanged = true;
+        }
+        if (hasChanged) Save();
         Pump();
     }
 
@@ -407,32 +437,37 @@ public sealed class DownloadCenter : IOfflineLibrary
         ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(client.BaseUrl.AbsoluteUri.TrimEnd('/') + "\n" + user))) : null;
 
     public double? Position(JellyfinItem item, JellyfinClient? client = null) =>
-        Owner(client ?? _client()) is { } owner ? this[item.Id]?.PendingPositions?.GetValueOrDefault(owner)?.Position : null;
+        Owner(client ?? _client()) is { } owner ? Pending(item.Id, owner)?.Position : null;
+
+    /// <summary>Die Stellen sind selbst nach Konten getrennt. Haben zwei Konten denselben Titel, bleiben beide Einträge gleich.</summary>
+    private Download.Pending? Pending(string id, string owner) =>
+        Every.Where(download => download.Id == id).Select(download => download.PendingPositions?.GetValueOrDefault(owner)).FirstOrDefault(pending => pending is not null);
+
+    private void ChangePending(string id, Action<Dictionary<string, Download.Pending>> change)
+    {
+        foreach (var folder in Every.Where(download => download.Id == id).Select(download => download.Folder).ToList())
+            Update(folder, download =>
+            {
+                var pending = new Dictionary<string, Download.Pending>(download.PendingPositions ?? []);
+                change(pending);
+                return download with { PendingPositions = pending };
+            });
+    }
 
     /// <summary>Kurz vor dem Ende gilt der Titel als gesehen und beginnt beim nächsten Mal von vorn.</summary>
     public string? Remember(double position, double duration, JellyfinItem item, JellyfinClient? client = null)
     {
-        if (Owner(client ?? _client()) is not { } owner || this[item.Id] is null) return null;
+        if (Owner(client ?? _client()) is not { } owner || Every.All(download => download.Id != item.Id)) return null;
         var isWatched = duration > 0 && position / duration > 0.92;
         var revision = Guid.NewGuid().ToString("N");
-        Update(item.Id, download =>
-        {
-            var pending = new Dictionary<string, Download.Pending>(download.PendingPositions ?? []);
-            pending[owner] = new Download.Pending(isWatched ? 0 : position, isWatched, revision);
-            return download with { PendingPositions = pending };
-        });
+        ChangePending(item.Id, pending => pending[owner] = new Download.Pending(isWatched ? 0 : position, isWatched, revision));
         return revision;
     }
 
     public void MarkSynced(string itemId, JellyfinClient client, string? revision)
     {
-        if (revision is null || Owner(client) is not { } owner || this[itemId]?.PendingPositions?.GetValueOrDefault(owner)?.Revision != revision) return;
-        Update(itemId, download =>
-        {
-            var pending = new Dictionary<string, Download.Pending>(download.PendingPositions ?? []);
-            pending.Remove(owner);
-            return download with { PendingPositions = pending };
-        });
+        if (revision is null || Owner(client) is not { } owner || Pending(itemId, owner)?.Revision != revision) return;
+        ChangePending(itemId, pending => pending.Remove(owner));
     }
 
     public JellyfinItem? EpisodeAfter(JellyfinItem item)
@@ -449,10 +484,10 @@ public sealed class DownloadCenter : IOfflineLibrary
         _syncing = true;
         try
         {
-            foreach (var download in All.ToList())
+            foreach (var download in Every.DistinctBy(download => download.Id).ToList())
             {
                 if (!ReferenceEquals(client, _client())) return;
-                if (download.PendingPositions?.GetValueOrDefault(owner) is not { } pending || pending.Position <= 0 && !pending.IsWatched) continue;
+                if (Pending(download.Id, owner) is not { } pending || pending.Position <= 0 && !pending.IsWatched) continue;
                 try { await (pending.IsWatched ? client.SetPlayed(true, download.Id) : client.ReportOffline(download.Id, download.SourceId, pending.Position)); }
                 catch (JellyfinException) { return; }
                 MarkSynced(download.Id, client, pending.Revision);

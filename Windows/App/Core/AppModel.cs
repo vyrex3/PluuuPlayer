@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using PluuuPlayer.Design;
 using PluuuPlayer.JellyfinKit;
 using PluuuPlayer.Player;
@@ -62,7 +63,7 @@ public sealed class AppModel
         Preferences.Save("geraet", device);
         Info = new ClientInfo("Pluuu Player", Environment.MachineName, device.Id, AppInfo.Version);
         if (Vault.Load<SavedSession>("anmeldung") is { } saved)
-            (Client, ServerName) = (new JellyfinClient(saved.BaseUrl, Info, saved.Credentials), saved.ServerName);
+            (Client, ServerName) = (Watched(new JellyfinClient(saved.BaseUrl, Info, saved.Credentials)), saved.ServerName);
         Discover = new DiscoverCenter(Trackers, Titles);
         Resume = new ResumeCenter(Trackers, Discover, Titles);
         Downloads = new DownloadCenter(() => Client, () => Settings);
@@ -166,7 +167,7 @@ public sealed class AppModel
         var session = new SavedSession(client.BaseUrl, serverName, credentials);
         Vault.Save("anmeldung", session);
         Vault.Save("konten", new SavedAccounts([session, .. Known.Where(other => !IsSame(other, session))]));
-        (Client, ServerName) = (client, serverName);
+        (Client, ServerName) = (Watched(client), serverName);
         Downloads.SessionChanged();
         Connect.Open(client, Settings.AllowsControl);
         SessionChanged?.Invoke();
@@ -210,9 +211,42 @@ public sealed class AppModel
         Mix = null;
         Wishes.Forget();
         (Client, ServerName) = (null, "");
+        Downloads.SessionChanged();
         _ = Party.Leave();
         Connect.Open(null, false);
         SessionChanged?.Invoke();
+    }
+
+    // Abgelaufene Anmeldung
+
+    private bool _isCheckingSession;
+    private string? _loginNotice;
+
+    /// <summary>Warum man wieder bei der Anmeldung steht. Nur für das nächste Öffnen der Seite.</summary>
+    public string? TakeLoginNotice()
+    {
+        var notice = _loginNotice;
+        _loginNotice = null;
+        return notice;
+    }
+
+    private JellyfinClient Watched(JellyfinClient client)
+    {
+        client.Refused = () => Dispatcher.UIThread.Post(CheckSession);
+        return client;
+    }
+
+    /// <summary>Lehnt der Server das Token überall ab, geht es zurück zur Anmeldung.</summary>
+    private async void CheckSession()
+    {
+        if (Client is not { Credentials: { } credentials } client || _isCheckingSession) return;
+        _isCheckingSession = true;
+        var isOver = await client.IsSignedOut();
+        _isCheckingSession = false;
+        if (!isOver || !ReferenceEquals(client, Client)) return;
+        Vault.Save("konten", new SavedAccounts([.. Known.Where(other => other.BaseUrl != client.BaseUrl || other.Credentials.UserId != credentials.UserId)]));
+        _loginNotice = "Deine Anmeldung gilt nicht mehr. Melde dich bitte neu an.";
+        Leave();
     }
 
     /// <summary>Was beim zufälligen Abspielen noch kommt.</summary>

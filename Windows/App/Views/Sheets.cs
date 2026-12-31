@@ -46,14 +46,15 @@ internal sealed class SourcePicker : View
         MaxWidth = 760;
         Margin = new Thickness(24, MainWindow.TitleBar + 8, 24, 24);
         VerticalAlignment = VerticalAlignment.Center;
-        Load();
+        Load(request.Versions);
     }
 
-    private async void Load()
+    /// <param name="versions">Beim ersten Mal lädt die Anfrage sie schon.</param>
+    private async void Load(Task<IReadOnlyList<JellyfinMediaSource>> versions)
     {
         try
         {
-            var found = await _request.Versions;
+            var found = await versions;
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
             if (found.Count < 2 && !_request.IsRunning && (_request.IsDownload || AppModel.Shared.Settings.SourceChoice != SourceChoice.Always) && IsShown)
             {
@@ -85,7 +86,12 @@ internal sealed class SourcePicker : View
             Ui.Text(_request.IsDownload ? "Welche Fassung laden?" : _request.Device is { } device ? $"Quelle wählen für „{device.Name}“" : "Quelle wählen", 15, FontWeight.Bold, 0.85).Align(HorizontalAlignment.Center));
         Control body;
         if (_failure is not null)
-            body = new FailureView(_failure, () => { if (_request.IsDownload || _request.IsRunning) _close(); else Choose(null); });
+            body = new FailureView(_failure, () =>
+            {
+                _failure = null;
+                Refresh();
+                Load(_client.Versions(_request.Item.Id));
+            });
         else if (_versions is null)
             body = new ThemedPanel(Ui.Row(14, new BusyRing(28), Ui.Text("Quellen werden geladen …", 16, FontWeight.Bold)));
         else
