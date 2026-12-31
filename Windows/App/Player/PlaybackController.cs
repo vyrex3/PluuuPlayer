@@ -123,6 +123,8 @@ public sealed class PlaybackController
 
     private Mpv? _mpv;
     private PlayerSettings _settings = new();
+    /// <summary>Der Server prüft die Quelle erst beim Öffnen. Eine Probe vorab würde diese Prüfung starten und gleich wieder abbrechen.</summary>
+    private bool _isPatient;
     private JellyfinClient? _client;
     /// <summary>Zählt jeden Start und Stopp mit. So erkennt ein laufender Start, dass er überholt ist.</summary>
     private int _generation;
@@ -236,7 +238,7 @@ public sealed class PlaybackController
 
     // Starten und stoppen
 
-    public async Task Start(JellyfinItem item, string? version, JellyfinClient client, PlayerSettings settings, bool fromBeginning)
+    public async Task Start(JellyfinItem item, string? version, JellyfinClient client, PlayerSettings settings, bool fromBeginning, bool isPatient = false)
     {
         // Die nächste Folge läuft möglichst in derselben Qualität und Sprache weiter.
         var previous = item.SeriesId is not null && item.SeriesId == Item?.SeriesId ? Plan?.Source : null;
@@ -244,7 +246,7 @@ public sealed class PlaybackController
         FinishReporting();
         var current = ++_generation;
         (Quality, Buffer, Dts) = (settings.Quality, settings.Buffer, settings.Dts);
-        (_client, Item, _settings, _retries) = (client, item, settings, 0);
+        (_client, Item, _settings, _retries, _isPatient) = (client, item, settings, 0, isPatient);
         (Position, _engineDuration, HasPicture, IsFinished, Failure, _isTooSlow, _drops) = (0, 0, false, false, null, false, default);
         PassesAudioThrough = settings.PassesAudioThrough;
         (Details, Chapters, HasChapters, _fileChapters) = (null, [], false, []);
@@ -373,7 +375,7 @@ public sealed class PlaybackController
             if (current != _generation) return;
             var plan = local ?? await RequestPlan(client, item, version, like, selection, new StreamOptions(Quality), current);
             if (plan is null) return;
-            var support = plan.Source.IsLive ? [] : await StreamProbe.Support(plan.Candidates);
+            var support = plan.Source.IsLive || _isPatient ? [] : await StreamProbe.Support(plan.Candidates);
             if (current != _generation) return;
             Plan = plan;
             var candidates = plan.Ordered(support);
@@ -499,6 +501,7 @@ public sealed class PlaybackController
         // Einem Sender fehlt die Zukunft, er kann nur wenig vorhalten.
         mpv.Set("cache-pause-wait", isLive ? Math.Min(startSeconds, 4) : startSeconds);
         mpv.Set("force-seekable", isLive);
+        mpv.Set("network-timeout", _isPatient ? 600 : 30);
         mpv.Set("alang", Codes(_settings.AudioLanguage));
         mpv.Set("slang", Codes(_settings.SubtitleLanguage));
         // Bei Dateien auf dem Server sind die Spuren sicher bekannt, da läuft gleich die beste. Sonst entscheidet sich das, sobald die Datei offen ist.

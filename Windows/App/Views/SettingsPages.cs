@@ -18,13 +18,28 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
 
     public override string Title => "Einstellungen";
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        App.Catalog.Changed += Refresh;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        App.Catalog.Changed -= Refresh;
+    }
+
     private static void Change(Func<PlayerSettings, PlayerSettings> change) => App.Settings = change(App.Settings);
     private static string LanguageTitle(string code, string none) => code.Length == 0 ? none : Formats.Language(code) ?? code;
+
+    private ScrollViewer? _scroll;
 
     protected override Control Build()
     {
         var settings = App.Settings;
-        return Ui.Scroll(Form.Page(
+        var offset = _scroll?.Offset ?? default;
+        var scroll = _scroll = Ui.Scroll(Form.Page(
             Form.Section(null, "Stil, Farben und Knöpfe für die App und den Player selbst gestalten und die Figur links oben anziehen.",
                 Form.Link(Symbols.Palette, "Aussehen", () => Open(new DesignPage(Client))),
                 Form.Link(Symbols.Sparkles, "Deine Figur", () => Open(new FigurePage(Client))),
@@ -64,6 +79,15 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 "Ganze Staffeln lädt die App ohne Nachfrage, bei „Jedes Mal fragen“ dann bis 1080p. Ein neuer Ordner gilt für neue Downloads.",
                 Form.Picker("Qualität", settings.DownloadQuality, value => value.Title(), value => Change(known => known with { DownloadQuality = value })),
                 Form.Link(Symbols.Folder, "Speicherort", ChooseFolder, note: settings.Downloads)),
+            Form.Section("Jellyfin",
+                "Zeigt auch Filme, Serien und Anime außerhalb deiner Jellyfin-Bibliothek an. Beim Abspielen wird automatisch eine passende Quelle gesucht. Dafür muss auf deinem Server die Erweiterung „Pluuu Entdecken“ laufen.",
+                Form.Toggle("Erweiterte Suche & Entdecken", App.Catalog.IsOn, value =>
+                {
+                    App.Catalog.Set(value);
+                    Refresh();
+                }),
+                App.Catalog.IsOn ? Form.Link(Symbols.Server, "Servererweiterung", () => Open(new CatalogConnectPage(Client)),
+                    note: App.Catalog.IsReachable switch { true => "Verbunden", false => App.Catalog.Failure, _ => "Wird geprüft …" }, isChecked: App.Catalog.IsReachable == true) : null),
             Form.Section("Liederkennung", null, Form.Link(Symbols.Music, "Welches Lied läuft?", () => Open(new SongPage(Client)))),
             Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden (Omniphile läuft über Trakt) oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
                 Form.Toggle("Andere Geräte dürfen diese App steuern", settings.AllowsControl, value => Change(known => known with { AllowsControl = value })),
@@ -77,6 +101,9 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
             Form.Section(null, $"Pluuu Player {AppInfo.Version} für Windows",
                 Form.Link(Symbols.Keyboard, "Tastenkürzel", () => Open(new KeysPage(Client))),
                 Form.Link(Symbols.Info, "Open-Source-Lizenzen", () => Open(new LicensesPage(Client))))));
+        // Ein Schalter baut die Seite neu, sie soll dabei nicht nach oben springen.
+        scroll.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => scroll.Offset = offset, Avalonia.Threading.DispatcherPriority.Loaded);
+        return scroll;
     }
 
     private async void ChooseFolder()

@@ -30,6 +30,11 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
     private string? _correction;
     private string? _failure;
     private int _run;
+    // Treffer aus dem Katalog, nur mit „Erweiterte Suche & Entdecken“
+    private JellyfinKit.CatalogPage? _global;
+    private string? _globalFailure;
+    private string _globalFor = "";
+    private CancellationTokenSource _typing = new();
     private bool _isPrepared;
 
     public override string Title => "Suche";
@@ -103,13 +108,52 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         var shown = Shown();
         _results.Child = query.Length == 0 ? Ui.Column(24, Recent(), Genres(App.Titles.Genres, "Stöbern"), Ideas()).Margin(0, 8, 0, 40)
             : _failure is not null && _hits.Count == 0 ? new FailureView(_failure, Search)
-            : _finished == query && shown.Count == 0 && (_people.Count == 0 || App.SearchScope is not null) ? new EmptyView(App.SearchScope is { } scope ? $"Zu „{query}“ gibt es unter „{scope.Title()}“ nichts." : $"Zu „{query}“ gibt es auf dem Server nichts.",
+            : _finished == query && shown.Count == 0 && (!App.Catalog.IsOn || _globalFor == query && _globalFailure is null && Global().Count == 0) && (_people.Count == 0 || App.SearchScope is not null) ? new EmptyView(App.SearchScope is { } scope ? $"Zu „{query}“ gibt es unter „{scope.Title()}“ nichts." : $"Zu „{query}“ gibt es auf dem Server nichts.",
                 [
                     .. App.SearchScope is not null && _hits.Count > 0 ? new[] { new ThemedButton("Überall suchen", true, () => { App.SearchScope = null; ScopeChanged(); }) } : [],
                     .. _correction is { } title ? new[] { new ThemedButton($"Meintest du „{title}“?", true, () => Use(title)) } : [],
                     .. App.Wishes.IsConnected ? new[] { new ThemedButton($"„{query}“ wünschen", _correction is null, () => Open(new WishListPage(Client, query)), Symbols.Plus) } : [],
                 ])
-            : _showsAll ? Ui.Column(0, Posters(shown)).Margin(0, 8, 0, 40) : Suggestions(query, shown);
+            : _showsAll ? Ui.Column(24, Posters(shown), GlobalRow(query)).Margin(0, 8, 0, 40) : Suggestions(query, shown);
+    }
+
+    /// <summary>Was der Katalog kennt und nicht schon als Treffer aus der Bibliothek dasteht.</summary>
+    private List<CatalogItem> Global()
+    {
+        if (!App.Catalog.IsOn || _global is null) return [];
+        var ids = _hits.Select(item => item.Id).ToHashSet();
+        var numbers = _hits.Select(item => $"{(item.Kind == ItemKind.Movie ? "movie" : "tv")}-{item.ProviderIds?.GetValueOrDefault("Tmdb")}").ToHashSet();
+        return _global.Items.Where(item => (item.ItemId is null || !ids.Contains(item.ItemId)) && !numbers.Contains(item.Key) && App.SearchScope switch
+        {
+            Category.Movies => item.IsMovie && !item.IsAnime, Category.Series => !item.IsMovie && !item.IsAnime, Category.Anime => item.IsAnime, _ => true,
+        }).ToList();
+    }
+
+    private async void SearchGlobally(string query, CancellationToken cancel)
+    {
+        if (!App.Catalog.IsOn) return;
+        try
+        {
+            var found = await App.Catalog.Search(query, 1, cancel);
+            if (cancel.IsCancellationRequested) return;
+            (_global, _globalFailure, _globalFor) = (found, null, query);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (CatalogException error)
+        {
+            if (cancel.IsCancellationRequested) return;
+            (_global, _globalFailure, _globalFor) = (null, error.Message, query);
+        }
+        Show();
+    }
+
+    private Control? GlobalRow(string query)
+    {
+        if (!App.Catalog.IsOn) return null;
+        if (_globalFor != query) return new BusyRing().Margin(0, 10, 0, 0);
+        if (_globalFailure is { } failure) return Ui.Label(Symbols.Info, failure).Margin(Metrics.Edge, 0, Metrics.Edge, 0);
+        var items = Global();
+        return items.Count == 0 ? null : new CatalogRowView(Client, "Weltweit gefunden", items, _global!.HasMore || items.Count > 12 ? () => Open(new CatalogListPage(Client, $"„{query}“", page => App.Catalog.Search(query, page))) : null, _global!.Episode);
     }
 
     /// <summary>Treffer im gewählten Bereich.</summary>
@@ -184,11 +228,11 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
             rows.Children.Add(new SquishButton(Ui.Label(Symbols.Search, $"Alle Treffer für „{query}“", 15, FontWeight.ExtraBold).Align(HorizontalAlignment.Center).Margin(0, 12, 0, 2), ShowAll, 1));
             list = new ThemedPanel(rows).Within(720).Margin(Metrics.Edge, 0, Metrics.Edge, 0);
         }
-        else if (_finished != query && _failure is null) list = new BusyRing().Margin(0, 40, 0, 0);
+        else if (_finished != query && _failure is null && !App.Catalog.IsOn) list = new BusyRing().Margin(0, 40, 0, 0);
         var folded = SearchRanking.Matches(App.Titles.Genres.Select(genre => new JellyfinItem { Id = genre, Name = genre }), query, 12);
         var wish = _finished == query && App.Wishes.IsConnected
             ? new ThemedButton($"Nicht dabei? „{query}“ wünschen", false, () => Open(new WishListPage(Client, query)), Symbols.Plus).Margin(Metrics.Edge, 0, Metrics.Edge, 0) : null;
-        return Ui.Column(24, list, wish, Genres(folded.Select(genre => genre.Title).ToList(), "Genres"), _people.Count == 0 || App.SearchScope is not null ? null : new CastRow(Client, _people, "Personen"))
+        return Ui.Column(24, list, GlobalRow(query), wish, Genres(folded.Select(genre => genre.Title).ToList(), "Genres"), _people.Count == 0 || App.SearchScope is not null ? null : new CastRow(Client, _people, "Personen"))
             .Margin(0, 8, 0, 40);
     }
 
@@ -205,6 +249,8 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         var run = ++_run;
         var query = Query;
         _failure = null;
+        _typing.Cancel();
+        _typing = new CancellationTokenSource();
         if (query.Length == 0)
         {
             (_hits, _people, _finished) = ([], [], "");
@@ -220,6 +266,7 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         // Den Server erst fragen, wenn kurz nichts mehr getippt wurde.
         await Task.Delay(250);
         if (run != _run) return;
+        SearchGlobally(query, _typing.Token);
         var people = Client.People(query);
         var lists = Task.WhenAll(Lists("BoxSet"), Lists("Playlist"));
         async Task<List<JellyfinItem>> Lists(string type)

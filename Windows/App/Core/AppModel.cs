@@ -5,7 +5,8 @@ using PluuuPlayer.Player;
 
 namespace PluuuPlayer.Core;
 
-public sealed record PlayRequest(JellyfinItem Item, bool FromBeginning, string? VersionId = null);
+/// <param name="IsPatient">Der Server prüft die Quelle erst beim Öffnen. Das kann Minuten dauern.</param>
+public sealed record PlayRequest(JellyfinItem Item, bool FromBeginning, string? VersionId = null, bool IsPatient = false);
 
 /// <summary>Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon.</summary>
 public sealed record SourceRequest(JellyfinItem Item, bool FromBeginning, bool IsDownload, Task<IReadOnlyList<JellyfinMediaSource>> Versions)
@@ -51,6 +52,7 @@ public sealed class AppModel
     public ConnectCenter Connect { get; }
     public DownloadCenter Downloads { get; }
     public WishCenter Wishes { get; }
+    public CatalogCenter Catalog { get; }
 
     private readonly Dictionary<Category, CategoryModel> _categories = [];
     private LiveModel? _live;
@@ -69,6 +71,9 @@ public sealed class AppModel
         Downloads = new DownloadCenter(() => Client, () => Settings);
         Playback.Offline = Downloads;
         Wishes = new WishCenter(() => Client);
+        Catalog = new CatalogCenter(() => Client);
+        Catalog.Found += (_, item, isChecked) => PlayFound(item, isChecked);
+        SessionChanged += Catalog.Restart;
         Playback.ProgressSaved += NotifyLibraryChanged;
         Playback.Tracking += Trackers.Report;
         Presence = new PresenceCenter(Playback, () => Settings.Discord, () => Client);
@@ -89,11 +94,14 @@ public sealed class AppModel
             var allowsControl = field.AllowsControl;
             field = value;
             Preferences.Save("wiedergabe", value);
-            Playback.Adopt(value);
+            Playback.Adopt(PlaybackSettings);
             Presence.Apply();
             if (allowsControl != value.AllowsControl) Connect.Open(Client, value.AllowsControl);
         }
     } = Preferences.Load<PlayerSettings>("wiedergabe");
+
+    /// <summary>Beim Entdecken gehört deutscher Ton dazu, solange niemand eine andere Sprache gewählt hat.</summary>
+    public PlayerSettings PlaybackSettings => Settings.AudioLanguage.Length == 0 && Catalog.IsOn ? Settings with { AudioLanguage = "de" } : Settings;
 
     public AppTheme Theme
     {
@@ -302,6 +310,19 @@ public sealed class AppModel
         var asks = Settings.SourceChoice != SourceChoice.Never && item.Kind != ItemKind.Channel && !Downloads.IsFinished(item.Id);
         if (asks) FindVersions(item, fromBeginning, isDownload: false, isAlways: Settings.SourceChoice == SourceChoice.Always);
         else PlayRequested?.Invoke(new PlayRequest(item, fromBeginning));
+    }
+
+    /// <summary>Spielt, was die Servererweiterung gefunden hat, ohne noch einmal nachzufragen.</summary>
+    private void PlayFound(JellyfinItem item, bool isChecked)
+    {
+        NotifyLibraryChanged();
+        if (Connect.Target is not null || Party.IsActive)
+        {
+            Play(item);
+            return;
+        }
+        Mix = null;
+        PlayRequested?.Invoke(new PlayRequest(Resume.Apply(item), FromBeginning: false, IsPatient: !isChecked));
     }
 
     /// <summary>Spielt auf dem verbundenen Gerät ab. Gibt es mehrere Quellen, lässt sich vorher eine auswählen, genau wie hier.</summary>

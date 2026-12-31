@@ -81,6 +81,11 @@ public sealed class MainWindow : Window
             if (_player is not null) _app.Playback.Say(text);
             else _shell?.Say(text);
         };
+        _app.Catalog.Started += search => ShowSheet(new CatalogSearchSheet(search, CloseSheet, () =>
+        {
+            CloseSheet();
+            _ = _app.Catalog.Play(search.Item, search.Target.Season, search.Target.Episode);
+        }));
         _app.SourceRequested += request => ShowSheet(new SourcePicker(_app.Client!, request, CloseSheet));
 
         Activated += (_, _) => UpdateBackdrop();

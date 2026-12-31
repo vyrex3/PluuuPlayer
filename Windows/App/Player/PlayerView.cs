@@ -109,7 +109,7 @@ public sealed class PlayerView : Panel
             _playback.Attach(handle);
             _playback.ApplyLook(AppModel.Shared.PlayerLook);
             _playback.SetVolume(AppModel.Shared.Settings.Volume);
-            _ = _playback.Start(request.Item, request.VersionId, client, AppModel.Shared.Settings, request.FromBeginning);
+            _ = _playback.Start(request.Item, request.VersionId, client, AppModel.Shared.PlaybackSettings, request.FromBeginning, request.IsPatient);
         };
         AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
         {
@@ -149,7 +149,7 @@ public sealed class PlayerView : Panel
         _controls.Ask("Gute Nacht!", "Der Einschlaf-Timer hat den Film angehalten.", ("Weiterschauen", () => _playback.SetPaused(false)), ("Schließen", _close));
     }
 
-    private async Task StartNext(JellyfinItem next) => await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.Settings, fromBeginning: AppModel.Shared.Mix?.Contains(next.Id) == true);
+    private async Task StartNext(JellyfinItem next) => await _playback.Start(AppModel.Shared.Resume.Apply(next), null, _client, AppModel.Shared.PlaybackSettings, fromBeginning: AppModel.Shared.Mix?.Contains(next.Id) == true);
 
     private void ApplyLook()
     {
@@ -190,7 +190,14 @@ public sealed class PlayerView : Panel
         // Wurde der Player inzwischen geschlossen oder zurückgespult, darf die nächste Folge nicht mehr starten.
         if (!_isClosed && _playback.IsFinished)
         {
-            if (next is null) _close();
+            if (next is null)
+            {
+                // Kennt Jellyfin die nächste Folge noch nicht, sucht der Server sie jetzt.
+                var follow = AppModel.Shared.Settings.PlaysNextEpisode && SleepClock.Shared.Current is null && !_there.AsksBeforeNext() ? await AppModel.Shared.Catalog.After(_playback.Item?.Id) : null;
+                if (_isClosed || !_playback.IsFinished) return;
+                _close();
+                if (follow is not null) _ = follow();
+            }
             else if (SleepClock.Shared.Current is { Until: null })
             {
                 SleepClock.Shared.Set(null);
@@ -210,7 +217,7 @@ public sealed class PlayerView : Panel
     }
 
     /// <summary>Wechselt im offenen Player auf einen anderen Titel.</summary>
-    public void Play(PlayRequest request) => _ = _playback.Start(request.Item, request.VersionId, _client, AppModel.Shared.Settings, request.FromBeginning);
+    public void Play(PlayRequest request) => _ = _playback.Start(request.Item, request.VersionId, _client, AppModel.Shared.PlaybackSettings, request.FromBeginning, request.IsPatient);
 
     private EpisodeBook? _book;
 

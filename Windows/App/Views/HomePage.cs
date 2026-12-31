@@ -51,6 +51,8 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         base.OnAttachedToVisualTree(e);
         App.LibraryChanged += Update;
         App.Resume.Changed += ShowResume;
+        App.Catalog.Changed += ShowCatalog;
+        _ = App.Catalog.Load();
         Update();
         _ = App.Resume.Open(Client);
     }
@@ -60,6 +62,48 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         base.OnDetachedFromVisualTree(e);
         App.LibraryChanged -= Update;
         App.Resume.Changed -= ShowResume;
+        App.Catalog.Changed -= ShowCatalog;
+    }
+
+    private readonly Dictionary<string, (List<CatalogItem> Items, Control Row)> _catalog = [];
+    private Shelf? _favorites;
+    private int? _favoritesVersion;
+
+    private void ShowCatalog()
+    {
+        LoadFavorites();
+        if (_rows is null) return;
+        if (_rows.Count == 0) Refresh();
+        else Fill();
+    }
+
+    /// <summary>Reihen aus dem Katalog. Steht eine davon schon als Mediathek auf dem Server, reicht die.</summary>
+    private IEnumerable<Control> CatalogRows()
+    {
+        if (!App.Catalog.IsOn) yield break;
+        var known = (_rows ?? []).Select(shelf => TitleText.Plain(shelf.Name)).ToHashSet();
+        foreach (var shelf in App.Catalog.Shelves.Where(shelf => !known.Any(name => name.EndsWith(TitleText.Plain(shelf.Title), StringComparison.Ordinal))))
+        {
+            // Unveränderte Reihen bleiben stehen, damit nichts springt.
+            if (!_catalog.TryGetValue(shelf.Id, out var row) || !ReferenceEquals(row.Items, shelf.Items))
+                _catalog[shelf.Id] = row = (shelf.Items, new CatalogRowView(Client, shelf.Title, shelf.Items, () => Open(new CatalogListPage(Client, shelf.Title, page => App.Catalog.Row(shelf.Id, page)))));
+            yield return row.Row;
+        }
+    }
+
+    /// <summary>Nur mit „Entdecken“ steht hier auch, was ein Herz hat.</summary>
+    private async void LoadFavorites()
+    {
+        if (!App.Catalog.IsOn || _favoritesVersion == App.LibraryVersion) return;
+        _favoritesVersion = App.LibraryVersion;
+        try
+        {
+            var filter = new TitleFilter(OnlyFavorites: true);
+            var found = await Task.WhenAll(Client.Titles(new TitleQuery(["Movie"], Filter: filter), limit: 40), Client.Titles(new TitleQuery(["Series"], Filter: filter), limit: 40));
+            _favorites = found.Sum(items => items.Count) == 0 ? null : new Shelf("favoriten", ShelfKind.Named, [.. found.SelectMany(items => items)], "Favoriten");
+        }
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException) { return; }
+        if (_rows is not null) Fill();
     }
 
     private void Update()
@@ -68,6 +112,7 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         var isFirst = _version is null;
         _version = App.LibraryVersion;
         Load();
+        LoadFavorites();
         if (!isFirst) RefreshResume();
     }
 
@@ -106,14 +151,15 @@ public sealed class HomePage(JellyfinClient client) : Page(client)
         Fill();
         return Ui.Layers(_scroll,
             _rows is null && _failure is not null ? new FailureView(_failure, Load) : _rows is null ? new BusyMascot()
-            : _isComplete && _rows.Count == 0 && App.Resume.Shelf is null ? new EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") : null);
+            : _isComplete && _rows.Count == 0 && App.Resume.Shelf is null && (!App.Catalog.IsOn || App.Catalog.Shelves.Count == 0) ? new EmptyView("Auf dem Server gibt es noch keine Filme oder Serien.") : null);
     }
 
     private void Fill()
     {
         _list.Children.Clear();
         _list.Children.Add(_tiles);
-        _list.Children.AddRange(_shelves.Rows(Arranged()));
+        _list.Children.AddRange(_shelves.Rows(Arranged().Concat(App.Catalog.IsOn && _favorites is { } favorites ? [favorites] : [])));
+        _list.Children.AddRange(CatalogRows());
         if (_rows is not null && !_isComplete) _list.Children.Add(new BusyRing());
     }
 

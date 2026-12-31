@@ -122,6 +122,8 @@ VERSIONS = [
     ("a", 24.8, "4K Fassung\nNordlicht.2025.2160p.German.DL.DV.HDR10+.HEVC\n🗣️ 🇩🇪 🇬🇧"), ("b", 11.3, "4K kompakt\nNordlicht.2025.2160p.German.HDR10.HEVC.Atmos\n🗣️ 🇩🇪"),
     ("c", 6.4, "Full HD\nNordlicht.2025.1080p.German.DL.H.264.DTS\n🗣️ 🇩🇪 🇬🇧"), ("d", 2.1, "Für unterwegs\nNordlicht.2025.720p.English.H.264\n🗣️ 🇬🇧"),
 ]
+# Was während einer Prüfung dazukommt: /eintragen?art=tv&tmdb=1399&titel=…&staffel=2&folge=5
+ADDED = []
 REPORTS = []
 FAVORITES = set()
 # Intro und Abspann der zweiten Folge, in Sekunden. Zu allen anderen weiß der Server nichts.
@@ -419,6 +421,17 @@ class Server(BaseHTTPRequestHandler):
             return self.reply(list(OPEN.values()))
         if path == "anfragen":
             return self.reply(WANTED)
+        if path == "eintragen":
+            wish = {key: values[0] for key, values in query.items()}
+            if wish["art"] == "movie":
+                ADDED.append(title(f"film-{wish['tmdb']}", wish["titel"], 2024, ProviderIds={"Tmdb": wish["tmdb"]}, RunTimeTicks=90 * TICKS))
+            else:
+                series = f"serie-{wish['tmdb']}"
+                if not any(item["Id"] == series for item in ADDED):
+                    ADDED.append(title(series, wish["titel"], 2011, "Series", ProviderIds={"Tmdb": wish["tmdb"]}))
+                ADDED.append(title(f"folge-{wish['tmdb']}-{wish['staffel']}-{wish['folge']}", f"Folge {wish['folge']}", 2011, "Episode", SeriesName=wish["titel"], SeriesId=series, ParentIndexNumber=int(wish["staffel"]),
+                                   IndexNumber=int(wish["folge"]), RunTimeTicks=90 * TICKS, LocationType="FileSystem"))
+            return self.reply({})
         if not self.signed_in():
             return self.reply({}, 401)
         if path.endswith("Stream.srt"):
@@ -442,7 +455,7 @@ class Server(BaseHTTPRequestHandler):
                 return self.channel("sender.ts")
         if parts[0] == "Videos":
             return self.video({"dts": "dts.mkv", "scheibe": "scheibe.m2ts", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
-        everything = MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES + COLLECTIONS + PLAYLISTS + NARUTO + NARUTO_EPISODES["na"] + NARUTO_EPISODES["nb"]
+        everything = ADDED + MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES + COLLECTIONS + PLAYLISTS + NARUTO + NARUTO_EPISODES["na"] + NARUTO_EPISODES["nb"]
         if path == "UserViews":
             return self.page(LIBRARIES)
         if path == "UserItems/Resume":
@@ -456,7 +469,7 @@ class Server(BaseHTTPRequestHandler):
                 return self.reply([title(f"k{number}-{n}", f"Titel {number + 1}.{n + 1}", 1990 + n) for n in range(20)])
             return self.reply(SERIES if query["parentId"][0] == "l2" else MOVIES if query["parentId"][0] == "l1" else [])
         if path == "Users/Me":
-            return self.reply({"Policy": {"EnableContentDownloading": True}})
+            return self.reply({"Id": "demo", "Policy": {"EnableContentDownloading": True}})
         if path == "Genres":
             return self.page([title(name, name, 2025, "Genre", images=False) for name in ["Abenteuer", "Drama", "Familie", "Komödie", "Krimi", "Science-Fiction"]])
         if path == "Persons":
@@ -472,6 +485,8 @@ class Server(BaseHTTPRequestHandler):
             return self.page(SERIES[:3] + MOVIES[-3:])
         if path == "Shows/t1/Seasons":
             return self.page([title(f"s{n}", f"Staffel {n}", 2023 + n, "Season", IndexNumber=n) for n in (1, 2)])
+        if path.startswith("Shows/serie-") and path.endswith("/Episodes"):
+            return self.page([item for item in ADDED if item.get("SeriesId") == parts[1] and str(item["ParentIndexNumber"]) in query.get("season", [str(item["ParentIndexNumber"])])])
         if path.startswith("Shows/") and path.endswith("/Episodes"):
             if "startItemId" in query:
                 index = next((n for n, item in enumerate(EPISODES) if item["Id"] == query["startItemId"][0]), 99)
@@ -515,6 +530,9 @@ class Server(BaseHTTPRequestHandler):
         if parts[0] == "Playlists" and parts[-1] == "Items":
             return self.page([MOVIES[1], MOVIES[4], MOVIES[0]], query)
         if path == "Items":
+            if types == ["Movie,Series"]:
+                # So fragt die Servererweiterung den Bestand ab.
+                return self.page([item for item in ADDED + MOVIES + SERIES if item["Type"] == {"l1": "Movie", "l2": "Series"}.get(query.get("parentId", [""])[0])], query)
             if types in (["Playlist"], ["BoxSet"]):
                 found = PLAYLISTS if types == ["Playlist"] else COLLECTIONS
                 return self.page([item for item in found if query.get("searchTerm", [""])[0].lower() in item["Name"].lower()], query)
