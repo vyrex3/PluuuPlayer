@@ -74,6 +74,18 @@ final class RemoteReportTests: XCTestCase {
         XCTAssertEqual(state.chapters([Chapter(start: 0, title: "Vom Server")], duration: 7200).map(\.title), ["Vom Server"])
     }
 
+    func testOnlyTitlesWithoutAClearGenreNeedAQuestion() throws {
+        for (text, couldBe) in [
+            (#"{"Id":"1","Type":"Series"}"#, true), (#"{"Id":"1","Type":"Series","Genres":["Animation","Komödie"]}"#, true), (#"{"Id":"1","Type":"Movie","Genres":["Zeichentrick"]}"#, true),
+            (#"{"Id":"1","Type":"Series","Genres":["Krimi"]}"#, false), (#"{"Id":"1","Type":"Episode"}"#, false),
+        ] {
+            let item: JellyfinItem = try read(text)
+            XCTAssertEqual(item.couldBeAnime, couldBe, text)
+            XCTAssertFalse(item.isAnime)
+            XCTAssertTrue(item.asAnime().isAnime)
+        }
+    }
+
     func testUpscalingComesFromTheDevice() throws {
         XCTAssertEqual(PluuuOrder.upscaling("Sharp").text, "hochskalieren=Sharp")
         XCTAssertEqual(PluuuOrder.read("hochskalieren=sharp"), .upscaling("sharp"))

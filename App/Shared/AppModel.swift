@@ -131,6 +131,7 @@ final class AppModel {
         catalog.client = { [weak self] in self?.client }
         catalog.found = { [weak self] in self?.playFound($0, isChecked: $1) }
         catalog.restart()
+        playback?.recognize = { [characters] in await characters.recognize($0, client: $1) }
         updates.say = { [weak self] in self?.say($0) }
         playback?.onProgressSaved = { [weak self] in self?.libraryChanged() }
         playback?.onTracking = { [trackers] event, item, progress, client in

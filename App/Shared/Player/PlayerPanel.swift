@@ -503,6 +503,7 @@ private struct PanelCharacters: View {
         // Eine Folge nennt oft nur ihre Gäste. Die Hauptrollen stehen bei der Serie.
         var whole = item
         if let series = item.seriesId, let found = try? await client.item(series) { whole = found }
+        whole = await app.characters.recognize(whole, client: client)
         var seen = Set<String>()
         people = Array(((whole.people ?? []) + (item.people ?? [])).filter { $0.isActor && seen.insert("\($0.id)-\($0.role ?? "")").inserted }.prefix(40))
         if whole.isAnime || item.isAnime { figures = (try? await app.characters.load(whole)) ?? [] }

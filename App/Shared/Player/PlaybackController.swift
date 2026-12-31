@@ -66,6 +66,8 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var notice: String?
     @Published private(set) var isFinished = false
     @Published private(set) var upscaling = Upscaling.off
+    /// Erkennt Anime auch an der Mediathek oder über AniList, siehe `CharacterCenter.recognize`.
+    var recognize: @MainActor (JellyfinItem, JellyfinClient) async -> JellyfinItem = { await $1.recognized($0) }
     /// Dann gibt es im Player den Knopf „Charaktere“.
     @Published private(set) var isAnime = false
     /// Warum das gewählte Hochskalieren zurückgenommen wurde.
@@ -214,9 +216,9 @@ final class PlaybackController: ObservableObject {
     /// Bei Folgen weiß oft nur die Serie, ob es ein Anime ist.
     private func findAnime(_ item: JellyfinItem, client: JellyfinClient) {
         isAnime = item.kind != .channel && item.isAnime
-        guard !isAnime, let series = item.seriesId else { return }
-        Task { [weak self] in
-            guard let whole = try? await client.item(series), whole.isAnime, let self, self.item?.id == item.id else { return }
+        guard !isAnime, item.kind != .channel else { return }
+        Task { [weak self, recognize] in
+            guard let whole = try? await client.item(item.seriesId ?? item.id), await recognize(whole, client).isAnime, let self, self.item?.id == item.id else { return }
             self.isAnime = true
         }
     }
@@ -1039,12 +1041,10 @@ final class PlaybackController: ObservableObject {
         for item: JellyfinItem, client: JellyfinClient, settings: PlayerSettings.Values
     ) async -> Upscaling {
         guard settings.detectsAnime, settings.upscaling != .off else { return settings.upscaling }
-        var genres = item.genres ?? []
+        var whole = item
         // Folgen tragen ihr Genre meist nur an der Serie.
-        if item.kind == .episode, let seriesId = item.seriesId {
-            genres += (try? await client.item(seriesId))?.genres ?? []
-        }
-        let isAnime = genres.contains { $0.localizedCaseInsensitiveContains("anime") }
+        if item.kind == .episode, let seriesId = item.seriesId, let series = try? await client.item(seriesId) { whole = series }
+        let isAnime = item.isAnime ? true : await client.recognized(whole).isAnime
         return isAnime && !settings.upscaling.isAnime ? .anime : settings.upscaling
     }
 

@@ -24,7 +24,22 @@ final class CharacterCenter {
 
     init(version: String) { service = CharacterService(appVersion: version) }
 
-    func load(_ item: JellyfinItem) async throws -> [AnimeCharacter] {
+    @ObservationIgnored private var isAnime: [String: Bool] = [:]
+
+    /// Kennzeichnet den Titel, falls er ein Anime ist: am Titel selbst, an seiner Mediathek oder, ohne brauchbares Genre, über AniList.
+    func recognize(_ item: JellyfinItem, client: JellyfinClient) async -> JellyfinItem {
+        guard !item.isAnime, item.kind == .movie || item.kind == .series else { return item }
+        if let known = isAnime[item.id] { return known ? item.asAnime() : item }
+        var found = await client.recognized(item).isAnime
+        if !found, item.couldBeAnime {
+            guard let figures = try? await load(item, isCertain: false) else { return item }
+            found = !figures.isEmpty
+        }
+        isAnime[item.id] = found
+        return found ? item.asAnime() : item
+    }
+
+    func load(_ item: JellyfinItem, isCertain: Bool = true) async throws -> [AnimeCharacter] {
         if let found = known[item.id] { return found }
         let key = "figuren2-\(item.id)"
         if DiskCache.age(key) < 604_800, let saved: [AnimeCharacter] = await DiskCache.load(key), !saved.isEmpty {
@@ -34,10 +49,11 @@ final class CharacterCenter {
         var ids: [String: String] = [:]
         for (name, id) in item.providerIds ?? [:] { if let id, !id.isEmpty { ids[name.lowercased()] = id } }
         let found = try await service.load(
-            title: discoverSeriesTitle(item.title), otherTitle: item.originalTitle, year: item.productionYear, isMovie: item.kind == .movie, ids: ids
+            title: discoverSeriesTitle(item.title), otherTitle: item.originalTitle, year: item.productionYear, isMovie: item.kind == .movie, ids: ids, isCertain: isCertain
         )
         if !found.isEmpty { DiskCache.save(found, key) }
-        known[item.id] = found
+        // Ein leeres Ergebnis der vorsichtigen Suche gilt nicht für die genaue.
+        if !found.isEmpty || isCertain { known[item.id] = found }
         return found
     }
 

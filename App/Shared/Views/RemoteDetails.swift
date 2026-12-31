@@ -26,7 +26,8 @@ final class RemoteTitle {
         let similar = (try? await client.similar(to: main.id)) ?? []
         guard id == item.id else { return }
         self.similar = similar
-        guard main.isAnime || found.isAnime else { return }
+        main = await app.characters.recognize(main, client: client)
+        guard main.isAnime || found.isAnime, id == item.id else { return }
         let figures = (try? await app.characters.load(main)) ?? []
         if id == item.id { self.figures = figures }
     }

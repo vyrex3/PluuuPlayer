@@ -71,7 +71,7 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public let originalTitle: String?
     public let overview: String?
     public let genres: [String]?
-    public let tags: [String]?
+    public internal(set) var tags: [String]?
     public let productionYear: Int?
     public let officialRating: String?
     public let communityRating: Double?
@@ -143,6 +143,22 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
         if words.contains(where: { $0.localizedCaseInsensitiveContains("anime") }) { return true }
         let known = Set((providerIds ?? [:]).filter { $0.value?.isEmpty == false }.keys.map { $0.lowercased() })
         return !known.isDisjoint(with: ["anilist", "anidb", "myanimelist"])
+    }
+
+    /// Nichts spricht dagegen: Das Genre fehlt oder heißt nur „Animation“. Dann hilft eine Nachfrage bei AniList.
+    public var couldBeAnime: Bool {
+        guard !isAnime else { return true }
+        guard kind == .movie || kind == .series else { return false }
+        guard let genres, !genres.isEmpty else { return true }
+        return genres.contains { $0.localizedCaseInsensitiveContains("anim") || $0.localizedCaseInsensitiveContains("zeichentrick") }
+    }
+
+    /// Derselbe Titel, als Anime gekennzeichnet.
+    public func asAnime() -> JellyfinItem {
+        guard !isAnime else { return self }
+        var item = self
+        item.tags = (tags ?? []) + ["Anime"]
+        return item
     }
 
     /// "S2 E5" für Episoden, sonst nil.

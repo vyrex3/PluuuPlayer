@@ -157,7 +157,10 @@ struct ItemDetailView: View {
         let known = similar
         async let found = known.isEmpty ? client.similar(to: related) : known
         do {
-            details = try await client.item(item.id)
+            let loaded = try await client.item(item.id)
+            // Was schon als Anime erkannt ist, bleibt es beim Neuladen.
+            details = details?.isAnime == true ? loaded.asAnime() : loaded
+            details = await app.characters.recognize(loaded, client: client)
         } catch {
             if !error.isCancellation { failure = error.localizedDescription }
         }

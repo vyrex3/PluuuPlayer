@@ -208,12 +208,20 @@ public struct CharacterService: Sendable {
         + "description(asHtml:false) } voiceActors(sort:[RELEVANCE,ID]) { name { full } languageV2 image { large } } } }"
 
     /// - Parameter ids: Kennungen des Servers, Schlüssel klein geschrieben. „anilist" und „mal" führen sicher zum richtigen Anime.
+    /// - Parameter isCertain: Es ist bestimmt ein Anime. Sonst müssen auch Jahr und Art stimmen, denn auch andere Filme heißen so.
     /// - Returns: Leer, wenn der Anime nicht sicher zu finden ist.
-    public func load(title: String, otherTitle: String?, year: Int?, isMovie: Bool, ids: [String: String]) async throws -> [AnimeCharacter] {
+    public func load(title: String, otherTitle: String?, year: Int?, isMovie: Bool, ids: [String: String], isCertain: Bool = true) async throws -> [AnimeCharacter] {
         var id = ids["anilist"].flatMap(Int.init)
         let mal = (ids["mal"] ?? ids["myanimelist"]).flatMap(Int.init)
         if id == nil, mal == nil {
-            for name in [title, otherTitle].compactMap({ $0 }) where !name.isEmpty && id == nil { id = try await find(name, year: year, isMovie: isMovie) }
+            var first: [JSONNode]?
+            for name in [title, otherTitle].compactMap({ $0 }) where !name.isEmpty && id == nil {
+                let media = try await find(name)
+                first = first ?? media
+                id = Self.best(name, year: year, isMovie: isMovie, in: media, isCertain: isCertain)
+            }
+            // Deutsche Titel kennt AniList nicht immer genau. Steht fest, dass es ein Anime ist, reicht der beste Treffer aus demselben Jahr.
+            if id == nil, isCertain, let first { id = Self.closest(year: year, isMovie: isMovie, in: first) }
         }
         guard let number = id ?? mal else { return [] }
         var found: [AnimeCharacter] = []
@@ -227,23 +235,34 @@ public struct CharacterService: Sendable {
         return found
     }
 
-    private func find(_ title: String, year: Int?, isMovie: Bool) async throws -> Int? {
+    private func find(_ title: String) async throws -> [JSONNode] {
         let query = "query($t:String){ Page(perPage:10){ media(search:$t,type:ANIME){ id format seasonYear startDate { year } title { romaji english native } synonyms } } }"
-        guard let data = try await client.graphQLData(query, ["t": .string(title)]) else { return nil }
-        return Self.best(title, year: year, isMovie: isMovie, in: try JSONNode(data: data)["data"]["Page"]["media"].list)
+        guard let data = try await client.graphQLData(query, ["t": .string(title)]) else { return [] }
+        return try JSONNode(data: data)["data"]["Page"]["media"].list
+    }
+
+    private static func year(_ entry: JSONNode) -> Int? { entry["seasonYear"].int ?? entry["startDate"]["year"].int }
+
+    static func closest(year: Int?, isMovie: Bool, in media: [JSONNode]) -> Int? {
+        guard let year else { return nil }
+        let formats = isMovie ? ["MOVIE"] : ["TV", "TV_SHORT", "ONA"]
+        return media.first { Self.year($0) == year && formats.contains($0["format"].text ?? "") }?["id"].int
     }
 
     /// Der Anime mit genau diesem Namen. Bei mehreren zählt das Jahr, sonst der älteste, denn der stellt die Figuren vor.
-    static func best(_ title: String, year: Int?, isMovie: Bool, in media: [JSONNode]) -> Int? {
+    static func best(_ title: String, year: Int?, isMovie: Bool, in media: [JSONNode], isCertain: Bool = true) -> Int? {
         let wanted = AnimeMatcher.normalized(title)
         func rank(_ entry: JSONNode) -> (Int, Int, Int) {
-            let own = entry["seasonYear"].int ?? entry["startDate"]["year"].int
+            let own = Self.year(entry)
             let distance = year.flatMap { year in own.map { abs(year - $0) } } ?? 50
             return ((entry["format"].text == "MOVIE") == isMovie ? 0 : 1, distance, own ?? 9999)
         }
         return media.filter { entry in
             let names = ["romaji", "english", "native"].compactMap { entry["title"][$0].text } + entry["synonyms"].list.compactMap(\.text)
-            return names.contains { AnimeMatcher.normalized($0) == wanted }
+            guard names.contains(where: { AnimeMatcher.normalized($0) == wanted }) else { return false }
+            guard !isCertain else { return true }
+            guard let year, let own = Self.year(entry) else { return false }
+            return (entry["format"].text == "MOVIE") == isMovie && abs(own - year) <= 1
         }.min { rank($0) < rank($1) }?["id"].int
     }
 

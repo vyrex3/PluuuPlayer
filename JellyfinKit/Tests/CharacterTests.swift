@@ -92,6 +92,20 @@ final class CharacterTests: XCTestCase {
         XCTAssertNil(CharacterService.best("Etwas anderes", year: nil, isMovie: false, in: media))
     }
 
+    func testWithoutAGenreNameYearAndKindMustFit() throws {
+        let media = try json("""
+        [{"id":1,"format":"TV","seasonYear":2018,"title":{"romaji":"Tensei Shitara","english":"Reincarnated","native":null},"synonyms":[]},
+         {"id":2,"format":"MOVIE","seasonYear":2018,"title":{"romaji":"Kino","english":null,"native":null},"synonyms":[]},
+         {"id":3,"format":"SPECIAL","seasonYear":2016,"title":{"romaji":"Kleeblatt","english":null,"native":null},"synonyms":[]},
+         {"id":4,"format":"TV","seasonYear":2017,"title":{"romaji":"Kleeblatt","english":null,"native":null},"synonyms":[]}]
+        """).list
+        func strict(_ year: Int?, isMovie: Bool = false) -> Int? { CharacterService.best("Kleeblatt", year: year, isMovie: isMovie, in: media, isCertain: false) }
+        XCTAssertEqual([strict(2017), strict(2018), strict(2003), strict(nil), strict(2017, isMovie: true)], [4, 4, nil, nil, nil])
+        // Steht fest, dass es ein Anime ist, reicht der beste Treffer aus demselben Jahr.
+        XCTAssertEqual([CharacterService.closest(year: 2018, isMovie: false, in: media), CharacterService.closest(year: 2018, isMovie: true, in: media),
+                        CharacterService.closest(year: 2016, isMovie: false, in: media), CharacterService.closest(year: nil, isMovie: false, in: media)], [1, 2, nil, nil])
+    }
+
     func testReadsTranslations() {
         func read(_ text: String) -> String? { Translator.read(Data(text.utf8)) }
         XCTAssertEqual(read(#"{"responseData":{"translatedText":"Er ist &bdquo;stark&ldquo;."},"quotaFinished":false}"#), "Er ist „stark“.")

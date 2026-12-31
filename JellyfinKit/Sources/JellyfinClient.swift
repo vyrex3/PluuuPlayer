@@ -357,6 +357,13 @@ public struct JellyfinClient: Sendable {
         try await send("GET", "/Items/\(id)", query: userQuery)
     }
 
+    /// Kennzeichnet einen Titel als Anime, wenn er in einer Mediathek mit „Anime“ im Namen liegt. Manche Server tragen gar kein Genre ein.
+    public func recognized(_ item: JellyfinItem) async -> JellyfinItem {
+        guard !item.isAnime, item.kind == .movie || item.kind == .series else { return item }
+        guard let above: [JellyfinItem] = try? await send("GET", "/Items/\(item.id)/Ancestors", query: userQuery) else { return item }
+        return above.contains { $0.title.localizedCaseInsensitiveContains("anime") } ? item.asAnime() : item
+    }
+
     public func similar(to itemId: String, limit: Int = 16) async throws -> [JellyfinItem] {
         let page: ItemsPage = try await send("GET", "/Items/\(itemId)/Similar", query: userQuery + [
             URLQueryItem(name: "limit", value: String(limit)),

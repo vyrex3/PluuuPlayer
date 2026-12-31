@@ -195,18 +195,20 @@ final class TrackerCenter {
 
     /// Holt die Kennungen des Titels. Bei Folgen zählen die der Serie.
     private static func trackedItem(for item: JellyfinItem, client: JellyfinClient) async -> TrackedItem? {
-        guard let details = try? await client.item(item.id) else { return nil }
+        guard let loaded = try? await client.item(item.id) else { return nil }
+        let details = await client.recognized(loaded)
         guard details.kind == .episode else {
             return TrackedItem(
                 title: details.title, year: details.productionYear, ids: ids(details), episode: nil,
-                isAnime: isAnime(details)
+                isAnime: details.isAnime
             )
         }
         guard let seriesId = details.seriesId, let series = try? await client.item(seriesId),
               let season = details.parentIndexNumber, let number = details.indexNumber else { return nil }
+        let isAnime = await client.recognized(series).isAnime
         return TrackedItem(
             title: series.title, year: series.productionYear, ids: ids(series),
-            episode: .init(season: season, number: number, ids: ids(details)), isAnime: isAnime(series)
+            episode: .init(season: season, number: number, ids: ids(details)), isAnime: isAnime
         )
     }
 
@@ -216,9 +218,6 @@ final class TrackerCenter {
         return result
     }
 
-    private static func isAnime(_ item: JellyfinItem) -> Bool {
-        item.isAnime
-    }
 }
 
 /// Wartet, bis eine Aufgabe fertig ist, aber höchstens so lange. Die Aufgabe selbst läuft danach weiter.
