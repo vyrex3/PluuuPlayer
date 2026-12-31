@@ -514,6 +514,10 @@ final class JellyfinKitTests: XCTestCase {
     }
 
     /// Das Token geht nur an den eigenen Server.
+    func testGermanInAnySpelling() {
+        for language in ["de", "deu", "ger", "German", "Deutsch", "de-DE", "de-AT", "de-CH"] { XCTAssertEqual(VersionInfo.languageCode(language), "DE", language) }
+    }
+
     func testExtensionIsOnTheSameMachine() throws {
         func found(_ server: String, _ address: String?) -> String? { CatalogClient.locate(server: URL(string: server)!, address: address)?.absoluteString }
         XCTAssertEqual(found("https://film.example:8096", ""), "https://film.example:8790")

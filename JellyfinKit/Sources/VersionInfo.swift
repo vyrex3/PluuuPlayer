@@ -109,7 +109,7 @@ public struct VersionInfo: Equatable, Sendable {
         let code = language.lowercased().split(separator: "-").first.map(String.init) ?? ""
         guard !["", "und", "zxx", "mis"].contains(code) else { return nil }
         let short = [
-            "ger": "de", "deu": "de", "eng": "en", "fre": "fr", "fra": "fr", "spa": "es", "ita": "it", "jpn": "ja",
+            "ger": "de", "deu": "de", "german": "de", "deutsch": "de", "eng": "en", "fre": "fr", "fra": "fr", "spa": "es", "ita": "it", "jpn": "ja",
             "kor": "ko", "tur": "tr", "pol": "pl", "rus": "ru", "por": "pt", "dut": "nl", "nld": "nl", "ara": "ar",
             "chi": "zh", "zho": "zh", "hin": "hi", "swe": "sv", "dan": "da", "nor": "no", "fin": "fi", "ukr": "uk",
         ]
