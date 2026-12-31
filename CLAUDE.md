@@ -4,7 +4,8 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
-**0.20.0 liegt auf denselben drei Branches** (`versionCode` 200): Charaktere wie bei AniList in Fernbedienung und Player, Hochskalieren aus der Ferne, AniList am Fernseher ohne App. Regeln in `Windows/README.md`.
+**0.20.1 (`versionCode` 201)** behebt: Der Abrufdienst des Nutzers trägt Anime ohne Genre in die Mediathek „Anime“ ein, deshalb fehlten am iPhone und Apple TV die Charaktere (Meldung vom 31.12.2026).
+**0.20.0** (`versionCode` 200): Charaktere wie bei AniList in Fernbedienung und Player, Hochskalieren aus der Ferne, AniList am Fernseher ohne App. Regeln in `Windows/README.md`.
 **0.19.0 liegt auf denselben drei Branches wie 0.18.0** (`versionCode` 190) und bringt: Hinweis auf neue Versionen (Regeln in `Windows/README.md` unter „Neue Versionen“), Geduld bei ungeprüften Quellen aus den
 „Entdecken“-Mediatheken (`IsUnchecked`), lesbare Eingabefelder am Apple TV. Geprüft: Windows in der Cloud samt Selbstaktualisierung (`update.yml`), Android im Emulator, Apple nur die Logik auf Linux.
 **IPAs müssen beschreibbar gepackt sein:** Die Bibliotheken der Engine sind schreibgeschützt. Der Nutzer signiert auch auf dem iPad mit einem Dienst im Browser, der 0.19.0 deshalb ablehnte. Mit den neu gepackten Dateien klappt es dort (vom Nutzer bestätigt, 31.12.2026).
@@ -105,7 +106,7 @@ Stand, eine Anmeldung ist nicht nötig. Welche Ansichten fotografiert werden, st
 `python Builds/Hilfen/veroeffentlichen.py <Version> <Notizen.md>`. Es prüft Version, Schlüssel und Privates, legt das Release `v<Version>` an, ersetzt auch `pluuu.apk` im Release `apk` und testet die Links.
 Feste Adressen: `releases/latest/download/PluuuPlayer-iPhone.ipa`, `-AppleTV.ipa`, `-Android.apk`, `-Windows.exe`. Dazu gehören `releases.win.json` und das `.nupkg`, ohne sie findet Windows keine neue Version. Ab 0.19.0 suchen die Apps selbst dort nach Updates.
 
-**Bitrise (seit 31.12.2026):** vierter Weg für Apple, 500 Minuten im Monat kostenlos, ein Bau braucht 8 bis 9. Bauanleitung ist `bitrise.yml` auf `entdecken/ios`, Ablauf „apple“, Xcode 27.2. Gestartet wird
+**Bitrise ist verbraucht** (sechs Läufe, mehr nur mit Karte). **Bitrise (seit 31.12.2026):** vierter Weg für Apple, 500 Minuten im Monat kostenlos, ein Bau braucht 8 bis 9. Bauanleitung ist `bitrise.yml` auf `entdecken/ios`, Ablauf „apple“, Xcode 27.2. Gestartet wird
 im Chrome des Nutzers mit „Start build“, das Projekt ist privat und hat keinen Zugriff auf GitHub. Die Dateien liegen dort unter „Artifacts“ als ZIP, nach dem Laden nur in `.ipa` umbenennen. Ohne geprüfte Karte
 gibt es nur sechs Läufe, vier sind verbraucht. Das Einführungsfenster rechts verdeckt die Download-Knöpfe: Version der geladenen Datei prüfen. CircleCI ist im Dezember aufgebraucht (158 Minuten), Codemagic füllt am 1. jedes Monats 250 Minuten auf.
 

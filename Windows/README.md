@@ -209,6 +209,8 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 ## Charaktere
 
 - Figuren kommen ohne Anmeldung von AniList, gefunden über die Kennung oder den genauen Titel. Passt nichts sicher, zeigt die App nichts.
+- **Was ein Anime ist (0.20.1):** Genre, Schlagwort oder Kennung am Titel. Fehlt das, fragt `Recognized` den Server nach der Mediathek (`/Items/{id}/Ancestors`, am echten Jellyfin 12.4 geprüft), und
+  `CharacterCenter.Recognize` zuletzt AniList. Dort müssen dann Name, Jahr und Art genau stimmen, denn auch andere Filme heißen so.
 - Seit 0.20.0 ist die Seite einer Figur aufgebaut wie bei AniList (`CharacterProfile`, in allen Fassungen gleich): Beliebtheit, ganzer Text (`CharacterText.Story`), Stimmen je Sprache. Spoiler stehen in
   eigenen Teilen und bleiben verdeckt. Beim Öffnen übersetzt die App höchstens 1200 Zeichen davon. Dieselbe Seite öffnen Titelseite, Fernbedienung und der Knopf „Charaktere“ im Player (nur bei Anime).
 - `CharacterText` liest aus dem Text, was die Figur kann: Angaben wie „Technique“ und Sätze mit passenden Wörtern. Spoiler lässt es weg, und es erfindet nichts.
