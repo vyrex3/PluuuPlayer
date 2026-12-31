@@ -20,7 +20,7 @@ Eine Datei, nur Python ab 3.10, keine weiteren Pakete. Benutze sie nur mit Quell
 Mehrere Klicks und mehrere Benutzer teilen sich eine Suche. Nach einem Misserfolg wird eine Stunde lang nicht neu gesucht.
 
 **Mit einem Abrufdienst (`ABRUF_URL`)** entfallen die Schritte 2 und 3: Die Erweiterung sucht in Jellyfin genau nach „Titel (Jahr) S02E05“, der Dienst davor reagiert darauf, prüft die Quellen selbst und trägt den Titel
-ein. Unter `/bereit` steht, ob er noch prüft. Ist er 75 Sekunden untätig und nichts da, gibt es gerade keine Quelle. Er prüft einen Titel nach dem anderen, und nach einem Misserfolg sucht er selbst erst nach einer
+ein. Unter `/bereit` steht, ob er noch prüft. Ist er nach der Prüfung eine gute halbe Minute untätig (oder fängt 75 Sekunden lang gar nicht erst an) und nichts da, gibt es gerade keine Quelle. Er prüft einen Titel nach dem anderen, und nach einem Misserfolg sucht er selbst erst nach einer
 Stunde, einem Tag und einer Woche wieder. `einrichten.py` findet ihn von selbst.
 
 ## Installieren (Ubuntu)

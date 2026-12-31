@@ -504,7 +504,7 @@ class Jobs:
         self.library_wait = float(settings.get("BIBLIOTHEK_WARTEN_SEKUNDEN") or 45)
         self.pause = float(settings.get("SUCHE_PAUSE_SEKUNDEN") or 3600)
         self.patience = float(settings.get("SUCHE_VERLASSEN_SEKUNDEN") or 180)
-        self.beat = float(settings.get("SUCHE_TAKT_SEKUNDEN") or 5)
+        self.beat = float(settings.get("SUCHE_TAKT_SEKUNDEN") or 2)
         self.lock, self.jobs, self.requests, self.failed = threading.Lock(), {}, {}, {}
 
     def resolve(self, user, wanted):
@@ -627,7 +627,7 @@ class Jobs:
             _, before = self.fetcher.state()
             job.state = "searching"
             self.jellyfin.ask_for(user, self.fetcher.question(details, place))
-            quiet, misses = time.time(), 0
+            quiet, misses, has_started = time.time(), 0, False
             while True:
                 if time.time() >= end:
                     return "failed", "timeout", None
@@ -644,9 +644,9 @@ class Jobs:
                         raise
                     continue
                 if is_busy:
-                    quiet, job.state = time.time(), "checking"
+                    quiet, job.state, has_started = time.time(), "checking", True
                 # Nach einem Erfolg braucht Jellyfin noch etwas, bis der Titel dort steht.
-                elif time.time() - quiet > (self.grace if successes > before else self.idle):
+                elif time.time() - quiet > (self.grace if successes > before else self.idle / 2 if has_started else self.idle):
                     break
             # Bei Serien kennt Sonarr nach dem ersten Mal die Folgen. Zählt er anders, lohnt eine zweite Frage.
             if place is None:
