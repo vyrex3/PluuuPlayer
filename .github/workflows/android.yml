@@ -134,6 +134,8 @@ jobs:
           - { name: Handy Neues, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Neues }
           - { name: Handy Extras, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Extras }
           - { name: Handy Folgen, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Folgen }
+          - { name: Handy Entdecken, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: handy-test.py, part: Entdecken }
+          - { name: Fernseher Entdecken, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: fernseher-test.py, part: Entdecken }
           - { name: Handy zusammen, image: "system-images;android-35;google_apis;x86_64", device: pixel_7, test: zusammen-test.py, part: Zusammen Handy }
           - { name: Fernseher zusammen, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: zusammen-test.py, part: Zusammen Fernseher }
           - { name: Fernseher, image: "system-images;android-34;android-tv;x86", device: tv_1080p, test: fernseher-test.py }
@@ -143,16 +145,19 @@ jobs:
           - { name: Fernseher sehr alt, image: "system-images;android-25;android-tv;x86", device: tv_1080p, test: fernseher-alt-test.py }
     steps:
       - uses: actions/checkout@v7
+      # „[Test 123] [Nur Entdecken]“ im Titel prüft nur die Teile mit diesem Namen.
       - name: APK holen
+        if: ${{ !contains(github.event.head_commit.message, '[Nur ') || contains(github.event.head_commit.message, format('[Nur {0}]', matrix.part)) }}
         env:
           GH_TOKEN: ${{ github.token }}
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           run=$(grep -oP '\[Test \K\d+' <<< "$MESSAGE" || echo ${{ github.run_id }})
           gh run download "$run" -n apk -D apk
-      - run: bash Android/Scripts/cloud/emulator.sh "${{ matrix.image }}" "${{ matrix.device }}" "${{ matrix.test }}" "apk/Pluuu Player.apk" "$RUNNER_TEMP/ergebnis" "${{ matrix.part }}"
+      - if: ${{ !contains(github.event.head_commit.message, '[Nur ') || contains(github.event.head_commit.message, format('[Nur {0}]', matrix.part)) }}
+        run: bash Android/Scripts/cloud/emulator.sh "${{ matrix.image }}" "${{ matrix.device }}" "${{ matrix.test }}" "apk/Pluuu Player.apk" "$RUNNER_TEMP/ergebnis" "${{ matrix.part }}"
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ always() && (!contains(github.event.head_commit.message, '[Nur ') || contains(github.event.head_commit.message, format('[Nur {0}]', matrix.part))) }}
         with:
           name: bilder-${{ matrix.name }}
           path: ${{ runner.temp }}/ergebnis

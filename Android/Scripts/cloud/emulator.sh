@@ -67,6 +67,11 @@ if [ $isReal ]; then
   python3 -u "$scripts/cloud/echter_server.py" --medien "$RUNNER_TEMP/medien" --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
   for _ in $(seq 240); do curl -s http://127.0.0.1:8099/bereit | grep -qE '"Bereit": true|"Fehler": "' && break; sleep 1; done
   curl -s http://127.0.0.1:8099/bereit
+elif [ "${6:-}" = Entdecken ]; then
+  # Die Servererweiterung liegt beim Windows-Zweig.
+  root="$here/../../.."
+  git -C "$root" fetch -q --depth 1 origin entdecken/windows && git -C "$root" checkout -q FETCH_HEAD -- Server
+  (cd "$root/Server" && python3 -u probe.py --echter-anime --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1) &
 else
   python3 -u "$scripts/demo_server.py" --echter-anime --wuensche --sender 450 $([ "$test" = fernseher-test.py ] && echo --langsame-anmeldung) --videos "$RUNNER_TEMP/videos" > "$output/server.txt" 2>&1 &
 fi

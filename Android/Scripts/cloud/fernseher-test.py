@@ -8,7 +8,7 @@ import urllib.request
 from geraet import Device, adb
 
 d = Device(sys.argv[1])
-for port in (8097, 5055, 7878):
+for port in (8097, 5055, 7878, 8790):
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
 MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Favoriten", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
 
@@ -461,7 +461,65 @@ def wishes():
     assert requests(5055, "anfragen")[-1]["mediaId"] == 1004, "Seerr hat etwas anderes bekommen."
 
 
+
+def catalog():
+    """Schalter einschalten, eine Reihe öffnen und genau dort wieder landen."""
+    area("Einstellungen")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_DOWN", "Erweiterte Suche & Entdecken", 30)
+    d.key("DPAD_CENTER")
+    d.find("Verbunden", 20)
+    assert focused().startswith("Erweiterte Suche"), f"Nach dem Umschalten steht die Auswahl auf „{focused()}“."
+    d.shot("40 Schalter")
+    area("Start")
+    d.key("DPAD_RIGHT")
+    for _ in range(25):
+        if focused().endswith("entdecken"):
+            break
+        d.key("DPAD_DOWN")
+    d.key("DPAD_RIGHT", "DPAD_RIGHT")
+    chosen = focused()
+    assert chosen.endswith("entdecken"), f"Ausgewählt ist „{chosen}“."
+    d.shot("41 Neue Reihen")
+    d.key("DPAD_CENTER")
+    d.find("Quelle noch ungeprüft", 20)
+    time.sleep(1)
+    d.shot("42 Titel")
+    d.key("BACK")
+    time.sleep(1.5)
+    assert focused() == chosen, f"Nach „Zurück“ steht die Auswahl auf „{focused()}“ statt „{chosen}“."
+
+
+def catalog_play():
+    area("Suche")
+    d.key("DPAD_RIGHT")
+    walk("DPAD_UP", "Eingabefeld", 6)
+    d.write("game of thrones s02e05")
+    d.find("Weltweit gefunden", 20)
+    walk("DPAD_DOWN", "Game of Thrones", 8)
+    d.shot("43 Weltweit gefunden")
+    d.key("DPAD_CENTER")
+    d.find("S2 E5 abspielen", 20)
+    time.sleep(1.5)
+    assert focused() == "S2 E5 abspielen", f"Ausgewählt ist „{focused()}“."
+    d.shot("44 Serie")
+    d.key("DPAD_CENTER")
+    time.sleep(1)
+    d.shot("45 Quelle suchen")
+    d.watch(60)
+    d.shot("46 Läuft von selbst")
+    d.key("BACK")
+    time.sleep(1)
+    if d.player()[0]:
+        d.key("BACK")
+    d.find("S2 E5 abspielen", 15)
+
+
 d.check("Anmelden mit Quick Connect", login, is_needed=True)
+if sys.argv[2:] == ["Entdecken"]:
+    d.check("Schalter und neue Reihen", catalog)
+    d.check("Suchen und abspielen", catalog_play)
+    d.finish()
 if sys.argv[2:] == ["Folgen"]:
     d.check("Seitenfenster beim Film", panel_film)
     d.check("Seitenfenster bei der Serie", panel_series)

@@ -9,7 +9,7 @@ from geraet import PACKAGE, Device, adb, shell
 
 d = Device(sys.argv[1])
 # Dazu Seerr, Radarr und Sonarr, alle nachgespielt.
-for port in (8097, 5055, 7878, 8989):
+for port in (8097, 5055, 7878, 8989, 8790):
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
 shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS", check=False)
 width, height = d.size()
@@ -1059,6 +1059,85 @@ def accounts():
     d.find("Mediathek", 30)
 
 
+
+# „Erweiterte Suche & Entdecken“, mit der Servererweiterung und nachgespielten Diensten dahinter
+
+SWITCH, EPISODE = "Erweiterte Suche & Entdecken", "folge-1399-2-5"
+
+
+def flip():
+    d.tap("Start")
+    d.tap("Einstellungen")
+    reveal(SWITCH)
+    d.tap(SWITCH)
+
+
+def catalog_off():
+    d.find("Weiter geht's!", 40)
+    for _ in range(4):
+        up()
+        assert "Aktuell beliebt" not in d.texts(), "Der Katalog steht da, obwohl der Schalter aus ist."
+
+
+def catalog_on():
+    flip()
+    d.find("Verbunden", 20)
+    d.shot("70 Schalter")
+    # Die Einstellung gilt auch nach einem Neustart.
+    d.stop()
+    d.start()
+    d.find("Weiter geht's!", 40)
+    reveal("Aktuell beliebt")
+    time.sleep(1)
+    d.shot("71 Neue Reihen")
+
+
+def thrones():
+    d.tap("Suche", last=True)
+    d.type(0, "game of thrones s02e05")
+    d.find("Weltweit gefunden", 20)
+    d.key("BACK")
+    d.shot("72 Weltweit gefunden")
+    d.tap("Game of Thrones")
+    d.find("S2 E5 abspielen", 20)
+    d.shot("73 Serie")
+
+
+def catalog_play():
+    """Der Film beginnt ohne zweiten Druck, läuft, springt und meldet seine Stelle."""
+    thrones()
+    d.tap("S2 E5 abspielen")
+    d.shot("74 Quelle suchen")
+    d.watch(60)
+    d.shot("75 Läuft von selbst")
+    before = d.player()[1]
+    d.key("MEDIA_FAST_FORWARD")
+    time.sleep(2)
+    assert d.player()[1] > before + 9, "Kein Sprung nach vorn."
+    d.key("BACK")
+    wait("Ende der Folge beim Server", lambda: any(entry.get("ItemId") == EPISODE and entry["Pfad"].endswith("Stopped") and entry.get("PositionTicks", 0) > 0 for entry in reports()), 20)
+
+
+def catalog_missing():
+    """Folge 1 gibt es nirgends. Der Grund steht da, und alles andere bleibt bedienbar."""
+    thrones()
+    d.tap("Staffel 1")
+    reveal("1. Folge 1")
+    d.tap("1. Folge 1")
+    d.find("Zurzeit gibt es keine passende deutsche Quelle", 40)
+    d.shot("76 Keine Quelle")
+    d.tap("Schließen")
+    d.find("2. Folge 2", 10)
+
+
+def catalog_away():
+    flip()
+    time.sleep(2)
+    assert "Servererweiterung" not in d.texts(), "Der Schalter ist noch an."
+    d.key("BACK")
+    catalog_off()
+
+
 d.check("Anmelden", login, is_needed=True)
 # Vier Teile, die unabhängig voneinander auf eigenen Rechnern laufen.
 if sys.argv[2] == "Seiten":
@@ -1074,6 +1153,12 @@ if sys.argv[2] == "Seiten":
     d.check("Dunkle Stile", dark)
     d.check("Tracker", trackers)
     d.check("Erkunden", discover)
+elif sys.argv[2] == "Entdecken":
+    d.check("Schalter aus: alles wie bisher", catalog_off)
+    d.check("Schalter an: neue Reihen, auch nach Neustart", catalog_on)
+    d.check("Game of Thrones S2 E5 suchen und abspielen", catalog_play)
+    d.check("Folge ohne Quelle", catalog_missing)
+    d.check("Wieder ausschalten", catalog_away)
 elif sys.argv[2] == "Folgen":
     d.check("Seitenfenster beim Film", panel_film)
     d.check("Seitenfenster bei der Serie", panel_series)
