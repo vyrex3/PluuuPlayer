@@ -514,6 +514,19 @@ final class JellyfinKitTests: XCTestCase {
     }
 
     /// Das Token geht nur an den eigenen Server.
+    func testOnlyNewerVersionsCount() {
+        for (tag, current, isNewer) in [("v0.19.0", "0.18.0", true), ("v0.10.0", "0.9.9", true), ("v1.0", "0.99.3", true), ("v0.19.0", "0.19.0", false), ("v0.19", "0.19.0", false), ("v0.18.0", "0.19.0", false), ("apk", "0.9.0", false)] {
+            XCTAssertEqual(AppRelease(tag: tag).isNewer(than: current), isNewer, "\(tag) \(current)")
+        }
+    }
+
+    func testUncheckedSources() throws {
+        func source(_ text: String) throws -> Bool { try decode(JellyfinMediaSource.self, text).isUnchecked }
+        XCTAssertTrue(try source(#"{"Id":"a","Protocol":"Http","Path":"https://server.example/v/m1/stream"}"#))
+        XCTAssertFalse(try source(#"{"Id":"a","Protocol":"Http","MediaStreams":[{"Type":"Video","Index":0}]}"#))
+        XCTAssertFalse(try source(#"{"Id":"a","Protocol":"File","Path":"/filme/a.mkv"}"#))
+    }
+
     func testGermanInAnySpelling() {
         for language in ["de", "deu", "ger", "German", "Deutsch", "de-DE", "de-AT", "de-CH"] { XCTAssertEqual(VersionInfo.languageCode(language), "DE", language) }
     }

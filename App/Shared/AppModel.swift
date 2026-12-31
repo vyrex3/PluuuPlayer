@@ -104,6 +104,7 @@ final class AppModel {
     let characters: CharacterCenter
     let wishes = WishCenter()
     let catalog = CatalogCenter()
+    let updates = UpdateCenter()
     /// Suche nach einer Quelle, die gerade zu sehen ist.
     var catalogSearch: CatalogSearch?
     let party: PartyCenter
@@ -130,6 +131,7 @@ final class AppModel {
         catalog.client = { [weak self] in self?.client }
         catalog.found = { [weak self] in self?.playFound($0, isChecked: $1) }
         catalog.restart()
+        updates.say = { [weak self] in self?.say($0) }
         playback?.onProgressSaved = { [weak self] in self?.libraryChanged() }
         playback?.onTracking = { [trackers] event, item, progress, client in
             trackers.report(event, item: item, progress: progress, client: client)
@@ -701,7 +703,7 @@ final class AppModel {
             #endif
             if device != nil { return send(found.first, for: request) }
             let owner = found.first?.owner
-            playRequest = PlayRequest(item: owner ?? item, fromBeginning: fromBeginning, versionID: owner == nil ? nil : found.first?.id)
+            playRequest = PlayRequest(item: owner ?? item, fromBeginning: fromBeginning, versionID: owner == nil ? nil : found.first?.id, isPatient: catalog.isOn && found.first?.isUnchecked == true)
         }
     }
 
@@ -717,7 +719,7 @@ final class AppModel {
             sourceRequest = nil
             return send(version, for: request)
         }
-        chosenRequest = PlayRequest(item: version?.owner ?? request.item, fromBeginning: request.fromBeginning, versionID: version?.id)
+        chosenRequest = PlayRequest(item: version?.owner ?? request.item, fromBeginning: request.fromBeginning, versionID: version?.id, isPatient: catalog.isOn && version?.isUnchecked == true)
         sourceRequest = nil
     }
 

@@ -229,6 +229,10 @@ public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     public internal(set) var owner: JellyfinItem?
 
     public var isLive: Bool { liveStreamId != nil || isInfiniteStream == true }
+    /// Eine Quelle im Netz, die der Server noch nie geöffnet hat. Vorschläge prüft er erst dann, und das kann dauern.
+    public var isUnchecked: Bool {
+        !isLive && !(mediaStreams ?? []).contains { $0.type == "Video" } && (self.protocol == "Http" || path?.lowercased().hasPrefix("http") == true)
+    }
     /// Datenrate der ganzen Datei in Bit je Sekunde. Nennt der Server sie nicht, ergibt sie sich aus Größe und Länge.
     public var totalBitrate: Double? {
         if let bitrate, bitrate > 0 { return Double(bitrate) }

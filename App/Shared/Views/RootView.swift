@@ -231,6 +231,7 @@ struct MainView: View {
         #if os(iOS)
         .task { await app.downloads.syncPositions() }
         #endif
+        .task { await app.updates.look() }
         .onChange(of: isWide, initial: true) { _, isWide in
             app.hasCategoryTabs = isWide
             #if DEBUG

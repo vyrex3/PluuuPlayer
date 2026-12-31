@@ -234,7 +234,10 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
+                UpdateRows()
                 NavigationLink("Open-Source-Lizenzen") { LicensesView() }
+            } footer: {
+                ListNote("Pluuu Player \(UpdateCenter.current)")
             }
             .themedRows()
         }
