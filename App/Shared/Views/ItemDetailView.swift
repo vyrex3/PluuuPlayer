@@ -26,6 +26,7 @@ struct ItemDetailView: View {
                     if shown.kind == .series {
                         FlowLayout(spacing: 12 * Metrics.gapScale) {
                             ShuffleButton(parentId: shown.id, types: ["Episode"])
+                            MarkButtons(item: shown)
                             TrailerButton(item: shown)
                         }
                         .entering(3)
@@ -126,14 +127,7 @@ struct ItemDetailView: View {
                 Button("Von vorn") { app.play(shown, fromBeginning: true) }.buttonStyle(.themed)
             }
             QualityMenu()
-            let isPlayed = shown.userData?.played == true
-            Button {
-                Task { await setPlayed(!isPlayed) }
-            } label: {
-                Image(systemName: isPlayed ? "eye.fill" : "eye")
-            }
-            .buttonStyle(.themed)
-            .accessibilityLabel(isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren")
+            MarkButtons(item: shown)
             #if os(iOS)
             DownloadButton(item: shown)
             #endif
@@ -169,15 +163,6 @@ struct ItemDetailView: View {
         }
         if let found = try? await found { similar = found }
         if bonus.isEmpty, item.kind == .movie || item.kind == .series { bonus = await client.bonus(of: item.id) }
-    }
-
-    private func setPlayed(_ played: Bool) async {
-        do {
-            try await client.setPlayed(played, itemId: item.id)
-            app.libraryChanged()
-        } catch {
-            if !error.isCancellation { failure = error.localizedDescription }
-        }
     }
 }
 

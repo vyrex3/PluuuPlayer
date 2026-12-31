@@ -24,6 +24,12 @@ struct RootView: View {
             if let client = app.client { ProgramSheet(client: client, request: request) }
         }
         .panel(item: $app.character, onDismiss: { app.startChosenSource() }) { CharacterSheet(character: $0) }
+        .alert(
+            app.markRequest?.question ?? "", isPresented: Binding { app.markRequest != nil } set: { if !$0 { app.markRequest = nil } }, presenting: app.markRequest
+        ) { request in
+            Button(request.isPlayed ? "Gesehen" : "Ungesehen") { app.mark(request) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { Text($0.message) }
         #if os(iOS)
         .sheet(item: $app.handover, onDismiss: { app.startChosenSource() }) { HandoverSheet(handover: $0.handover) }
         .onOpenURL { link in
@@ -77,6 +83,8 @@ extension RootView {
         case .sources: SourcePicker(client: client, request: Demo.sourceRequest(client))
         case .remoteSource:
             SourcePicker(client: client, request: Demo.sourceRequest(client, device: app.connect.target))
+        case .folder: NavigationStack { ItemGrid(client: client, parent: Demo.folder).navigationTitle(Demo.folder.title) }
+        case .playlist: NavigationStack { ItemGrid(client: client, parent: Demo.playlist).navigationTitle(Demo.playlist.title) }
         case .trackers: NavigationStack { TrackersView() }
         case .trackerCode: NavigationStack { TrackerView(service: .trakt) }
         case .trackerPhone: NavigationStack { TrackerView(service: .aniList) }
@@ -221,7 +229,7 @@ struct MainView: View {
         .onChange(of: isWide, initial: true) { _, isWide in
             app.hasCategoryTabs = isWide
             #if DEBUG
-            if isWide, let screen = Demo.screen, [.movies, .series2, .anime, .live, .guide].contains(screen), let category = screen.category {
+            if isWide, let screen = Demo.screen, [.movies, .series2, .anime, .live, .guide, .favorites].contains(screen), let category = screen.category {
                 app.open(category)
             }
             #endif

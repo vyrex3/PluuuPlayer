@@ -51,6 +51,7 @@ struct ItemCard: View {
     /// Was ein Tipp tut, zum Beispiel sofort abspielen. nil: Er öffnet die Seite des Titels.
     var choose: ((JellyfinItem) -> Void)?
 
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -63,6 +64,7 @@ struct ItemCard: View {
                 }
             }
             .cardButtonStyle()
+            .contextMenu { ItemMenu(app: app, item: item) }
             .accessibilityLabel([title, subtitle, choose == nil ? nil : "sofort abspielen"].compactMap { $0 }.joined(separator: ", "))
 
             CardCaption(title: title, subtitle: subtitle)
@@ -76,6 +78,7 @@ struct ItemCard: View {
             .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay(alignment: .bottom) { progress }
             .overlay(alignment: .topTrailing) { playedMark }
+            .overlay(alignment: .topLeading) { if choose == nil, item.userData?.isFavorite == true { mark("heart.fill") } }
             .themedFrame()
             .contentShape(Rectangle())
     }
@@ -124,15 +127,17 @@ struct ItemCard: View {
 
     @ViewBuilder
     private var playedMark: some View {
-        if item.userData?.played == true {
-            Image(systemName: "checkmark")
-                .font(.caption.weight(.black))
-                .foregroundStyle(theme.palette.accent.text)
-                .padding(6)
-                .background(theme.palette.accent.color, in: Circle())
-                .overlay { Circle().stroke(theme.outline, lineWidth: 2) }
-                .padding(7)
-        }
+        if item.userData?.played == true { mark("checkmark") }
+    }
+
+    private func mark(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.caption.weight(.black))
+            .foregroundStyle(theme.palette.accent.text)
+            .padding(6)
+            .background(theme.palette.accent.color, in: Circle())
+            .overlay { Circle().stroke(theme.outline, lineWidth: 2) }
+            .padding(7)
     }
 }
 

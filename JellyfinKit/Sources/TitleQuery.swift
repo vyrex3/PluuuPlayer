@@ -7,13 +7,14 @@ public struct TitleQuery: Hashable, Sendable {
 
         public var id: Self { self }
 
-        var parameters: [URLQueryItem] {
-            let (key, order) = switch self {
-            case .name: ("SortName", "Ascending")
-            case .newest: ("DateCreated", "Descending")
-            case .rating: ("CommunityRating", "Descending")
-            case .year: ("PremiereDate", "Descending")
+        func parameters(isReversed: Bool) -> [URLQueryItem] {
+            let (key, isAscending) = switch self {
+            case .name: ("SortName", true)
+            case .newest: ("DateCreated", false)
+            case .rating: ("CommunityRating", false)
+            case .year: ("PremiereDate", false)
             }
+            let order = isAscending != isReversed ? "Ascending" : "Descending"
             return [
                 URLQueryItem(name: "sortBy", value: key),
                 // Bei Gleichstand bleibt die Reihenfolge fest, sonst kämen beim Blättern Titel doppelt.
@@ -28,15 +29,26 @@ public struct TitleQuery: Hashable, Sendable {
     public var genre: String?
     public var tag: String?
     public var sort: Sort
+    /// Umgekehrte Reihenfolge, zum Beispiel Z bis A.
+    public var isReversed: Bool
+    public var filter: TitleFilter
+    /// Nur diese Titel.
+    public var ids: [String]?
+    /// false: nur, was direkt in diesem Ordner liegt.
+    public var isDeep: Bool
 
     public init(
-        types: [String], parentId: String? = nil, genre: String? = nil, tag: String? = nil, sort: Sort = .name
+        types: [String], parentId: String? = nil, genre: String? = nil, tag: String? = nil, sort: Sort = .name, isReversed: Bool = false,
+        filter: TitleFilter = TitleFilter(), isDeep: Bool = true
     ) {
         self.types = types
         self.parentId = parentId
         self.genre = genre
         self.tag = tag
         self.sort = sort
+        self.isReversed = isReversed
+        self.filter = filter
+        self.isDeep = isDeep
     }
 }
 

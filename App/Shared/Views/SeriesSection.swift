@@ -36,6 +36,7 @@ struct SeriesSection: View {
             if let selected {
                 SectionTitle(heading(selected))
                 if seasons.count > 1 { seasonButtons }
+                if let shown = episodes[selected.id], !shown.isEmpty { playedButton(selected, shown) }
                 #if os(iOS)
                 if let shown = episodes[selected.id] { SeasonDownloadButton(title: selected.title, episodes: shown) }
                 #endif
@@ -69,6 +70,16 @@ struct SeriesSection: View {
     private func heading(_ season: Season) -> String {
         guard let count = episodes[season.id]?.count else { return season.title }
         return "\(season.title) · \(count) \(count == 1 ? "Folge" : "Folgen")"
+    }
+
+    private func playedButton(_ season: Season, _ shown: [JellyfinItem]) -> some View {
+        let isPlayed = shown.allSatisfy { $0.userData?.played == true }
+        return Button {
+            // Selbst geordnete Staffeln kennt der Server nicht, dort zählt jede Folge einzeln.
+            let ids = season.id.hasPrefix("nummer-") ? shown.map(\.id) : [season.id]
+            app.markRequest = MarkRequest(title: "\(series.title), \(season.title)", ids: ids, isPlayed: !isPlayed)
+        } label: { Label(isPlayed ? "Staffel ist gesehen" : "Staffel als gesehen markieren", systemImage: isPlayed ? "eye.fill" : "eye") }
+            .buttonStyle(.themed)
     }
 
     private var seasonButtons: some View {
@@ -170,6 +181,7 @@ private struct EpisodeRow: View {
                 }
                 .contentShape(Rectangle())
             }
+            .contextMenu { ItemMenu(app: app, item: episode) }
             .accessibilityLabel("\(title) abspielen")
             VStack(spacing: 6) {
                 NavigationLink(value: episode) {

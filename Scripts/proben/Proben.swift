@@ -119,7 +119,7 @@ struct Proben {
             ("16 Abgebrochenes Neuladen", cancelledReload), ("17 Gestrichene Aufnahme", removedTimer), ("18 Doppelter Druck", doublePress),
             ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder), ("Alle Quellen", everySource),
             ("Hochskalieren hängt", startWatch), ("Titel lädt in der Party nicht", titleFails), ("Titel läuft in der Party nicht", playerFails),
-            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners),
+            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners), ("Filter, Listen und Favoriten", filters),
         ] as [(String, () async -> Void)] {
             print("\n== \(name)")
             FakeServer.reset()
@@ -646,6 +646,52 @@ struct Proben {
         check("Zweimal schnell gedrückt ist ein Auftrag", FakeServer.count("POST /LiveTv/Timers") == 1 && FakeServer.count("DELETE ") == 0)
         _ = await center.toggle(channel)
         check("Danach beendet der Knopf die Aufnahme", FakeServer.count("DELETE /LiveTv/Timers/t1") == 1)
+    }
+
+    /// Auswahl in Listen, Sammlungen und Wiedergabelisten (0.17.0).
+    private static func filters() async {
+        FakeServer.answer("GET /Shows/NextUp", #"{"Items":[{"Id":"e1","Type":"Episode","SeriesId":"s1"},{"Id":"e2","Type":"Episode","SeriesId":"s2"}]}"#)
+        FakeServer.answer("GET /UserItems/Resume", #"{"Items":[{"Id":"e9","Type":"Episode","SeriesId":"s2"}]}"#)
+        FakeServer.answer("GET /Items", #"{"Items":[{"Id":"s2","Name":"Zwei","Type":"Series"}],"TotalRecordCount":1}"#)
+        let series = CategoryModel(category: .series, client: FakeServer.client(server: "s30"))
+        series.filter.watched = .started
+        _ = await wait { series.isFinished }
+        check("Angefangene Serien fragt die App über ihre Folgen ab", FakeServer.count("GET /Items ", "ids=s2,s1", "includeItemTypes=Series") == 1 && FakeServer.count("IsResumable") == 0)
+        check("Und zeigt sie", series.items.map(\.id) == ["s2"])
+        series.filter = TitleFilter(watched: .unplayed, era: Era(1990, 1999), rating: "FSK-12")
+        series.isReversed = true
+        _ = await wait { series.isFinished && FakeServer.count("sortOrder=Descending") > 0 }
+        check("Filter gehen an den Server", FakeServer.count("filters=IsUnplayed", "years=1990", "years=1999", "officialRatings=FSK-12", "sortOrder=Descending") == 1)
+
+        FakeServer.answer("GET /Items", #"{"Items":[{"Id":"a","Type":"Movie","UserData":{"Played":true}},{"Id":"b","Type":"Movie","UserData":{"Played":false,"IsFavorite":true}},{"Id":"c","Type":"Movie"}]}"#)
+        let folder = FolderModel(client: FakeServer.client(server: "s31"), parent: item("f1", type: "CollectionFolder"))
+        await folder.open()
+        _ = await wait { folder.isFinished }
+        check("Ein Ordner zeigt alles", folder.items.map(\.id) == ["a", "b", "c"])
+        folder.filter.watched = .unplayed
+        _ = await wait { folder.isFinished }
+        check("Ordner ohne Art filtert die App selbst", folder.items.map(\.id) == ["b", "c"] && FakeServer.count("s31", "filters=") == 0)
+        folder.filter.onlyFavorites = true
+        _ = await wait { folder.isFinished }
+        check("Auch nach Favoriten", folder.items.map(\.id) == ["b"])
+
+        FakeServer.answer("GET /Playlists/p1/Items", #"{"Items":[{"Id":"z","Type":"Movie"},{"Id":"x","Type":"Audio"},{"Id":"a","Type":"Episode"}]}"#)
+        let playlist = FolderModel(client: FakeServer.client(server: "s32"), parent: item("p1", type: "Playlist"))
+        await playlist.open()
+        _ = await wait { playlist.isFinished }
+        check("Eine Playlist behält ihre Reihenfolge, Musik fehlt", playlist.items.map(\.id) == ["z", "a"])
+
+        FakeServer.answer("GET /Items", "{}", status: 500)
+        let favorites = FavoritesModel(client: FakeServer.client(server: "s33"))
+        await favorites.load()
+        check("Favoriten ohne Antwort sagen Bescheid", favorites.shelves == nil && favorites.failure != nil)
+        FakeServer.answer("GET /Items", #"{"Items":[{"Id":"b","Type":"Movie"}]}"#)
+        await favorites.load()
+        check("Und erscheinen beim nächsten Mal", favorites.failure == nil && favorites.shelves?.first?.items.map(\.id) == ["b"])
+    }
+
+    private static func item(_ id: String, type: String) -> JellyfinItem {
+        try! JSONDecoder().decode(JellyfinItem.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","type":"\#(type)"}"#.utf8))
     }
 
     private static func earlyZap() async {

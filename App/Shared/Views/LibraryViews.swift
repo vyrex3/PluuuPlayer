@@ -112,65 +112,70 @@ private struct LibraryCard: View {
     }
 }
 
-/// Raster mit allen Titeln einer Mediathek oder Sammlung. Lädt beim Scrollen nach.
+/// Raster mit allen Titeln einer Mediathek, Sammlung oder Wiedergabeliste. Lädt beim Scrollen nach.
 struct ItemGrid: View {
     let client: JellyfinClient
-    let parent: JellyfinItem
+    @State private var model: FolderModel
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
-    @State private var items: [JellyfinItem] = []
-    @State private var total: Int?
-    @State private var isLoading = false
-    @State private var failure: String?
+
+    init(client: JellyfinClient, parent: JellyfinItem) {
+        self.client = client
+        _model = State(initialValue: FolderModel(client: client, parent: parent))
+    }
+
+    private var parent: JellyfinItem { model.parent }
+    /// Sammlungen und Wiedergabelisten spielt man als Ganzes, Mediatheken nicht.
+    private var isList: Bool { parent.isPlaylist || parent.type == "BoxSet" }
 
     var body: some View {
         ScrollView {
-            if !items.isEmpty {
-                ShuffleButton(parentId: parent.id, types: ["Movie", "Episode", "Video"]).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top)
-            }
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: Metrics.posterWidth * 0.85), spacing: Metrics.spacing)],
-                spacing: Metrics.spacing
-            ) {
-                ForEach(items) { item in
-                    ItemCard(client: client, item: item)
-                        .onAppear {
-                            if item.id == items.last?.id { Task { await loadMore() } }
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                if isList { listButtons }
+                if !parent.isPlaylist, !model.items.isEmpty || model.isFiltered {
+                    FilterBar(sort: $model.sort, isReversed: $model.isReversed, filter: $model.filter, choices: model.choices, genre: $model.genre) {
+                        if !isList { ShuffleButton(parentId: parent.id, types: ["Movie", "Episode", "Video"]) }
+                    }
+                }
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: Metrics.posterWidth * 0.85), spacing: Metrics.spacing)],
+                    spacing: Metrics.spacing
+                ) {
+                    ForEach(model.items) { item in
+                        ItemCard(client: client, item: item)
+                            .onAppear { if item.id == model.items.last?.id { model.loadMore() } }
+                    }
+                }
+                .padding(.horizontal)
+                if let failure = model.failure, !model.items.isEmpty {
+                    FailureView(message: failure) { model.loadMore() }.frame(maxWidth: .infinity)
                 }
             }
-            .padding()
+            .padding(.vertical)
         }
         .themedPage()
         .overlay {
-            if let failure, items.isEmpty {
-                FailureView(message: failure) { Task { await loadMore() } }
-            } else if total == nil {
+            if let failure = model.failure, model.items.isEmpty {
+                FailureView(message: failure) { model.loadMore() }
+            } else if model.items.isEmpty, !model.isFinished {
                 BusyMascot()
-            } else if items.isEmpty {
-                MascotMessage(title: theme.style.spec.words.empty)
+            } else if model.items.isEmpty {
+                MascotMessage(title: theme.style.spec.words.empty, message: model.isFiltered ? "Dazu passt hier nichts. Mit „Zurücksetzen“ siehst du wieder alles." : nil)
             }
         }
-        .task(id: app.libraryVersion) {
-            // Nach dem Anschauen stimmen die Häkchen wieder.
-            if items.isEmpty { await loadMore() } else if let states = try? await client.states(of: items.map(\.id)) { items.apply(states) }
-        }
+        .task(id: app.libraryVersion) { await model.open() }
     }
 
-    private func loadMore() async {
-        guard !isLoading, items.count < (total ?? .max) else { return }
-        isLoading = true
-        failure = nil
-        defer { isLoading = false }
-        do {
-            let page = try await client.titles(in: parent, startIndex: items.count)
-            // Ändert sich die Mediathek beim Blättern, kann ein Titel doppelt kommen.
-            let known = Set(items.map(\.id))
-            items += page.items.filter { !known.contains($0.id) }
-            total = page.items.isEmpty ? items.count : page.totalRecordCount ?? .max
-        } catch {
-            if !error.isCancellation { failure = error.localizedDescription }
+    private var listButtons: some View {
+        FlowLayout(spacing: 12 * Metrics.gapScale) {
+            let playable = model.items.filter(\.isPlayable)
+            if !playable.isEmpty {
+                Button { app.playAll(playable) } label: { Label("Alle abspielen", systemImage: "play.fill") }.buttonStyle(.themedProminent)
+                Button { app.playAll(playable.shuffled()) } label: { Label("Zufällig", systemImage: "shuffle") }.buttonStyle(.themed)
+            }
+            MarkButtons(item: parent)
         }
+        .padding(.horizontal)
     }
 }

@@ -131,6 +131,39 @@ final class RemoteTests: XCTestCase {
         shot("Tastatur der App")
     }
 
+    /// Ein langer Druck auf ein Plakat öffnet das Schnellmenü.
+    func testLongPressOnAPoster() {
+        launch("home")
+        find("Nordlicht")
+        walk(.right, to: "Nordlicht", first: .down)
+        remote.press(.select, forDuration: 1.5)
+        find("Als gesehen markieren")
+        find("Zu den Favoriten")
+        sleep(1)
+        shot("Schnellmenü")
+        remote.press(.menu)
+        find("Nordlicht")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// Filter in einem Ordner lassen sich mit der Fernbedienung wählen und wieder aufheben.
+    func testFilterInAFolder() {
+        launch("folder")
+        find("Neonregen")
+        walk(.right, to: "Nach Stand filtern", first: .up)
+        remote.press(.select)
+        find("Angefangen")
+        shot("Filter offen")
+        walk(.down, to: "Ungesehen")
+        remote.press(.select)
+        find("Zurücksetzen")
+        sleep(1)
+        shot("Nur Ungesehenes")
+        walk(.right, to: "Zurücksetzen")
+        remote.press(.select)
+        find("Nach Stand filtern: Gesehen?")
+    }
+
     // MARK: - Helfer
 
     /// Was eine Kamera auf dem Bildschirm lesen würde.

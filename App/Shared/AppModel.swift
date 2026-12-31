@@ -63,6 +63,8 @@ final class AppModel {
     var sourceRequest: SourceRequest?
     var programRequest: ProgramRequest?
     var character: AnimeCharacter?
+    /// Fragt nach, bevor eine ganze Staffel oder Serie ihren Stand verliert.
+    var markRequest: MarkRequest?
     /// Ein Fernseher möchte sich mit diesem Handy bei einem Dienst anmelden.
     var handover: HandoverRequest?
     /// Neuer Titel für den Player, der schon offen ist.
@@ -534,6 +536,39 @@ final class AppModel {
         }
     }
 
+    /// Spielt eine Liste der Reihe nach.
+    func playAll(_ items: [JellyfinItem]) {
+        guard let first = items.first else { return }
+        play(first, fromBeginning: true)
+        playback?.mix = Mix(items)
+    }
+
+    // MARK: - Gesehen und Favoriten
+
+    func setPlayed(_ isPlayed: Bool, _ item: JellyfinItem) {
+        let request = MarkRequest(title: item.title, ids: [item.id], isPlayed: isPlayed)
+        if item.kind == .series || item.kind == .season { markRequest = request } else { mark(request) }
+    }
+
+    func mark(_ request: MarkRequest) {
+        change { client in for id in request.ids { try await client.setPlayed(request.isPlayed, itemId: id) } }
+    }
+
+    func setFavorite(_ isFavorite: Bool, _ item: JellyfinItem) {
+        change { try await $0.setFavorite(isFavorite, itemId: item.id) }
+    }
+
+    private func change(_ work: @escaping (JellyfinClient) async throws -> Void) {
+        guard let client else { return }
+        Task {
+            do { try await work(client) } catch {
+                if !error.isCancellation { say("Das hat nicht geklappt: \(error.localizedDescription)") }
+            }
+            // Auch nach einem Fehler: Ein Teil der Folgen kann schon markiert sein.
+            if client.credentials == self.client?.credentials { libraryChanged() }
+        }
+    }
+
     func play(_ item: JellyfinItem, fromBeginning: Bool = false) {
         // Wer selbst etwas auswählt, will die zufällige Reihenfolge nicht mehr.
         playback?.mix = nil
@@ -658,4 +693,15 @@ final class AppModel {
             version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         )
     }
+}
+
+/// Ganze Staffel oder Serie als gesehen oder ungesehen markieren.
+struct MarkRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let ids: [String]
+    let isPlayed: Bool
+
+    var question: String { isPlayed ? "Als gesehen markieren?" : "Als ungesehen markieren?" }
+    var message: String { "Das gilt für alle Folgen: \(title). Gemerkte Stellen gehen dabei verloren." }
 }

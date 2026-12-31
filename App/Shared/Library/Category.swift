@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Bereiche, nach denen die App alle Mediatheken sortiert.
 enum Category: String, CaseIterable, Identifiable, Hashable {
-    case movies, series, anime, live
+    case movies, series, anime, live, favorites
 
     var id: Self { self }
 
@@ -14,6 +14,7 @@ enum Category: String, CaseIterable, Identifiable, Hashable {
         case .series: "Serien"
         case .anime: "Anime"
         case .live: "Live-TV"
+        case .favorites: "Favoriten"
         }
     }
 
@@ -23,6 +24,7 @@ enum Category: String, CaseIterable, Identifiable, Hashable {
         case .series: "tv.fill"
         case .anime: "sparkles.tv.fill"
         case .live: "antenna.radiowaves.left.and.right"
+        case .favorites: "heart.fill"
         }
     }
 
@@ -31,7 +33,7 @@ enum Category: String, CaseIterable, Identifiable, Hashable {
         case .movies: ["Movie"]
         case .series: ["Series"]
         case .anime: ["Series", "Movie"]
-        case .live: []
+        case .live, .favorites: []
         }
     }
 }
@@ -78,6 +80,9 @@ final class CategoryModel {
     private(set) var isFinished = false
     var genre: String? { didSet { if genre != oldValue { restart() } } }
     var sort = TitleQuery.Sort.name { didSet { if sort != oldValue { restart() } } }
+    var isReversed = false { didSet { if isReversed != oldValue { restart() } } }
+    var filter = TitleFilter() { didSet { if filter != oldValue { restart() } } }
+    private(set) var choices = FilterChoices()
 
     private let client: JellyfinClient
     private var pager: TitlePager?
@@ -97,7 +102,9 @@ final class CategoryModel {
         loadedVersion = version
         if items.isEmpty { loadMore() } else { Task { await refreshStates() } }
         async let genres = client.genres(types: category.types)
+        async let choices = client.filterChoices(types: category.types)
         await loadShelves()
+        self.choices = await choices
         if let found = try? await genres { self.genres = found.filter { !$0.localizedCaseInsensitiveContains("anime") } }
     }
 
@@ -132,7 +139,7 @@ final class CategoryModel {
         loading = Task {
             do {
                 var next: TitlePager
-                if let pager { next = pager } else { next = await makePager(sort: sort, genre: genre) }
+                if let pager { next = pager } else { next = try await wantedPager() }
                 let page = try await next.next { [client] in try await client.titles($0, startIndex: $1, limit: $2) }
                 guard !Task.isCancelled else { return }
                 pager = next
@@ -146,10 +153,24 @@ final class CategoryModel {
         }
     }
 
-    private func makePager(sort: TitleQuery.Sort, genre: String?, limit: Int = 60) async -> TitlePager {
+    /// Die Titel mit allem, was gerade ausgewählt ist.
+    private func wantedPager() async throws -> TitlePager {
+        let (filter, isReversed) = (filter, isReversed)
+        let (found, includes) = await selection(sort: sort, genre: genre)
+        var queries = found
+        for index in queries.indices { (queries[index].filter, queries[index].isReversed) = (filter, isReversed) }
+        return TitlePager(try await client.resolved(queries), includes: includes)
+    }
+
+    private func makePager(sort: TitleQuery.Sort, limit: Int) async -> TitlePager {
+        let (queries, includes) = await selection(sort: sort, genre: nil)
+        return TitlePager(queries, limit: limit, includes: includes)
+    }
+
+    private func selection(sort: TitleQuery.Sort, genre: String?) async -> ([TitleQuery], @Sendable (JellyfinItem) -> Bool) {
         guard category == .anime else {
             // Anime hat eine eigene Kategorie und soll hier nicht noch einmal auftauchen.
-            return TitlePager([TitleQuery(types: category.types, genre: genre, sort: sort)], limit: limit) { !$0.isAnime }
+            return ([TitleQuery(types: category.types, genre: genre, sort: sort)], { !$0.isAnime })
         }
         if animeLibraries == nil {
             animeLibraries = try? await client.libraries()
@@ -159,13 +180,12 @@ final class CategoryModel {
         let own = libraries.sorted().map { TitleQuery(types: category.types, parentId: $0, genre: genre, sort: sort) }
         if let genre {
             // Der Server kann nicht nach zwei Genres zugleich suchen, deshalb sortiert die App den Rest aus.
-            let all = TitlePager([TitleQuery(types: category.types, genre: genre, sort: sort)], limit: limit) { $0.isAnime }
-            return own.isEmpty ? all : TitlePager(own, limit: limit)
+            return own.isEmpty ? ([TitleQuery(types: category.types, genre: genre, sort: sort)], { $0.isAnime }) : (own, { _ in true })
         }
-        return TitlePager(own + [
+        return (own + [
             TitleQuery(types: category.types, genre: "Anime", sort: sort),
             TitleQuery(types: category.types, tag: "anime", sort: sort),
-        ], limit: limit)
+        ], { _ in true })
     }
 
     // MARK: - Reihen
@@ -185,17 +205,157 @@ final class CategoryModel {
         switch category {
         case .movies: types = ["Movie"]
         case .series: types = ["Episode"]
-        case .anime, .live: return nil
+        case .anime, .live, .favorites: return nil
         }
         guard let items = try? await client.resumeItems(types: types), !items.isEmpty else { return nil }
         return Shelf(id: "weiter", kind: .resume, items: items, isWide: true)
     }
 
     private func shelf(_ id: String, _ kind: Shelf.Kind, sort: TitleQuery.Sort) async -> Shelf? {
-        var pager = await makePager(sort: sort, genre: nil, limit: 30)
+        var pager = await makePager(sort: sort, limit: 30)
         let page = try? await pager.next { [client] in try await client.titles($0, startIndex: $1, limit: $2) }
         guard let page, !page.isEmpty else { return nil }
         return Shelf(id: id, kind: kind, items: Array(page.prefix(20)))
+    }
+}
+
+/// Inhalt eines Ordners, einer Sammlung oder einer Wiedergabeliste.
+@MainActor
+@Observable
+final class FolderModel {
+    let parent: JellyfinItem
+    private(set) var items: [JellyfinItem] = []
+    private(set) var choices = FilterChoices()
+    private(set) var failure: String?
+    private(set) var isFinished = false
+    var sort = TitleQuery.Sort.name { didSet { if sort != oldValue { restart() } } }
+    var isReversed = false { didSet { if isReversed != oldValue { restart() } } }
+    var filter = TitleFilter() { didSet { if filter != oldValue { restart() } } }
+    var genre: String? { didSet { if genre != oldValue { restart() } } }
+
+    var isFiltered: Bool { filter.isActive || genre != nil }
+
+    private let client: JellyfinClient
+    private var pager: TitlePager?
+    private var loading: Task<Void, Never>?
+    /// Ob der Server die Titel nach ihrer Art herausgibt. Mediatheken aus Plugins können das oft nicht.
+    private var knowsTypes: Bool?
+
+    init(client: JellyfinClient, parent: JellyfinItem) {
+        self.client = client
+        self.parent = parent
+    }
+
+    private var types: [String] {
+        switch parent.collectionType ?? "" {
+        case "movies": ["Movie"]
+        case "tvshows": ["Series"]
+        default: []
+        }
+    }
+
+    func open() async {
+        guard items.isEmpty else {
+            // Nach dem Anschauen stimmen die Häkchen wieder.
+            if let states = try? await client.states(of: items.map(\.id)) { items.apply(states) }
+            return
+        }
+        loadMore()
+        if !parent.isPlaylist { choices = await client.filterChoices(in: parent.id, types: types) }
+    }
+
+    func loadMore() {
+        guard loading == nil, !isFinished else { return }
+        failure = nil
+        loading = Task {
+            do {
+                if parent.isPlaylist {
+                    let found = try await client.playlistItems(parent.id)
+                    guard !Task.isCancelled else { return }
+                    (items, isFinished) = (found, true)
+                } else {
+                    var next: TitlePager
+                    if let pager { next = pager } else { next = try await makePager() }
+                    let page = try await next.next { [client] in try await client.titles($0, startIndex: $1, limit: $2) }
+                    guard !Task.isCancelled else { return }
+                    pager = next
+                    items += page
+                    isFinished = next.isFinished || page.isEmpty
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if !error.isCancellation { failure = error.localizedDescription }
+            }
+            loading = nil
+        }
+    }
+
+    private func restart() {
+        loading?.cancel()
+        loading = nil
+        pager = nil
+        items = []
+        isFinished = false
+        loadMore()
+    }
+
+    private func makePager() async throws -> TitlePager {
+        let (sort, isReversed, filter, genre) = (sort, isReversed, filter, genre)
+        if !types.isEmpty, knowsTypes == nil {
+            knowsTypes = try await !client.titles(TitleQuery(types: types, parentId: parent.id), limit: 1).isEmpty
+        }
+        if knowsTypes == true {
+            return TitlePager(try await client.resolved([TitleQuery(types: types, parentId: parent.id, genre: genre, sort: sort, isReversed: isReversed, filter: filter)]))
+        }
+        // Solche Ordner filtert die App selbst, der Server würde dort Falsches oder gar nichts liefern.
+        let started = filter.watched == .started ? Set(try await client.startedSeries()) : []
+        return TitlePager([TitleQuery(types: [], parentId: parent.id, sort: sort, isReversed: isReversed, isDeep: false)]) { item in
+            filter.includes(item, startedSeries: started) && (genre.map { item.genres?.contains($0) == true } ?? true)
+        }
+    }
+}
+
+/// Alles mit einem Herz, dazu Wiedergabelisten und Sammlungen.
+@MainActor
+@Observable
+final class FavoritesModel {
+    private(set) var shelves: [Shelf]?
+    private(set) var failure: String?
+
+    private let client: JellyfinClient
+    @ObservationIgnored private var loads = 0
+
+    init(client: JellyfinClient) { self.client = client }
+
+    func load() async {
+        loads += 1
+        let load = loads
+        failure = nil
+        let client = client
+        @Sendable func favorites(_ type: String) async throws -> [JellyfinItem] {
+            try await client.titles(TitleQuery(types: [type], filter: TitleFilter(onlyFavorites: true)), limit: 200)
+        }
+        async let movies = favorites("Movie")
+        async let series = favorites("Series")
+        async let episodes = favorites("Episode")
+        async let videos = favorites("Video")
+        // Fehlt dem Server eine dieser Arten, sollen die Favoriten trotzdem erscheinen.
+        async let playlists = try? client.lists("Playlist")
+        async let collections = try? client.lists("BoxSet")
+        do {
+            let found = [
+                Shelf(id: "filme", kind: .named("Filme"), items: try await movies),
+                Shelf(id: "serien", kind: .named("Serien"), items: try await series),
+                Shelf(id: "folgen", kind: .named("Folgen"), items: try await episodes, isWide: true),
+                Shelf(id: "videos", kind: .named("Videos"), items: try await videos, isWide: true),
+                Shelf(id: "playlists", kind: .named("Playlists"), items: await playlists ?? []),
+                Shelf(id: "sammlungen", kind: .named("Sammlungen"), items: await collections ?? []),
+            ]
+            guard load == loads, !Task.isCancelled else { return }
+            shelves = found.filter { !$0.items.isEmpty }
+        } catch {
+            if load == loads, !error.isCancellation { failure = error.localizedDescription }
+        }
     }
 }
 

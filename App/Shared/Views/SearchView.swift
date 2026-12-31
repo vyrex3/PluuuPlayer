@@ -223,10 +223,14 @@ struct SearchView: View {
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         async let foundPeople = client.people(matching: query)
+        async let foundCollections = try? client.lists("BoxSet", matching: query, limit: 12)
+        async let foundPlaylists = try? client.lists("Playlist", matching: query, limit: 12)
         do {
             let page = try await client.items(types: ["Movie", "Series", "Episode"], searchTerm: query)
             guard !Task.isCancelled else { return }
-            hits = SearchRanking.ranked(page.items + known, for: query)
+            let lists = (await foundCollections ?? []) + (await foundPlaylists ?? [])
+            guard !Task.isCancelled else { return }
+            hits = SearchRanking.ranked(page.items + known + lists, for: query)
             people = (try? await foundPeople) ?? []
             correction = nil
             if hits.isEmpty { correction = await app.titles.correction(for: query) }
@@ -277,6 +281,7 @@ private struct SuggestionRow: View {
         let kind = switch item.kind {
         case .series: "Serie"
         case .episode: [item.seriesName, item.episodeLabel].compactMap { $0 }.joined(separator: " · ")
+        case .collection: item.isPlaylist ? "Playlist" : "Sammlung"
         default: "Film"
         }
         return [kind, item.productionYear.map(String.init)].compactMap { $0 }.joined(separator: " · ")

@@ -11,6 +11,8 @@ struct CategoryPage: View {
     var body: some View {
         if category == .live {
             LiveTVView(client: client, model: app.live(for: client))
+        } else if category == .favorites {
+            FavoritesView(client: client)
         } else {
             TitlesPage(client: client, model: app.model(for: category, client: client))
         }
@@ -28,7 +30,7 @@ private struct TitlesPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
                 filterBar
-                if model.genre == nil {
+                if model.genre == nil, !model.filter.isActive {
                     ForEach(model.shelves) { ShelfRow(client: client, shelf: $0) }
                 }
                 SectionTitle(model.genre ?? "Alle \(model.category.title)").padding(.horizontal)
@@ -52,24 +54,19 @@ private struct TitlesPage: View {
     }
 
     private var emptyMessage: String {
-        model.category == .anime
+        if model.filter.isActive { return "Dazu passt hier nichts. Mit „Zurücksetzen“ siehst du wieder alles." }
+        return model.category == .anime
             ? "Die App erkennt Anime am Genre oder Schlagwort „Anime“ oder an einer Mediathek mit „Anime“ im Namen."
             : "Hier gibt es auf dem Server noch nichts."
     }
 
+    @ViewBuilder
     private var filterBar: some View {
+        FilterBar(sort: $model.sort, isReversed: $model.isReversed, filter: $model.filter, choices: model.choices) {
+            if model.category == .movies || model.category == .series { ShuffleButton(parentId: nil, types: [model.category == .series ? "Episode" : "Movie"]) }
+        }
         ScrollView(.horizontal) {
             HStack(spacing: 10 * Metrics.gapScale) {
-                Menu {
-                    Picker("Sortieren nach", selection: $model.sort) {
-                        ForEach(TitleQuery.Sort.allCases) { Text($0.title).tag($0) }
-                    }
-                } label: {
-                    Label(model.sort.title, systemImage: "arrow.up.arrow.down")
-                }
-                .menuStyle(.button)
-                .buttonStyle(.themed)
-                if model.category == .movies || model.category == .series { ShuffleButton(parentId: nil, types: [model.category == .series ? "Episode" : "Movie"]) }
                 chip("Alle", nil)
                 ForEach(model.genres, id: \.self) { chip($0, $0) }
             }
@@ -159,14 +156,14 @@ struct LibraryHub: View {
     }
 }
 
-/// Die vier Kategorien als große Knöpfe auf der Startseite.
+/// Vier Kategorien als große Knöpfe auf der Startseite.
 struct CategoryTiles: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 10) {
-            ForEach(Array(Category.allCases.enumerated()), id: \.element) { index, category in
+            ForEach(Array(Category.allCases.filter { $0 != .favorites }.enumerated()), id: \.element) { index, category in
                 Button { app.open(category) } label: {
                     VStack(spacing: 7) {
                         Image(systemName: category.symbol).font(.title2.weight(.bold)).frame(height: 28)

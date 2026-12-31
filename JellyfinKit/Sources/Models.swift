@@ -65,6 +65,8 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     public let name: String?
     public let type: String?
     public let collectionType: String?
+    /// Bei Wiedergabelisten: „Video“ oder „Audio“.
+    public let mediaType: String?
     /// Titel in der Sprache des Landes, aus dem der Film kommt.
     public let originalTitle: String?
     public let overview: String?
@@ -110,8 +112,18 @@ public struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
         case "Episode": .episode
         case "Video", "MusicVideo", "Trailer", "Recording": .video
         case "TvChannel", "LiveTvChannel": .channel
-        case "CollectionFolder", "UserView", "Folder", "BoxSet": .collection
+        case "CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist": .collection
         default: .other
+        }
+    }
+
+    public var isPlaylist: Bool { type == "Playlist" }
+
+    /// Was sich als gesehen markieren lässt.
+    public var canBePlayed: Bool {
+        switch kind {
+        case .movie, .episode, .video, .series, .season: true
+        default: false
         }
     }
 

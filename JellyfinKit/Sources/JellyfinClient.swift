@@ -254,7 +254,7 @@ public struct JellyfinClient: Sendable {
     /// das Zählen dauert auf großen Servern länger als das Suchen.
     public func titles(_ query: TitleQuery, startIndex: Int = 0, limit: Int = 60) async throws -> [JellyfinItem] {
         var items = userQuery + Self.lean + [
-            URLQueryItem(name: "recursive", value: "true"),
+            URLQueryItem(name: "recursive", value: String(query.isDeep)),
             URLQueryItem(name: "startIndex", value: String(startIndex)),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "enableTotalRecordCount", value: "false"),
@@ -262,7 +262,9 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "fields", value: "Tags"),
             URLQueryItem(name: "fields", value: "ProviderIds"),
         ]
-        items += query.sort.parameters
+        items += query.sort.parameters(isReversed: query.isReversed)
+        items += query.filter.parameters(isStarted: query.ids != nil)
+        if let ids = query.ids { items.append(URLQueryItem(name: "ids", value: ids.joined(separator: ","))) }
         items += query.types.map { URLQueryItem(name: "includeItemTypes", value: $0) }
         if let parentId = query.parentId { items.append(URLQueryItem(name: "parentId", value: parentId)) }
         if let genre = query.genre { items.append(URLQueryItem(name: "genres", value: genre)) }

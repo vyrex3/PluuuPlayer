@@ -13,11 +13,11 @@ enum Demo {
         case characters, character, together, remote, remoteSource, recordings, program
         case trackerCode, trackerPhone, loginCode
         case wishes, wish, wishConnect, panelEpisodes, panelChapters, panelInfo, panelCharacters, panelSource
-        case panelChannels, panelGuide, keyboard
+        case panelChannels, panelGuide, keyboard, favorites, folder, playlist
 
         var area: AppArea {
             switch self {
-            case .libraries, .movies, .series2, .anime, .live, .guide, .folders: .libraries
+            case .libraries, .movies, .series2, .anime, .live, .guide, .folders, .favorites: .libraries
             case .settings: .settings
             case .discover: .discover
             case .together: .together
@@ -34,6 +34,7 @@ enum Demo {
             case .anime: .anime
             case .live, .guide: .live
             case .folders: nil
+            case .favorites: .favorites
             default: .movies
             }
         }
@@ -60,6 +61,8 @@ enum Demo {
         SourceRequest(item: movie, fromBeginning: false, versions: Task { try await client.playbackPlan(itemId: "m1").versions }, device: device)
     }
 
+    static var folder: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.libraries[0].json) }
+    static var playlist: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.playlists[0].json) }
     static var anime: JellyfinItem { try! JellyfinItem(demoJSON: DemoServer.anime[0].json) }
 
     static var program: ProgramRequest {
@@ -277,7 +280,13 @@ private final class DemoServer: URLProtocol {
         """)
     }
 
-    private static let libraries = [
+    static let playlists = [
+        DemoTitle(id: "pl1", name: "Filmabend am Freitag", year: 2025, type: "Playlist", extra: #","MediaType":"Video""#),
+        DemoTitle(id: "pl2", name: "Für die Zugfahrt", year: 2025, type: "Playlist", extra: #","MediaType":"Video""#),
+    ]
+    static let collections = [DemoTitle(id: "bs1", name: "Neon-Sammlung", year: 2026, type: "BoxSet"), DemoTitle(id: "bs2", name: "Nordlicht-Reihe", year: 2025, type: "BoxSet")]
+
+    static let libraries = [
         DemoTitle(id: "l1", name: "Filme", year: 2025, type: "CollectionFolder", extra: #","CollectionType":"movies""#),
         DemoTitle(id: "l2", name: "Serien", year: 2025, type: "CollectionFolder", extra: #","CollectionType":"tvshows""#),
         // Ohne eigenes Bild, wie bei Mediatheken aus Plugins.
@@ -367,6 +376,17 @@ private final class DemoServer: URLProtocol {
         case "LiveTv/Programs":
             let wanted = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "channelIds" }?.value ?? "c0"
             return Data("{\"Items\":[\(wanted.split(separator: ",").flatMap { programs(on: String($0)) }.joined(separator: ","))]}".utf8)
+        case "Items/Filters":
+            return Data(#"{"Genres":["Drama","Krimi","Science-Fiction"],"OfficialRatings":["FSK-6","FSK-12","FSK-16"],"Years":[2026,2025,2024,2019,2012,1998]}"#.utf8)
+        case "Playlists/pl1/Items", "Playlists/pl2/Items":
+            return page([movies[1], movies[4], movies[0]])
+        case "Items" where query.contains("includeItemTypes=Playlist"):
+            return page(query.contains("searchTerm") ? [] : playlists)
+        case "Items" where query.contains("includeItemTypes=BoxSet"):
+            return page(query.contains("searchTerm") ? [collections[0]] : collections)
+        case "Items" where query.contains("IsFavorite"):
+            func liked(_ titles: ArraySlice<DemoTitle>) -> [DemoTitle] { titles.map { DemoTitle(id: $0.id, name: $0.name, year: $0.year, type: $0.type, extra: #","UserData":{"IsFavorite":true}"#) } }
+            return page(query.contains("types=Movie") || query.contains("Types=Movie") ? liked(movies[1 ... 4]) : query.contains("Types=Series") ? liked(series[0 ... 1]) : [])
         case "Items" where query.contains("genres=Anime"):
             return page(anime)
         case "Items" where query.contains("tags=anime"):

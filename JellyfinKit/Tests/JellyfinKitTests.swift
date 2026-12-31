@@ -473,6 +473,32 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(page.map(\.id), ["5"])
     }
 
+    func testErasStayShort() {
+        XCTAssertEqual(Era.choices([1998, 2026, 2024, 2019, 2012, 1994, 0]).map(\.title), ["2026", "2024", "2010er", "1990er"])
+        XCTAssertEqual(Era.choices([2010, 2009]).map(\.title), ["2010", "2000er"])
+        XCTAssertTrue(Era.choices([]).isEmpty)
+        XCTAssertEqual(Era(1990, 1999).years.count, 10)
+    }
+
+    func testFilterOnTheDevice() throws {
+        let seen = try movie("1", "A", extra: #","ProductionYear":1994,"OfficialRating":"FSK-12","UserData":{"Played":true,"IsFavorite":true}"#)
+        let open = try movie("2", "B", extra: #","UserData":{"PlaybackPositionTicks":6000000000}"#)
+        let series = try decode(JellyfinItem.self, #"{"Id":"s","Type":"Series"}"#)
+        func found(_ filter: TitleFilter) -> [String] { [seen, open, series].filter { filter.includes($0, startedSeries: ["s"]) }.map(\.id) }
+        XCTAssertEqual(found(TitleFilter()), ["1", "2", "s"])
+        XCTAssertEqual(found(TitleFilter(watched: .unplayed)), ["2", "s"])
+        XCTAssertEqual(found(TitleFilter(watched: .started)), ["2", "s"])
+        XCTAssertEqual(found(TitleFilter(watched: .played)), ["1"])
+        XCTAssertEqual(found(TitleFilter(onlyFavorites: true, era: Era(1990, 1999), rating: "FSK-12")), ["1"])
+        XCTAssertTrue(found(TitleFilter(era: Era(2020))).isEmpty)
+    }
+
+    func testListsAreFolders() throws {
+        let list = try decode(JellyfinItem.self, #"{"Id":"p","Type":"Playlist","MediaType":"Audio"}"#)
+        XCTAssertTrue(list.kind == .collection && list.isPlaylist && !list.canBePlayed)
+        XCTAssertEqual(list.mediaType, "Audio")
+    }
+
     /// Manche Plugins beachten `startIndex` nicht und schicken immer dieselbe volle Seite.
     func testPagerEndsWhenTheServerCannotPage() async throws {
         let all = try (0 ..< 4).map { try movie("\($0)", "T\($0)") }, first = TitleQuery(types: ["Movie"]), second = TitleQuery(types: ["Series"])
