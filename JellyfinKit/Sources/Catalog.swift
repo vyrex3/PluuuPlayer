@@ -60,6 +60,12 @@ public struct CatalogEpisode: Codable, Hashable, Identifiable, Sendable {
     public let picture: String?
     public let rating: Double?
 
+    /// Eine Folge, von der erst die Nummer bekannt ist.
+    public init(season: Int, episode: Int) {
+        (self.season, self.episode) = (season, episode)
+        (title, overview, date, picture, rating) = (nil, nil, nil, nil, nil)
+    }
+
     public var id: String { "\(season)-\(episode)" }
     /// Noch nicht ausgestrahlt. Die Zeitangaben sind immer Jahr, Monat, Tag und lassen sich deshalb als Text vergleichen.
     public func isUpcoming(today: String) -> Bool { date.map { $0.prefix(10) > today } ?? false }

@@ -226,7 +226,9 @@ struct CatalogDetailView: View {
     /// Zu welcher Folge der Knopf oben führt, wenn jemand gleich nach ihr gesucht hat.
     private var wanted: CatalogEpisode? {
         guard let place = link.place else { return nil }
-        return episodes[place.season]?.first { $0.episode == place.episode }
+        // Er steht sofort da, sonst landet die Auswahl am Apple TV auf der ersten Staffel. Kennt der Katalog die Folge nicht, verschwindet er.
+        guard let known = episodes[place.season] else { return CatalogEpisode(season: place.season, episode: place.episode) }
+        return known.first { $0.episode == place.episode }
     }
 
     private var buttons: some View {
