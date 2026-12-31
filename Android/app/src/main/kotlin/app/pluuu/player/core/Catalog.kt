@@ -129,6 +129,11 @@ class CatalogCenter(
     fun load(isForced: Boolean = false) {
         val client = client() ?: return
         if (!isOn || loading?.isActive == true || !isForced && System.currentTimeMillis() - loadedAt < 1_800_000) return
+        // Die Meldung von vorhin sähe sonst aus wie die neue Antwort.
+        if (isForced) {
+            failure = null
+            isReachable = null
+        }
         loading = scope.launch {
             val key = client.cacheKey("katalog")
             if (shelves.isEmpty()) DiskCache.load<List<CatalogShelf>>(key)?.let { if (shelves.isEmpty()) shelves = it }

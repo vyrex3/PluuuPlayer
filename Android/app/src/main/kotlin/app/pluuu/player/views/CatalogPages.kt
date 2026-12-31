@@ -338,7 +338,7 @@ internal fun CatalogConnectPage() {
             "Pluuu Entdecken",
             "Die Erweiterung läuft auf demselben Rechner wie Jellyfin. Die App meldet sich dort mit deinem Jellyfin-Konto an, deshalb nimmt sie keine anderen Rechner an.",
         ) {
-            if (app.catalog.isReachable == true) MessageRow(Symbols.CheckCircle, "Verbunden") else app.catalog.failure?.let { MessageRow(Symbols.Warning, it) }
+            if (app.catalog.isReachable == true) MessageRow(Symbols.CheckCircle, "Verbunden") else MessageRow(if (app.catalog.failure == null) Symbols.Info else Symbols.Warning, app.catalog.failure ?: "Wird geprüft …")
             Box(Modifier.padding(12.dp, 8.dp)) { Field(address, "Leer: neben Jellyfin, Anschluss 8790", Modifier.fillMaxWidth(), onAction = ::apply) }
             problem?.let { MessageRow(Symbols.Warning, it) }
             Box(Modifier.padding(12.dp, 8.dp)) { ThemedButton("Übernehmen und prüfen", ::apply, isProminent = true) }
