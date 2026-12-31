@@ -46,7 +46,7 @@ public sealed class CatalogCard : View
         if (_item.Library == "checked") picture.Children.Add(new Border
         {
             Background = Avalonia.Media.Colors.Black.Brush(0.78), CornerRadius = new CornerRadius(7), Padding = new Thickness(7, 3),
-            Child = new TextBlock { Text = "In deiner Bibliothek", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis },
+            Child = new TextBlock { Text = "In deiner Bibliothek", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap },
         }.Align(HorizontalAlignment.Left, VerticalAlignment.Top).Margin(8, 8, 8, 0));
         var facts = string.Join(" · ", new[] { _item.Rating is { } rating ? $"★ {rating:0.0}" : null, _item.Year?.ToString(), _item.IsMovie ? "Film" : _item.IsAnime ? "Anime" : "Serie" }.OfType<string>());
         var button = new SquishButton(new Ratio(new ThemedFrame(picture), 2d / 3), () => Shell.Of(this)?.Push(new CatalogPage(_client, _item, _place)), lifts: true)

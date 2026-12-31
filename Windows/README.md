@@ -117,6 +117,7 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - **Stand:** „In deiner Bibliothek“ nur bei geprüften Mediatheken, sonst „Quelle noch ungeprüft“. Beim Blättern sucht niemand nach Quellen, erst „Abspielen“ löst das aus.
 - **Abspielen:** `CatalogCenter.Play` fragt nach genau einem Film oder einer Folge und zeigt nur, was der Server meldet. Ein zweiter Druck tut nichts, Abbrechen beendet die Suche auch auf dem Server.
 - **Ungeprüfte Quellen** (`IsPatient`) prüft der Server erst beim Öffnen, das dauert Minuten. mpv wartet zehn Minuten, auf Apple und Android hält `StreamProbe.wake` so lange die Leitung.
+- **Suche:** Filme, die schon als Treffer aus der Bibliothek dastehen, fehlen unter „Weltweit gefunden“. Serien bleiben immer stehen, denn in Jellyfin gibt es davon oft nur einzelne Folgen.
 - **Reihen** mit demselben Namen wie eine Mediathek auf dem Server fallen weg. Fehlt die Erweiterung, bleibt die App wie ohne Schalter und nennt den Grund in den Einstellungen.
 - **Sprache:** Ist keine Tonsprache gewählt, gilt mit Schalter Deutsch.
 - Prüfungen: `Server/test_entdecken.py`, `CatalogTests.cs`, `CatalogTest.kt` (zweimal), `Proben.swift`. Zum Ausprobieren startet `Server/probe.py` Beispielserver und Erweiterung.

@@ -123,7 +123,8 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
         if (!App.Catalog.IsOn || _global is null) return [];
         var ids = _hits.Select(item => item.Id).ToHashSet();
         var numbers = _hits.Select(item => $"{(item.Kind == ItemKind.Movie ? "movie" : "tv")}-{item.ProviderIds?.GetValueOrDefault("Tmdb")}").ToHashSet();
-        return _global.Items.Where(item => (item.ItemId is null || !ids.Contains(item.ItemId)) && !numbers.Contains(item.Key) && App.SearchScope switch
+        // Serien bleiben auch dann stehen, wenn Jellyfin sie kennt: Dort gibt es oft nur einzelne Folgen, hier alle.
+        return _global.Items.Where(item => (!item.IsMovie || (item.ItemId is null || !ids.Contains(item.ItemId)) && !numbers.Contains(item.Key)) && App.SearchScope switch
         {
             Category.Movies => item.IsMovie && !item.IsAnime, Category.Series => !item.IsMovie && !item.IsAnime, Category.Anime => item.IsAnime, _ => true,
         }).ToList();
