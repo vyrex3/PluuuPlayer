@@ -98,7 +98,9 @@ def mark():
 
     d.tap("Mediathek")
     row = d.find("Anime")["y"]
-    d.swipe(int(width * 0.2), row, int(width * 0.9), row)
+    # Ganz zurück, sonst trifft „Filme“ den gleichnamigen Ordner darunter.
+    for _ in range(3):
+        d.swipe(int(width * 0.2), row, int(width * 0.9), row)
     d.tap("Filme")
     d.find("Frisch: Filme", 20)
     up(2)
