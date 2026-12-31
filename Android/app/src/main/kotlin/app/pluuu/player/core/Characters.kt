@@ -26,7 +26,7 @@ class CharacterCenter(private val trackers: TrackerCenter) {
 
     suspend fun load(item: JellyfinItem): List<AnimeCharacter> {
         known[item.id]?.let { return it }
-        val key = "figuren-${item.id}"
+        val key = "figuren2-${item.id}"
         if (DiskCache.age(key) < 7 * 86_400_000L) DiskCache.load<List<AnimeCharacter>>(key)?.takeIf { it.isNotEmpty() }?.let {
             known[item.id] = it
             return it

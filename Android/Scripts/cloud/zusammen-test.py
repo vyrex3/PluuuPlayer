@@ -293,6 +293,7 @@ def steering():
     choose("Tonausgabe", "5.1", "ton=Surround51")
     d.shot("e6 Bild und Ton")
     choose("Umwandeln", "720p", "qualitaet=Hd")
+    choose("Hochskalieren", "Filme und Serien, scharf", "hochskalieren=sharp")
     reach("Hier weiterschauen")
     wait("Der Fernseher bestätigt alles", lambda: any("Vom Server umgewandelt" in text for text in d.texts()) or "720p · 5 Mbit/s" in d.texts(), 12)
     d.shot("e6 Umgestellt")

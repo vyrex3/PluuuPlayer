@@ -75,7 +75,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class RemoteSheet { Audio, Subtitles, Speakers, Quality, Rating }
+private enum class RemoteSheet { Audio, Subtitles, Speakers, Quality, Upscaling, Rating }
 
 /** Was die Fernbedienung über den Titel nachschlägt, der auf dem anderen Gerät läuft. */
 @Stable
@@ -130,6 +130,8 @@ internal fun RemoteSettings(target: RemoteDevice, state: RemoteState, modifier: 
             Setting(Symbols.Subtitles, "Untertitel", name(RemoteSheet.Subtitles, state.subtitles) ?: "Auswählen", state.subtitleNote) { sheet = RemoteSheet.Subtitles }
             Setting(Symbols.Sliders, "Tonausgabe", chosen[RemoteSheet.Speakers] ?: state.layout?.title ?: "Stereo, 5.1, 7.1 oder Dolby Atmos", state.layoutNote) { sheet = RemoteSheet.Speakers }
             Setting(Symbols.Monitor, "Umwandeln", chosen[RemoteSheet.Quality] ?: state.quality?.title ?: "Original oder kleiner", state.qualityNote) { sheet = RemoteSheet.Quality }
+            val scaling = listOfNotNull(name(RemoteSheet.Upscaling, state.upscaling) ?: "Aus", state.report?.upscalingStatus).joinToString(" · ")
+            Setting(Symbols.Sparkles, "Hochskalieren", scaling, state.upscalingNote) { sheet = RemoteSheet.Upscaling }
             if (onSource != null) Setting(Symbols.List, "Andere Quelle", state.source?.name?.lineSequence()?.first() ?: "Zum Beispiel 4K oder 1080p", null, onSource)
             if (onFetch != null) Setting(Symbols.Phone, "Hier weiterschauen", "Holt den Film an derselben Stelle auf dieses Gerät", null, onFetch)
         }
@@ -153,6 +155,12 @@ internal fun RemoteSettings(target: RemoteDevice, state: RemoteState, modifier: 
             val quality = StreamQuality.entries[it]
             keep(RemoteSheet.Quality, quality.title)
             connect.order(PluuuOrder.Quality(quality))
+        }
+        RemoteSheet.Upscaling -> Choices("Hochskalieren auf „${target.name}“", state.upscaling.map { it.name }, state.upscaling.indexOfFirst { it.isOn }, { sheet = null }) { place ->
+            state.upscaling.getOrNull(place)?.let {
+                keep(RemoteSheet.Upscaling, it.name)
+                connect.order(PluuuOrder.Upscaling(it.id))
+            }
         }
         else -> {}
     }
@@ -202,10 +210,8 @@ internal fun RemoteDetails(title: RemoteTitle, parts: List<Chapter>, position: D
             }
         }
     }
-    if (title.figures.isNotEmpty()) RemoteRow("Charaktere") {
-        LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(title.figures, { it.id }) { character -> Person(character.name, if (character.isMain) "Hauptfigur" else "Nebenfigur", character.image) { figure = character } }
-        }
+    if (title.figures.isNotEmpty()) {
+        RemoteFigures(title.figures, inner) { figure = it }
     } else {
         val people = (title.whole?.people.orEmpty() + known.people.orEmpty()).filter { it.isActor }.distinctBy { it.id to it.role }.take(30)
         if (people.isNotEmpty()) RemoteRow("Charaktere") {

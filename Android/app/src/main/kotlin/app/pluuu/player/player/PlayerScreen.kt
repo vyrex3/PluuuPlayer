@@ -62,6 +62,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -133,7 +134,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     var isShown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<Menu?>(null) }
-    var showsPanel by remember { mutableStateOf(false) }
+    var showsPanel by remember { mutableStateOf<OpenPanel?>(null) }
     var fills by remember { mutableStateOf(false) }
     fun touch() {
         isShown = true
@@ -150,7 +151,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
     LaunchedEffect(request) { playback.start(request.item, request.versionId, request.fromBeginning, request.isPatient) }
     // Nach vier Sekunden Ruhe verschwindet die Bedienung.
     LaunchedEffect(touches, playback.isPaused, playback.isBusy, menu, showsPanel) {
-        if (playback.isPaused || playback.isBusy || menu != null || showsPanel) return@LaunchedEffect
+        if (playback.isPaused || playback.isBusy || menu != null || showsPanel != null) return@LaunchedEffect
         delay(4000)
         isShown = false
     }
@@ -244,7 +245,7 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
                         ) { if (isShown) isShown = false else touch() }
                     },
                 )
-                AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, { showsPanel = true }, ::touch, onClose) }
+                AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) { Controls(app, playback, look, fills, { fills = !fills }, { menu = it }, { showsPanel = it }, ::touch, onClose) }
                 app.zapped?.let { ChannelBanner(app, it, Modifier.align(Alignment.BottomStart)) }
                 // Mit der Bedienung rutscht die Anzeige unter die Angaben zum Format.
                 if (app.songs.state == null) Stats(playback, app.settings.stats, if (isShown) look else null, Modifier.align(Alignment.TopEnd).padding(top = if (isShown) 96.dp else 0.dp))
@@ -286,10 +287,10 @@ fun PlayerScreen(app: AppModel, request: PlayRequest, isInPicture: Boolean, onCl
         // Einmal geladene Folgen bleiben da, solange dieselbe Serie läuft.
         val seriesId = playback.item?.takeIf { it.kind == ItemKind.Episode }?.seriesId
         val series = remember(seriesId) { app.client?.let { client -> seriesId?.let { SeriesModel(client, JellyfinItem(it), playback.item) } } }
-        if (showsPanel) PlayerPanel(app, playback, series) {
-            showsPanel = false
+        showsPanel?.let { PlayerPanel(app, playback, series, it.tab) {
+            showsPanel = null
             touch()
-        }
+        } }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -324,7 +325,7 @@ private fun Picture(playback: PlaybackController, look: PlayerLook, fills: Boole
 
 @Composable
 private fun Controls(
-    app: AppModel, playback: PlaybackController, look: PlayerLook, fills: Boolean, onFill: () -> Unit, onMenu: (Menu) -> Unit, onPanel: () -> Unit, onTouch: () -> Unit, onClose: () -> Unit,
+    app: AppModel, playback: PlaybackController, look: PlayerLook, fills: Boolean, onFill: () -> Unit, onMenu: (Menu) -> Unit, onPanel: (OpenPanel) -> Unit, onTouch: () -> Unit, onClose: () -> Unit,
 ) {
     val isTv = LocalIsTv.current
     val (focus, first) = remember { FocusRequester() to FocusRequester() }
@@ -361,10 +362,17 @@ private fun Controls(
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(if (isTv) 18.dp else 8.dp)) {
                 // Mit Text, damit man die Folgen gleich findet.
                 val (short, long) = if (playback.isLive) "Sender" to "Sender und Programm" else if (playback.item?.kind == ItemKind.Episode) "Folgen" to "Folgen, Kapitel und Info" else "Kapitel" to "Kapitel, Info und Quelle"
-                Pressable(onPanel, Modifier.focusRequester(first), label = long, shape = Capsule) {
+                Pressable({ onPanel(OpenPanel()) }, Modifier.focusRequester(first), label = long, shape = Capsule) {
                     Row(Modifier.height(46.dp).background(Color.Black.copy(alpha = 0.35f), Capsule).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         Icon(Symbols.List, 24.dp)
                         Words(short, size = 14.sp, weight = FontWeight.ExtraBold, color = Color.White, lines = 1)
+                    }
+                }
+                if (playback.isAnime && !playback.isLive) Pressable({ onPanel(OpenPanel(PlayerTab.Characters)) }, label = "Charaktere ansehen", shape = Capsule) {
+                    Row(Modifier.height(46.dp).background(Color.Black.copy(alpha = 0.35f), Capsule).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Icon(Symbols.People, 24.dp)
+                        // Auf kleinen Handys ist neben den anderen Knöpfen kein Platz für ein Wort.
+                        if (LocalWindowInfo.current.containerDpSize.width > 840.dp) Words("Charaktere", size = 14.sp, weight = FontWeight.ExtraBold, color = Color.White, lines = 1)
                     }
                 }
                 Round(Symbols.Volume, "Tonspur") { onMenu(Menu.Audio) }
@@ -716,7 +724,7 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
                     for (minutes in SleepTimer.minutes) Choice("In $minutes Minuten", false) { app.sleep = SleepTimer.after(minutes, Instant.now()) }
                 }
                 Title("Hochskalieren")
-                for (sharpens in listOf(false, true)) Choice(if (sharpens) "Schärfer (Lanczos)" else "Vom Gerät", sharpens == app.settings.sharpens) {
+                for (sharpens in listOf(false, true)) Choice(PlaybackController.scaling(sharpens), sharpens == app.settings.sharpens) {
                     app.settings = app.settings.copy(sharpens = sharpens)
                     playback.reopen()
                 }

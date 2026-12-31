@@ -22,6 +22,7 @@ class RemoteReportTest {
     private val report = RemoteReport(
         "tv", "m1", listOf("4K", "Dolby Vision"), "3840 × 2160", "TrueHD Atmos 7.1 → PCM 7.1", "Blu-ray Remux · MKV", "Original, direkt",
         listOf(RemoteChoice("0", "Deutsch", true), RemoteChoice("1", "Englisch")), listOf(RemoteChoice("-1", "Aus", true)), listOf(RemoteReport.Part(0.0, "Vorspann"), RemoteReport.Part(95.5, "Das Signal")), "FullHdHigh", "Surround51",
+        listOf(RemoteChoice("Off", "Aus"), RemoteChoice("Sharp", "Scharf", true)), "720 wird hochgerechnet",
     )
 
     @Test
@@ -35,7 +36,7 @@ class RemoteReportTest {
 
     @Test
     fun ordersSurviveTheTrip() {
-        for (order in listOf(PluuuOrder.Layout(AudioLayout.Atmos), PluuuOrder.Quality(StreamQuality.FullHdHigh), PluuuOrder.Audio("s3"), PluuuOrder.Subtitles("-1"), PluuuOrder.Report("a=b"))) assertEquals(order, PluuuOrder.read(order.text))
+        for (order in listOf(PluuuOrder.Layout(AudioLayout.Atmos), PluuuOrder.Quality(StreamQuality.FullHdHigh), PluuuOrder.Audio("s3"), PluuuOrder.Subtitles("-1"), PluuuOrder.Report("a=b"), PluuuOrder.Upscaling("sharp"))) assertEquals(order, PluuuOrder.read(order.text))
         assertEquals("qualitaet=FullHdHigh", PluuuOrder.Quality(StreamQuality.FullHdHigh).text)
         for (text in listOf("ton=Quadro", "qualitaet=8K", "tonspur=", "Hallo", "")) assertNull(text, PluuuOrder.read(text))
     }
@@ -64,6 +65,17 @@ class RemoteReportTest {
         assertNull(listOfNotNull(state.audioNote, state.subtitleNote, state.layoutNote, state.qualityNote).firstOrNull())
         assertEquals(listOf("Vorspann", "Das Signal"), state.chapters(emptyList(), 7200.0).map { it.title })
         assertEquals(listOf("Vom Server"), state.chapters(listOf(Chapter(0.0, "Vom Server")), 7200.0).map { it.title })
+    }
+
+    @Test
+    fun upscalingComesFromTheDevice() {
+        assertEquals("hochskalieren=Sharp", PluuuOrder.Upscaling("Sharp").text)
+        val able = state(device(version = "0.20.0"), report = report)
+        assertNull(able.upscalingNote)
+        assertEquals("Scharf", able.upscaling.single { it.isOn }.name)
+        assertEquals("Das Gerät hat noch nicht geantwortet.", state(device(version = "0.20.0")).upscalingNote)
+        assertEquals("Dieses Gerät kann nicht hochskalieren.", state(device(version = "0.20.0"), report = report.copy(upscaling = emptyList())).upscalingNote)
+        assertEquals("Braucht dort Pluuu Player 0.20.0, es läuft 0.19.0.", state(device(version = "0.19.0"), report = report.copy(upscaling = emptyList())).upscalingNote)
     }
 
     @Test

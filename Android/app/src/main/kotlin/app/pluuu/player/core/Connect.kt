@@ -11,6 +11,7 @@ import app.pluuu.kit.ServerSocket
 import app.pluuu.kit.answer
 import app.pluuu.kit.devices
 import app.pluuu.kit.reportCapabilities
+import app.pluuu.player.player.PlaybackController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -67,6 +68,13 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
                 if (order.quality == app.settings.quality) return
                 if (isWatching) playback.changeQuality(order.quality) else app.settings = app.settings.copy(quality = order.quality)
                 app.say("Qualität: ${order.quality.title}")
+            }
+            is PluuuOrder.Upscaling -> {
+                val sharpens = order.id == PlaybackController.SHARPER
+                if (!sharpens && order.id != PlaybackController.PLAIN || sharpens == app.settings.sharpens) return
+                app.settings = app.settings.copy(sharpens = sharpens)
+                if (isWatching) playback.reopen()
+                app.say("Hochskalieren: ${PlaybackController.scaling(sharpens)}")
             }
             is PluuuOrder.Audio -> if (isWatching) playback.selectReported(order.id, isAudio = true)
             is PluuuOrder.Subtitles -> if (isWatching) playback.selectReported(order.id, isAudio = false)

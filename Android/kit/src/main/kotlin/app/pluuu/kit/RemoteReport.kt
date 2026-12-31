@@ -10,6 +10,7 @@ const val PLUUU_ANSWER = "pluuu-antwort"
 
 /** Ab dieser Fassung erzählt ein Pluuu Player der Fernbedienung selbst, was bei ihm läuft. */
 const val REPORTS_SINCE = "0.15.2"
+const val UPSCALES_SINCE = "0.20.0"
 
 /** Eine Tonspur oder ein Untertitel. Was [id] bedeutet, weiß nur das Gerät, das sie gemeldet hat. */
 @Serializable
@@ -29,6 +30,8 @@ data class RemoteReport(
     val audio: List<RemoteChoice> = emptyList(), val subtitles: List<RemoteChoice> = emptyList(), val chapters: List<Part> = emptyList(),
     /** Name einer [StreamQuality] und eines [AudioLayout]. */
     val quality: String? = null, val layout: String? = null,
+    /** Arten der Hochskalierung, die dieses Gerät kann, und was sie gerade bewirkt. Leer: Es kann keine. Seit [UPSCALES_SINCE]. */
+    val upscaling: List<RemoteChoice> = emptyList(), val upscalingStatus: String? = null,
 ) {
     @Serializable
     data class Part(val start: Double, val title: String)
@@ -57,6 +60,9 @@ sealed interface PluuuOrder {
     data class Audio(val id: String) : PluuuOrder { override val text get() = "tonspur=$id" }
     data class Subtitles(val id: String) : PluuuOrder { override val text get() = "untertitel=$id" }
 
+    /** Kennung aus [RemoteReport.upscaling]. Jede Plattform hat eigene Arten. */
+    data class Upscaling(val id: String) : PluuuOrder { override val text get() = "hochskalieren=$id" }
+
     /** Was läuft bei dir? Die Antwort geht an das Gerät mit dieser Kennung. */
     data class Report(val device: String) : PluuuOrder { override val text get() = "frage=$device" }
 
@@ -68,6 +74,7 @@ sealed interface PluuuOrder {
                 "qualitaet" -> StreamQuality.entries.firstOrNull { it.name == value }?.let(::Quality)
                 "tonspur" -> Audio(value)
                 "untertitel" -> Subtitles(value)
+                "hochskalieren" -> Upscaling(value)
                 "frage" -> Report(value)
                 else -> null
             }
@@ -144,6 +151,8 @@ class RemoteState(private val device: RemoteDevice, private val details: Jellyfi
     val subtitleNote: String? = if (subtitles.isEmpty()) "Dieser Titel hat keine Untertitel." else if (this.report == null && !device.can("SetSubtitleStreamIndex")) "Dieses Gerät lässt sich nicht umstellen." else null
     val layoutNote: String? = needs("0.15.0")
     val qualityNote: String? = needs(REPORTS_SINCE)
+    val upscaling: List<RemoteChoice> = this.report?.upscaling.orEmpty()
+    val upscalingNote: String? = needs(UPSCALES_SINCE) ?: if (this.report == null) "Das Gerät hat noch nicht geantwortet." else if (upscaling.isEmpty()) "Dieses Gerät kann nicht hochskalieren." else null
 
     private fun needs(version: String): String? = when {
         !device.isPluuu -> "Geht nur, wenn dort Pluuu Player läuft."

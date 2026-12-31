@@ -348,6 +348,11 @@ def characters():
     d.find("Über die Figur", 15)
     time.sleep(1)
     d.shot("37 Figur groß")
+    d.find("Akane Mori", 5) if "Akane Mori" in d.texts() else up()
+    d.shot("37 Figur unten")
+    assert not any("princess" in text for text in d.texts()), "Der Spoiler steht offen da."
+    d.tap("Spoiler zeigen")
+    wait("Ein Tipp zeigt den Spoiler", lambda: any("princess" in text for text in d.texts()), 10)
     d.key("BACK", "BACK")
     # Ein echter Anime mit den Bildern und Texten von AniList. Nur fürs Auge, die fremden Dienste dürfen gerade ausfallen.
     try:
@@ -840,13 +845,20 @@ def panel_anime():
     assert "Nebel OmU" in d.texts() or "Nebel UHD" in d.texts(), f"Im Player fehlen Quellen: {d.texts()}"
     d.shot("68 Quellen im Player")
     d.key("BACK")
-    panel("Charaktere")
+    # Der eigene Knopf führt bei Anime direkt zu den Figuren.
+    if "Charaktere ansehen" not in d.texts():
+        shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+        time.sleep(1)
+    d.shot("68 Knopf im Player")
+    d.tap("Charaktere ansehen")
     d.find("Mika Sato", 20)
     time.sleep(3)
     d.shot("68 Figuren")
     d.tap("Mika Sato")
     d.find("Über die Figur", 15)
     d.shot("69 Figur")
+    d.tap("Alle Charaktere")
+    d.find("Ren Kuroda", 10)
     d.key("BACK", "BACK")
 
 

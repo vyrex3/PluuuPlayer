@@ -1,5 +1,6 @@
 package app.pluuu.player.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -27,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +80,7 @@ import app.pluuu.player.design.ThemedButton
 import app.pluuu.player.design.Words
 import app.pluuu.player.design.rounded
 import app.pluuu.player.views.ChannelLogo
+import app.pluuu.player.views.CharacterProfile
 import app.pluuu.player.views.LocalClient
 import app.pluuu.player.views.RemoteImage
 import app.pluuu.player.views.SeriesModel
@@ -88,9 +92,12 @@ import kotlinx.coroutines.launch
 
 enum class PlayerTab(val title: String) { Channels("Sender"), Guide("Programm"), Episodes("Folgen"), Chapters("Kapitel"), Info("Info"), Characters("Charaktere"), Source("Quelle") }
 
+/** Ein geöffnetes Seitenfenster. Ohne [tab] beginnt es beim ersten Reiter. */
+class OpenPanel(val tab: PlayerTab? = null)
+
 /** Seitenfenster im Player: Folgen, Kapitel, Info, Charaktere und Quelle, beim Fernsehen Sender und Programm. Das Bild läuft daneben weiter. */
 @Composable
-fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel?, onClose: () -> Unit) {
+fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel?, start: PlayerTab?, onClose: () -> Unit) {
     val client = app.client ?: return
     val item = playback.item ?: return
     val isChannel = item.kind == ItemKind.Channel
@@ -103,7 +110,7 @@ fun PlayerPanel(app: AppModel, playback: PlaybackController, series: SeriesModel
             PlayerTab.Source -> !isChannel && playback.active?.method != StreamMethod.Local
         }
     }
-    var chosen by remember { mutableStateOf(tabs.first()) }
+    var chosen by remember { mutableStateOf(start ?: tabs.first()) }
     val tab = if (chosen in tabs) chosen else tabs.first()
     val (theme, isTv) = LocalTheme.current to LocalIsTv.current
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -319,7 +326,7 @@ private fun InfoList(playback: PlaybackController, item: JellyfinItem) = PanelLi
 
 /** Macht Text für die Fernbedienung erreichbar. Sonst ließe sich eine lange Beschreibung nicht zu Ende lesen. */
 @Composable
-private fun readable(): Modifier = if (LocalIsTv.current) Modifier.fillMaxWidth().then(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) else Modifier.fillMaxWidth()
+internal fun readable(): Modifier = if (LocalIsTv.current) Modifier.fillMaxWidth().then(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) else Modifier.fillMaxWidth()
 
 /** Wer mitspielt. Bei Anime die Figuren von AniList mit ihren Kräften, sonst die Rollen mit ihren Schauspielern. */
 @Composable
@@ -328,6 +335,7 @@ private fun CharacterList(app: AppModel, client: JellyfinClient, item: JellyfinI
     var people by remember(item.id) { mutableStateOf<List<JellyfinPerson>>(emptyList()) }
     var isLoading by remember(item.id) { mutableStateOf(true) }
     var opened by remember(item.id) { mutableStateOf<Int?>(null) }
+    var last by remember(item.id) { mutableStateOf(0) }
     val center = app.characters
     LaunchedEffect(item.id, item.people != null) {
         // Eine Folge nennt oft nur ihre Gäste. Die Hauptrollen stehen bei der Serie.
@@ -342,31 +350,29 @@ private fun CharacterList(app: AppModel, client: JellyfinClient, item: JellyfinI
         isLoading = false
         figures.filter { it.isMain }.take(8).forEach { center.translate(it.powers ?: it.about, isAutomatic = true) }
     }
-    LaunchedEffect(opened) {
-        val character = figures.firstOrNull { it.id == opened } ?: return@LaunchedEffect
-        center.translate(character.powers, isAutomatic = false)
-        center.translate(character.about, isAutomatic = false)
+    figures.firstOrNull { it.id == opened }?.let { character ->
+        BackHandler { opened = null }
+        val back = remember { FocusRequester() }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp, 8.dp, 18.dp, 30.dp), Arrangement.spacedBy(14.dp)) {
+            ThemedButton("Alle Charaktere", { opened = null }, Modifier.focusRequester(back), symbol = Symbols.ChevronLeft)
+            CharacterProfile(character)
+        }
+        if (LocalIsTv.current) LaunchedEffect(character.id) { runCatching { back.requestFocus() } }
+        return
     }
     key(figures.isEmpty(), people.isEmpty()) {
-        PanelList(0) { focused ->
+        PanelList(last) { focused ->
             if (figures.isNotEmpty()) {
                 itemsIndexed(figures, { _, character -> character.id }) { index, character ->
                     val kind = if (character.isMain) "Hauptfigur" else "Nebenfigur"
                     val text = character.powers ?: character.about
                     PanelRow(
-                        character.name, if (character.powers == null) kind else "$kind · Kräfte", false, if (index == 0) focused else Modifier, { RemoteImage(character.image, Modifier.size(58.dp, 82.dp).clip(rounded(7f))) },
-                        { opened = if (opened == character.id) null else character.id },
-                    ) {
-                        if (opened != character.id) text?.let { Words(center.text(it), size = 12.sp, opacity = 0.9f, lines = 3) }
-                        else Column(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
-                            for ((title, part) in listOf("Kräfte" to character.powers, "Über die Figur" to character.about)) if (part != null) Column {
-                                Words(title, size = 12.5.sp, weight = FontWeight.Black)
-                                Words(center.text(part), size = 12.5.sp)
-                            }
-                            character.voice?.let { Words("Stimme: $it", size = 12.sp, weight = FontWeight.SemiBold, opacity = 0.8f) }
-                            if (text == null) Words("AniList hat zu dieser Figur noch keinen Text.", size = 12.sp)
-                        }
-                    }
+                        character.name, if (character.powers == null) kind else "$kind · Kräfte", false, if (index == last) focused else Modifier, { RemoteImage(character.image, Modifier.size(58.dp, 82.dp).clip(rounded(7f))) },
+                        {
+                            last = index
+                            opened = character.id
+                        },
+                    ) { text?.let { Words(center.text(it), size = 12.sp, opacity = 0.9f, lines = 3) } }
                 }
                 item("herkunft") { Hint("Quelle: AniList. Die deutschen Texte übersetzt MyMemory automatisch.") }
             } else {

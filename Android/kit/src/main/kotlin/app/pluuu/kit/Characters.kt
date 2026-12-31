@@ -30,7 +30,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class AnimeCharacter(
     val id: Int, val name: String, val nativeName: String? = null, val image: String? = null, val isMain: Boolean = false, val voice: String? = null,
     val facts: List<CharacterFact> = emptyList(), val powers: String? = null, val about: String? = null,
+    /** Wie viele Mitglieder von AniList die Figur zu ihren Lieblingen zählen. */
+    val favourites: Int? = null,
+    /** Je Sprache eine Stimme, Japanisch und Deutsch zuerst. */
+    val voices: List<CharacterVoice> = emptyList(),
+    /** Der ganze Text auf Englisch, Absatz für Absatz. Verratene Wendungen sind gekennzeichnet. */
+    val story: List<StoryPart> = emptyList(),
 )
+
+@Serializable
+data class CharacterVoice(val name: String, val language: String, val image: String? = null)
+
+@Serializable
+data class StoryPart(val text: String, val isSpoiler: Boolean = false)
 
 @Serializable
 data class CharacterFact(val label: String, val value: String)
@@ -82,7 +94,7 @@ object CharacterText {
                 continue
             }
             val label = match.groupValues[1].trim()
-            val value = clean(match.groupValues[2])
+            val value = clean(match.groupValues[2]).trimEnd('&', ',', ' ')
             if (value.isEmpty() || value.length > 160) continue
             (if (powerField.containsMatchIn(label)) powers else facts) += CharacterFact(labels[label.lowercase()] ?: label, value)
         }
@@ -90,6 +102,44 @@ object CharacterText {
         // Ohne einen Satz über Kräfte steht dort nichts. Erfinden darf die App nichts.
         val said = joined(powers.map { "${it.label}: ${it.value}" + if (it.value.last() in ".!?") "" else "." } + able)
         return Reading(facts.take(4), said, joined(about.ifEmpty { able }))
+    }
+
+    private val hidden = Regex("~!(.*?)(?:!~|$)", RegexOption.DOT_MATCHES_ALL)
+
+    /** Der ganze Text ohne die kurzen Angaben. Was etwas verrät, steht in eigenen Teilen. */
+    fun story(description: String?): List<StoryPart> = buildList {
+        val text = link.replace(TrackerCatalog.plainText(description).orEmpty(), "$1")
+        var start = 0
+        var label = ""
+        fun isText(line: String) = line.any { it.isLetterOrDigit() }
+        fun tell(shown: String) {
+            label = ""
+            for (line in shown.split('\n')) {
+                val clean = clean(line)
+                val name = field.find(line)?.groupValues?.get(1)?.trim() ?: clean.takeIf { it.endsWith(':') }?.trimEnd(':', ' ')
+                label = name?.let { "${labels[it.lowercase()] ?: it}: " }.orEmpty()
+                if (name == null && isText(clean)) add(StoryPart(clean))
+            }
+        }
+        for (match in hidden.findAll(text)) {
+            tell(text.substring(start, match.range.first))
+            val secret = match.groupValues[1].split('\n').map(::clean).filter(::isText).joinToString("\n")
+            // „Combat Style: Water & ~!Sun!~": Der Name der Angabe gehört auch vor den verdeckten Teil.
+            if (secret.isNotEmpty()) add(StoryPart(label + secret, true))
+            start = match.range.last + 1
+        }
+        tell(text.substring(start))
+    }
+
+    private val languages = mapOf(
+        "Japanese" to "Japanisch", "German" to "Deutsch", "English" to "Englisch", "Spanish" to "Spanisch", "French" to "Französisch", "Italian" to "Italienisch", "Portuguese" to "Portugiesisch",
+        "Korean" to "Koreanisch", "Chinese" to "Chinesisch", "Hungarian" to "Ungarisch", "Hebrew" to "Hebräisch",
+    )
+
+    /** Je Sprache die erste Stimme. Japanisch, Deutsch und Englisch stehen vorn. */
+    internal fun voices(all: List<CharacterVoice>): List<CharacterVoice> {
+        val first = listOf("Japanisch", "Deutsch", "Englisch")
+        return all.map { it.copy(language = languages[it.language] ?: it.language) }.distinctBy { it.language }.sortedBy { voice -> first.indexOf(voice.language).takeIf { it >= 0 } ?: first.size }
     }
 
     private val spaces = Regex("\\s+")
@@ -179,8 +229,8 @@ class CharacterService(private val appVersion: String, http: OkHttpClient = Shar
     }
 
     companion object {
-        private const val FIELDS = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:\$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } " +
-            "description(asHtml:false) } voiceActors(language:JAPANESE,sort:[RELEVANCE,ID]) { name { full } } } }"
+        private const val FIELDS = "characters(sort:[ROLE,RELEVANCE,ID],perPage:25,page:\$p){ pageInfo { hasNextPage } edges { role node { id name { full native } image { large medium } favourites " +
+            "description(asHtml:false) } voiceActors(sort:[RELEVANCE,ID]) { name { full } languageV2 image { large } } } }"
 
         /** Der Anime mit genau diesem Namen. Bei mehreren zählt das Jahr, sonst der älteste, denn der stellt die Figuren vor. */
         internal fun best(title: String, year: Int?, isMovie: Boolean, media: List<JsonElement>): Int? {
@@ -198,8 +248,12 @@ class CharacterService(private val appVersion: String, http: OkHttpClient = Shar
             val name = node["name"].text("full")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val text = CharacterText.read(node.text("description"))
             // „default.jpg" ist bei AniList ein graues Fragezeichen.
-            val image = (node["image"].text("large") ?: node["image"].text("medium"))?.takeUnless { it.endsWith("default.jpg") }
-            AnimeCharacter(id, name, node["name"].text("native"), image, edge.text("role") == "MAIN", edge.list("voiceActors").firstOrNull()["name"].text("full"), text.facts, text.powers, text.about)
+            fun picture(entry: JsonElement?, size: String) = entry["image"].text(size)?.takeUnless { it.endsWith("default.jpg") }
+            val voices = CharacterText.voices(edge.list("voiceActors").mapNotNull { voice ->
+                voice["name"].text("full")?.trim()?.takeIf { it.isNotEmpty() }?.let { CharacterVoice(it, voice.text("languageV2") ?: "Japanese", picture(voice, "large")) }
+            })
+            AnimeCharacter(id, name, node["name"].text("native"), picture(node, "large") ?: picture(node, "medium"), edge.text("role") == "MAIN", voices.firstOrNull { it.language == "Japanisch" }?.name,
+                text.facts, text.powers, text.about, node.number("favourites"), voices, CharacterText.story(node.text("description")))
         }
     }
 }

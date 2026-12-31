@@ -220,6 +220,9 @@ class PlaybackController(private val context: Context, private val app: AppModel
     private var engineDuration by mutableDoubleStateOf(0.0)
 
     /** Alles, was der Server zum laufenden Titel weiß. Kommt kurz nach dem Start. */
+    /** Ob der laufende Titel ein Anime ist. Bei Folgen weiß das oft nur die Serie, deshalb steht es erst nach einem Moment fest. */
+    var isAnime by mutableStateOf(false)
+        private set
     var details by mutableStateOf<JellyfinItem?>(null)
         private set
 
@@ -449,6 +452,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
         if (item.kind != ItemKind.Channel) app.scope.launch {
             val found = attempt { client.skipParts(item) }.orEmpty()
             if (this@PlaybackController.item?.id == item.id) serverParts = found
+        }
+        isAnime = item.kind != ItemKind.Channel && app.isAnime(item)
+        if (!isAnime) item.seriesId?.let { series ->
+            app.scope.launch { if (attempt { client.item(series) }?.let(app::isAnime) == true && this@PlaybackController.item?.id == item.id) isAnime = true }
         }
         if (item.kind != ItemKind.Channel) app.scope.launch {
             // Beschreibung, Rollen und Kapitel liefern Listen nicht mit, und der Film soll nicht darauf warten.
@@ -917,6 +924,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
             device, item.id, formatLabels, facts["Bild"], facts["Ton"], facts["Datei"], sourceTitle + if (isSharpened) " · hochgerechnet" else "", if (isTranscoding) served(sounds, sound) else own(audioTracks),
             if (subtitles.isEmpty()) emptyList() else listOf(RemoteChoice(if (isTranscoding) "s-1" else "-1", "Aus", subtitles.none { it.isOn })) + subtitles,
             if (isLive) emptyList() else chapters.map { RemoteReport.Part(it.start, it.title) }, app.settings.quality.name, app.settings.shape.layout.name,
+            listOf(false, true).map { RemoteChoice(if (it) SHARPER else PLAIN, scaling(it), it == app.settings.sharpens) },
+            if (isSharpened) "Das Bild wird gerade hochgerechnet." else if (app.settings.sharpens) "Bei diesem Titel nicht nötig oder nicht möglich." else null,
         )
     }
 
@@ -1092,5 +1101,12 @@ class PlaybackController(private val context: Context, private val app: AppModel
             if (isKnown && isLocal) app.downloads.offline.markSynced(plan.itemId, client, revision)
             if (!plan.source.isLive) app.libraryChanged()
         }
+    }
+
+    companion object {
+        /** Kennungen für die Fernbedienung, siehe [RemoteReport.upscaling]. */
+        const val PLAIN = "Off"
+        const val SHARPER = "Lanczos"
+        fun scaling(isSharper: Boolean) = if (isSharper) "Schärfer (Lanczos)" else "Vom Gerät"
     }
 }

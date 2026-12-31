@@ -268,9 +268,9 @@ class Friend(Device):
 class Screen(Device):
     """Ein Fernseher mit Pluuu Player, der sich steuern lässt, seinen Stand meldet und auf Nachfrage erzählt, was bei ihm läuft."""
 
-    client, version = "Pluuu Fernseher", "0.15.2"
+    client, version = "Pluuu Fernseher", "0.20.0"
     item, source, seconds, since, volume = None, None, 0.0, None, 50
-    choices = {"tonspur": "0", "untertitel": "-1", "qualitaet": "Original", "ton": "Automatic"}
+    choices = {"tonspur": "0", "untertitel": "-1", "qualitaet": "Original", "ton": "Automatic", "hochskalieren": "off"}
 
     def tell(self, device):
         """Dieselbe Meldung schickt sonst die App, siehe RemoteReport."""
@@ -284,6 +284,7 @@ class Screen(Device):
             "way": "Original, direkt" if self.choices["qualitaet"] == "Original" else "Vom Server umgewandelt", "quality": self.choices["qualitaet"], "layout": self.choices["ton"], "chapters": [],
             "audio": tracks("tonspur", [("0", "Deutsch · TrueHD Atmos · 7.1 · Lossless"), ("1", "Englisch · DTS-HD MA · 5.1 · Lossless"), ("2", "Japanisch · Dolby Digital · 5.1")]),
             "subtitles": tracks("untertitel", [("-1", "Aus"), ("0", "Deutsch · Erzwungen"), ("1", "Englisch")]),
+            "upscaling": tracks("hochskalieren", [("off", "Aus"), ("lowResolution", "Bis 720p"), ("anime", "Anime"), ("sharp", "Filme und Serien, scharf")]), "upscalingStatus": "Das Bild ist schon so groß wie der Fernseher.",
         }
         asker = next((entry for entry in self.ask("GET", "/Sessions") if entry.get("DeviceId") == device), None)
         if asker:

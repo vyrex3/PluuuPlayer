@@ -39,6 +39,30 @@ class CharactersTest {
     }
 
     @Test
+    fun theStoryKeepsSpoilersApart() {
+        val text = "__Combat Style:__ Water Breathing & ~!Sun Breathing!~\n\nTanjirou is kind. He wants to cure [Nezuko](https://anilist.co/character/127518).\n__Race:__ ~!Demon!~\nHe never gives up.\n\n~!Eventually he __wins__.\nEveryone cheers.!~"
+        assertEquals(
+            listOf(StoryPart("Combat Style: Sun Breathing", true), StoryPart("Tanjirou is kind. He wants to cure Nezuko."), StoryPart("Art: Demon", true), StoryPart("He never gives up."), StoryPart("Eventually he wins.\nEveryone cheers.", true)),
+            CharacterText.story(text),
+        )
+        assertEquals("Water Breathing", CharacterText.read(text).facts.single().value)
+        assertEquals(listOf(StoryPart("Ohne Ende", true)), CharacterText.story("~!Ohne Ende"))
+        assertEquals(emptyList<StoryPart>(), CharacterText.story(null))
+    }
+
+    @Test
+    fun oneVoiceForEachLanguage() {
+        val found = CharacterService.characters(
+            Json.parseToJsonElement(
+                """{"edges":[{"role":"MAIN","node":{"id":5,"name":{"full":"Mika"},"favourites":16614},"voiceActors":[{"name":{"full":"E"},"languageV2":"English"},{"name":{"full":"I"},"languageV2":"Italian"},
+                {"name":{"full":"J"},"languageV2":"Japanese","image":{"large":"https://s4.anilist.co/j.png"}},{"name":{"full":"J2"},"languageV2":"Japanese"},{"name":{"full":"D"},"languageV2":"German","image":{"large":"https://s4.anilist.co/default.jpg"}}]}]}""",
+            ),
+        ).single()
+        assertEquals(listOf(CharacterVoice("J", "Japanisch", "https://s4.anilist.co/j.png"), CharacterVoice("D", "Deutsch"), CharacterVoice("E", "Englisch"), CharacterVoice("I", "Italienisch")), found.voices)
+        assertEquals(16614 to "J", found.favourites to found.voice)
+    }
+
+    @Test
     fun keepsWholeSentences() {
         val powers = CharacterText.read((1..20).joinToString(" ") { "Sword technique number $it is strong." }).powers!!
         assertTrue(powers.length in 200..CharacterText.LONGEST)
@@ -56,7 +80,7 @@ class CharactersTest {
             ),
         )
         assertEquals(2, found.size)
-        assertEquals(AnimeCharacter(5, "Mika Sato", "佐藤", "https://s4.anilist.co/a.png", true, "A B"), found[0])
+        assertEquals(AnimeCharacter(5, "Mika Sato", "佐藤", "https://s4.anilist.co/a.png", true, "A B", voices = listOf(CharacterVoice("A B", "Japanisch"))), found[0])
         assertEquals(Triple(false, null, "Ren wields a sword."), Triple(found[1].isMain, found[1].image, found[1].powers))
     }
 
