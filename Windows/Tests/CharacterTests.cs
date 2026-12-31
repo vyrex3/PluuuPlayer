@@ -107,6 +107,13 @@ public class CharacterTests
         await Assert.ThrowsAsync<TrackerException>(() => new CharacterService("1", http).Load("Probe", null, null, false, new Dictionary<string, string> { ["anilist"] = "1" }, TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData(" eyJ0.ab-c_\n1234 ", "eyJ0.ab-c_1234")]
+    [InlineData("https://anilist.co/api/v2/oauth/pin#access_token=eyJ0.abc123&token_type=Bearer", "eyJ0.abc123")]
+    [InlineData("kurz", null)]
+    [InlineData("Das ist kein Token!", null)]
+    public void FindsTheTokenInPastedText(string text, string? token) => Assert.Equal(token, TrackerClient.TokenIn(text));
+
     [Fact]
     public void ReadsTranslations()
     {

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -275,6 +276,21 @@ public sealed partial class TrackerClient(TrackerService service, string clientI
             "mutation($id:Int,$p:Int,$s:MediaListStatus){ SaveMediaListEntry(mediaId:$id, progress:$p, status:$s){ id } }",
             new JsonObject { ["id"] = entry.Id, ["p"] = episode, ["s"] = episode == entry.Episodes ? "COMPLETED" : "CURRENT" }, token);
         return saved?["SaveMediaListEntry"] is not null;
+    }
+
+    /// <summary>Das Token aus dem eingesetzten Text. Manche kopieren die ganze Adresse mit. null: Es ist nicht der ganze Text.</summary>
+    public static string? TokenIn(string text)
+    {
+        var found = Regex.Match(text, @"access_token=([^&\s]+)") is { Success: true } match ? match.Groups[1].Value : text;
+        found = Regex.Replace(found, @"\s", "");
+        return Regex.IsMatch(found, @"^[A-Za-z0-9_.\-]{8,6000}$") ? found : null;
+    }
+
+    /// <summary>Ob der Dienst dieses Token annimmt. Nur für AniList, dort setzt es jemand von Hand ein.</summary>
+    public async Task<bool> Accepts(TrackerToken token)
+    {
+        try { return (await GraphQL("{ Viewer { id } }", [], token))?["Viewer"] is JsonObject; }
+        catch (TrackerException) { return false; }
     }
 
     private async Task<JsonNode?> GraphQL(string query, JsonObject variables, TrackerToken? token = null)

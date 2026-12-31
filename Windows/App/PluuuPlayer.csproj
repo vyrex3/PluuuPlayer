@@ -21,6 +21,8 @@
     <SimklClientId Condition="'$(SimklClientId)' == ''">c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7</SimklClientId>
     <WeTrakrClientId Condition="'$(WeTrakrClientId)' == ''">3d1f20bd421bcd063b0809a239601283</WeTrakrClientId>
     <AniListClientId Condition="'$(AniListClientId)' == ''">61885</AniListClientId>
+    <!-- Diese Anmeldung endet mit einem Text zum Kopieren (Rückadresse https://anilist.co/api/v2/oauth/pin). -->
+    <AniListPageId Condition="'$(AniListPageId)' == ''">62534</AniListPageId>
     <DiscordClientId Condition="'$(DiscordClientId)' == ''">1587038149253537814</DiscordClientId>
   </PropertyGroup>
 
@@ -38,6 +40,7 @@
     <AssemblyMetadata Include="Tracker.Trakt" Value="$(TraktClientId)" />
     <AssemblyMetadata Include="Tracker.Simkl" Value="$(SimklClientId)" />
     <AssemblyMetadata Include="Tracker.AniList" Value="$(AniListClientId)" />
+    <AssemblyMetadata Include="Tracker.AniListPage" Value="$(AniListPageId)" />
     <AssemblyMetadata Include="Tracker.Discord" Value="$(DiscordClientId)" />
     <AssemblyMetadata Include="Tracker.WeTrakr" Value="$(WeTrakrClientId)" />
     <AssemblyMetadata Include="Tracker.MyAnimeList" Value="$(MalClientId)" />

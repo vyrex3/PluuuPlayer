@@ -512,7 +512,37 @@ public sealed class TrackerPage(JellyfinClient client, TrackerService service) :
             Form.Section(null, service.TracksOnlyAnime() ? "Gesehene Folgen von Anime werden automatisch in deiner Liste eingetragen."
                 : "Filme und Folgen werden beim Schauen automatisch eingetragen. Mit „Weiterschauen“ stehen angefangene Titel auch dann auf der Startseite, wenn du sie "
                     + "woanders geschaut hast, und starten an der Stelle, die sich der Dienst gemerkt hat.", rows),
-            _failure is null ? null : Form.Section(null, null, Form.Message(Symbols.Warning, _failure))));
+            _failure is null ? null : Form.Section(null, null, Form.Message(Symbols.Warning, _failure)),
+            service == TrackerService.AniList && !App.Trackers.IsConnected(service) && AppInfo.ClientId("AniListPage") is { } page ? OtherWay(page) : null));
+    }
+
+    /// <summary>Diese Anmeldung endet nicht in der App, sondern mit einem Text zum Kopieren. Sie geht auch, wenn der Rücksprung in die App nicht klappt.</summary>
+    private Control OtherWay(string page)
+    {
+        var text = new TextBox { PlaceholderText = "2. Text einsetzen", MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, PasswordChar = '•' }.Named("Text einsetzen", showsTip: false);
+        return Form.Section("Klappt das nicht?", $"Öffne {service}, erlaube „Pluuu Player TV“, kopiere den langen Text und setz ihn hier ein.", Ui.Column(12,
+            new ThemedButton($"1. {service} öffnen", false, () => Launch(new Uri($"https://anilist.co/api/v2/oauth/authorize?client_id={page}&response_type=token")), Symbols.OpenOutside).Align(HorizontalAlignment.Left),
+            text, new ThemedButton("3. Mit Text anmelden", true, () => SignIn(text.Text ?? "")).Align(HorizontalAlignment.Left)).Margin(0, 8, 0, 12));
+    }
+
+    private async void SignIn(string pasted)
+    {
+        _failure = TrackerClient.TokenIn(pasted) is null ? $"Das ist nicht der ganze Text. Kopiere alles, was {service} anzeigt." : null;
+        if (TrackerClient.TokenIn(pasted) is { } found)
+        {
+            var token = new TrackerToken(found);
+            try
+            {
+                if (await App.Trackers.Client(service).Accepts(token))
+                {
+                    _connection?.Cancel();
+                    App.Trackers.Connect(service, token);
+                }
+                else _failure = $"{service} nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz.";
+            }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException) { _failure = "Keine Verbindung zum Dienst."; }
+        }
+        Refresh();
     }
 
     private Control Waiting()

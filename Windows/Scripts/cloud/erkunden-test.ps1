@@ -84,13 +84,20 @@ try {
     Test-That 'Ohne Angaben erfindet sie nichts' ($names -contains 'Nebenfigur · kurz vorgestellt' -and $names -contains 'Nebenfigur · noch keine Beschreibung')
     Use-App 'click:Mika Sato' 'wait:2500' "shot:$Output\c2 Figur.png"
     Test-Shown 'Die Karte zeigt alles zu einer Figur' '佐藤ミカ', 'Kräfte', 'Über die Figur', 'Stimmen', 'Akane Mori', 'Japanisch', 'Deutsch', 'Rang: Captain', '16.614 Mitgliedern'
-    Test-That 'Der Spoiler ist verdeckt' (-not ((Get-Names) -match 'princess'))
+    Test-That 'Der Spoiler ist verdeckt' (-not ((Get-Names) -match 'princess|Prinzessin'))
     Use-App 'click:Spoiler zeigen' 'wait:1500' "shot:$Output\c3 Spoiler.png"
-    Test-That 'Ein Klick zeigt ihn' (@((Get-Names) -match 'princess').Count -ge 1)
+    Test-That 'Ein Klick zeigt ihn' (@((Get-Names) -match 'princess|Prinzessin').Count -ge 1)
     Use-App 'click:Schließen' 'wait:800' 'click:Folgen' 'wait:1200'
     Test-Shown 'Zurück zu den Folgen' 'Folgen', 'Charaktere'
     # Die beiden dunklen Designs, je mit Startseite und einer Titelseite
-    Use-App 'click:Einstellungen' 'wait:1200' 'click:Tracker' 'wait:900' "shot:$Output\o1 Tracker.png" 'click:Omniphile' 'wait:1200' "shot:$Output\o2 Omniphile.png"
+    Use-App 'click:Einstellungen' 'wait:1200' 'click:Tracker' 'wait:900' "shot:$Output\o1 Tracker.png" 'click:AniList' 'wait:900'
+    # Der zweite Weg zu AniList: einen kopierten Text einsetzen. Was nicht passt, lehnt die App ab.
+    if ((Get-Names) -contains 'Abmelden') { Use-App 'click:Abmelden' 'wait:900' }
+    Use-App 'set:Text einsetzen=kurz' 'click:3. Mit Text anmelden' 'wait:900'
+    Test-That 'Ein halber Text wird abgelehnt' (@((Get-Names) -match 'Das ist nicht der ganze Text').Count -ge 1)
+    Use-App 'set:Text einsetzen=https://anilist.co/api/v2/oauth/pin#access_token=demo-tracker&token_type=Bearer' "shot:$Output\o1 AniList.png" 'click:3. Mit Text anmelden' 'wait:2500'
+    Test-Shown 'Mit dem kopierten Text ist AniList angemeldet' 'Angemeldet', 'Abmelden'
+    Use-App 'click:Zurück' 'wait:900' 'click:Omniphile' 'wait:1200' "shot:$Output\o2 Omniphile.png"
     Test-Shown 'Omniphile erklärt den Weg über Trakt' 'Omniphile', '1. Trakt ist hier angemeldet'
     Use-App 'click:Zurück' 'wait:700' 'click:Zurück' 'wait:900' 'click:Aussehen' 'wait:1200'
     # Der Bereich merkt sich seine Seite, nach dem Wechsel steht „Aussehen“ noch offen.
