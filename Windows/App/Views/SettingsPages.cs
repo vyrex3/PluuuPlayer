@@ -22,12 +22,14 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
     {
         base.OnAttachedToVisualTree(e);
         App.Catalog.Changed += Refresh;
+        App.Updates.Changed += Refresh;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         App.Catalog.Changed -= Refresh;
+        App.Updates.Changed -= Refresh;
     }
 
     private static void Change(Func<PlayerSettings, PlayerSettings> change) => App.Settings = change(App.Settings);
@@ -99,6 +101,9 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 Form.Link(Symbols.People, "Konto wechseln oder hinzufügen", App.ChangeAccount, note: "Dieses bleibt gemerkt"),
                 Form.Link(Symbols.Logout, "Abmelden", () => MainWindow.Of(this)?.Ask("Von diesem Server abmelden?", "Geladene Filme bleiben auf dem PC.", "Abmelden", App.SignOut), isDestructive: true)),
             Form.Section(null, $"Pluuu Player {AppInfo.Version} für Windows",
+                App.Updates.Progress is { } percent ? Form.Message(Symbols.Download, $"Neue Version wird geladen … {percent} %")
+                    : App.Updates.Version is { } version ? Form.Link(Symbols.Download, $"Auf Version {version} aktualisieren", () => _ = App.Updates.Install(), note: App.Updates.Message ?? "Die App startet danach neu")
+                    : Form.Link(Symbols.Download, "Nach neuer Version suchen", () => _ = App.Updates.Look(isAsked: true), note: App.Updates.Message),
                 Form.Link(Symbols.Keyboard, "Tastenkürzel", () => Open(new KeysPage(Client))),
                 Form.Link(Symbols.Info, "Open-Source-Lizenzen", () => Open(new LicensesPage(Client))))));
         // Ein Schalter baut die Seite neu, sie soll dabei nicht nach oben springen.

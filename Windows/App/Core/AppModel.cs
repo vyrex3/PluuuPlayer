@@ -53,6 +53,7 @@ public sealed class AppModel
     public DownloadCenter Downloads { get; }
     public WishCenter Wishes { get; }
     public CatalogCenter Catalog { get; }
+    public UpdateCenter Updates { get; } = new();
 
     private readonly Dictionary<Category, CategoryModel> _categories = [];
     private LiveModel? _live;
@@ -380,7 +381,7 @@ public sealed class AppModel
             request.Started?.Invoke();
         }
         else if (request.IsDownload) Downloads.Add(version?.Owner ?? request.Item, version);
-        else PlayRequested?.Invoke(new PlayRequest(version?.Owner ?? request.Item, request.FromBeginning, version?.Id));
+        else PlayRequested?.Invoke(new PlayRequest(version?.Owner ?? request.Item, request.FromBeginning, version?.Id, IsPatient: Catalog.IsOn && version?.IsUnchecked == true));
     }
 
     public void NotifyLibraryChanged()

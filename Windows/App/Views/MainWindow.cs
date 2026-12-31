@@ -62,6 +62,7 @@ public sealed class MainWindow : Window
 
         Opened += (_, _) =>
         {
+            _ = _app.Updates.Look();
             // Auf kleinen oder stark vergrößerten Bildschirmen soll nichts über den Rand hinausragen.
             if (WindowState != WindowState.Normal || Screens.ScreenFromWindow(this) is not { } screen) return;
             var space = screen.WorkingArea.Size.ToSize(screen.Scaling);
@@ -86,6 +87,12 @@ public sealed class MainWindow : Window
             CloseSheet();
             _ = _app.Catalog.Play(search.Item, search.Target.Season, search.Target.Episode);
         }));
+        _app.Updates.Offered += version =>
+        {
+            // Einen laufenden Film stört die Frage nicht. In den Einstellungen steht die neue Version trotzdem.
+            if (_player is null) Ask($"Version {version} ist da", "Die App lädt sie und startet dann neu. Deine Einstellungen bleiben.", "Aktualisieren", () => _ = _app.Updates.Install());
+        };
+        _app.Updates.Restarting += Close;
         _app.SourceRequested += request => ShowSheet(new SourcePicker(_app.Client!, request, CloseSheet));
 
         Activated += (_, _) => UpdateBackdrop();

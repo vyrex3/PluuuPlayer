@@ -178,6 +178,8 @@ public sealed record JellyfinMediaSource
     [JsonIgnore] public JellyfinItem? Owner { get; init; }
 
     [JsonIgnore] public bool IsLive => LiveStreamId is not null || IsInfiniteStream == true;
+    /// <summary>Eine Quelle im Netz, die der Server noch nie geöffnet hat. Vorschläge prüft er erst dann, und das kann dauern.</summary>
+    [JsonIgnore] public bool IsUnchecked => !IsLive && VideoStream is null && (Protocol == "Http" || Path?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true);
     [JsonIgnore] public JellyfinStream? VideoStream => MediaStreams?.FirstOrDefault(stream => stream.Type == "Video");
     [JsonIgnore] public IReadOnlyList<JellyfinStream> AudioStreams => Streams("Audio");
     [JsonIgnore] public IReadOnlyList<JellyfinStream> SubtitleStreams => Streams("Subtitle");
