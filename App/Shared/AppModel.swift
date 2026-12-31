@@ -112,7 +112,7 @@ final class AppModel {
         party = PartyCenter(player: playback)
         connect = ConnectCenter(party: party)
         if let saved = SessionStore.load() {
-            client = JellyfinClient(baseURL: saved.baseURL, info: clientInfo, credentials: saved.credentials)
+            client = watched(JellyfinClient(baseURL: saved.baseURL, info: clientInfo, credentials: saved.credentials))
             serverName = saved.serverName
         }
         wishes.client = { [weak self] in self?.client }
@@ -146,6 +146,7 @@ final class AppModel {
         }
         #endif
         openConnection()
+        downloadsNeedAccount()
     }
 
     // MARK: - Verbinden
@@ -426,8 +427,9 @@ final class AppModel {
         SessionStore.save(session)
         SessionStore.remember(session)
         self.serverName = serverName
-        self.client = client
+        self.client = watched(client)
         openConnection()
+        downloadsNeedAccount()
     }
 
     private var session: SavedSession? {
@@ -467,6 +469,48 @@ final class AppModel {
         client = nil
         serverName = ""
         openConnection()
+        downloadsNeedAccount()
+    }
+
+    /// Geladenes gehört einem Konto. Nach einem Wechsel zählt nur noch das neue.
+    private func downloadsNeedAccount() {
+        #if os(iOS)
+        downloads.sessionChanged()
+        #endif
+    }
+
+    // MARK: - Abgelaufene Anmeldung
+
+    @ObservationIgnored private var isCheckingSession = false
+    /// Warum man wieder bei der Anmeldung steht. Nur für das nächste Öffnen der Seite.
+    @ObservationIgnored private var loginNotice: String?
+
+    func takeLoginNotice() -> String? {
+        defer { loginNotice = nil }
+        return loginNotice
+    }
+
+    private func watched(_ client: JellyfinClient) -> JellyfinClient {
+        var client = client
+        client.refused = { [weak self] in Task { @MainActor in self?.checkSession() } }
+        return client
+    }
+
+    /// Lehnt der Server das Token überall ab, geht es zurück zur Anmeldung.
+    private func checkSession() {
+        guard let client, !isCheckingSession else { return }
+        isCheckingSession = true
+        Task {
+            let isOver = await client.isSignedOut()
+            isCheckingSession = false
+            guard isOver, let session, session.credentials.accessToken == client.credentials?.accessToken else { return }
+            SessionStore.forget(session)
+            loginNotice = "Deine Anmeldung gilt nicht mehr. Melde dich bitte neu an."
+            playRequest = nil
+            closeSheets()
+            leave()
+            await party.leave()
+        }
     }
 
     /// Hält den Film von selbst an. Gilt über mehrere Folgen hinweg, bis er abläuft oder der Player zugeht.

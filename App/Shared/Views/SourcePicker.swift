@@ -12,6 +12,7 @@ struct SourcePicker: View {
     @State private var versions: [JellyfinMediaSource]?
     @State private var resolution: String?
     @State private var failure: String?
+    @State private var attempt = 0
 
     var body: some View {
         NavigationStack {
@@ -19,7 +20,10 @@ struct SourcePicker: View {
                 VStack(spacing: 22) {
                     header
                     if let failure {
-                        FailureView(message: failure) { request.purpose == .play && !request.isRunning ? app.choose(nil, for: request) : dismiss() }
+                        FailureView(message: failure) {
+                            self.failure = nil
+                            attempt += 1
+                        }
                     } else if let versions {
                         if resolutions.count > 1 { filter }
                         list(versions.filter { resolution == nil || VersionInfo($0).resolution == resolution })
@@ -46,12 +50,12 @@ struct SourcePicker: View {
             }
             #endif
         }
-        .task { await load() }
+        .task(id: attempt) { await load() }
     }
 
     private func load() async {
         do {
-            let found = try await request.versions.value
+            let found = try await attempt == 0 ? request.versions.value : client.versions(of: request.item.id)
             // Kam die Antwort erst spät und gibt es doch nur eine Fassung, ist nichts zu wählen.
             if found.count < 2, !request.isRunning, request.purpose == .download || app.settings.values.sourceChoice != .always {
                 app.choose(found.first, for: request)

@@ -30,8 +30,14 @@ struct Download: Codable, Identifiable {
     var position: Double?
     var isWatched: Bool?
     var addedAt = Date.now
+    /// Konto, das ihn geladen hat, siehe `Account`.
+    var owner: String?
+    /// Name des Ordners. Fehlt bei Downloads aus Fassungen bis 0.16, dort ist es die Kennung des Titels.
+    var place: String?
 
     var id: String { item.id }
+    /// Eindeutig, auch wenn zwei Konten denselben Titel laden.
+    var key: String { place ?? item.id }
     var progress: Double { expected > 0 ? min(Double(received) / Double(expected), 1) : 0 }
     var isActive: Bool { state == .waiting || state == .loading }
 }
@@ -56,7 +62,10 @@ private enum DownloadError: LocalizedError {
 final class DownloadCenter: NSObject {
     static let shared = DownloadCenter()
 
-    private(set) var downloads: [Download] = []
+    /// Downloads aller Konten.
+    private var all: [Download] = []
+    /// Was das angemeldete Konto geladen hat.
+    var downloads: [Download] { all.filter { Account.owns($0.owner, client()) } }
 
     @ObservationIgnored var client: () -> JellyfinClient? = { nil }
     @ObservationIgnored var settings: () -> PlayerSettings.Values = { .init() }
@@ -69,12 +78,15 @@ final class DownloadCenter: NSObject {
     @ObservationIgnored private var lastUpdate = Date.distantPast
     @ObservationIgnored private var isAllowed: Bool?
     @ObservationIgnored private lazy var progress = OfflineProgress(
-        all: { [unowned self] in downloads.map { .init(id: $0.id, sourceID: $0.sourceID, marks: $0.marks ?? [:]) } },
+        all: { [unowned self] in all.map { .init(id: $0.id, sourceID: $0.sourceID, marks: $0.marks ?? [:]) } },
         change: { [unowned self] id, change in
-            update(id) {
-                var marks = $0.marks ?? [:]
-                change(&marks)
-                ($0.marks, $0.position, $0.isWatched) = (marks.isEmpty ? nil : marks, nil, nil)
+            // Die Stellen sind selbst nach Konten getrennt. Haben zwei Konten denselben Titel, bleiben beide Einträge gleich.
+            for key in all.filter({ $0.id == id }).map(\.key) {
+                update(key) {
+                    var marks = $0.marks ?? [:]
+                    change(&marks)
+                    ($0.marks, $0.position, $0.isWatched) = (marks.isEmpty ? nil : marks, nil, nil)
+                }
             }
         },
         client: { [unowned self] in client() }
@@ -87,7 +99,7 @@ final class DownloadCenter: NSObject {
         super.init()
         #if DEBUG
         if Demo.screen != nil {
-            downloads = Demo.downloads
+            all = Demo.downloads
             return
         }
         #endif
@@ -98,7 +110,7 @@ final class DownloadCenter: NSObject {
         values.isExcludedFromBackup = true
         try? root.setResourceValues(values)
         if let data = try? Data(contentsOf: Self.index) {
-            downloads = (try? JSONDecoder().decode([Download].self, from: data)) ?? []
+            all = (try? JSONDecoder().decode([Download].self, from: data)) ?? []
         }
 
         let configuration = URLSessionConfiguration.background(withIdentifier: "\(Bundle.main.bundleIdentifier ?? "pluuu").downloads")
@@ -111,21 +123,34 @@ final class DownloadCenter: NSObject {
     /// Findet nach einem Neustart die Übertragungen wieder, die das System weitergeführt hat.
     private func reconnect() async {
         for case let task as URLSessionDownloadTask in await session.allTasks {
-            guard let id = task.taskDescription, self[id] != nil else {
+            guard let key = task.taskDescription, entry(key) != nil else {
                 task.cancel()
                 continue
             }
-            tasks[id] = task
+            tasks[key] = task
         }
-        for download in downloads where download.state == .loading && tasks[download.id] == nil {
-            update(download.id) { $0.state = .paused }
+        for download in all where download.state == .loading && tasks[download.key] == nil {
+            update(download.key) { $0.state = .paused }
         }
-        for download in downloads where download.state == .waiting { enqueue(download.id) }
+        startWaiting()
     }
+
+    /// Ein anderes Konto, oder keines mehr. Laufende Übertragungen gehen mit der Anmeldung zu Ende, mit der sie begonnen haben, wartende bleiben für ihr Konto liegen.
+    func sessionChanged() {
+        isAllowed = nil
+        if let owner = Account.of(client()), all.contains(where: { $0.owner == nil }) {
+            for index in all.indices where all[index].owner == nil { all[index].owner = owner }
+            save()
+        }
+        startWaiting()
+    }
+
+    private func startWaiting() { for download in downloads where download.state == .waiting { enqueue(download.key) } }
 
     // MARK: - Abfragen
 
     subscript(id: String) -> Download? { downloads.first { $0.id == id } }
+    private func entry(_ key: String) -> Download? { all.first { $0.key == key } }
 
     func isFinished(_ id: String) -> Bool { self[id]?.state == .finished }
 
@@ -138,11 +163,12 @@ final class DownloadCenter: NSObject {
         return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
-    func folder(_ id: String) -> URL { Self.root.appending(path: id, directoryHint: .isDirectory) }
+    private func folder(_ key: String) -> URL { Self.root.appending(path: key, directoryHint: .isDirectory) }
 
     func image(_ id: String, isWide: Bool) -> URL? {
+        guard let key = self[id]?.key else { return nil }
         let names = isWide ? ["wide.jpg", "poster.jpg"] : ["poster.jpg", "wide.jpg"]
-        return names.map { folder(id).appending(path: $0) }.first { FileManager.default.fileExists(atPath: $0.path) }
+        return names.map { folder(key).appending(path: $0) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     // MARK: - Steuern
@@ -152,20 +178,23 @@ final class DownloadCenter: NSObject {
             guard known.state == .failed || known.state == .paused else { return }
             remove(item.id)
         }
-        downloads.append(Download(item: item, sourceID: version?.id, sourceName: version.map { VersionInfo($0).title }))
+        let new = Download(item: item, sourceID: version?.id, sourceName: version.map { VersionInfo($0).title }, owner: Account.of(client()), place: UUID().uuidString)
+        all.append(new)
         save()
-        enqueue(item.id)
+        enqueue(new.key)
     }
 
     func pause(_ id: String) {
-        guard let task = tasks[id] else {
+        guard let known = self[id] else { return }
+        let key = known.key
+        guard let task = tasks[key] else {
             // Noch in der Warteschlange, es läuft also keine Übertragung.
-            if self[id]?.state == .waiting { update(id) { $0.state = .paused } }
+            if known.state == .waiting { update(key) { $0.state = .paused } }
             return
         }
-        update(id) { $0.state = .paused }
-        tasks[id] = nil
-        let target = resumeFile(id)
+        update(key) { $0.state = .paused }
+        tasks[key] = nil
+        let target = resumeFile(key)
         task.cancel { data in
             try? data?.write(to: target)
         }
@@ -173,91 +202,97 @@ final class DownloadCenter: NSObject {
 
     func resume(_ id: String) {
         guard let download = self[id], download.state == .paused || download.state == .failed else { return }
-        if let data = try? Data(contentsOf: resumeFile(id)) {
-            try? FileManager.default.removeItem(at: resumeFile(id))
-            update(id) {
+        let key = download.key
+        if let data = try? Data(contentsOf: resumeFile(key)) {
+            try? FileManager.default.removeItem(at: resumeFile(key))
+            update(key) {
                 $0.state = .loading
                 $0.message = nil
             }
-            run(session.downloadTask(withResumeData: data), for: id)
+            run(session.downloadTask(withResumeData: data), for: key)
         } else {
-            update(id) {
+            update(key) {
                 $0.state = .waiting
                 $0.message = nil
                 $0.received = 0
             }
-            enqueue(id)
+            enqueue(key)
         }
     }
 
     func remove(_ id: String) {
-        tasks[id]?.cancel()
-        tasks[id] = nil
-        alternatives[id] = nil
-        try? FileManager.default.removeItem(at: folder(id))
-        downloads.removeAll { $0.id == id }
+        guard let key = self[id]?.key else { return }
+        tasks[key]?.cancel()
+        tasks[key] = nil
+        alternatives[key] = nil
+        try? FileManager.default.removeItem(at: folder(key))
+        all.removeAll { $0.key == key }
         save()
     }
 
     // MARK: - Vorbereiten
 
     /// Nacheinander, denn Plugins suchen ihre Quellen erst auf Anfrage und wären sonst überfordert.
-    private func enqueue(_ id: String) {
+    private func enqueue(_ key: String) {
         preparing = Task { [previous = preparing] in
             await previous?.value
-            await prepare(id)
+            await prepare(key)
         }
     }
 
-    private func prepare(_ id: String) async {
-        guard let download = self[id], download.state == .waiting, let client = client() else { return }
+    private func prepare(_ key: String) async {
+        guard let download = entry(key), download.state == .waiting, let client = client(), Account.owns(download.owner, client) else { return }
         do {
-            if isAllowed == nil { isAllowed = try? await client.allowsDownloads() }
-            if isAllowed == false { throw DownloadError.forbidden }
+            let isPermitted = if let isAllowed { isAllowed } else { try? await client.allowsDownloads() }
+            // Inzwischen hat sich jemand anders angemeldet: Der Titel wartet weiter auf sein Konto.
+            guard Account.owns(download.owner, self.client()) else { return }
+            isAllowed = isPermitted
+            if isPermitted == false { throw DownloadError.forbidden }
 
             var wanted = download.sourceID
-            if wanted == nil { wanted = settings().downloadQuality.pick(from: try await client.versions(of: id))?.id }
-            let plan = try await client.playbackPlan(itemId: id, mediaSourceId: wanted)
+            if wanted == nil { wanted = settings().downloadQuality.pick(from: try await client.versions(of: download.id))?.id }
+            let plan = try await client.playbackPlan(itemId: download.id, mediaSourceId: wanted)
             let ways = plan.candidates.filter { $0.method != .transcode && !$0.isPlaylist }
             guard let first = ways.first else { throw DownloadError.onlyStream }
             // Ein halbes Gigabyte bleibt frei, sonst wird das Gerät träge.
             if let size = plan.source.size, size > freeBytes - 500_000_000 { throw DownloadError.noSpace(size) }
-            let details = (try? await client.item(id)) ?? download.item
+            let details = (try? await client.item(download.id)) ?? download.item
 
             // Während der Suche gelöscht oder angehalten?
-            guard self[id]?.state == .waiting else { return }
-            try FileManager.default.createDirectory(at: folder(id), withIntermediateDirectories: true)
-            alternatives[id] = Array(ways.dropFirst())
-            update(id) {
+            guard entry(key)?.state == .waiting, Account.owns(download.owner, self.client()) else { return }
+            try FileManager.default.createDirectory(at: folder(key), withIntermediateDirectories: true)
+            alternatives[key] = Array(ways.dropFirst())
+            update(key) {
                 $0.item = details
                 $0.sourceID = plan.source.id
                 $0.sourceName = VersionInfo(plan.source).title
                 $0.expected = plan.source.size ?? 0
                 $0.state = .loading
             }
-            start(first, for: id)
-            await saveExtras(of: plan, item: details, client: client)
+            start(first, for: key)
+            await saveExtras(of: plan, item: details, to: key, client: client)
         } catch {
-            fail(id, error.localizedDescription)
+            guard Account.owns(download.owner, self.client()) else { return }
+            fail(key, error.localizedDescription)
         }
     }
 
-    private func start(_ way: StreamCandidate, for id: String) {
+    private func start(_ way: StreamCandidate, for key: String) {
         var request = URLRequest(url: way.url)
         for (name, value) in way.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.allowsCellularAccess = !settings().downloadsOnlyOnWifi
-        run(session.downloadTask(with: request), for: id)
+        run(session.downloadTask(with: request), for: key)
     }
 
-    private func run(_ task: URLSessionDownloadTask, for id: String) {
-        task.taskDescription = id
-        tasks[id] = task
+    private func run(_ task: URLSessionDownloadTask, for key: String) {
+        task.taskDescription = key
+        tasks[key] = task
         task.resume()
     }
 
     /// Bilder und Untertitel, damit auch ohne Verbindung alles da ist.
-    private func saveExtras(of plan: PlaybackPlan, item: JellyfinItem, client: JellyfinClient) async {
-        let folder = folder(item.id)
+    private func saveExtras(of plan: PlaybackPlan, item: JellyfinItem, to key: String, client: JellyfinClient) async {
+        let folder = folder(key)
         for (name, url) in [
             ("poster.jpg", client.imageURL(for: item, shape: .poster, width: 500)),
             ("wide.jpg", client.imageURL(for: item, shape: .landscape, width: 900)),
@@ -281,31 +316,31 @@ final class DownloadCenter: NSObject {
                 isForced: subtitle.isForced, isHearingImpaired: subtitle.isHearingImpaired
             ))
         }
-        update(item.id) { $0.subtitles = saved }
+        update(key) { $0.subtitles = saved }
     }
 
     // MARK: - Ergebnis
 
     private func finished(_ task: URLSessionDownloadTask, at location: URL) {
-        guard let id = task.taskDescription, self[id] != nil else { return }
-        tasks[id] = nil
+        guard let key = task.taskDescription, entry(key) != nil else { return }
+        tasks[key] = nil
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 200
         let type = task.response?.mimeType ?? ""
         let size = (try? location.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         // Manche Quellen antworten mit einer Fehlerseite statt mit dem Film.
         let isVideo = (200 ..< 300).contains(status) && size > 50_000
             && !["text/", "application/json", "mpegurl"].contains { type.contains($0) }
-        guard isVideo else { return tryNext(id) }
+        guard isVideo else { return tryNext(key) }
 
         let suggested = (task.response?.suggestedFilename as NSString?)?.pathExtension.lowercased() ?? ""
         let name = "video." + ((2 ... 4).contains(suggested.count) && suggested != "bin" ? suggested : "mkv")
         do {
-            try FileManager.default.createDirectory(at: folder(id), withIntermediateDirectories: true)
-            let target = folder(id).appending(path: name)
+            try FileManager.default.createDirectory(at: folder(key), withIntermediateDirectories: true)
+            let target = folder(key).appending(path: name)
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: location, to: target)
-            alternatives[id] = nil
-            update(id) {
+            alternatives[key] = nil
+            update(key) {
                 $0.state = .finished
                 $0.file = name
                 $0.received = size
@@ -313,32 +348,32 @@ final class DownloadCenter: NSObject {
                 $0.message = nil
             }
         } catch {
-            fail(id, error.localizedDescription)
+            fail(key, error.localizedDescription)
         }
     }
 
-    private func tryNext(_ id: String) {
-        guard var ways = alternatives[id], !ways.isEmpty else { return fail(id, DownloadError.rejected.localizedDescription) }
+    private func tryNext(_ key: String) {
+        guard var ways = alternatives[key], !ways.isEmpty else { return fail(key, DownloadError.rejected.localizedDescription) }
         let next = ways.removeFirst()
-        alternatives[id] = ways
-        update(id) { $0.received = 0 }
-        start(next, for: id)
+        alternatives[key] = ways
+        update(key) { $0.received = 0 }
+        start(next, for: key)
     }
 
     private func failed(_ task: URLSessionTask, _ error: Error) {
         // Beim Anhalten und Löschen bricht die App selbst ab, dann steht der Titel nicht mehr auf „lädt".
-        guard let id = task.taskDescription, self[id]?.state == .loading, tasks[id] == nil || tasks[id] === task else { return }
-        tasks[id] = nil
+        guard let key = task.taskDescription, entry(key)?.state == .loading, tasks[key] == nil || tasks[key] === task else { return }
+        tasks[key] = nil
         if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-            try? data.write(to: resumeFile(id))
-            fail(id, "Die Verbindung ist abgebrochen. Tippe auf Fortsetzen.")
+            try? data.write(to: resumeFile(key))
+            fail(key, "Die Verbindung ist abgebrochen. Tippe auf Fortsetzen.")
         } else {
-            tryNext(id)
+            tryNext(key)
         }
     }
 
-    private func fail(_ id: String, _ message: String) {
-        update(id) {
+    private func fail(_ key: String, _ message: String) {
+        update(key) {
             $0.state = .failed
             $0.message = message
         }
@@ -346,25 +381,25 @@ final class DownloadCenter: NSObject {
 
     private func progressed(_ task: URLSessionDownloadTask, received: Int64, expected: Int64) {
         // Hundert Meldungen pro Sekunde würden die Oberfläche bremsen, zwei reichen.
-        guard let id = task.taskDescription, -lastUpdate.timeIntervalSinceNow > 0.5,
-              let index = downloads.firstIndex(where: { $0.id == id }) else { return }
+        guard let key = task.taskDescription, -lastUpdate.timeIntervalSinceNow > 0.5,
+              let index = all.firstIndex(where: { $0.key == key }) else { return }
         lastUpdate = .now
-        downloads[index].received = received
-        if expected > 0 { downloads[index].expected = expected }
+        all[index].received = received
+        if expected > 0 { all[index].expected = expected }
     }
 
     // MARK: - Speichern
 
-    private func resumeFile(_ id: String) -> URL { folder(id).appending(path: "fortsetzen.data") }
+    private func resumeFile(_ key: String) -> URL { folder(key).appending(path: "fortsetzen.data") }
 
-    private func update(_ id: String, _ change: (inout Download) -> Void) {
-        guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
-        change(&downloads[index])
+    private func update(_ key: String, _ change: (inout Download) -> Void) {
+        guard let index = all.firstIndex(where: { $0.key == key }) else { return }
+        change(&all[index])
         save()
     }
 
     private func save() {
-        guard session != nil, let data = try? JSONEncoder().encode(downloads) else { return }
+        guard session != nil, let data = try? JSONEncoder().encode(all) else { return }
         try? data.write(to: Self.index, options: .atomic)
     }
 }
@@ -402,7 +437,7 @@ extension DownloadCenter: URLSessionDownloadDelegate {
 extension DownloadCenter: OfflineLibrary {
     func plan(for item: JellyfinItem) -> PlaybackPlan? {
         guard let download = self[item.id], download.state == .finished, let file = download.file else { return nil }
-        let video = folder(item.id).appending(path: file)
+        let video = folder(download.key).appending(path: file)
         guard FileManager.default.fileExists(atPath: video.path) else { return nil }
         let source = download.item.mediaSources?.first { $0.id == download.sourceID }
             ?? .named(download.sourceName, id: download.sourceID)
@@ -411,7 +446,7 @@ extension DownloadCenter: OfflineLibrary {
             candidates: [StreamCandidate(method: .local, url: video)],
             externalSubtitles: download.subtitles.map {
                 ExternalSubtitle(
-                    url: folder(item.id).appending(path: $0.file), title: $0.title, language: $0.language, format: $0.format,
+                    url: folder(download.key).appending(path: $0.file), title: $0.title, language: $0.language, format: $0.format,
                     isForced: $0.isForced, isHearingImpaired: $0.isHearingImpaired
                 )
             }

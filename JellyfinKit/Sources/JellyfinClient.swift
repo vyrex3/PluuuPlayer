@@ -43,6 +43,8 @@ public struct JellyfinClient: Sendable {
     public let info: ClientInfo
     public let credentials: Credentials?
     let session: URLSession
+    /// Der Server hat das Token abgelehnt. Kommt von irgendeinem Thread. Ob die Anmeldung wirklich vorbei ist, sagt `isSignedOut`.
+    public var refused: (@Sendable () -> Void)?
 
     public init(baseURL: URL, info: ClientInfo, credentials: Credentials? = nil, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -53,6 +55,15 @@ public struct JellyfinClient: Sendable {
 
     public func signedIn(as credentials: Credentials) -> JellyfinClient {
         JellyfinClient(baseURL: baseURL, info: info, credentials: credentials, session: session)
+    }
+
+    /// Ob der Server dieses Token gar nicht mehr annimmt. Einzelne Adressen lehnen manchmal ab, obwohl die Anmeldung noch gilt.
+    public func isSignedOut() async -> Bool {
+        guard credentials != nil else { return false }
+        var quiet = self
+        quiet.refused = nil
+        do { _ = try await quiet.data("GET", "/Users/Me") } catch { return error as? JellyfinError == .unauthorized }
+        return false
     }
 
     // MARK: - Server finden
@@ -616,7 +627,9 @@ public struct JellyfinClient: Sendable {
         let (data, response) = try await session.data(for: request)
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200 ..< 300: return data
-        case 401: throw JellyfinError.unauthorized
+        case 401:
+            if credentials != nil { refused?() }
+            throw JellyfinError.unauthorized
         case let status: throw JellyfinError.http(status)
         }
     }

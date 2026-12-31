@@ -8,6 +8,17 @@ struct OfflineMark: Codable, Equatable {
     var revision = UUID().uuidString
 }
 
+/// Server und Benutzer. Beide zusammen sind ein Konto.
+enum Account {
+    static func of(_ client: JellyfinClient?) -> String? {
+        guard let client, let user = client.credentials?.userId, !user.isEmpty else { return nil }
+        return "\(client.baseURL.absoluteString) \(user)"
+    }
+
+    /// Ob ein Download zu diesem Konto gehört. Aus Fassungen bis 0.16 fehlt die Angabe, bis sich wieder jemand anmeldet.
+    static func owns(_ owner: String?, _ client: JellyfinClient?) -> Bool { owner == nil || owner == of(client) }
+}
+
 /// Merkt sich, wie weit geladene Titel ohne Verbindung geschaut wurden, und meldet es dem richtigen Konto nach.
 @MainActor
 final class OfflineProgress {
@@ -28,11 +39,7 @@ final class OfflineProgress {
         self.client = client
     }
 
-    /// Server und Benutzer. Beide zusammen sind ein Konto.
-    private func owner(_ client: JellyfinClient?) -> String? {
-        guard let client, let user = client.credentials?.userId, !user.isEmpty else { return nil }
-        return "\(client.baseURL.absoluteString) \(user)"
-    }
+    private func owner(_ client: JellyfinClient?) -> String? { Account.of(client) }
 
     private func mark(_ id: String, _ owner: String?) -> OfflineMark? { owner.flatMap { all().first { $0.id == id }?.marks[$0] } }
 

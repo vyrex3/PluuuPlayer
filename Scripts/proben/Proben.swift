@@ -76,6 +76,7 @@ final class StillPlayer: PartyPlayer {
     var isPaused = true
     var isFinished = false
     var isReady = true
+    var hasFailed = false
     var wishes: ((PlayerWish) -> Bool)?
     var startsPaused = false
     func applyPause(_ isPaused: Bool) { self.isPaused = isPaused }
@@ -117,6 +118,8 @@ struct Proben {
             ("32 Fehlermeldung", failureStays), ("10 Wiedereinstieg", comeBack), ("11 Später Wunsch", lateWish), ("12 Abgebrochener Beitritt", abandonedJoin),
             ("16 Abgebrochenes Neuladen", cancelledReload), ("17 Gestrichene Aufnahme", removedTimer), ("18 Doppelter Druck", doublePress),
             ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder), ("Alle Quellen", everySource),
+            ("Hochskalieren hängt", startWatch), ("Titel lädt in der Party nicht", titleFails), ("Titel läuft in der Party nicht", playerFails),
+            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners),
         ] as [(String, () async -> Void)] {
             print("\n== \(name)")
             FakeServer.reset()
@@ -409,6 +412,113 @@ struct Proben {
         await leaving.value
         await settle(0.2)
         check("Wer beim Wiedereinsteigen verlässt, ist draußen", !party.isActive && FakeServer.count(join) == 1 && FakeServer.count("POST /SyncPlay/Leave") == 1)
+    }
+
+    private static let ignore = "POST /SyncPlay/SetIgnoreWait", ready = "POST /SyncPlay/Ready"
+
+    /// Fehler 3 vom 31.12.2026
+    private static func titleFails() async {
+        var said: [String] = []
+        let (party, player) = await joined { said.append($0) }
+        // Der vorige Film läuft hier noch und wäre bereit.
+        (player.itemId, player.isPaused) = ("alt", false)
+        FakeServer.answer("GET /Items/f1", "", status: 404)
+        party.receive("SyncPlayGroupUpdate", queue("f1", "e1", at: "2026-12-29T12:00:00Z"))
+        check("Die Gruppe wartet nicht auf dieses Gerät", await wait { FakeServer.count(ignore, "true") == 1 })
+        await settle(1)
+        check("Der vorige Film meldet kein „bereit“ für den neuen", FakeServer.count(ready) == 0 && player.isPaused)
+        check("Und man erfährt den Grund", said.count == 1)
+        FakeServer.answer("GET /Items/f2", #"{"Id":"f2","Name":"Neonregen","Type":"Movie"}"#)
+        party.receive("SyncPlayGroupUpdate", queue("f2", "e2", at: "2026-12-29T12:00:05Z"))
+        check("Beim nächsten Titel ist das Gerät wieder dabei", await wait { FakeServer.count(ignore, "false") == 1 && FakeServer.count(ready, "e2") == 1 })
+        await party.leave()
+    }
+
+    private static func playerFails() async {
+        let (party, player) = await joined()
+        (player.isReady, player.hasFailed) = (false, true)
+        FakeServer.answer("GET /Items/f1", #"{"Id":"f1","Name":"Salzwind","Type":"Movie"}"#)
+        party.receive("SyncPlayGroupUpdate", queue("f1", "e1", at: "2026-12-29T12:00:00Z"))
+        check("Scheitert der Player, wartet die Gruppe auch nicht", await wait { FakeServer.count(ignore, "true") == 1 })
+        await settle(0.6)
+        check("Das geht nur einmal hinaus, ohne „bereit“", FakeServer.count(ignore) == 1 && FakeServer.count(ready) == 0)
+        (player.isReady, player.hasFailed) = (true, false)
+        check("Läuft er nach einem neuen Versuch, macht das Gerät wieder mit", await wait { FakeServer.count(ignore, "false") == 1 && FakeServer.count(ready, "e1") == 1 })
+        await party.leave()
+    }
+
+    // MARK: - Hochskalieren
+
+    /// Fehler 1 und 2 vom 31.12.2026
+    private static func startWatch() async {
+        func ask(_ watch: StartWatch, _ look: (Int) -> StartWatch.Look) -> (answer: StartWatch.Answer, seconds: Int) {
+            var watch = watch
+            for second in 1 ... 100 {
+                let answer = watch.next(look(second))
+                if answer != .wait { return (answer, second) }
+            }
+            return (.wait, 100)
+        }
+        let switching = StartWatch(loadingPatience: StartWatch.patience)
+        var found = ask(switching) { _ in .init(isLoaded: true) }
+        check("Ohne Bild ist nach 15 Sekunden Schluss", found == (.giveUp, 15))
+        found = ask(switching) { .init(isLoaded: true, hasPicture: true, isPlaying: true, time: $0 < 4 ? Double($0) * 0.1 : 0.4) }
+        check("Ein stehendes Bild zählt nicht als Film", found == (.giveUp, 15))
+        found = ask(switching) { .init(isLoaded: true, hasPicture: $0 > 10, isPlaying: $0 > 10, time: Double($0)) }
+        check("Kommt der Film spät, aber richtig in Gang, bleibt es dabei", found == (.fine, 13))
+        found = ask(switching) { _ in .init(isLoaded: true, hasPicture: true, isPaused: true) }
+        check("Angehalten mit Bild ist in Ordnung", found == (.fine, 3))
+        found = ask(switching) { .init(isLoaded: true, hasFailed: $0 >= 2) }
+        check("Bricht die Engine ab, geht es sofort ohne weiter", found == (.giveUp, 2))
+        found = ask(StartWatch(loadingPatience: 30)) { .init(isLoaded: $0 > 20) }
+        check("Nach einer langsamen Quelle beginnen die 15 Sekunden erst mit dem Öffnen", found == (.giveUp, 35))
+        found = ask(StartWatch(loadingPatience: 30)) { _ in .init() }
+        check("Hängt schon das Öffnen, ist nach 30 Sekunden Schluss", found == (.giveUp, 30))
+        found = ask(StartWatch(loadingPatience: nil)) { _ in .init() }
+        check("Bei „Bis 720p“ darf eine Quelle so langsam sein, wie sie will", found == (.wait, 100))
+        found = ask(StartWatch(loadingPatience: 30)) { _ in .init(hasFailed: true) }
+        check("Geht der Film gar nicht auf, zählt der Fehler und nicht das Hochskalieren", found == (.fine, 1))
+    }
+
+    // MARK: - Konten
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var number = 0
+        func add() { lock.withLock { number += 1 } }
+        var value: Int { lock.withLock { number } }
+    }
+
+    /// Fehler 4 vom 31.12.2026
+    private static func signedOut() async {
+        let refusals = Counter()
+        var client = FakeServer.client()
+        client.refused = { refusals.add() }
+        FakeServer.answer("GET /Items/f1", "", status: 401)
+        FakeServer.answer("GET /Users/Me", #"{"Id":"nela"}"#)
+        _ = try? await client.item("f1")
+        check("Ein abgelehntes Token wird gemeldet", refusals.value == 1)
+        check("Lehnt nur eine Adresse ab, gilt die Anmeldung noch", await !client.isSignedOut())
+        FakeServer.answer("GET /Users/Me", "", status: 503)
+        check("Ein kranker Server meldet niemanden ab", await !client.isSignedOut())
+        FakeServer.answer("GET /Users/Me", "", status: 401)
+        check("Lehnt er das Token überall ab, ist sie vorbei", await client.isSignedOut())
+        check("Die Nachfrage selbst löst keine neue aus", refusals.value == 1)
+        var guest = JellyfinClient(baseURL: client.baseURL, info: client.info, session: FakeServer.session)
+        guest.refused = { refusals.add() }
+        FakeServer.answer("POST /Users/AuthenticateByName", "", status: 401)
+        _ = try? await guest.signIn(userName: "nela", password: "falsch")
+        check("Ein falsches Passwort ist keine abgelaufene Anmeldung", refusals.value == 1)
+    }
+
+    /// Fehler 6 vom 31.12.2026
+    private static func downloadOwners() async {
+        let nela = FakeServer.client("nela"), theo = FakeServer.client("theo"), owner = Account.of(nela)
+        check("Jeder Download hat ein Konto", owner != nil && owner != Account.of(theo))
+        check("Das eigene sieht ihn", Account.owns(owner, nela))
+        check("Ein anderes nicht, auch nicht derselbe Name an einem anderen Server", !Account.owns(owner, theo) && !Account.owns(owner, FakeServer.client("nela", server: "anderer")))
+        check("Abgemeldet sieht ihn niemand", !Account.owns(owner, nil))
+        check("Alte Downloads ohne Angabe verschwinden nicht", Account.owns(nil, theo))
     }
 
     // MARK: - Quellen

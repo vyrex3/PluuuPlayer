@@ -11,6 +11,8 @@ struct LoginView: View {
     @State private var password = ""
     @State private var quickConnectCode: String?
     @State private var failure: String?
+    /// Warum es gerade keinen Code gibt. Die App versucht es trotzdem weiter.
+    @State private var quickConnectFailure: String?
     @State private var isWorking = false
     @State private var accounts = SessionStore.accounts
 
@@ -58,6 +60,7 @@ struct LoginView: View {
             .themedPage()
         }
         .task(id: server?.client.baseURL) { await runQuickConnect() }
+        .onAppear { if let notice = app.takeLoginNotice() { failure = notice } }
     }
 
     /// Konten, die schon einmal angemeldet waren. Ein Tipp genügt.
@@ -104,6 +107,7 @@ struct LoginView: View {
             Button("Anderer Server") {
                 self.server = nil
                 quickConnectCode = nil
+                quickConnectFailure = nil
                 failure = nil
             }
         } footer: {
@@ -128,6 +132,8 @@ struct LoginView: View {
                     #else
                     code(quickConnectCode).frame(maxWidth: .infinity)
                     #endif
+                } else if let quickConnectFailure {
+                    Label(quickConnectFailure, systemImage: "exclamationmark.triangle.fill")
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
                 }
@@ -207,7 +213,12 @@ struct LoginView: View {
         #endif
         while !Task.isCancelled {
             do {
-                let request = try await server.client.startQuickConnect()
+                let request: QuickConnectState
+                do { request = try await server.client.startQuickConnect() } catch {
+                    if !error.isCancellation { quickConnectFailure = "Der Server gibt gerade keinen Code heraus. \(error.localizedDescription)" }
+                    throw error
+                }
+                quickConnectFailure = nil
                 quickConnectCode = request.code
                 while !Task.isCancelled {
                     try await Task.sleep(for: .seconds(3))

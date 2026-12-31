@@ -10,6 +10,7 @@ final class ClockPlayer: PartyPlayer {
     var itemId: String? { item?.id }
     var isPaused = true
     var isFinished = false
+    var hasFailed = false
     var isReady: Bool { item != nil && Date.now > readyAt }
     var wishes: ((PlayerWish) -> Bool)?
     var startsPaused = false

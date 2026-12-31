@@ -16,7 +16,7 @@ let package = Package(
     targets: [.$([ -n "$program" ] && echo executableTarget || echo target)(name: "Logik", dependencies: [.product(name: "JellyfinKit", package: "JellyfinKit"), .product(name: "TrackerKit", package: "JellyfinKit")])]
 )
 EOF
-for file in Discover Trackers Resume Library/LiveModel Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat \
+for file in Discover Trackers Resume Library/LiveModel Library/Category Library/DiskCache Library/TitleIndex Player/TimeFormat Player/StartWatch \
   Together/Party Together/Connect Together/Recordings Together/Characters Wishes OfflineProgress ReportLine; do
   # Netzwerk liegt auf Linux in einem eigenen Modul, SwiftUI und Apples Frameworks gibt es dort nicht.
   { echo 'import FoundationNetworking'; grep -vE '^import (SwiftUI|UIKit)$' "$root/App/Shared/$file.swift"; } > "$work/Sources/Logik/$(basename "$file").swift"

@@ -11,6 +11,8 @@ protocol PartyPlayer: AnyObject {
     var isFinished: Bool { get }
     /// Genug geladen, um sofort loszulaufen.
     var isReady: Bool { get }
+    /// Der Titel ließ sich nicht abspielen.
+    var hasFailed: Bool { get }
     /// Bekommt Pause und Spulen, bevor sie wirken. true: Die Watch Party kümmert sich darum.
     var wishes: ((PlayerWish) -> Bool)? { get set }
     /// Der nächste Titel startet angehalten und wartet auf die anderen.
@@ -59,6 +61,8 @@ final class PartyCenter {
     @ObservationIgnored private var measuredAt: Date?
     @ObservationIgnored private var isPaced = false
     @ObservationIgnored private var isReturning = false
+    /// Die Gruppe wartet nicht auf dieses Gerät, weil der Player zu ist oder der Titel hier nicht läuft.
+    @ObservationIgnored private var isAside = false
     /// Zählt Befehle und Beitritte mit. So erkennt Verspätetes, dass es überholt ist.
     @ObservationIgnored private var order = 0
     @ObservationIgnored private var run = 0
@@ -74,7 +78,7 @@ final class PartyCenter {
     /// Die Gruppe schaut etwas, aber der Player ist hier zu.
     var canReturn: Bool { isActive && entry != nil && !isPlayerOpen }
     private var isFollowing: Bool {
-        guard isActive, let entry, let id = player?.itemId else { return false }
+        guard isActive, !isAside, let entry, let id = player?.itemId else { return false }
         return plainID(id) == entry.itemId
     }
 
@@ -157,7 +161,7 @@ final class PartyCenter {
         player?.startsPaused = false
         (phase, code, self.failure, members, isWaiting) = (.none, nil, failure, [], false)
         (groupId, queue, entry, last, running, wanted, stuckSince) = (nil, nil, nil, nil, nil, nil, nil)
-        (owesReady, isPaced, isReturning, client) = (false, false, false, nil)
+        (owesReady, isPaced, isReturning, isAside, client) = (false, false, false, false, nil)
         (jumpedAt, measuredAt) = (.distantPast, nil)
     }
 
@@ -181,6 +185,7 @@ final class PartyCenter {
                     guard current == run else { return }
                     if let group { groupId = group.groupId }
                     try await client.partyIgnoresMe(false)
+                    isAside = false
                 }
             } catch {
                 guard current == run else { return }
@@ -200,7 +205,19 @@ final class PartyCenter {
     /// Wer den Player schließt, bleibt in der Party, hält die anderen aber nicht auf.
     func playerClosed() {
         isPlayerOpen = false
-        if isActive { send { try await $0.partyIgnoresMe(true) } }
+        standAside(true)
+    }
+
+    /// Hält die Gruppe nicht länger auf, oder macht wieder mit. Der Reihe nach, sonst könnte beim Server das Falsche übrig bleiben.
+    private func standAside(_ aside: Bool) {
+        guard isActive, aside != isAside, let client else { return }
+        isAside = aside
+        if aside { (owesReady, running, wanted, stuckSince) = (false, nil, nil, nil) }
+        order += 1
+        membership = Task { [before = membership] in
+            await before?.value
+            try? await client.partyIgnoresMe(aside)
+        }
     }
 
     /// Im Hintergrund hält das System den Film oft an. Zurück in der App geht es dort weiter, wo die anderen sind.
@@ -295,8 +312,8 @@ final class PartyCenter {
         queue = new
         guard let next = new.current, let player else { return }
         // Umsortieren und Anhängen ändert nichts an dem, was gerade läuft.
-        let isSame = next == entry && player.itemId != nil
-        if isSame, !["NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem"].contains(new.reason) { return }
+        let isKnown = next == entry && player.itemId != nil, isSame = isKnown && !isAside
+        if isKnown, !["NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem"].contains(new.reason) { return }
         order += 1
         entry = next
         (running, last, wanted, owesReady, readyAfter) = (nil, nil, new.startSeconds, true, .now.addingTimeInterval(0.4))
@@ -310,9 +327,17 @@ final class PartyCenter {
             do {
                 let item = try await client.item(next.itemId)
                 guard entry == next else { return }
+                standAside(false)
+                (owesReady, wanted) = (true, new.startSeconds)
                 player.startsPaused = true
                 opened?(item, new.startSeconds)
-            } catch { if entry == next { said?(error.localizedDescription) } }
+            } catch {
+                guard entry == next else { return }
+                // Sonst warten die anderen endlos auf dieses Gerät.
+                player.applyPause(true)
+                standAside(true)
+                said?("Dieser Titel lässt sich hier nicht laden, die anderen schauen ohne dich weiter. \(error.localizedDescription)")
+            }
         }
     }
 
@@ -366,7 +391,17 @@ final class PartyCenter {
                 self?.clock = try await client.measured(clock)
             }
         }
+        // Nach „Erneut versuchen“ läuft der Titel hier doch noch.
+        if isAside, isPlayerOpen, !isReturning, let entry, let player, player.isReady, let id = player.itemId, plainID(id) == entry.itemId {
+            standAside(false)
+            (owesReady, readyAfter) = (true, .now)
+        }
         guard isFollowing, let entry, let player else { return }
+        if player.hasFailed {
+            standAside(true)
+            said?("Dieser Titel läuft hier nicht. Die anderen schauen ohne dich weiter.")
+            return
+        }
         if owesReady {
             guard player.isReady, now > readyAfter else { return }
             owesReady = false

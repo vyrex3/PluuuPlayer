@@ -347,7 +347,8 @@ final class PlaybackController: ObservableObject {
             self.plan = plan
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))
             upscalingGuard?.cancel()
-            if upscaling != .off, upscaling != .lowResolution { guardUpscaling(fallback: .off, seconds: 30) }
+            // „Bis 720p“ ist fast immer an und betrifft wenige Filme. Dort zählt erst die Zeit nach dem Öffnen, eine langsame Quelle ist kein Hänger.
+            guardUpscaling(upscaling, at: position, loadingPatience: upscaling == .lowResolution ? nil : 30)
 
             var candidates = plan.ordered(by: support)
             // Eine Auswahl für den Server gilt nur in dessen umgewandelter Fassung.
@@ -706,37 +707,39 @@ final class PlaybackController: ObservableObject {
 
     func setUpscaling(_ newValue: Upscaling) async {
         guard newValue != upscaling else { return }
-        let before = upscaling
         upscalingProblem = nil
-        guardUpscaling(fallback: before == .sharp || before == .fullHD ? .off : before, seconds: 15)
+        guardUpscaling(newValue, at: reportedPosition, loadingPatience: StartWatch.patience)
         await change(\.upscaling, to: newValue) { newValue.apply(to: &$0) }
     }
 
     /// Zum Hochrechnen wechselt die Engine auf einen anderen Weg. Kommt der Film dort nicht in Gang, läuft er ohne weiter, statt ewig zu laden.
-    private func guardUpscaling(fallback: Upscaling, seconds: Int) {
+    private func guardUpscaling(_ wanted: Upscaling, at position: Double, loadingPatience: Int?) {
         upscalingGuard?.cancel()
-        guard item != nil, !isLive, !isTranscoding else { return }
-        let position = reportedPosition, title = item?.id
+        guard item != nil, !isLive, !isTranscoding, wanted != .off else { return }
+        let title = item?.id, current = generation
         upscalingGuard = Task { [weak self] in
-            var good = 0, last = -1.0, waited = 0
-            while waited < seconds, good < 3 {
+            var watch = StartWatch(loadingPatience: loadingPatience), answer = StartWatch.Answer.wait
+            while answer == .wait {
                 try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self, self.item?.id == title, self.failure == nil else { return }
-                let now = self.engine.clock.currentTime
-                // Angehalten mit Bild ist auch in Ordnung.
-                let isFine = self.engine.hasFirstFrameReadyForDisplay && (self.engine.playbackPhase == .paused || self.engine.playbackPhase == .playing && now > last + 0.3)
-                good = isFine ? good + 1 : 0
-                last = now
-                waited += 1
+                // Ein neuer Start bringt seine eigene Wache mit.
+                guard !Task.isCancelled, let self, self.item?.id == title, self.generation == current else { return }
+                let phase = self.engine.playbackPhase
+                answer = watch.next(.init(
+                    isLoaded: self.active != nil, hasPicture: self.engine.hasFirstFrameReadyForDisplay, isPaused: phase == .paused, isPlaying: phase == .playing,
+                    hasFailed: self.failure != nil, time: self.engine.clock.currentTime
+                ))
             }
-            guard good < 3, !Task.isCancelled, let self, self.item?.id == title, self.upscaling != fallback else { return }
+            guard answer == .giveUp, let self, self.upscaling != .off else { return }
             self.upscalingProblem = "Mit „\(self.upscaling.title)“ kam der Film nicht in Gang, deshalb läuft er ohne. "
                 + "Stand: \(self.engine.playbackPhase), Weg \(self.engine.playbackBackend), Bild \(self.engine.hasFirstFrameReadyForDisplay ? "ja" : "nein"). \(EngineNotes.shared.last)"
-            self.upscaling = fallback
+            // Immer ganz aus: Auch die vorige Stufe kann die sein, die hängt.
+            self.upscaling = .off
             let version = self.currentVersion, choice = self.selection
+            // Geladene Filme bleiben auf dem Gerät, sonst bräuchte der Rückweg den Server.
+            let local = self.plan.flatMap { $0.candidates.first?.method == .local ? $0 : nil }
             // Eine eigene Aufgabe: Das Öffnen beendet diese Wache.
             Task {
-                await self.open(version: version, selection: choice, at: max(position, 0))
+                await self.open(version: version, selection: choice, at: max(position, 0), local: local)
                 self.say("Dieses Hochskalieren klappt bei diesem Film nicht. Er läuft jetzt ohne weiter.")
             }
         }
@@ -785,11 +788,12 @@ final class PlaybackController: ObservableObject {
         let previous = self[keyPath: setting]
         guard newValue != previous else { return }
         self[keyPath: setting] = newValue
+        let current = generation
         do {
             try await engine.reloadAtCurrentPosition(applying: apply)
         } catch {
-            // Bei einem Abbruch hat schon die nächste Änderung übernommen.
-            if !error.isCancellation { self[keyPath: setting] = previous }
+            // Bei einem Abbruch hat schon die nächste Änderung übernommen. Auch wenn der Film inzwischen neu geöffnet wurde, gilt nur noch das.
+            if !error.isCancellation, current == generation, self[keyPath: setting] == newValue { self[keyPath: setting] = previous }
         }
     }
 
@@ -1138,6 +1142,7 @@ extension PlaybackController: PartyPlayer {
     var itemId: String? { item?.id }
     var position: Double { reportedPosition }
     var isPaused: Bool { engine.state == .paused }
+    var hasFailed: Bool { !isOpening && failure != nil }
 
     var isReady: Bool {
         guard active != nil, !isOpening, failure == nil, !engine.isSeeking else { return false }

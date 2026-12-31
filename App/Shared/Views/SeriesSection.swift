@@ -12,6 +12,8 @@ struct SeriesSection: View {
     @State private var episodes: [String: [JellyfinItem]] = [:]
     @State private var isSearching = true
     @State private var failure: String?
+    /// Staffeln, deren Folgen nicht ankamen. Beim nächsten Öffnen fragt die App noch einmal.
+    @State private var missed: [String: String] = [:]
 
     private struct Season: Identifiable, Hashable {
         let id: String
@@ -41,6 +43,8 @@ struct SeriesSection: View {
                     LazyVStack(spacing: 14) {
                         ForEach(shown) { EpisodeRow(client: client, episode: $0) }
                     }
+                } else if let problem = missed[selected.id] {
+                    FailureView(message: problem) { Task { await loadEpisodes() } }.frame(maxWidth: .infinity)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
@@ -129,6 +133,7 @@ struct SeriesSection: View {
     private func loadEpisodes(isRefresh: Bool = false) async {
         guard let season = selected, !season.id.hasPrefix("nummer-") else { return }
         guard isRefresh || episodes[season.id] == nil else { return }
+        missed[season.id] = nil
         do {
             var found = try await client.episodes(of: series.id, seasonId: season.id)
             if found.isEmpty {
@@ -136,7 +141,7 @@ struct SeriesSection: View {
             }
             episodes[season.id] = found
         } catch {
-            if !error.isCancellation { episodes[season.id] = episodes[season.id] ?? [] }
+            if !error.isCancellation { missed[season.id] = error.localizedDescription }
         }
     }
 }

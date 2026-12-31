@@ -45,6 +45,8 @@ public struct TitlePager: Sendable {
     private var queries: [TitleQuery]
     private var startIndex = 0
     private var known: Set<String> = []
+    /// Was die laufende Abfrage schon geliefert hat, auch Titel, die nicht passten.
+    private var seen: Set<String> = []
     private let limit: Int
     private let includes: @Sendable (JellyfinItem) -> Bool
 
@@ -65,9 +67,13 @@ public struct TitlePager: Sendable {
         while let query = queries.first {
             let page = try await load(query, startIndex, limit)
             startIndex += page.count
-            if page.count < limit {
+            // Manche Plugins können nicht blättern und schicken immer dieselbe Seite. Ohne etwas Neues ist hier Schluss.
+            let before = seen.count
+            seen.formUnion(page.map(\.id))
+            if page.count < limit || seen.count == before {
                 queries.removeFirst()
                 startIndex = 0
+                seen = []
             }
             let fresh = page.filter { includes($0) && known.insert($0.id).inserted }
             if !fresh.isEmpty { return fresh }

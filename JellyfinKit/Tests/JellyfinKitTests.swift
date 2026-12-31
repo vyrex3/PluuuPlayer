@@ -473,6 +473,34 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(page.map(\.id), ["5"])
     }
 
+    /// Manche Plugins beachten `startIndex` nicht und schicken immer dieselbe volle Seite.
+    func testPagerEndsWhenTheServerCannotPage() async throws {
+        let all = try (0 ..< 4).map { try movie("\($0)", "T\($0)") }, first = TitleQuery(types: ["Movie"]), second = TitleQuery(types: ["Series"])
+        var asked = 0
+        var pager = TitlePager([first, second], limit: 2)
+        var found: [String] = []
+        while true {
+            let page = try await pager.next { query, _, _ in
+                asked += 1
+                if asked > 20 { throw JellyfinError.serverNotFound }
+                // Die zweite Abfrage beginnt mit lauter Bekanntem und darf deshalb nicht enden.
+                return query == first ? Array(all.prefix(2)) : asked == 3 ? Array(all.prefix(2)) : Array(all.suffix(2))
+            }
+            if page.isEmpty { break }
+            found += page.map(\.id)
+        }
+        XCTAssertEqual(found, ["0", "1", "2", "3"])
+        XCTAssertTrue(pager.isFinished)
+
+        var none = TitlePager([first], limit: 2) { _ in false }
+        let empty = try await none.next { _, _, _ in
+            asked += 1
+            if asked > 40 { throw JellyfinError.serverNotFound }
+            return Array(all.prefix(2))
+        }
+        XCTAssertTrue(empty.isEmpty)
+    }
+
     // MARK: - Live-TV
 
     func testProgramTimes() throws {
