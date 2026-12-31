@@ -1,0 +1,19 @@
+# Prüft die Servererweiterung und ihre Einrichtung auf einem frischen Ubuntu.
+name: Server
+on:
+  push:
+    branches: ["entdecken/**", "neu/**"]
+    paths: ["Server/**", ".github/workflows/server.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Server
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest test_entdecken
+      - run: python3 test_einrichten.py
