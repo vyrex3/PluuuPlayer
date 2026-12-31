@@ -21,6 +21,14 @@ struct FilterBar<More: View>: View {
                 menu(filter.watched == .all ? "Gesehen?" : filter.watched.title, "eye", "Nach Stand filtern", isOn: filter.watched != .all) {
                     Picker("Stand", selection: $filter.watched) { ForEach(TitleFilter.Watched.allCases) { Text($0.title).tag($0) } }
                 }
+                // Weiter vorn als die übrigen Filter, sonst läge es auf dem iPhone außerhalb des Bildes.
+                if filter.isActive || genre?.wrappedValue != nil {
+                    Button {
+                        filter = TitleFilter()
+                        genre?.wrappedValue = nil
+                    } label: { Label("Zurücksetzen", systemImage: "xmark") }
+                    .buttonStyle(.themed)
+                }
                 Button { filter.onlyFavorites.toggle() } label: { Label("Favoriten", systemImage: filter.onlyFavorites ? "heart.fill" : "heart") }
                     .buttonStyle(ThemedButtonStyle(isProminent: filter.onlyFavorites))
                     .accessibilityAddTraits(filter.onlyFavorites ? .isSelected : [])
@@ -47,13 +55,6 @@ struct FilterBar<More: View>: View {
                             ForEach(choices.ratings, id: \.self) { Text($0).tag(String?.some($0)) }
                         }
                     }
-                }
-                if filter.isActive || genre?.wrappedValue != nil {
-                    Button {
-                        filter = TitleFilter()
-                        genre?.wrappedValue = nil
-                    } label: { Label("Zurücksetzen", systemImage: "xmark") }
-                    .buttonStyle(.themed)
                 }
                 more
             }

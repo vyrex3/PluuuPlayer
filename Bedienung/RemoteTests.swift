@@ -195,7 +195,9 @@ final class RemoteTests: XCTestCase {
         let element = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
         guard element.exists else { return "" }
         // In der Leiste ist die ganze Zeile ausgewählt, ihr Name steht am Knopf darin.
-        return element.label.isEmpty ? element.descendants(matching: .button).firstMatch.label : element.label
+        guard element.label.isEmpty else { return element.label }
+        let inside = element.descendants(matching: .button).firstMatch
+        return inside.exists ? inside.label : ""
     }
 
     /// Drückt eine Richtung, bis die Auswahl dort ist.

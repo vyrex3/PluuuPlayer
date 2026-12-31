@@ -132,7 +132,8 @@ struct ItemGrid: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                if isList { listButtons }
+                // Erst mit den Titeln, sonst stünde die Auswahl am Apple TV auf dem Herz.
+                if isList, !model.items.isEmpty || model.isFinished || model.isFiltered { listButtons }
                 if !parent.isPlaylist, !model.items.isEmpty || model.isFiltered {
                     FilterBar(sort: $model.sort, isReversed: $model.isReversed, filter: $model.filter, choices: model.choices, genre: $model.genre) {
                         if !isList { ShuffleButton(parentId: parent.id, types: ["Movie", "Episode", "Video"]) }
