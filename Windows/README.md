@@ -55,6 +55,7 @@ Der Job „Wünsche an echtes Seerr, Radarr und Sonarr“ richtet alle drei wirk
 
 Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und Seitenwechsel (`tempo-test.ps1`). `dauer/…` startet drei:
 - `dauer-test.ps1` benutzt die App zehn Minuten ohne Pause, mit `[kurz]` im Titel des Commits nur vier.
+- `fehler-test.ps1` lässt den Beispielserver Fehler melden (`/stoerung?weg=Episodes&status=503`, `weg=*` lehnt jede Anmeldung ab) und prüft, was die App dann zeigt.
 - `tasten-test.ps1` prüft die Tasten im Player. `tasten.log` zeigt, wo jede Taste ankam. Avalonia hat eigene Fensterknöpfe: Springt die Auswahl dorthin, erreicht keine Taste mehr die App.
   Deshalb setzt `Ui.TakeKeys` sie beim Öffnen und Schließen des Players selbst.
 - `leck-test.ps1` lässt die App alles selbst öffnen und schließen (`PLUUU_LECKS=selbst`) und liest aus einem Speicherabbild, wer eine geschlossene Ansicht noch festhält.
@@ -94,6 +95,15 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - **Zufällig** holt 100 Titel (`sortBy=Random`) als `Mix`. Wer selbst etwas auswählt, beendet die Reihenfolge.
 - **Konten:** Tokens aller Konten liegen verschlüsselt wie die Anmeldung. „Abmelden“ vergisst das Konto, „Konto wechseln“ nicht. Seerr, Radarr und Sonarr muss man danach neu verbinden,
   damit niemand mit fremden Zugängen bestellt.
+
+## Wenn etwas schiefgeht (0.16.1, alle Fassungen)
+- **Hochskalieren (Apple):** `StartWatch` entscheidet. Nach dem Öffnen hat der Film 15 Sekunden für ein laufendes Bild, das Öffnen selbst 30. Danach läuft er ganz ohne Hochskalieren weiter,
+  auch wenn die Engine mit einem Fehler abbricht. Nie auf die vorige Stufe zurück, denn auch die kann hängen. „Bis 720p“ gilt nur für Filme bis 720p, und dort zählt das Öffnen nicht mit.
+- **Watch Party:** Lädt oder läuft ein Titel hier nicht, geht `SetIgnoreWait` hinaus, sonst warten alle anderen endlos. Beim nächsten Titel macht das Gerät wieder mit. Beides geht der Reihe nach.
+- **Abgelaufene Anmeldung:** Bei jedem 401 fragt die App `/Users/Me`. Erst wenn auch das abgelehnt wird, geht es zur Anmeldung, denn manche Plugins lehnen einzelne Wege ab.
+- **Downloads** gehören dem Konto, das sie geladen hat. Ihr Ordner ist der Schlüssel, nicht der Titel. Wartende bleiben liegen, bis sich das Konto wieder anmeldet. Downloads ohne Angabe (bis 0.16.0)
+  bekommt das erste Konto, das danach angemeldet ist.
+- **Blättern:** Bringt eine Seite nichts Neues, ist Schluss. Manche Plugins beachten `startIndex` nicht.
 
 ## Meldungen an den Server
 
