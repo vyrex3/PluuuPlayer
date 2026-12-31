@@ -13,7 +13,8 @@ dort ein anderer Dienst, deshalb liest die Einrichtung die Adressen aus den Frei
 **Der Abrufdienst des Nutzers** (gelesen am 31.12.2026): Eine Suche mit `SearchTerm` löst bei ihm eine eigene Quellensuche aus, ohne „S02E05“ immer nur für Folge 1 der ersten Staffel. Erfolge trägt er in Jellyfin ein.
 Er prüft einen Titel nach dem anderen, höchstens neun Quellen, das dauert bis zu drei Minuten. Deshalb fragt die Erweiterung ihn gezielt und sieht unter `/bereit` nach, ob er fertig ist (`Fetcher`).
 Mit Zustimmung des Nutzers korrigiert (31.12.2026): Er kannte bei gesuchten Serien das Jahr nicht und übersprang heile Kopien mit gleichem Namen, jetzt probiert er bis zu 20 Fassungen. Alter Stand liegt daneben als
-`abruf.py.vor-korrektur`. **Offen in der App:** Titel aus den „Entdecken“-Mediatheken in Jellyfin laufen über „Quellen werden geladen“ und nicht mit der Geduld für ungeprüfte Quellen (`isPatient`).
+`abruf.py.vor-korrektur`. Danach noch einmal (Sicherung `*.vor-tempo`): Er fragt Easynews zuerst und mehrere Fassungen gleichzeitig, versucht es bei Hängern neu, erkennt „oe“ für „ö“ und „and“ für „&“, nimmt genaue Wünsche
+sofort und prüft zwei Titel zugleich. Cars 3 stand danach nach 2 Sekunden in Jellyfin. Einbau und Probeläufe liegen in `Builds/Abrufdienst` (nicht im Repo). **Offen in der App:** Titel aus den „Entdecken“-Mediatheken in Jellyfin laufen über „Quellen werden geladen“ und nicht mit der Geduld für ungeprüfte Quellen (`isPatient`).
 Nebenbei gesehen: Die Seite „Wünsche“ übergibt Seerr `language=de` bei den Reihen. Das filtert nach Originalsprache, dort stehen deshalb wohl nur deutschsprachig gedrehte Titel. Nicht geändert.
 
 **0.17.0** ist der neueste veröffentlichte Stand der Arbeitsbranches: Favoriten mit Playlists und Sammlungen, Filter (Stand, Jahr, Altersfreigabe, umgekehrt), Schnellmenü per langem Druck, ganze Staffel oder Serie gesehen und
