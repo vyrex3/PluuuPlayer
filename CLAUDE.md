@@ -4,7 +4,14 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
-**0.17.0** ist der neueste Stand: Favoriten mit Playlists und Sammlungen, Filter (Stand, Jahr, Altersfreigabe, umgekehrt), Schnellmenü per langem Druck, ganze Staffel oder Serie gesehen und
+**0.18.0 liegt nur auf dem PC, nichts davon ist hochgeschoben.** Der Nutzer hat am 31.12.2026 ausdrücklich gesagt: kein Push, Merge oder Release ohne seine Zustimmung, nichts am VPS ohne Freigabe.
+`and.sh` und `apple.sh` schieben hoch und sind bis dahin tabu. Lokale Branches: `entdecken/windows` (Hauptordner, dazu `Server/`), `entdecken/ios`, `entdecken/android` (`versionCode` 180).
+Neu ist „Erweiterte Suche & Entdecken“ mit Schalter und Servererweiterung, Regeln in `Windows/README.md`, Anleitung in `Server/README.md`. Geprüft nur mit nachgespielten Diensten: Erweiterung 17 Tests,
+Windows 335 Tests und die Oberfläche unsichtbar. **Apple und Android sind geschrieben, aber noch nie übersetzt.** Nach dem Ja zuerst dort bauen und Fehler beheben.
+**Annahme:** Der Abrufdienst auf dem Server legt den Titel in Jellyfin an, sobald Radarr oder Sonarr etwas finden. Er hat keine beschriebene Schnittstelle, das muss am echten Server geprüft werden.
+Nebenbei gesehen: Die Seite „Wünsche“ übergibt Seerr `language=de` bei den Reihen. Das filtert nach Originalsprache, dort stehen deshalb wohl nur deutschsprachig gedrehte Titel. Nicht geändert.
+
+**0.17.0** ist der neueste veröffentlichte Stand der Arbeitsbranches: Favoriten mit Playlists und Sammlungen, Filter (Stand, Jahr, Altersfreigabe, umgekehrt), Schnellmenü per langem Druck, ganze Staffel oder Serie gesehen und
 eine bessere Suche, auch nur in Filmen, Serien oder Anime. Regeln in `Windows/README.md` unter „Stöbern und Suchen“. Kern überall in `Browse` und `Finder`. Musik, Fotos und Bücher sind bewusst nicht dabei.
 Anlass war ein abgeschnittener Auftrag („Jellyfin wie auf der Webseite“) und der Wunsch „das auch Files für Naruto gefunden werden“. Gedeutet ist er so: Hat ein Titel auf dem Server keine Datei, nimmt
 die App die desselben Titels aus einer anderen Mediathek. Ob das bei ihm der Fall war, ist **nicht bestätigt**. In seinen Downloads liegt `Suchoptimierungen.txt`, ein Auftrag für Usenet, Sonarr und Radarr auf

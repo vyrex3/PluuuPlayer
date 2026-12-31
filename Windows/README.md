@@ -109,6 +109,18 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
   bei gleichem Namen und Jahr. Bei Anime zählt zusätzlich die durchgezählte Nummer. Dateien, die gar nicht auf dem Server sind, findet die App nicht, das machen Sonarr, Radarr oder ein Plugin.
 - Prüfungen: `BrowseTests.cs`, `FinderTest.kt`, `BrowseTest.kt`, `Proben.swift`, mit Fenster `listen-test.ps1`.
 
+## Erweiterte Suche & Entdecken (0.18.0, alle Fassungen)
+
+- **Schalter:** Einstellungen, Abschnitt „Jellyfin“. Von Haus aus aus, gemerkt je Benutzer und Server. Aus heißt: keine einzige Anfrage, laufende Suchen enden, ein laufender Film läuft weiter.
+- **Woher:** Alles kommt von der Servererweiterung in `Server/` (Anleitung und Schnittstelle dort in der `README.md`). Die App fragt weder Seerr noch Radarr oder Sonarr selbst.
+- **Token:** `CatalogClient.Locate` nimmt nur denselben Rechner wie Jellyfin, nie `http` bei verschlüsseltem Jellyfin, und folgt keiner Weiterleitung. Diese Regel nie lockern.
+- **Stand:** „In deiner Bibliothek“ nur bei geprüften Mediatheken, sonst „Quelle noch ungeprüft“. Beim Blättern sucht niemand nach Quellen, erst „Abspielen“ löst das aus.
+- **Abspielen:** `CatalogCenter.Play` fragt nach genau einem Film oder einer Folge und zeigt nur, was der Server meldet. Ein zweiter Druck tut nichts, Abbrechen beendet die Suche auch auf dem Server.
+- **Ungeprüfte Quellen** (`IsPatient`) prüft der Server erst beim Öffnen, das dauert Minuten. mpv wartet zehn Minuten, auf Apple und Android hält `StreamProbe.wake` so lange die Leitung.
+- **Reihen** mit demselben Namen wie eine Mediathek auf dem Server fallen weg. Fehlt die Erweiterung, bleibt die App wie ohne Schalter und nennt den Grund in den Einstellungen.
+- **Sprache:** Ist keine Tonsprache gewählt, gilt mit Schalter Deutsch.
+- Prüfungen: `Server/test_entdecken.py`, `CatalogTests.cs`, `CatalogTest.kt` (zweimal), `Proben.swift`. Zum Ausprobieren startet `Server/probe.py` Beispielserver und Erweiterung.
+
 ## Wenn etwas schiefgeht (0.16.1, alle Fassungen)
 - **Hochskalieren (Apple):** `StartWatch` entscheidet. Nach dem Öffnen hat der Film 15 Sekunden für ein laufendes Bild, das Öffnen selbst 30. Danach läuft er ganz ohne Hochskalieren weiter,
   auch wenn die Engine mit einem Fehler abbricht. Nie auf die vorige Stufe zurück, denn auch die kann hängen. „Bis 720p“ gilt nur für Filme bis 720p, und dort zählt das Öffnen nicht mit.
