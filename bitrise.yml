@@ -2,6 +2,9 @@
 format_version: "13"
 default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
 project_type: other
+meta:
+  bitrise.io:
+    stack: osx-xcode-27.2.x
 app:
   envs:
   # Öffentliche App-Kennungen, keine Geheimnisse. Sie stecken in jeder IPA.
