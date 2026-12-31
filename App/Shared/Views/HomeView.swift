@@ -13,7 +13,31 @@ struct HomeView: View {
     @State private var showsMascotDesign = false
 
     /// Oben steht, was bei Trakt, Simkl oder WeTrakr angefangen ist, falls eingeschaltet.
-    private var shelves: [Shelf] { app.resume.arranged(rows ?? []) }
+    private var shelves: [Shelf] { app.resume.arranged(rows ?? []) + (app.catalog.isOn ? [favorites].compactMap { $0 } : []) }
+
+    /// Nur mit „Entdecken“ steht hier auch, was ein Herz hat.
+    @State private var favorites: Shelf?
+
+    private func loadFavorites() async {
+        guard app.catalog.isOn else { return }
+        let filter = TitleFilter(onlyFavorites: true)
+        async let movies = client.titles(TitleQuery(types: ["Movie"], filter: filter), limit: 40)
+        async let series = client.titles(TitleQuery(types: ["Series"], filter: filter), limit: 40)
+        guard let found = try? await movies + series else { return }
+        favorites = found.isEmpty ? nil : Shelf(id: "favoriten", kind: .named("Favoriten"), items: found)
+    }
+
+    /// Reihen aus dem Katalog. Steht eine davon schon als Mediathek auf dem Server, reicht die.
+    private var catalogRows: [CatalogShelf] {
+        guard app.catalog.isOn, rows != nil else { return [] }
+        let known = (rows ?? []).map { shelf in
+            switch shelf.kind {
+            case .latest(let name), .library(let name), .named(let name): TitleText.plain(name)
+            default: ""
+            }
+        }
+        return app.catalog.shelves.filter { shelf in !known.contains { $0.hasSuffix(TitleText.plain(shelf.title)) } }
+    }
 
     private struct ResumeState: Hashable {
         let version: Int
@@ -28,6 +52,7 @@ struct HomeView: View {
                 CategoryTiles()
                 #endif
                 ForEach(shelves) { ShelfRow(client: client, shelf: $0) }
+                ForEach(catalogRows) { shelf in CatalogRowView(title: shelf.title, items: shelf.items, list: CatalogList(title: shelf.title, row: shelf.id)) }
                 if rows != nil, !isComplete {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
@@ -44,11 +69,13 @@ struct HomeView: View {
                 FailureView(message: failure) { Task { await load() } }
             } else if rows == nil {
                 BusyMascot()
-            } else if isComplete, shelves.isEmpty {
+            } else if isComplete, shelves.isEmpty, catalogRows.isEmpty {
                 MascotMessage(title: theme.style.spec.words.empty, message: "Auf dem Server gibt es noch keine Filme oder Serien.")
             }
         }
         .task(id: app.libraryVersion) { await load() }
+        .task(id: app.catalog.isOn) { await app.catalog.load() }
+        .task(id: app.catalog.isOn ? app.libraryVersion : -1) { await loadFavorites() }
         .task(id: ResumeState(version: app.libraryVersion, services: app.resume.services)) {
             await app.resume.load(client, version: app.libraryVersion)
         }

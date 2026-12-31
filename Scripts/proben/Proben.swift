@@ -119,7 +119,7 @@ struct Proben {
             ("16 Abgebrochenes Neuladen", cancelledReload), ("17 Gestrichene Aufnahme", removedTimer), ("18 Doppelter Druck", doublePress),
             ("20 Umschalten ohne Liste", earlyZap), ("31 Viele Sendungen", manyPrograms), ("27 Reihenfolge der Meldungen", reportsInOrder), ("Alle Quellen", everySource),
             ("Hochskalieren hängt", startWatch), ("Titel lädt in der Party nicht", titleFails), ("Titel läuft in der Party nicht", playerFails),
-            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners), ("Filter, Listen und Favoriten", filters), ("Dateien eines Doppelgängers", otherFiles),
+            ("Anmeldung abgelaufen", signedOut), ("Downloads je Konto", downloadOwners), ("Filter, Listen und Favoriten", filters), ("Dateien eines Doppelgängers", otherFiles), ("Erweiterte Suche & Entdecken", discovering),
         ] as [(String, () async -> Void)] {
             print("\n== \(name)")
             FakeServer.reset()
@@ -708,6 +708,68 @@ struct Proben {
             _ = try await client.files(of: wanted)
             check("Gibt es nirgends eine, sagt die App das", false)
         } catch { check("Gibt es nirgends eine, sagt die App das", error is JellyfinError) }
+    }
+
+    /// „Erweiterte Suche & Entdecken“ (0.18.0) mit nachgespielter Servererweiterung.
+    private static func discovering() async {
+        let base = "/api/v1/"
+        FakeServer.answer("GET \(base)capabilities", #"{"name":"pluuu-entdecken"}"#)
+        FakeServer.answer("GET \(base)discover", #"{"rows":[{"id":"beliebt","title":"Aktuell beliebt"},{"id":"leer","title":"Leer"}]}"#)
+        FakeServer.answer("GET \(base)discover/beliebt", #"{"items":[{"type":"tv","tmdbId":1399,"title":"Game of Thrones"}],"hasMore":true}"#)
+        FakeServer.answer("GET \(base)discover/leer", #"{"items":[],"hasMore":false}"#)
+        var user = "nela-\(UUID().uuidString)"
+        let server = "s50", nela = user
+        func center() -> CatalogCenter {
+            let center = CatalogCenter()
+            center.client = { FakeServer.client(user, server: server) }
+            center.connect = { try CatalogClient(client: $0, address: $1, session: FakeServer.session) }
+            center.restart()
+            return center
+        }
+        let catalog = center(), thrones = CatalogItem(type: "tv", tmdbId: 1399, tvdbId: 121361, title: "Game of Thrones")
+        await catalog.load()
+        catalog.play(thrones, season: 1, episode: 1)
+        check("Aus: keine einzige Anfrage", !catalog.isOn && catalog.current == nil && FakeServer.count(base) == 0)
+        catalog.set(true)
+        _ = await wait { catalog.shelves.count == 1 }
+        check("Eingeschaltet stehen die Reihen da, leere fehlen", catalog.shelves.map(\.id) == ["beliebt"] && catalog.isReachable == true)
+        check("Die Einstellung übersteht einen Neustart", center().isOn)
+        user = "theo-\(UUID().uuidString)"
+        catalog.restart()
+        check("Ein anderer Benutzer übernimmt sie nicht", !catalog.isOn && catalog.shelves.isEmpty)
+        user = nela
+        catalog.restart()
+
+        FakeServer.answer("POST \(base)resolve", #"{"requestId":"r1","status":"searching","retryAfter":1}"#)
+        FakeServer.answer("GET \(base)resolve/r1", #"{"requestId":"r1","status":"ready","itemId":"f25","isChecked":true}"#)
+        FakeServer.answer("GET /Items/f25", #"{"Id":"f25","Name":"Folge 5","Type":"Episode"}"#)
+        var found: [String] = []
+        catalog.found = { item, isChecked in found.append("\(item.id) \(isChecked)") }
+        catalog.play(thrones, season: 2, episode: 5)
+        let first = catalog.current
+        catalog.play(thrones, season: 2, episode: 5)
+        check("Ein Doppelklick ist ein Auftrag", first === catalog.current)
+        await catalog.current?.finished()
+        check("Gefunden startet die Folge von selbst", found == ["f25 true"] && FakeServer.count("POST \(base)resolve") == 1)
+        check("Gesucht wird genau diese Folge", FakeServer.count("POST \(base)resolve", #""season":2"#, #""episode":5"#, #""tvdbId":121361"#) == 1)
+        FakeServer.answer("GET \(base)tv/1399/season/2", #"{"episodes":[{"season":2,"episode":5},{"season":2,"episode":6}]}"#)
+        let next = await catalog.episode(after: "f25")
+        check("Danach kommt die nächste Folge", next?.next.episode == 6)
+
+        FakeServer.answer("POST \(base)resolve", #"{"status":"failed","code":"noSource","retryAfter":3500}"#)
+        catalog.play(thrones, season: 1, episode: 1)
+        await catalog.current?.finished()
+        check("Ohne Quelle steht der Grund da", catalog.current?.failure?.contains("keine passende deutsche Quelle") == true && found.count == 1)
+
+        FakeServer.answer("POST \(base)resolve", #"{"requestId":"r9","status":"searching","retryAfter":60}"#)
+        catalog.play(thrones, season: 1, episode: 2)
+        let search = catalog.current
+        _ = await wait { search?.text.hasPrefix("Suche") == true }
+        catalog.set(false)
+        await search?.finished()
+        _ = await wait { FakeServer.count("DELETE \(base)resolve/r9") == 1 }
+        check("Ausschalten beendet die Suche, auch auf dem Server", search?.isOver == true && search?.failure == nil && found.count == 1 && FakeServer.count("DELETE \(base)resolve/r9") == 1)
+        check("Danach sind die Reihen weg", catalog.shelves.isEmpty && !catalog.isOn)
     }
 
     private static func item(_ id: String, type: String) -> JellyfinItem {

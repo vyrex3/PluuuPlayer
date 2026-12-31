@@ -39,11 +39,11 @@ struct PlayerScreen: View {
         }
         .environment(\.theme, playerTheme)
         .fontDesign(playerTheme.style.spec.fontDesign)
-        .task { await play(request.item, version: request.versionID, fromBeginning: request.fromBeginning) }
+        .task { await play(request.item, version: request.versionID, fromBeginning: request.fromBeginning, isPatient: request.isPatient) }
         .onChange(of: app.switchRequest?.id) {
             guard let new = app.switchRequest else { return }
             app.songs.close()
-            Task { await play(new.item, version: new.versionID, fromBeginning: new.fromBeginning) }
+            Task { await play(new.item, version: new.versionID, fromBeginning: new.fromBeginning, isPatient: new.isPatient) }
         }
         .animation(.spring(duration: 0.35), value: app.songs.state)
         .animation(.easeInOut(duration: 0.25), value: app.zapped?.id)
@@ -76,9 +76,9 @@ struct PlayerScreen: View {
         return CGSize(width: width, height: height)
     }
 
-    private func play(_ item: JellyfinItem, version: String? = nil, fromBeginning: Bool) async {
+    private func play(_ item: JellyfinItem, version: String? = nil, fromBeginning: Bool, isPatient: Bool = false) async {
         await playback.start(
-            item, version: version, client: client, settings: app.settings.values, fromBeginning: fromBeginning
+            item, version: version, client: client, settings: app.playbackValues, fromBeginning: fromBeginning, isPatient: isPatient
         )
     }
 
@@ -89,7 +89,14 @@ struct PlayerScreen: View {
         let next = app.settings.values.playsNextEpisode || isMixed ? await playback.nextEpisode() : nil
         // Wurde der Player inzwischen geschlossen, darf die nächste Folge nicht mehr starten.
         guard playback.isFinished else { return }
-        guard let next else { return dismiss() }
+        guard let next else {
+            // Kennt Jellyfin die nächste Folge noch nicht, sucht der Server sie jetzt.
+            let wants = app.settings.values.playsNextEpisode && app.sleep == nil && !app.there.asksBeforeNext()
+            let follow = wants ? await app.catalog.episode(after: playback.item?.id) : nil
+            guard playback.isFinished else { return }
+            app.afterPlayer = follow.map { follow in { [app] in app.playFromCatalog(follow.item, follow.next) } }
+            return dismiss()
+        }
         if let sleep = app.sleep, sleep.until == nil {
             app.sleep = nil
             question = Question(title: "Gute Nacht!", message: "Der Einschlaf-Timer hat hier angehalten.", confirm: "Nächste Folge") { start(next) }

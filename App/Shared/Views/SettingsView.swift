@@ -200,6 +200,23 @@ struct SettingsView: View {
             .themedRows()
 
             Section {
+                Toggle("Erweiterte Suche & Entdecken", isOn: Binding { app.catalog.isOn } set: { app.catalog.set($0) })
+                if app.catalog.isOn {
+                    NavigationLink { CatalogConnectView() } label: {
+                        LabeledContent("Servererweiterung", value: app.catalog.isReachable == true ? "Verbunden" : app.catalog.isReachable == false ? "Nicht erreichbar" : "Wird geprüft …")
+                    }
+                }
+            } header: {
+                ListNote("Jellyfin")
+            } footer: {
+                ListNote("""
+                Zeigt auch Filme, Serien und Anime außerhalb deiner Jellyfin-Bibliothek an. Beim Abspielen wird automatisch eine passende Quelle gesucht. \
+                Dafür muss auf deinem Server die Erweiterung „Pluuu Entdecken“ laufen.
+                """)
+            }
+            .themedRows()
+
+            Section {
                 NavigationLink { SongSettingsView() } label: {
                     Label("Liederkennung", systemImage: "music.note").font(.headline)
                 }

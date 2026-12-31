@@ -10,6 +10,8 @@ struct PlayRequest: Identifiable {
     let fromBeginning: Bool
     /// Gewählte Fassung. nil überlässt die Wahl der App.
     var versionID: String?
+    /// Der Server prüft die Quelle erst beim Öffnen. Das kann Minuten dauern.
+    var isPatient = false
 }
 
 /// Öffnet die Auswahl „Quelle wählen". Die Fassungen laden dabei schon.
@@ -60,6 +62,8 @@ final class AppModel {
     /// Steigt, sobald sich der Fortschritt auf dem Server geändert hat. Ansichten laden dann neu.
     private(set) var libraryVersion = 0
     var playRequest: PlayRequest?
+    /// Was geschieht, sobald der Player ganz zu ist. Zwei Fenster zugleich kann iOS nicht wechseln.
+    @ObservationIgnored var afterPlayer: (() -> Void)?
     var sourceRequest: SourceRequest?
     var programRequest: ProgramRequest?
     var character: AnimeCharacter?
@@ -99,6 +103,9 @@ final class AppModel {
     let songs = SongCenter()
     let characters: CharacterCenter
     let wishes = WishCenter()
+    let catalog = CatalogCenter()
+    /// Suche nach einer Quelle, die gerade zu sehen ist.
+    var catalogSearch: CatalogSearch?
     let party: PartyCenter
     let connect: ConnectCenter
     /// nil nur, wenn die Player-Engine auf diesem Gerät nicht startet.
@@ -120,12 +127,18 @@ final class AppModel {
             serverName = saved.serverName
         }
         wishes.client = { [weak self] in self?.client }
+        catalog.client = { [weak self] in self?.client }
+        catalog.found = { [weak self] in self?.playFound($0, isChecked: $1) }
+        catalog.restart()
         playback?.onProgressSaved = { [weak self] in self?.libraryChanged() }
         playback?.onTracking = { [trackers] event, item, progress, client in
             trackers.report(event, item: item, progress: progress, client: client)
         }
         playback?.onNextWanted = { [weak self] in self?.leaveCredits($0) }
-        settings.changed = { [weak playback] in playback?.adopt($0) }
+        settings.changed = { [weak self] _ in
+            guard let self else { return }
+            self.playback?.adopt(self.playbackValues)
+        }
         party.opened = { [weak self] in self?.playHere($0, from: $1) }
         party.said = { [weak self] in self?.say($0) }
         connect.ordered = { [weak self] in self?.obey($0) }
@@ -266,7 +279,7 @@ final class AppModel {
         self.area = area
     }
 
-    private func closeSheets() { (sourceRequest, programRequest, character, handover) = (nil, nil, nil, nil) }
+    private func closeSheets() { (sourceRequest, programRequest, character, handover, catalogSearch) = (nil, nil, nil, nil, nil) }
 
     // MARK: - Abspielen ohne Umweg
 
@@ -283,7 +296,7 @@ final class AppModel {
         turns += 1
         if playRequest != nil {
             switchRequest = request
-        } else if sourceRequest != nil || programRequest != nil || character != nil || handover != nil {
+        } else if sourceRequest != nil || programRequest != nil || character != nil || handover != nil || catalogSearch != nil {
             // Zwei Fenster zugleich kann iOS nicht wechseln. Der Player kommt, sobald das andere zu ist.
             chosenRequest = request
             closeSheets()
@@ -424,6 +437,7 @@ final class AppModel {
         recordingCenter = nil
         titles.close()
         resume.forget()
+        catalogSearch = nil
         area = .home
         searchScope = nil
     }
@@ -438,6 +452,7 @@ final class AppModel {
         SessionStore.remember(session)
         self.serverName = serverName
         self.client = watched(client)
+        catalog.restart()
         openConnection()
         downloadsNeedAccount()
     }
@@ -477,6 +492,7 @@ final class AppModel {
         forgetLibrary()
         wishes.forget()
         client = nil
+        catalog.restart()
         serverName = ""
         openConnection()
         downloadsNeedAccount()
@@ -542,6 +558,41 @@ final class AppModel {
                 if !error.isCancellation { say(error.localizedDescription) }
             }
         }
+    }
+
+    // MARK: - Entdecken
+
+    /// Beim Entdecken gehört deutscher Ton dazu, solange niemand eine andere Sprache gewählt hat.
+    var playbackValues: PlayerSettings.Values {
+        var values = settings.values
+        if catalog.isOn, values.audioLanguage.isEmpty { values.audioLanguage = "de" }
+        return values
+    }
+
+    /// Sucht eine Quelle zu einem Titel aus dem Katalog und zeigt dabei, wie weit der Server ist.
+    func playFromCatalog(_ item: CatalogItem, season: Int? = nil, episode: Int? = nil) {
+        catalog.play(item, season: season, episode: episode)
+        catalogSearch = catalog.current
+    }
+
+    func playFromCatalog(_ item: CatalogItem, _ episode: CatalogEpisode) { playFromCatalog(item, season: episode.season, episode: episode.episode) }
+
+    /// Wer das Fenster schließt, wartet nicht mehr.
+    func catalogClosed() {
+        // Bei „Noch einmal versuchen“ wechselt nur der Inhalt des Fensters.
+        if catalogSearch == nil { catalog.current?.cancel() }
+        startChosenSource()
+    }
+
+    /// Spielt, was die Servererweiterung gefunden hat, ohne noch einmal nachzufragen.
+    private func playFound(_ item: JellyfinItem, isChecked: Bool) {
+        libraryChanged()
+        playback?.mix = nil
+        if connect.target != nil || party.isActive {
+            catalogSearch = nil
+            return play(item)
+        }
+        present(PlayRequest(item: resume.apply(to: item), fromBeginning: false, isPatient: !isChecked))
     }
 
     /// Spielt eine Liste der Reihe nach.

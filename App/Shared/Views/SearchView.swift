@@ -57,9 +57,60 @@ struct SearchView: View {
     /// Ähnlicher Titel, falls es zur Eingabe nichts gibt.
     @State private var correction: String?
     @State private var failure: String?
+    // Treffer aus dem Katalog, nur mit „Erweiterte Suche & Entdecken“
+    @State private var global: CatalogPage?
+    @State private var globalFailure: String?
+    @State private var globalFor = ""
 
     private static let prompt = "Filme, Serien, Schauspieler, Genres"
     private var usesOwnKeyboard: Bool { app.settings.values.usesOwnKeyboard && AppTextField.isOffered }
+    /// Was der Katalog kennt und nicht schon als Treffer aus der Bibliothek dasteht.
+    private var globalItems: [CatalogItem] {
+        guard app.catalog.isOn, let global, globalFor == query else { return [] }
+        let ids = Set(hits.map(\.id))
+        let numbers = Set(hits.compactMap { hit in (hit.providerIds ?? [:]).first { $0.key.lowercased() == "tmdb" }.flatMap { $0.value }.map { "\(hit.kind == .movie ? "movie" : "tv")-\($0)" } })
+        return global.items.filter { item in
+            guard !ids.contains(item.itemId ?? ""), !numbers.contains(item.id) else { return false }
+            return switch app.searchScope {
+            case .movies: item.isMovie && item.isAnime != true
+            case .series: !item.isMovie && item.isAnime != true
+            case .anime: item.isAnime == true
+            default: true
+            }
+        }
+    }
+
+    private func searchGlobally() async {
+        let query = query
+        guard app.catalog.isOn, !query.isEmpty else { return }
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        do {
+            let found = try await app.catalog.search(query)
+            guard !Task.isCancelled else { return }
+            (global, globalFailure, globalFor) = (found, nil, query)
+        } catch {
+            guard !Task.isCancelled, !error.isCancellation else { return }
+            (global, globalFailure, globalFor) = (nil, error.localizedDescription, query)
+        }
+    }
+
+    @ViewBuilder
+    private var globalRow: some View {
+        if app.catalog.isOn, !query.isEmpty {
+            if globalFor != query {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if let globalFailure {
+                Label(globalFailure, systemImage: "info.circle").font(.callout.weight(.bold))
+            } else if !globalItems.isEmpty {
+                CatalogRowView(
+                    title: "Weltweit gefunden", items: globalItems, list: global?.hasMore == true || globalItems.count > 12 ? CatalogList(title: "„\(query)“", term: query) : nil, place: global?.episode
+                )
+                .padding(.horizontal, -16)
+            }
+        }
+    }
+
     /// Treffer im gewählten Bereich. nil zeigt alles.
     private var shown: [JellyfinItem] {
         guard let scope = app.searchScope else { return hits }
@@ -85,8 +136,10 @@ struct SearchView: View {
                     ideaGrid
                 } else if showsAllHits {
                     grid(shown)
+                    globalRow
                 } else {
                     suggestions
+                    globalRow
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -96,7 +149,7 @@ struct SearchView: View {
         .overlay {
             if let failure, !query.isEmpty, hits.isEmpty {
                 FailureView(message: failure) { Task { await search() } }
-            } else if !query.isEmpty, finishedQuery == query, shown.isEmpty, people.isEmpty || app.searchScope != nil {
+            } else if !query.isEmpty, finishedQuery == query, shown.isEmpty, people.isEmpty || app.searchScope != nil, !app.catalog.isOn || (globalFor == query && globalFailure == nil && globalItems.isEmpty) {
                 MascotMessage(title: theme.style.spec.words.empty, message: app.searchScope.map { "Zu „\(query)“ gibt es unter „\($0.title)“ nichts." } ?? "Zu „\(query)“ gibt es auf dem Server nichts.") {
                     if let correction {
                         Button("Meintest du „\(correction)“?") { term = correction }.buttonStyle(.themedProminent)
@@ -114,6 +167,7 @@ struct SearchView: View {
         .onSubmit(of: .search) { showAll() }
         .onChange(of: term) { showsAllHits = false }
         .task(id: query) { await search() }
+        .task(id: query) { await searchGlobally() }
         .task { await app.titles.open(client) }
         .task { if ideas.isEmpty { ideas = await loadIdeas() } }
         #if os(iOS)
@@ -213,7 +267,7 @@ struct SearchView: View {
                 .buttonStyle(SquishButtonStyle())
             }
             .themedPanel()
-        } else if finishedQuery != query, failure == nil {
+        } else if finishedQuery != query, failure == nil, !app.catalog.isOn {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
         genreChips(app.titles.genres.filter { $0.localizedStandardContains(query) }, title: "Genres")

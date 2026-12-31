@@ -20,6 +20,7 @@ struct RootView: View {
         .panel(item: $app.sourceRequest, onDismiss: { app.startChosenSource() }) { request in
             if let client = app.client { SourcePicker(client: client, request: request) }
         }
+        .panel(item: $app.catalogSearch, onDismiss: { app.catalogClosed() }) { CatalogSearchView(search: $0) }
         .panel(item: $app.programRequest, onDismiss: { app.startChosenSource() }) { request in
             if let client = app.client { ProgramSheet(client: client, request: request) }
         }
@@ -42,7 +43,11 @@ struct RootView: View {
             wasAway = false
             app.woke()
         }
-        .fullScreenCover(item: $app.playRequest) { request in
+        .fullScreenCover(item: $app.playRequest, onDismiss: {
+            let next = app.afterPlayer
+            app.afterPlayer = nil
+            next?()
+        }) { request in
             if let client = app.client, let playback = app.playback {
                 PlayerScreen(request: request, client: client, playback: playback)
             } else {
@@ -276,6 +281,8 @@ struct MainView: View {
             .navigationDestination(for: GenreLink.self) { GenreView(client: client, genre: $0.name) }
             .navigationDestination(for: DiscoverList.self) { DiscoverListView(client: client, list: $0) }
             .navigationDestination(for: DiscoverItem.self) { DiscoverDetailView(client: client, item: $0) }
+            .navigationDestination(for: CatalogLink.self) { CatalogDetailView(link: $0) }
+            .navigationDestination(for: CatalogList.self) { CatalogListView(list: $0) }
             .navigationDestination(for: WishList.self) { WishListView(client: client, list: $0) }
             .navigationDestination(for: WishItem.self) { WishDetailView(client: client, item: $0) }
             .safeAreaInset(edge: .bottom, spacing: 0) { if TogetherBar.isNeeded(app, showsDevices: showsBar) { TogetherBar() } }

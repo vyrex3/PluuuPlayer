@@ -23,6 +23,15 @@ enum StreamProbe {
         }
     }
 
+    /// Öffnet eine Quelle, die der Server erst dann prüft, und wartet bis zu zehn Minuten auf den Anfang der Antwort.
+    static func wake(_ candidate: StreamCandidate) async {
+        var request = URLRequest(url: candidate.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 600)
+        for (name, value) in candidate.headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+        guard let (bytes, _) = try? await URLSession.shared.bytes(for: request) else { return }
+        bytes.task.cancel()
+    }
+
     private static func probe(_ candidate: StreamCandidate) async -> RangeSupport {
         var request = URLRequest(url: candidate.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
         for (name, value) in candidate.headers { request.setValue(value, forHTTPHeaderField: name) }

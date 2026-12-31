@@ -161,11 +161,14 @@ final class PlaybackController: ObservableObject {
             .store(in: &subscriptions)
     }
 
+    /// Der Server prüft die Quelle erst, wenn sie jemand öffnet.
+    @ObservationIgnored private var isPatient = false
+
     // MARK: - Starten und stoppen
 
     func start(
         _ item: JellyfinItem, version: String? = nil, client: JellyfinClient, settings: PlayerSettings.Values,
-        fromBeginning: Bool
+        fromBeginning: Bool, isPatient: Bool = false
     ) async {
         // Die nächste Folge läuft möglichst in derselben Qualität und Sprache weiter.
         let previous = item.seriesId != nil && item.seriesId == self.item?.seriesId ? plan?.source : nil
@@ -183,6 +186,7 @@ final class PlaybackController: ObservableObject {
         self.client = client
         self.item = item
         self.settings = settings
+        self.isPatient = isPatient
         loadDetails(of: item, client: client)
         audioOutput = settings.audioOutput
         (shape, passthrough) = (settings.shape, settings.passthrough)
@@ -341,6 +345,13 @@ final class PlaybackController: ObservableObject {
             }
             let answer: PlaybackPlan? = if let local { local } else { try await request(version, like: previous, StreamOptions(quality: quality)) }
             guard let plan = answer else { return }
+            if isPatient, let first = plan.candidates.first(where: { $0.method != .transcode && $0.method != .local }) {
+                // Die Engine wartet nicht lange genug. Deshalb hält die App selbst die Leitung, bis der Server die Quelle geprüft hat.
+                say("Der Server prüft die Quelle. Das kann ein paar Minuten dauern …")
+                await StreamProbe.wake(first)
+                guard current == generation, !Task.isCancelled else { return }
+                isPatient = false
+            }
             var support: [StreamCandidate: RangeSupport] = [:]
             if !plan.source.isLive { support = await StreamProbe.support(for: plan.candidates) }
             guard current == generation, !Task.isCancelled else { return }

@@ -513,6 +513,18 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual(SearchRanking.matches(titles, for: "naruto", limit: 9).map(\.id), ["1", "2"])
     }
 
+    /// Das Token geht nur an den eigenen Server.
+    func testExtensionIsOnTheSameMachine() throws {
+        func found(_ server: String, _ address: String?) -> String? { CatalogClient.locate(server: URL(string: server)!, address: address)?.absoluteString }
+        XCTAssertEqual(found("https://film.example:8096", ""), "https://film.example:8790")
+        XCTAssertEqual(found("http://192.168.1.5:8096", nil), "http://192.168.1.5:8790")
+        XCTAssertEqual(found("https://film.example", "film.example:9000"), "https://film.example:9000")
+        XCTAssertNil(found("https://film.example:8096", "https://boese.example:8790"))
+        XCTAssertNil(found("https://film.example:8096", "https://film.example.boese.example"))
+        XCTAssertNil(found("https://film.example:8096", "https://film.example@boese.example"))
+        XCTAssertNil(found("https://film.example:8096", "http://film.example:8790"))
+    }
+
     func testErasStayShort() {
         XCTAssertEqual(Era.choices([1998, 2026, 2024, 2019, 2012, 1994, 0]).map(\.title), ["2026", "2024", "2010er", "1990er"])
         XCTAssertEqual(Era.choices([2010, 2009]).map(\.title), ["2010", "2000er"])
