@@ -132,7 +132,7 @@ public sealed class SearchPage(JellyfinClient client) : Page(client)
     {
         App.SearchScope = scope;
         ScopeChanged();
-    })));
+    }).Named($"In {scope?.Title() ?? "allem"} suchen", showsTip: false)));
 
     private void Use(string term)
     {

@@ -31,7 +31,7 @@ try {
 
     Test-Part 'Favoriten' {
         Use-App 'click:Filme' 'wait:1500' 'click:Nordlicht, 2025' 'wait:2000' 'click:Zu den Favoriten' 'wait:1500' "shot:$Output\g1 Herz.png"
-        Test-That 'Das Herz kommt am Server an' (@(Invoke-RestMethod http://127.0.0.1:8097/favoriten) -contains 'm1')
+        Test-That 'Das Herz kommt am Server an' (@(Invoke-RestMethod http://127.0.0.1:8097/favoriten | ForEach-Object { $_ }) -contains 'm1')
         Test-Name 'Der Knopf zeigt es' '^Aus den Favoriten nehmen$'
         Use-App 'click:Favoriten' 'wait:2000' "shot:$Output\g2 Favoriten.png"
         Test-Name 'Der Film steht unter Favoriten' '^Nordlicht, 2025$'
@@ -49,6 +49,12 @@ try {
         Use-App 'click:Nach Stand filtern: Gesehen?' 'wait:800' 'click:Gesehen' 'wait:2000' "shot:$Output\g4 Gesehen.png"
         Test-Name 'Nur Gesehenes bleibt' '^Salzwind, 2023$'
         Test-That 'Ungesehenes fehlt' (-not @((Get-Names) -match '^Neonregen').Count)
+        Use-App 'click:Zurücksetzen' 'wait:2000' 'click:Nach Altersfreigabe filtern: Altersfreigabe' 'wait:800' "shot:$Output\g4b Altersfreigabe.png" 'click:FSK-12' 'wait:2000'
+        Test-Name 'Nach Altersfreigabe bleibt nur der passende Film' '^Nordlicht, 2025$'
+        Test-That 'Andere fehlen' (-not @((Get-Names) -match '^Neonregen').Count)
+        Use-App 'click:Zurücksetzen' 'wait:2000' 'click:Nach Jahr filtern: Jahr' 'wait:800' 'click:2026' 'wait:2000' "shot:$Output\g4c Jahr.png"
+        Test-Name 'Auch nach dem Jahr' '^Neonregen, 2026$'
+        Test-That 'Ältere fehlen' (-not @((Get-Names) -match '^Nordlicht').Count)
         Use-App 'click:Zurücksetzen' 'wait:2000'
         Test-Name 'Zurücksetzen zeigt wieder alles' '^Neonregen, 2026$'
         Use-App 'click:Ordner' 'wait:1500' 'click:Beliebte Filme' 'wait:2000' 'click:Nach Stand filtern: Gesehen?' 'wait:800' 'click:Ungesehen' 'wait:2000' "shot:$Output\g5 Ordner.png"

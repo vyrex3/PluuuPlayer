@@ -71,6 +71,19 @@ public class BrowseTests
     }
 
     [Fact]
+    public async Task ReadsWhatThereIsToFilter()
+    {
+        var server = new FakeServer();
+        server.Answer("GET /Items/Filters", """{"Genres":["Krimi","Drama"],"OfficialRatings":["FSK-12","FSK-6",""],"Years":[2026,2019]}""");
+        var choices = await server.Client().FilterChoices("l1", ["Movie"]);
+        Assert.Equal(["Drama", "Krimi"], choices.Genres);
+        Assert.Equal(["FSK-6", "FSK-12"], choices.Ratings);
+        Assert.Equal(["2026", "2010er"], choices.Eras.Select(era => era.Title));
+        server.Answer("GET /Items/Filters", "", System.Net.HttpStatusCode.NotFound);
+        Assert.Empty((await server.Client().FilterChoices(null, [])).Ratings);
+    }
+
+    [Fact]
     public async Task PlaylistsKeepTheirOrder()
     {
         var server = new FakeServer();

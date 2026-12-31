@@ -96,6 +96,19 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - **Konten:** Tokens aller Konten liegen verschlüsselt wie die Anmeldung. „Abmelden“ vergisst das Konto, „Konto wechseln“ nicht. Seerr, Radarr und Sonarr muss man danach neu verbinden,
   damit niemand mit fremden Zugängen bestellt.
 
+## Stöbern und Suchen (0.17.0, alle Fassungen)
+
+- **Filter** (`JellyfinKit/Browse.cs`): Stand, Favoriten, Jahr, Altersfreigabe, umgekehrte Reihenfolge, in Ordnern auch Genre. Was es gibt, sagt `GET /Items/Filters`. Der Server kennt „angefangen“
+  nur bei Filmen und Folgen und „gesehen“ bei Serien nur, wenn er nach nichts anderem gefragt wird. Deshalb teilt `Resolved` die Abfragen und holt angefangene Serien über ihre Folgen.
+- **Ordner ohne Art**, wie bei Mediatheken aus Plugins, filtert die App selbst. Dort lädt sie Seite für Seite, bis etwas passt.
+- **Favoriten** sind ein eigener Bereich mit Playlists und Sammlungen. Playlists behalten ihre Reihenfolge (`GET /Playlists/{id}/Items`), reine Musiklisten fehlen.
+- **Ganze Staffel oder Serie gesehen:** fragt vorher nach, denn gemerkte Stellen gehen verloren. Selbst geordnete Staffeln kennt der Server nicht, dort markiert die App jede Folge einzeln.
+- **Suche** (`JellyfinKit/Finder.cs`): beachtet weder Satzzeichen noch Akzente noch die Reihenfolge der Wörter, kennt den Originaltitel und versteht „Naruto S2E3“, „1x02“, „Staffel 1 Folge 2“ und
+  „Naruto 27“. Die durchgezählte Nummer rechnet sie nur aus lückenlosen Staffeln aus, geraten wird nie.
+- **Dateien eines Doppelgängers:** Hat ein Titel selbst keine Datei, sucht `Files` denselben Titel in den anderen Mediatheken und spielt dessen Datei. Derselbe ist er nur bei gleicher Kennung, sonst
+  bei gleichem Namen und Jahr. Bei Anime zählt zusätzlich die durchgezählte Nummer. Dateien, die gar nicht auf dem Server sind, findet die App nicht, das machen Sonarr, Radarr oder ein Plugin.
+- Prüfungen: `BrowseTests.cs`, `FinderTest.kt`, `BrowseTest.kt`, `Proben.swift`, mit Fenster `listen-test.ps1`.
+
 ## Wenn etwas schiefgeht (0.16.1, alle Fassungen)
 - **Hochskalieren (Apple):** `StartWatch` entscheidet. Nach dem Öffnen hat der Film 15 Sekunden für ein laufendes Bild, das Öffnen selbst 30. Danach läuft er ganz ohne Hochskalieren weiter,
   auch wenn die Engine mit einem Fehler abbricht. Nie auf die vorige Stufe zurück, denn auch die kann hängen. „Bis 720p“ gilt nur für Filme bis 720p, und dort zählt das Öffnen nicht mit.
