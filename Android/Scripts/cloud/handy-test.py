@@ -101,7 +101,7 @@ def mark():
     d.swipe(int(width * 0.2), row, int(width * 0.9), row)
     d.tap("Filme")
     d.find("Frisch: Filme", 20)
-    up(3)
+    up(2)
     d.find("Alle Filme")
     up()
     title = next(text for text in d.texts() if text.endswith(tuple(f" {number}, {year}" for number in range(1, 9) for year in range(1980, 2026))))
