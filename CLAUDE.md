@@ -36,7 +36,7 @@ Fernseher, die Leiste links am Apple TV und Quellen bei Folgen.
 
 | Fassung | Branch, Ordner auf dem PC | Datei (nicht im Repo) | Geprüft |
 | --- | --- | --- | --- |
-| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.17.0.exe`, beim Nutzer installiert ist 0.16.1 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
+| Windows | `neu/windows-0.11.0`, Hauptordner | `Windows/Ausgabe/Pluuu Player Setup 0.17.0.exe`, beim Nutzer installiert ist 0.17.0 (seit 31.12.2026) | Cloud, auch gegen echtes Jellyfin, Seerr, Radarr und Sonarr |
 | Android, Fire TV | `neu/android-0.11.0`, `Builds/Arbeit/android` | `Builds/Android/Pluuu Player 0.17.0.apk` (`versionCode` 170). Öffentlich (Release `apk`) ist noch 0.9.0 | Alle zehn Prüfungen im Emulator. Auf echten Geräten noch nicht gelaufen |
 | iPhone, iPad, Apple TV | `neu/ios-0.11.0`, `Builds/Arbeit/ios` | `Builds/iPhone`, `Builds/AppleTV` | 0.17.0 gebaut, Logik auf Linux geprüft. Im Simulator nur am Apple TV: Bilder der neuen Ansichten, langer Druck und Leiste. `testFilterInAFolder` brach an der Prüfung selbst ab, ist korrigiert und muss noch einmal laufen. iPhone und iPad zuletzt mit 0.16.0. Mit echten Filmen noch nicht |
 
