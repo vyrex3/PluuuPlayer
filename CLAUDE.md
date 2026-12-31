@@ -4,6 +4,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
+**0.20.0 liegt auf denselben drei Branches** (`versionCode` 200): Charaktere wie bei AniList in Fernbedienung und Player, Hochskalieren aus der Ferne, AniList am Fernseher ohne App. Regeln in `Windows/README.md`.
 **0.19.0 liegt auf denselben drei Branches wie 0.18.0** (`versionCode` 190) und bringt: Hinweis auf neue Versionen (Regeln in `Windows/README.md` unter „Neue Versionen“), Geduld bei ungeprüften Quellen aus den
 „Entdecken“-Mediatheken (`IsUnchecked`), lesbare Eingabefelder am Apple TV. Geprüft: Windows in der Cloud samt Selbstaktualisierung (`update.yml`), Android im Emulator, Apple nur die Logik auf Linux.
 **IPAs müssen beschreibbar gepackt sein:** Die Bibliotheken der Engine sind schreibgeschützt. Der Nutzer signiert auch auf dem iPad mit einem Dienst im Browser, der 0.19.0 deshalb ablehnte. Mit den neu gepackten Dateien klappt es dort (vom Nutzer bestätigt, 31.12.2026).
@@ -89,8 +90,9 @@ Prüf- oder Vorleseprogramm sie ausliest. Ohne das gibt die App sie frei (`PLUUU
 oder Aufnahmen, diese drei laufen lassen.
 
 **AniList am Fernseher:** AniList kennt keinen kurzen Code. Der alte QR-Code öffnete `pluuuplayer://…`, ohne die App auf dem Handy war er ungültig. Jetzt bietet der Fernseher eine Seite im
-Heimnetz an (QR-Code, Adresse und vierstelliger Code). Ganz ohne App geht es erst mit einer **zweiten Kennung bei AniList** mit der Rückadresse `https://anilist.co/api/v2/oauth/pin`
-(`ANILIST_PAGE_ID` in `Android/app/build.gradle.kts` und `project.yml`). Die legt der Nutzer an oder erlaubt es ausdrücklich. Bis dahin führt die Seite in die App.
+Heimnetz an (QR-Code, Adresse und vierstelliger Code). Ohne App geht es seit 0.20.0 mit einer
+zweiten Kennung (62534, vom Nutzer am 31.12.2026 angelegt) und der Rückadresse `https://anilist.co/api/v2/oauth/pin`. AniList zeigt danach einen Text, den man auf der Seite des Fernsehers einsetzt, auf Handy und PC
+unter „Klappt das nicht?“ (`ANILIST_PAGE_ID` in `Android/app/build.gradle.kts` und `project.yml`, `AniListPageId` in `PluuuPlayer.csproj`). Mit einem echten Konto noch nicht bestätigt, auch die Rückadresse der ersten Kennung (61885) nicht.
 
 **Android schnell bauen:** `Builds/Hilfen/and.sh "Titel"` sichert, schiebt hoch und zeigt nur Fehler, danach `lauf.sh <Run-ID>` für die Prüfungen im Emulator.
 

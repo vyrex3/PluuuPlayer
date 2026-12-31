@@ -80,6 +80,8 @@ Einige Prüfungen laufen nur auf eigenen Branches. `tempo/…` misst Start und S
 - **Fernbedienung fragt das Gerät selbst (ab 0.15.2):** Der Server weiß oft nicht, was dort wirklich läuft, vor allem bei Online-Quellen. Deshalb schickt die Fernbedienung `frage=<eigene Gerätekennung>`,
   und das Gerät antwortet mit einem `RemoteReport` (JSON, Kopf `pluuu-antwort`): Bild, Ton, Datei, Weg, Tonspuren, Untertitel, Kapitel, Qualität, Tonausgabe. Umgestellt wird mit `tonspur=`, `untertitel=`,
   `qualitaet=` und `ton=`. Die Namen sind in C#, Kotlin und Swift gleich, siehe `RemoteReport`, `PluuuOrder` und `RemoteState`. Kann ein Gerät etwas nicht, steht der Grund in der Zeile, statt dass sie fehlt.
+- **Hochskalieren aus der Ferne (0.20.0):** Jede Plattform hat andere Arten. Deshalb schickt das Gerät seine Liste in `RemoteReport.upscaling` mit, zurück kommt `hochskalieren=<Kennung>`. Am Apple TV merkt
+  sich die App die Wahl erst, wenn der Film 25 Sekunden damit läuft, sonst hinge jeder weitere Film beim Start.
 - **Tonausgabe aus der Ferne:** Eigene Befehle lässt Jellyfin nicht durch. Deshalb schickt die Fernbedienung eine `DisplayMessage` mit dem Kopf `pluuu-befehl` und dem Text `ton=Surround51`.
   Das verstehen nur Pluuu Player ab 0.15.0.
 - **Trakt-Bibliothek** (`TrackerClient.Library`): Merkliste, Sammlung, Gesehenes, Bewertungen und eigene Listen, nacheinander geladen, denn Trakt begrenzt die Anfragen.
@@ -207,6 +209,8 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 ## Charaktere
 
 - Figuren kommen ohne Anmeldung von AniList, gefunden über die Kennung oder den genauen Titel. Passt nichts sicher, zeigt die App nichts.
+- Seit 0.20.0 ist die Seite einer Figur aufgebaut wie bei AniList (`CharacterProfile`, in allen Fassungen gleich): Beliebtheit, ganzer Text (`CharacterText.Story`), Stimmen je Sprache. Spoiler stehen in
+  eigenen Teilen und bleiben verdeckt. Beim Öffnen übersetzt die App höchstens 1200 Zeichen davon. Dieselbe Seite öffnen Titelseite, Fernbedienung und der Knopf „Charaktere“ im Player (nur bei Anime).
 - `CharacterText` liest aus dem Text, was die Figur kann: Angaben wie „Technique“ und Sätze mit passenden Wörtern. Spoiler lässt es weg, und es erfindet nichts.
 - Übersetzt wird mit [MyMemory](https://mymemory.translated.net). Dorthin geht nur der öffentliche Text der Figur. 5000 Zeichen am Tag sind frei, 3000 davon nutzt die App
   von selbst für die Hauptfiguren. Jede Übersetzung bleibt gemerkt.
