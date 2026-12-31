@@ -149,10 +149,10 @@ final class CatalogCenter {
         if life == self.life { loading = nil }
     }
 
-    func row(_ id: String, page: Int) async throws -> CatalogPage { try await catalog().row(id, page: page) }
-    func search(_ term: String, page: Int = 1) async throws -> CatalogPage { try await catalog().search(term, page: page) }
-    func details(_ item: CatalogItem) async throws -> CatalogItem { try await catalog().details(item) }
-    func episodes(of item: CatalogItem, season: Int) async throws -> [CatalogEpisode] { try await catalog().episodes(of: item.tmdbId, season: season) }
+    func row(_ id: String, page: Int) async throws -> CatalogPage { try await connection().row(id, page: page) }
+    func search(_ term: String, page: Int = 1) async throws -> CatalogPage { try await connection().search(term, page: page) }
+    func details(_ item: CatalogItem) async throws -> CatalogItem { try await connection().details(item) }
+    func episodes(of item: CatalogItem, season: Int) async throws -> [CatalogEpisode] { try await connection().episodes(of: item.tmdbId, season: season) }
 
     // MARK: - Abspielen
 

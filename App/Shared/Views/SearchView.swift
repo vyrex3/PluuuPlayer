@@ -70,7 +70,8 @@ struct SearchView: View {
         let ids = Set(hits.map(\.id))
         let numbers = Set(hits.compactMap { hit in (hit.providerIds ?? [:]).first { $0.key.lowercased() == "tmdb" }.flatMap { $0.value }.map { "\(hit.kind == .movie ? "movie" : "tv")-\($0)" } })
         return global.items.filter { item in
-            guard !ids.contains(item.itemId ?? ""), !numbers.contains(item.id) else { return false }
+            // Serien bleiben auch dann stehen, wenn Jellyfin sie kennt: Dort gibt es oft nur einzelne Folgen, hier alle.
+            guard !item.isMovie || (!ids.contains(item.itemId ?? "") && !numbers.contains(item.id)) else { return false }
             return switch app.searchScope {
             case .movies: item.isMovie && item.isAnime != true
             case .series: !item.isMovie && item.isAnime != true
