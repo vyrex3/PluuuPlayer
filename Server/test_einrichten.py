@@ -74,7 +74,7 @@ shell("sudo install -m 755 /tmp/tailscale /usr/local/bin/tailscale")
 
 # Wie auf einem echten Server: Vor Jellyfin sitzt ein anderer Dienst, und nur über ihn findet die Suche etwas.
 pathlib.Path("/tmp/serve.json").write_text('{"Web":{"server.example:8096":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18096"}}},"server.example:8444":{"Handlers":{"/":{"Proxy":"unix:/opt/etwas.sock"}}},"server.example:443":{"Handlers":{"/":{"Path":"/var/www"}}}}}')
-code, seen = setup([("Schlüssel von Seerr", "falsch"), ("Schlüssel von Seerr", KEYS[5055]), ("Schlüssel von Radarr", KEYS[7878]), ("Schlüssel von Sonarr", KEYS[8989])])
+code, seen = setup([("vorhandene Schlüssel übernehmen", "n"), ("Schlüssel von Seerr", "falsch"), ("Schlüssel von Seerr", KEYS[5055]), ("Schlüssel von Radarr", KEYS[7878]), ("Schlüssel von Sonarr", KEYS[8989])])
 assert "Jellyfin unter http://127.0.0.1:18096" in seen, "Nicht der Weg, den auch die App nimmt."
 assert code == 0 and "Fertig." in seen and "lehnt den Schlüssel ab" in seen
 assert not any(key in seen for key in KEYS.values()), "Ein Schlüssel steht auf dem Bildschirm."
@@ -88,6 +88,20 @@ assert "Jellyfin unter http://127.0.0.1:18096" in seen
 assert code == 0 and seen.count("nimmt den Schlüssel an") == 3, "Beim zweiten Mal fragt es noch einmal."
 assert setup([], "--entfernen")[0] == 0 and answer() == 0
 assert not shell("sudo ls /etc/pluuu-entdecken.env /opt/pluuu-entdecken /etc/systemd/system/pluuu-entdecken.service 2> /dev/null")
+
+# Ein Druck auf Enter reicht, wenn die Dienste in Docker laufen. Sonarr fehlt dort, danach fragt es wie bisher.
+for name, file, text in (("seerr", "settings.json", '{"main":{"apiKey":"seerr-geheim"}}'), ("radarr", "config.xml", "<Config><Port>7878</Port><ApiKey>radarr-geheim</ApiKey></Config>"), ("fremd", "config.xml", "<kaputt")):
+    pathlib.Path(f"/tmp/{name}").mkdir(exist_ok=True)
+    pathlib.Path(f"/tmp/{name}/{file}").write_text(text)
+pathlib.Path("/tmp/docker").write_text('''#!/bin/sh
+[ "$1" = ps ] && echo a && exit 0
+echo '[{"Mounts":[{"Source":"/tmp/fremd","Destination":"/config"},{"Source":"/tmp/radarr","Destination":"/config"}]},{"Mounts":[{"Source":"/tmp/seerr","Destination":"/app/config"}]}]'
+''')
+shell("sudo install -m 755 /tmp/docker /usr/local/bin/docker")
+code, seen = setup([("vorhandene Schlüssel übernehmen", ""), ("Schlüssel von Sonarr", KEYS[8989])])
+assert code == 0 and seen.count("nimmt den Schlüssel an") == 3 and answer() == 401
+assert not any(key in seen for key in KEYS.values()), "Ein Schlüssel steht auf dem Bildschirm."
+assert setup([], "--entfernen")[0] == 0
 
 pathlib.Path("/tmp/serve.json").write_text('{"Web":{"server.example:8790":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}')
 code, seen = setup([])

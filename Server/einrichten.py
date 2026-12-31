@@ -13,6 +13,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as xml
 
 HERE = pathlib.Path(__file__).resolve().parent
 PROGRAM, SECRETS, UNIT = pathlib.Path("/opt/pluuu-entdecken/pluuu_entdecken.py"), pathlib.Path("/etc/pluuu-entdecken.env"), pathlib.Path("/etc/systemd/system/pluuu-entdecken.service")
@@ -75,6 +76,30 @@ def secret(name, url, path, now):
         key = getpass.getpass(f"  API-Schlüssel von {name.title()} einfügen (bleibt unsichtbar), dann Enter: ").strip()
 
 
+def stored():
+    """Schlüssel aus den Einstellungen, die Seerr, Radarr und Sonarr auf diesem Server selbst angelegt haben. Nur lesend."""
+    folders = [pathlib.Path("/var/lib") / name for name in ("radarr", "sonarr")]
+    if shutil.which("docker"):
+        ids = run("docker", "ps", "-q", isQuiet=True).split()
+        found = json.loads(run("docker", "inspect", *ids, isQuiet=True) or "[]") if ids else []
+        folders += [pathlib.Path(mount["Source"]) for container in found for mount in container.get("Mounts", []) if mount.get("Destination") in ("/config", "/app/config")]
+    keys = {}
+    for folder in folders:
+        try:
+            if (file := folder / "config.xml").is_file():
+                root = xml.fromstring(file.read_text(encoding="utf-8-sig"))
+                name = {"7878": "RADARR", "8989": "SONARR"}.get((root.findtext("Port") or "").strip())
+                if name and (key := (root.findtext("ApiKey") or "").strip()):
+                    keys.setdefault(name, key)
+            if (file := folder / "settings.json").is_file():
+                key = (json.loads(file.read_text(encoding="utf-8")).get("main") or {}).get("apiKey")
+                if key:
+                    keys.setdefault("SEERR", key)
+        except (OSError, ValueError, AttributeError, xml.ParseError):
+            continue
+    return keys
+
+
 def run(*words, isQuiet=False):
     result = subprocess.run(words, capture_output=True, text=True)
     if result.returncode and not isQuiet:
@@ -118,6 +143,12 @@ def main():
         for name, port in (("JELLYFIN", "8096"), ("SEERR", "5055"), ("RADARR", "7878"), ("SONARR", "8989")):
             if behind.get(port, "").startswith("http://"):
                 values[f"{name}_URL"] = behind[port]
+
+    if not all(values.get(f"{name}_KEY") for name in ("SEERR", "RADARR", "SONARR")):
+        print("Die Schlüssel von Seerr, Radarr und Sonarr liegen schon auf diesem Server. Die Erweiterung braucht sie und zeigt sie nirgends an.")
+        if input("Enter: vorhandene Schlüssel übernehmen.  n und Enter: selbst eingeben. ").strip().lower() in ("", "j", "ja"):
+            for name, key in stored().items():
+                values[f"{name}_KEY"] = values.get(f"{name}_KEY") or key
 
     print("1. Dienste suchen und Schlüssel prüfen")
     for name, path, private, isNeeded in SERVICES:
