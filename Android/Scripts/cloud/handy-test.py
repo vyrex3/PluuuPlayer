@@ -1150,9 +1150,12 @@ def update():
         d.find("Version ", 60)
         d.shot("77 Neue Version")
         d.tap("Aktualisieren")
-        seen = wait("Android fragt nach der Installation", lambda: "packageinstaller" in shell("dumpsys activity activities | grep -i mResumedActivity; dumpsys activity activities | grep -i topResumedActivity", check=False).lower(), 120)
-        time.sleep(2)
+        wait("Android fragt nach der Installation", lambda: "packageinstaller" in shell("dumpsys activity activities | grep -i mResumedActivity; dumpsys activity activities | grep -i topResumedActivity", check=False).lower(), 120)
+        # Bis Android die Datei geprüft hat, vergehen im Emulator einige Sekunden. Danach fragt es, oder es möchte erst die Erlaubnis für diese Quelle.
+        time.sleep(12)
         d.shot("78 Installieren")
+        texts = " ".join(d.texts())
+        assert any(word in texts for word in ("install", "Install", "unknown apps", "allowed", "Update", "update")) and "Weiter geht's!" not in texts, f"Keine Frage zur Installation: {texts[:200]}"
     finally:
         shell("settings delete global pluuu_version")
         d.stop()
