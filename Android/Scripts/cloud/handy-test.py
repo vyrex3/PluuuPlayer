@@ -1068,6 +1068,8 @@ SWITCH, EPISODE = "Erweiterte Suche & Entdecken", "folge-1399-2-5"
 def flip():
     d.tap("Start")
     d.tap("Einstellungen")
+    d.find("Aussehen")
+    up(3)
     reveal(SWITCH)
     d.tap(SWITCH)
 

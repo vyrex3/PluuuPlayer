@@ -120,7 +120,7 @@ private fun CatalogCard(item: CatalogItem, modifier: Modifier = Modifier, order:
             Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).themedFrame()) {
                 RemoteImage(app.discover.picture(item.poster), Modifier.fillMaxSize())
                 if (item.library == "checked") Box(Modifier.padding(6.dp).background(Color.Black.copy(alpha = 0.78f), rounded(7f)).padding(6.dp, 2.dp)) {
-                    Words("In deiner Bibliothek", size = 10.sp, weight = FontWeight.Bold, color = Color.White, lines = 1)
+                    Words("In deiner Bibliothek", size = 10.sp, weight = FontWeight.Bold, color = Color.White, lines = 2)
                 }
             }
         }
@@ -203,7 +203,8 @@ fun CatalogDetailPage(item: CatalogItem, place: CatalogPlace?) {
     val shown = details ?: item
     val edge = Modifier.padding(horizontal = metrics.edge)
     // Zu welcher Folge der Knopf oben führt, wenn jemand gleich nach ihr gesucht hat.
-    val wanted = place?.let { episodes[it.season]?.firstOrNull { episode -> episode.episode == it.episode } }
+    // Er steht sofort da, sonst landet die Auswahl am Fernseher auf der ersten Staffel. Kennt der Katalog die Folge nicht, verschwindet er.
+    val wanted = place?.let { spot -> episodes[spot.season].let { list -> if (list == null) CatalogEpisode(spot.season, spot.episode) else list.firstOrNull { it.episode == spot.episode } } }
     val words = LocalTheme.current.spec.words
     val content = @Composable {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -236,7 +237,7 @@ fun CatalogDetailPage(item: CatalogItem, place: CatalogPlace?) {
                     }
                 }
                 if (list != null) items(list.distinctBy { it.episode }, { "folge-$number-${it.episode}" }) { episode ->
-                    CatalogEpisodeRow(episode, episode == wanted) { app.catalog.play(shown, episode.season, episode.episode) }
+                    CatalogEpisodeRow(episode, episode.season == place?.season && episode.episode == place.episode) { app.catalog.play(shown, episode.season, episode.episode) }
                 } else item("folgen") { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { missed[number]?.let { text -> FailureView(text) { retry++ } } ?: BusyRing() } }
             }
             if (shown.cast.isNotEmpty()) item("schauspieler") { CatalogCast(shown.cast) }
