@@ -275,6 +275,56 @@ def series():
     d.shot("12 Serie")
 
 
+def lists():
+    """Herz auf der Filmseite, eigener Bereich für Favoriten, Playlists und Filter in der Mediathek."""
+    def bar(name):
+        row = d.find("Anime")["y"]
+        d.swipe(int(width * 0.9), row, int(width * 0.05), row)
+        d.tap(name)
+
+    d.tap("Mediathek")
+    d.tap("Filme")
+    d.tap("Nordlicht")
+    d.tap("Zu den Favoriten")
+    d.find("Aus den Favoriten nehmen", 10)
+    d.shot("50 Herz")
+    d.key("BACK")
+    bar("Favoriten")
+    d.find("Filmabend am Freitag", 20)
+    d.find("Nordlicht")
+    time.sleep(1)
+    d.shot("51 Favoriten")
+    d.tap("Filmabend am Freitag")
+    d.find("Alle abspielen", 15)
+    d.shot("52 Playlist")
+    d.key("BACK")
+    d.tap("Ordner")
+    d.tap("Beliebte Filme")
+    d.tap("Nach Stand filtern: Gesehen?")
+    time.sleep(1)
+    d.shot("53 Filter offen")
+    d.tap("Ungesehen", last=True)
+    d.find("Zurücksetzen", 15)
+    time.sleep(1)
+    d.shot("54 Ungesehen")
+    assert not any(text.startswith("Salzwind") for text in d.texts()), "Gesehenes steht noch in der Liste."
+    d.key("BACK")
+
+
+def finding():
+    """„naruto 5“ findet die durchgezählte Folge. Sie hat selbst keine Datei, die App nimmt die des zweiten Eintrags."""
+    d.tap("Suche", last=True)
+    d.type(0, "naruto 5")
+    d.find("Folge 5", 20)
+    time.sleep(1)
+    d.shot("55 Folge gefunden")
+    d.key("BACK")
+    d.tap("Folge 5")
+    d.tap("Abspielen")
+    wait("Die Datei des zweiten Eintrags", lambda: any(entry.get("ItemId") == "nb5" for entry in reports()), 25)
+    d.key("BACK")
+
+
 def characters():
     """Im Anime stehen neben den Folgen die Figuren mit Bild, Namen und Kräften."""
     d.tap("Suche", last=True)
@@ -1038,6 +1088,8 @@ elif sys.argv[2] == "Neues":
     d.check("Weiterschauen", resume)
     d.check("Lied", song)
 elif sys.argv[2] == "Extras":
+    d.check("Favoriten, Filter und Playlists", lists)
+    d.check("Folge suchen und Datei finden", finding)
     d.check("Trailer, Extras und Zufällig", bonus)
     d.check("Vorschaubild beim Spulen", preview)
     d.check("Untertitel verschieben und suchen", subtitles)

@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 
@@ -62,6 +63,8 @@ data class JellyfinItem(
     val name: String? = null,
     val type: String? = null,
     val collectionType: String? = null,
+    /** Bei Wiedergabelisten: „Video“ oder „Audio“. */
+    val mediaType: String? = null,
     /** Titel in der Sprache des Landes, aus dem der Film kommt. */
     val originalTitle: String? = null,
     val overview: String? = null,
@@ -107,7 +110,7 @@ data class JellyfinItem(
             "Episode" -> ItemKind.Episode
             "Video", "MusicVideo", "Trailer", "Recording" -> ItemKind.Video
             "TvChannel", "LiveTvChannel" -> ItemKind.Channel
-            "CollectionFolder", "UserView", "Folder", "BoxSet" -> ItemKind.Collection
+            "CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist" -> ItemKind.Collection
             else -> ItemKind.Other
         }
 
@@ -115,6 +118,14 @@ data class JellyfinItem(
     val runtimeSeconds: Double? get() = runTimeTicks?.let(Ticks::seconds)
     val resumeSeconds: Double get() = Ticks.seconds(userData?.playbackPositionTicks ?: 0)
     val isPlayed: Boolean get() = userData?.played == true
+    val isFavorite: Boolean get() = userData?.isFavorite == true
+    val isPlaylist: Boolean get() = type == "Playlist"
+
+    /** Sammlungen und Wiedergabelisten spielt man als Ganzes, Mediatheken nicht. */
+    val isList: Boolean get() = isPlaylist || type == "BoxSet"
+
+    /** Was sich als gesehen markieren lässt. */
+    val canBePlayed: Boolean get() = kind in setOf(ItemKind.Movie, ItemKind.Episode, ItemKind.Video, ItemKind.Series, ItemKind.Season)
 
     /** Anime erkennt man je nach Datenbank des Servers am Genre, am Schlagwort oder an der Herkunft der Daten. */
     val isAnime: Boolean
@@ -180,6 +191,8 @@ data class JellyfinMediaSource(
     val liveStreamId: String? = null,
     val isInfiniteStream: Boolean? = null,
     val mediaStreams: List<JellyfinStream>? = null,
+    /** Gesetzt, wenn die Datei zu einem anderen Eintrag desselben Titels gehört. Abgespielt wird dann dieser. */
+    @Transient val owner: JellyfinItem? = null,
 ) {
     val isLive: Boolean get() = liveStreamId != null || isInfiniteStream == true
     val videoStream: JellyfinStream? get() = mediaStreams?.firstOrNull { it.type == "Video" }

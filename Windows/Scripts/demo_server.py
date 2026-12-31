@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 HANGS = {"bis": 0}
+TROUBLE = {"weg": "", "status": 503}
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=8097)
 parser.add_argument("--videos", default="")
@@ -108,6 +109,14 @@ LIBRARIES = [
     title("l3", "Beliebte Filme", 2025, "CollectionFolder", images=False), title("l4", "Neue Serien", 2025, "CollectionFolder", images=False),
     title("l5", "Familienabend", 2025, "CollectionFolder", images=False),
 ]
+PLAYLISTS = [title("pl1", "Filmabend am Freitag", 2025, "Playlist", MediaType="Video"), title("pl2", "Laufrunde", 2025, "Playlist", MediaType="Audio")]
+COLLECTIONS = [title("bs1", "Neon-Sammlung", 2026, "BoxSet"), title("bs2", "Nordlicht-Reihe", 2025, "BoxSet")]
+# Zwei Einträge derselben Serie: Der erste kennt alle Folgen, hat aber keine Dateien. Die liegen beim zweiten, dort durchgezählt in einer Staffel.
+NARUTO = [title("na", "Naruto", 2002, "Series", Genres=["Anime"], ProviderIds={"Tvdb": "78857"}), title("nb", "Naruto (Dateien)", 2002, "Series", Genres=["Anime"], ProviderIds={"Tvdb": "78857"})]
+NARUTO_EPISODES = {
+    "na": [title(f"na{n + 1}", f"Folge {n + 1}", 2002, "Episode", SeriesName="Naruto", SeriesId="na", ParentIndexNumber=1 + n // 3, IndexNumber=1 + n % 3) for n in range(6)],
+    "nb": [title(f"nb{n + 1}", f"Datei {n + 1}", 2002, "Episode", SeriesName="Naruto (Dateien)", SeriesId="nb", ParentIndexNumber=1, IndexNumber=n + 1, RunTimeTicks=90 * TICKS) for n in range(6)],
+}
 LIBRARIES += [title(f"r{n}", f"Katalog {n + 1}", 2025, "CollectionFolder", images=False) for n in range(options.reihen)]
 VERSIONS = [
     ("a", 24.8, "4K Fassung\nNordlicht.2025.2160p.German.DL.DV.HDR10+.HEVC\n🗣️ 🇩🇪 🇬🇧"), ("b", 11.3, "4K kompakt\nNordlicht.2025.2160p.German.HDR10.HEVC.Atmos\n🗣️ 🇩🇪"),
@@ -254,7 +263,22 @@ class Server(BaseHTTPRequestHandler):
         except (ConnectionError, OSError):
             pass
 
+    def disturbed(self):
+        """/stoerung?weg=Episodes&status=503: Alle Wege mit diesem Wort schlagen fehl. „weg=*“ lehnt jede Anmeldung ab, ohne „weg“ ist alles wieder gut."""
+        url = urlparse(self.path)
+        if url.path == "/stoerung":
+            query = parse_qs(url.query)
+            TROUBLE.update(weg=query.get("weg", [""])[0], status=int(query.get("status", ["503"])[0]))
+            self.reply({})
+            return True
+        if TROUBLE["weg"] not in ("", "*") and TROUBLE["weg"] in url.path:
+            self.reply({}, TROUBLE["status"])
+            return True
+        return False
+
     def signed_in(self):
+        if TROUBLE["weg"] == "*":
+            return False
         return 'Token="demo"' in (self.headers.get("Authorization") or "")
 
     def do_POST(self):
@@ -262,6 +286,8 @@ class Server(BaseHTTPRequestHandler):
             return tracker.handle(self, "POST")
         url, data = urlparse(self.path), self.body()
         path = url.path.strip("/")
+        if self.disturbed():
+            return
         self.mark(True)
         if path == "Users/AuthenticateByName":
             if data.get("Pw") != "test":
@@ -278,6 +304,8 @@ class Server(BaseHTTPRequestHandler):
             return self.reply({}, 204)
         if path.endswith("/PlaybackInfo"):
             id = path.split("/")[1]
+            if id.startswith("na"):
+                return self.reply({"PlaySessionId": "p", "MediaSources": []})
             # Wer eine Quelle nennt, bekommt wie bei Jellyfin nur diese zurück.
             named = data.get("MediaSourceId")
             isDirect = data.get("EnableDirectPlay", True)
@@ -337,17 +365,23 @@ class Server(BaseHTTPRequestHandler):
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts[0] == "UserFavoriteItems":
             (FAVORITES.add if is_played else FAVORITES.discard)(parts[1])
-            for item in MOVIES + SERIES + ANIME:
+            for item in MOVIES + SERIES + ANIME + EPISODES + COLLECTIONS + PLAYLISTS:
                 if item["Id"] == parts[1]:
                     item["UserData"] = {**item.get("UserData", {}), "IsFavorite": is_played}
         for item in MOVIES + SERIES + ANIME + MANY if parts[0] == "UserPlayedItems" else []:
             if item["Id"] == parts[1]:
                 item["UserData"] = {**item.get("UserData", {}), "Played": is_played}
+        # Eine Serie oder Staffel gilt für alle ihre Folgen.
+        for item in EPISODES + SECOND if parts[0] == "UserPlayedItems" else []:
+            if parts[1] in (item["Id"], item["SeasonId"], item["SeriesId"]):
+                item["UserData"] = {**item.get("UserData", {}), "Played": is_played, "PlayedPercentage": 0, "PlaybackPositionTicks": 0}
 
     def do_GET(self):
         time.sleep(options.langsam)
         if self.path.startswith("/tracker/") and "image.tmdb.org" not in self.path and "wsrv.nl" not in self.path:
             return tracker.handle(self, "GET")
+        if self.disturbed():
+            return
         url = urlparse(self.path)
         if url.path == "/haengen":
             # /haengen?sekunden=20: So lange kommt vom Film nichts mehr an.
@@ -408,7 +442,7 @@ class Server(BaseHTTPRequestHandler):
                 return self.channel("sender.ts")
         if parts[0] == "Videos":
             return self.video({"dts": "dts.mkv", "scheibe": "scheibe.m2ts", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
-        everything = MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES
+        everything = MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES + COLLECTIONS + PLAYLISTS + NARUTO + NARUTO_EPISODES["na"] + NARUTO_EPISODES["nb"]
         if path == "UserViews":
             return self.page(LIBRARIES)
         if path == "UserItems/Resume":
@@ -476,7 +510,26 @@ class Server(BaseHTTPRequestHandler):
                 preview = {"320": {"Width": 320, "Height": 180, "TileWidth": 4, "TileHeight": 4, "ThumbnailCount": 60, "Interval": 2000, "Bandwidth": 1000}}
                 found = [found[0] | {"Trickplay": {id: preview for id in sources}, "RemoteTrailers": [{"Url": "https://www.youtube.com/watch?v=demo", "Name": "Trailer"}]}]
             return self.reply(found[0] if found else {}, 200 if found else 404)
+        if path == "Items/Filters":
+            return self.reply({"Genres": ["Drama", "Krimi", "Science-Fiction"], "Tags": [], "OfficialRatings": ["FSK-6", "FSK-12", "FSK-16"], "Years": [2026, 2025, 2024, 2023, 2022, 2021, 2012, 1998]})
+        if parts[0] == "Playlists" and parts[-1] == "Items":
+            return self.page([MOVIES[1], MOVIES[4], MOVIES[0]], query)
         if path == "Items":
+            if types in (["Playlist"], ["BoxSet"]):
+                found = PLAYLISTS if types == ["Playlist"] else COLLECTIONS
+                return self.page([item for item in found if query.get("searchTerm", [""])[0].lower() in item["Name"].lower()], query)
+            if query.get("parentId") in (["bs1"], ["bs2"]):
+                return self.page([MOVIES[3], MOVIES[0]], query)
+            if query.get("parentId", [""])[0] in NARUTO_EPISODES:
+                return self.page(NARUTO_EPISODES[query["parentId"][0]], query)
+            chosen = {key: query[key] for key in ("filters", "years", "officialRatings") if key in query}
+            if chosen and "ids" not in query:
+                WANTED.append({"Filter": chosen})
+                tests = {"IsFavorite": lambda state: state.get("IsFavorite"), "IsPlayed": lambda state: state.get("Played"), "IsUnplayed": lambda state: not state.get("Played"),
+                         "IsResumable": lambda state: state.get("PlaybackPositionTicks")}
+                found = [item for item in MOVIES + SERIES + ANIME + EPISODES if item["Type"] in types and all(tests[name](item.get("UserData", {})) for name in chosen.get("filters", []))
+                         and ("years" not in chosen or str(item["ProductionYear"]) in chosen["years"]) and ("officialRatings" not in chosen or item.get("OfficialRating") in chosen["officialRatings"])]
+                return self.page(found, query)
             if "ids" in query:
                 wanted = query["ids"][0].split(",")
                 return self.page([item for item in everything + MANY if item["Id"] in wanted])

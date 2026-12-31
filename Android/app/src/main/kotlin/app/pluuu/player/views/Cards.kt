@@ -41,7 +41,6 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.JellyfinPerson
 import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Shelf
-import app.pluuu.player.core.attempt
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.FrameKind
 import app.pluuu.player.design.Icon
@@ -60,7 +59,6 @@ import app.pluuu.player.design.rounded
 import app.pluuu.player.design.shape
 import app.pluuu.player.design.themedFrame
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.launch
 
 val LocalApp = staticCompositionLocalOf<AppModel> { error("Kein App-Modell") }
 val LocalClient = compositionLocalOf<JellyfinClient> { error("Nicht angemeldet") }
@@ -111,6 +109,9 @@ fun ItemCard(item: JellyfinItem, modifier: Modifier = Modifier, shape: ImageShap
                 if (item.isPlayed) Box(
                     Modifier.align(Alignment.TopEnd).padding(7.dp).size(25.dp).background(theme.colors.accent.color, Capsule).border(2.dp, theme.outline, Capsule), Alignment.Center,
                 ) { Icon(Symbols.Check, 14.dp, theme.colors.accent.text) }
+                if (onChoose == null && item.isFavorite) Box(
+                    Modifier.align(Alignment.TopStart).padding(7.dp).size(25.dp).background(theme.colors.accent.color, Capsule).border(2.dp, theme.outline, Capsule), Alignment.Center,
+                ) { Icon(Symbols.Heart, 14.dp, theme.colors.accent.text) }
                 if (onChoose != null) Box(
                     Modifier.align(Alignment.TopStart).padding(7.dp).size(31.dp).background(theme.colors.accent.color, Capsule).border(2.dp, theme.outline, Capsule), Alignment.Center,
                 ) { Icon(Symbols.Play, 17.dp, theme.colors.accent.text) }
@@ -130,8 +131,8 @@ fun ItemCard(item: JellyfinItem, modifier: Modifier = Modifier, shape: ImageShap
 }
 
 @Composable
-private fun ItemMenu(item: JellyfinItem, onClose: () -> Unit) = Sheet(onClose, 380.dp) {
-    val (app, client, open) = Triple(LocalApp.current, LocalClient.current, LocalOpen.current)
+internal fun ItemMenu(item: JellyfinItem, onClose: () -> Unit) = Sheet(onClose, 380.dp) {
+    val (app, open) = LocalApp.current to LocalOpen.current
     @Composable
     fun entry(symbol: String, text: String, action: () -> Unit) = Pressable(
         {
@@ -150,10 +151,11 @@ private fun ItemMenu(item: JellyfinItem, onClose: () -> Unit) = Sheet(onClose, 3
         if (item.isPlayable) entry(Symbols.Play, if (item.resumeSeconds > 5) "Weiterschauen" else "Abspielen") { app.play(item) }
         if (item.isPlayable && item.resumeSeconds > 5) entry(Symbols.Retry, "Von vorn") { app.play(item, fromBeginning = true) }
         entry(Symbols.Info, "Infos") { open(Route.of(item)) }
-        if (item.kind != ItemKind.Channel && item.kind != ItemKind.Collection) {
-            entry(if (item.isPlayed) Symbols.EyeLine else Symbols.Eye, if (item.isPlayed) "Als ungesehen markieren" else "Als gesehen markieren") {
-                app.scope.launch { attempt { client.setPlayed(!item.isPlayed, item.id) }?.let { app.libraryChanged() } }
-            }
+        if (item.kind != ItemKind.Collection || item.isList) entry(if (item.isFavorite) Symbols.HeartLine else Symbols.Heart, if (item.isFavorite) "Aus den Favoriten nehmen" else "Zu den Favoriten") {
+            app.setFavorite(!item.isFavorite, item)
+        }
+        if (item.canBePlayed) {
+            entry(if (item.isPlayed) Symbols.EyeLine else Symbols.Eye, if (item.isPlayed) "Als ungesehen markieren" else "Als gesehen markieren") { app.setPlayed(!item.isPlayed, item) }
             if (item.isPlayable && app.downloads[item.id] == null) entry(Symbols.DownloadLine, "Herunterladen") { app.download(item) }
         }
     }

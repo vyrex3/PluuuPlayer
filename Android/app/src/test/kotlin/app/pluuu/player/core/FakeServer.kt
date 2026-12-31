@@ -29,6 +29,9 @@ internal class FakeServer {
     /** Jede Anfrage als „POST /SyncPlay/Join {…}“. */
     val asked = CopyOnWriteArrayList<String>()
 
+    /** Dieselben Anfragen mit ihren Angaben: „GET /Items?limit=60“. */
+    val queries = CopyOnWriteArrayList<String>()
+
     /** Antwort zu „GET /Sessions“. */
     val answers = ConcurrentHashMap<String, Answer>()
     private val gates = ConcurrentHashMap<String, CountDownLatch>()
@@ -38,6 +41,7 @@ internal class FakeServer {
         val key = "${request.method} ${request.url.encodedPath}"
         val body = request.body?.let { Buffer().also(it::writeTo).readUtf8() }.orEmpty()
         asked += "$key $body".trim()
+        queries += "$key?" + request.url.queryParameterNames.flatMap { name -> request.url.queryParameterValues(name).map { "$name=$it" } }.joinToString("&")
         // Der Server liest seinen Stand, bevor die Antwort unterwegs hängen bleibt.
         val answer = answers[key] ?: answers.entries.firstOrNull { it.key.endsWith("*") && key.startsWith(it.key.dropLast(1)) }?.value ?: standard(key)
         gates.remove(key)?.await(10, TimeUnit.SECONDS)

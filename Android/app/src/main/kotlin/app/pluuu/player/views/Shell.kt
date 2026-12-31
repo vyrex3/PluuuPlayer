@@ -76,6 +76,7 @@ import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.Category
 import app.pluuu.player.core.HomeModel
 import app.pluuu.player.core.WishRow
+import app.pluuu.player.design.AskDialog
 import app.pluuu.player.design.Backdrop
 import app.pluuu.player.design.Capsule
 import app.pluuu.player.design.FocusMemory
@@ -140,7 +141,7 @@ sealed interface Route {
 }
 
 enum class Area(val title: String, val category: Category? = null) {
-    Home("Start"), Movies("Filme", Category.Movies), Series("Serien", Category.Series), Anime("Anime", Category.Anime), Live("Live-TV", Category.Live), Folders("Ordner"),
+    Home("Start"), Movies("Filme", Category.Movies), Series("Serien", Category.Series), Anime("Anime", Category.Anime), Live("Live-TV", Category.Live), Favorites("Favoriten", Category.Favorites), Folders("Ordner"),
     Library("Mediathek"), Discover("Erkunden"), Together("Verbinden"), Downloads("Downloads"), Search("Suche"), Settings("Einstellungen")
 }
 
@@ -209,6 +210,12 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
             if (client == null) LoginView() else CompositionLocalProvider(LocalClient provides client) {
                 key(client) { Shell(askForNotifications) }
                 app.sourceRequest?.let { SourcePicker(it) }
+                app.markRequest?.let { request ->
+                    AskDialog(
+                        if (request.isPlayed) "Als gesehen markieren?" else "Als ungesehen markieren?", "Das gilt für alle Folgen: ${request.title}. Gemerkte Stellen gehen dabei verloren.",
+                        if (request.isPlayed) "Gesehen" else "Ungesehen", { app.markRequest = null },
+                    ) { app.mark(request) }
+                }
                 app.handover?.let { HandoverDialog(it) }
             }
             if (request != null) CompositionLocalProvider(LocalIsStill provides isStill) { PlayerScreen(app, request, isInPicture) { app.playRequest = null } }
@@ -263,7 +270,7 @@ private fun Shell(askForNotifications: () -> Unit) {
         }
         // Klappt man ein Gerät zusammen, gibt es die einzelnen Kategorien unten nicht mehr.
         LaunchedEffect(isWide) {
-            if (!isWide && navigator.area in setOf(Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders)) navigator.open(Area.Library)
+            if (!isWide && navigator.area in setOf(Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Favorites, Area.Folders)) navigator.open(Area.Library)
             if (isWide && navigator.area == Area.Library) navigator.open(Area.Movies)
         }
         var isInMenu by remember { mutableStateOf(false) }
@@ -293,7 +300,10 @@ private fun Shell(askForNotifications: () -> Unit) {
                 }
             }
             val isLively = isLively()
-            CompositionLocalProvider(LocalOpen provides { route -> navigator.push(route) }) {
+            CompositionLocalProvider(LocalOpen provides { route -> navigator.push(route) }, LocalSearch provides { category ->
+                app.searchScope = category
+                navigator.open(Area.Search)
+            }) {
                 AnimatedContent(
                     route, if (isTv) modifier.focusRequester(focus).onFocusChanged { hasFocus = it.hasFocus }.focusGroup() else modifier,
                     transitionSpec = {
@@ -429,7 +439,7 @@ private fun symbol(area: Area): String {
     }
 }
 
-private val wideAreas = listOf(Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Folders, Area.Discover, Area.Together, Area.Downloads, Area.Search, Area.Settings)
+private val wideAreas = listOf(Area.Home, Area.Movies, Area.Series, Area.Anime, Area.Live, Area.Favorites, Area.Folders, Area.Discover, Area.Together, Area.Downloads, Area.Search, Area.Settings)
 /** Unten ist auf dem Handy nur für fünf Platz. Die Einstellungen öffnet dort das Zahnrad oben rechts. */
 private val narrowAreas = listOf(Area.Home, Area.Library, Area.Discover, Area.Downloads, Area.Search)
 
@@ -444,8 +454,9 @@ private fun Sidebar(navigator: Navigator, onFocus: (Boolean) -> Unit) {
     val selected = remember { FocusRequester() }
     val index = wideAreas.indexOf(navigator.area).coerceAtLeast(0)
     // Alle Einträge müssen am Fernseher ohne Scrollen zu sehen sein.
-    val tall = if (isTv) 37.dp else 46.dp
-    val top by animateDpAsState((tall + 4.dp) * index, spring(0.65f, Spring.StiffnessMediumLow), label = "Markierung")
+    val tall = if (isTv) 34.dp else 46.dp
+    val gap = if (isTv) 3.dp else 4.dp
+    val top by animateDpAsState((tall + gap) * index, spring(0.65f, Spring.StiffnessMediumLow), label = "Markierung")
     Column(
         Modifier.width(width).fillMaxHeight().background(theme.colors.surface.color.copy(alpha = if (isTv && hasFocus) 0.97f else 0.82f)).statusBarsPadding().navigationBarsPadding()
             .onFocusChanged {
@@ -463,7 +474,7 @@ private fun Sidebar(navigator: Navigator, onFocus: (Boolean) -> Unit) {
                     Modifier.offset(y = top).fillMaxWidth().height(tall).background(theme.colors.accent.color, theme.buttonShape.shape)
                         .then(if (theme.hasThickOutlines) Modifier.border(2.dp, theme.outline, theme.buttonShape.shape) else Modifier),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                     for (area in wideAreas) {
                         val isSelected = area == navigator.area
                         val color = if (isSelected) theme.colors.accent.text else theme.colors.surface.text

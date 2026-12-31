@@ -15,8 +15,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** @param status Fehlernummer des Servers, 0 ohne Antwort. */
-class JellyfinException(message: String, val isUnauthorized: Boolean = false, val status: Int = 0) : Exception(message) {
+/**
+ * @param status Fehlernummer des Servers, 0 ohne Antwort.
+ * @param isNotPlayable Der Server hat geantwortet, kennt aber keine Datei dazu.
+ */
+class JellyfinException(message: String, val isUnauthorized: Boolean = false, val status: Int = 0, val isNotPlayable: Boolean = false) : Exception(message) {
     companion object {
         val invalidAddress get() = JellyfinException("Das ist keine gültige Serveradresse.")
         val serverNotFound get() = JellyfinException("Unter dieser Adresse antwortet kein Jellyfin-Server.")
@@ -26,7 +29,7 @@ class JellyfinException(message: String, val isUnauthorized: Boolean = false, va
         fun http(status: Int) = JellyfinException(
             if (status == 403) "Dein Benutzer darf das auf diesem Server nicht. Der Verwalter kann es in Jellyfin freischalten." else "Der Server meldet einen Fehler (HTTP $status).", status = status,
         )
-        fun notPlayable(reason: String? = null) = JellyfinException("Dieser Titel lässt sich nicht abspielen." + (reason?.let { " ($it)" } ?: ""))
+        fun notPlayable(reason: String? = null) = JellyfinException("Dieser Titel lässt sich nicht abspielen." + (reason?.let { " ($it)" } ?: ""), isNotPlayable = true)
     }
 }
 
@@ -101,7 +104,7 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         lean + listOf(
             "recursive" to "$recursive", "sortBy" to "SortName", "sortOrder" to "Ascending", "startIndex" to "$startIndex", "limit" to "$limit",
             "parentId" to parentId, "searchTerm" to searchTerm,
-        ) + typed(types),
+        ) + (if (searchTerm == null) emptyList() else listOf("OriginalTitle", "Genres", "Tags", "ProviderIds").map { "fields" to it }) + typed(types),
     )
 
     /** Titel einer Mediathek oder Sammlung, seitenweise. */
@@ -126,9 +129,9 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
     suspend fun titles(query: TitleQuery, startIndex: Int = 0, limit: Int = 60): List<JellyfinItem> = page(
         "/Items",
         lean + listOf(
-            "recursive" to "true", "startIndex" to "$startIndex", "limit" to "$limit", "enableTotalRecordCount" to "false",
-            "fields" to "Genres", "fields" to "Tags", "fields" to "ProviderIds", "parentId" to query.parentId, "genres" to query.genre, "tags" to query.tag,
-        ) + query.sortParameters + typed(query.types),
+            "recursive" to "${query.isDeep}", "startIndex" to "$startIndex", "limit" to "$limit", "enableTotalRecordCount" to "false",
+            "fields" to "Genres", "fields" to "Tags", "fields" to "ProviderIds", "parentId" to query.parentId, "genres" to query.genre, "tags" to query.tag, "ids" to query.ids?.joinToString(","),
+        ) + query.filter.parameters(isStarted = query.ids != null) + query.sortParameters + typed(query.types),
     ).items
 
     suspend fun genres(types: List<String>): List<String> =
@@ -139,14 +142,14 @@ class JellyfinClient(baseUrl: String, val info: ClientInfo, val credentials: Cre
         "/Items",
         listOf(
             "recursive" to "true", "enableUserData" to "false", "enableTotalRecordCount" to "false", "enableImageTypes" to "Primary", "imageTypeLimit" to "1", "limit" to "$limit",
-            "fields" to "ProviderIds",
+            "fields" to "ProviderIds", "fields" to "OriginalTitle", "fields" to "Genres",
         ) + typed(listOf("Movie", "Series")),
     ).items
 
     /** Sucht einen bestimmten Titel, mit den Kennungen, an denen man ihn sicher erkennt. */
     suspend fun lookup(title: String, isMovie: Boolean, limit: Int = 24): List<JellyfinItem> = page(
         "/Items",
-        lean + listOf("recursive" to "true", "searchTerm" to title, "enableTotalRecordCount" to "false", "fields" to "ProviderIds", "limit" to "$limit") + typed(listOf(if (isMovie) "Movie" else "Series")),
+        lean + listOf("recursive" to "true", "searchTerm" to title, "enableTotalRecordCount" to "false", "fields" to "ProviderIds", "fields" to "OriginalTitle", "fields" to "Genres", "fields" to "Tags", "limit" to "$limit") + typed(listOf(if (isMovie) "Movie" else "Series")),
     ).items
 
     suspend fun people(term: String, limit: Int = 8): List<JellyfinPerson> =

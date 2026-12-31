@@ -10,15 +10,20 @@ object SearchRanking {
      * Derselbe Titel aus mehreren Mediatheken erscheint nur einmal.
      */
     fun ranked(items: List<JellyfinItem>, term: String): List<JellyfinItem> {
-        val folded = folded(term)
-        return items.distinctBy { listOf(it.type, folded(it.title), it.productionYear, it.seriesName) }.sortedBy { rank(it, folded) }
+        val folded = TitleText.plain(term)
+        return items.distinctBy { listOf(it.type, TitleText.plain(it.title), it.productionYear, it.seriesName) }.sortedBy { rank(it, folded) }
     }
 
     /** Titel, die sofort als Vorschlag passen: Die Eingabe steht am Anfang, an einem Wortanfang oder mittendrin. */
     fun matches(items: List<JellyfinItem>, term: String, limit: Int): List<JellyfinItem> {
-        val needle = folded(term.trim())
-        return if (needle.isEmpty()) emptyList() else ranked(items.filter { needle in folded(it.title) }, needle).take(limit)
+        val words = TitleText.words(term)
+        return if (words.isEmpty()) emptyList() else ranked(items.filter { fits(it, words) }, term).take(limit)
     }
+
+    /** Alle Wörter kommen im Titel oder im Originaltitel vor, in beliebiger Reihenfolge. */
+    fun fits(item: JellyfinItem, words: List<String>): Boolean = names(item).any { name -> words.all { it in name } }
+
+    private fun names(item: JellyfinItem) = listOfNotNull(item.title, item.originalTitle).map(TitleText::plain)
 
     /** Der ähnlichste Titel bei einem Tippfehler, zum Beispiel „Neonregen" für „Neonrgen". */
     fun correction(input: String, items: List<JellyfinItem>): String? {
@@ -58,14 +63,8 @@ object SearchRanking {
     }
 
     private fun rank(item: JellyfinItem, term: String): Int {
-        val title = folded(item.title)
-        if (title.startsWith(term)) return 0
-        var index = title.indexOf(term)
-        while (index > 0) {
-            if (!title[index - 1].isLetterOrDigit()) return 1
-            index = title.indexOf(term, index + 1)
-        }
-        return if (term in title) 2 else 3
+        val names = names(item)
+        return if (names.any { it.startsWith(term) }) 0 else if (names.any { " $term" in it }) 1 else if (names.any { term in it }) 2 else 3
     }
 
     private val accents = Regex("\\p{Mn}+")
@@ -77,18 +76,25 @@ object SearchRanking {
 @Serializable
 enum class TitleSort { Name, Newest, Rating, Year }
 
-/** Beschreibt eine Auswahl von Titeln über alle Mediatheken hinweg. */
+/**
+ * Beschreibt eine Auswahl von Titeln über alle Mediatheken hinweg.
+ * @param isReversed Umgekehrte Reihenfolge, zum Beispiel Z bis A.
+ * @param ids Nur diese Titel.
+ * @param isDeep false: nur, was direkt in diesem Ordner liegt.
+ */
 data class TitleQuery(
-    val types: List<String>, val parentId: String? = null, val genre: String? = null, val tag: String? = null, val sort: TitleSort = TitleSort.Name,
+    val types: List<String>, val parentId: String? = null, val genre: String? = null, val tag: String? = null, val sort: TitleSort = TitleSort.Name, val isReversed: Boolean = false,
+    val filter: TitleFilter = TitleFilter(), val ids: List<String>? = null, val isDeep: Boolean = true,
 ) {
     internal val sortParameters: List<Pair<String, String?>>
         get() {
-            val (key, order) = when (sort) {
-                TitleSort.Newest -> "DateCreated" to "Descending"
-                TitleSort.Rating -> "CommunityRating" to "Descending"
-                TitleSort.Year -> "PremiereDate" to "Descending"
-                TitleSort.Name -> "SortName" to "Ascending"
+            val key = when (sort) {
+                TitleSort.Newest -> "DateCreated"
+                TitleSort.Rating -> "CommunityRating"
+                TitleSort.Year -> "PremiereDate"
+                TitleSort.Name -> "SortName"
             }
+            val order = if ((sort == TitleSort.Name) != isReversed) "Ascending" else "Descending"
             // Bei Gleichstand bleibt die Reihenfolge fest, sonst kämen beim Blättern Titel doppelt.
             return listOf("sortBy" to key, "sortBy" to "SortName", "sortOrder" to order)
         }

@@ -59,6 +59,7 @@ import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.bonus
+import app.pluuu.player.core.AppModel
 import app.pluuu.player.core.DownloadState
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
@@ -145,6 +146,8 @@ fun DetailPage(item: JellyfinItem) {
             if (item.kind == ItemKind.Series && !isTv) item("knöpfe") {
                 Flow(12.dp, edge.entering(3)) {
                     ShuffleButton(shown.id, listOf("Episode"))
+                    PlayedButton(shown)
+                    FavoriteButton(shown)
                     TrailerButton(shown)
                 }
             }
@@ -156,9 +159,11 @@ fun DetailPage(item: JellyfinItem) {
                     ThemedButton("Charaktere", { showsCharacters = true }, isProminent = showsCharacters, symbol = Symbols.Sparkles)
                 }
             }
-            if (series != null && !listsCharacters) episodes(series, app.scope) {
+            if (series != null && !listsCharacters) episodes(series, shown.title, app.scope) {
                 if (isTv) {
                     item("zufällig") { ShuffleButton(shown.id, listOf("Episode")) }
+                    item("gesehen") { PlayedButton(shown) }
+                    item("favorit") { FavoriteButton(shown) }
                     if (hasTrailer(shown)) item("trailer") { TrailerButton(shown) }
                 }
             }
@@ -173,6 +178,26 @@ fun DetailPage(item: JellyfinItem) {
     // Am Fernseher rückt Android die Auswahl sonst immer ins obere Drittel und schiebt damit das große Bild weg.
     if (isTv) CompositionLocalProvider(LocalBringIntoViewSpec provides OnlyWhenHidden) { content() } else content()
     character?.let { CharacterSheet(it) { character = null } }
+}
+
+@Composable
+private fun PlayedButton(item: JellyfinItem) {
+    val app = LocalApp.current
+    ThemedButton(
+        null, { app.setPlayed(!item.isPlayed, item) }, symbol = if (item.isPlayed) Symbols.Eye else Symbols.EyeLine, label = if (item.isPlayed) "Als ungesehen markieren" else "Als gesehen markieren", place = "gesehen",
+    )
+}
+
+/** Das Herz auf der Seite eines Titels, einer Sammlung oder einer Playlist. */
+@Composable
+internal fun FavoriteButton(item: JellyfinItem) {
+    val app = LocalApp.current
+    // Bei Sammlungen und Playlists kommt der neue Stand nicht vom Server zurück.
+    var isFavorite by remember(item) { mutableStateOf(item.isFavorite) }
+    ThemedButton(null, {
+        isFavorite = !isFavorite
+        app.setFavorite(isFavorite, item)
+    }, symbol = if (isFavorite) Symbols.Heart else Symbols.HeartLine, label = if (isFavorite) "Aus den Favoriten nehmen" else "Zu den Favoriten", place = "favorit")
 }
 
 /** Spielt eine Serie oder Mediathek in zufälliger Reihenfolge. */
@@ -248,7 +273,7 @@ internal fun PageHeader(picture: Any?, title: String, above: @Composable () -> U
 
 @Composable
 private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
-    val (app, client) = LocalApp.current to LocalClient.current
+    val app = LocalApp.current
     val focus = remember { FocusRequester() }
     val resume = app.downloads.offline.position(item.id) ?: item.resumeSeconds
     var choosesQuality by remember { mutableStateOf(false) }
@@ -259,10 +284,8 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
         )
         if (resume > 5) ThemedButton("Von vorn", { app.play(item, fromBeginning = true) })
         ThemedButton(app.settings.quality.title, { choosesQuality = true }, symbol = Symbols.Sliders, label = "Qualität beim Schauen: ${app.settings.quality.title}", place = "qualität")
-        ThemedButton(
-            null, { app.scope.launch { attempt { client.setPlayed(!item.isPlayed, item.id) }?.let { app.libraryChanged() } } }, symbol = if (item.isPlayed) Symbols.Eye else Symbols.EyeLine,
-            label = if (item.isPlayed) "Als ungesehen markieren" else "Als gesehen markieren",
-        )
+        PlayedButton(item)
+        FavoriteButton(item)
         DownloadButton(item)
         TrailerButton(item)
     }
@@ -357,7 +380,7 @@ class SeriesModel(private val client: JellyfinClient, private val series: Jellyf
     }
 }
 
-private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope, more: LazyListScope.() -> Unit) {
+private fun LazyListScope.episodes(model: SeriesModel, series: String, scope: CoroutineScope, more: LazyListScope.() -> Unit) {
     if (model.seasons.isEmpty()) {
         item("staffeln") {
             Box(Modifier.fillMaxWidth(), Alignment.Center) {
@@ -375,6 +398,15 @@ private fun LazyListScope.episodes(model: SeriesModel, scope: CoroutineScope, mo
             items(model.seasons, { it.id }) { season -> ThemedButton(season.title, { scope.launch { model.select(season) } }, isProminent = season.id == model.selected?.id) }
             val open = model.episodes.orEmpty().filter { app.downloads[it.id] == null }
             if (open.isNotEmpty()) item("laden") { ThemedButton("Staffel laden", { open.forEach { app.downloads.add(it) } }, symbol = Symbols.DownloadLine) }
+            val season = model.selected
+            val shown = model.episodes.orEmpty()
+            if (season != null && shown.isNotEmpty()) item("staffel gesehen") {
+                val isPlayed = shown.all { it.isPlayed }
+                ThemedButton(if (isPlayed) "Staffel ist gesehen" else "Staffel als gesehen markieren", {
+                    // Selbst geordnete Staffeln kennt der Server nicht, dort zählt jede Folge einzeln.
+                    app.markRequest = AppModel.MarkRequest("$series, ${season.title}", if (season.id.startsWith("nummer-")) shown.map { it.id } else listOf(season.id), !isPlayed)
+                }, symbol = if (isPlayed) Symbols.Eye else Symbols.EyeLine, place = "staffel gesehen")
+            }
             more()
         }
     }
@@ -394,8 +426,10 @@ private fun EpisodeRow(episode: JellyfinItem, order: Int) {
     val (app, client, open) = Triple(LocalApp.current, LocalClient.current, LocalOpen.current)
     val theme = LocalTheme.current
     val number = episode.indexNumber?.let { "$it. " }.orEmpty()
+    var showsMenu by remember { mutableStateOf(false) }
+    if (showsMenu) ItemMenu(episode) { showsMenu = false }
     Row(Modifier.padding(horizontal = metrics.edge).widthIn(max = 980.dp).entering(order % 6), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        Pressable({ app.play(episode) }, Modifier.weight(1f), { open(Route.Detail(episode)) }, "$number${episode.title} abspielen", rounded16, focusScale = 1.02f) {
+        Pressable({ app.play(episode) }, Modifier.weight(1f), { showsMenu = true }, "$number${episode.title} abspielen", rounded16, focusScale = 1.02f) {
             Row(Modifier.fillMaxWidth().padding(4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Box(Modifier.width(if (LocalIsTv.current) 170.dp else 128.dp).aspectRatio(16f / 9).themedFrame(12f)) {
                     RemoteImage(app.downloads.image(episode.id, true) ?: client.imageUrl(episode, ImageShape.Landscape, 480), Modifier.fillMaxSize())

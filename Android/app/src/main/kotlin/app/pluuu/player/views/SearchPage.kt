@@ -45,6 +45,9 @@ import app.pluuu.kit.JellyfinPerson
 import app.pluuu.kit.SearchRanking
 import app.pluuu.kit.TitleQuery
 import app.pluuu.kit.TitleSort
+import app.pluuu.kit.find
+import app.pluuu.kit.lists
+import app.pluuu.player.core.Category
 import app.pluuu.player.core.Formats
 import app.pluuu.player.core.attempt
 import app.pluuu.player.design.BusyRing
@@ -105,7 +108,8 @@ fun SearchPage() {
         delay(320)
         try {
             val persons = async { attempt { client.people(query) }.orEmpty() }
-            val found = client.items(types = listOf("Movie", "Series", "Episode"), searchTerm = query, limit = 60).items
+            val lists = listOf("BoxSet", "Playlist").map { type -> async { attempt { client.lists(type, query, 12) }.orEmpty() } }
+            val found = client.find(query) + lists.flatMap { it.await() }
             hits = SearchRanking.ranked(found + hits.filter { known -> found.none { it.id == known.id } }, query)
             people = persons.await().filter { it.primaryImageTag != null }
             if (hits.isEmpty()) correction = app.titles.correction(query)
@@ -113,6 +117,14 @@ fun SearchPage() {
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             failure = Formats.errorText(error)
+        }
+    }
+    val scope = app.searchScope
+    // Treffer im gewählten Bereich.
+    val shown = remember(hits, scope) {
+        if (scope == null) hits else {
+            val anime = (hits + app.titles.items).filter { it.isAnime }.map { it.id }.toSet()
+            hits.filter { scope.includes(it, anime) }
         }
     }
     fun use(term: String) {
@@ -130,6 +142,9 @@ fun SearchPage() {
             input, "Filme, Serien, Schauspieler, Genres", Modifier.padding(horizontal = metrics.edge, vertical = 6.dp).fillMaxWidth().widthIn(max = 720.dp), KeyboardOptions(imeAction = ImeAction.Search),
             ::showAll, symbol = Symbols.Search, hasClear = true,
         )
+        LazyRow(contentPadding = PaddingValues(horizontal = metrics.edge, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(listOf(null, Category.Movies, Category.Series, Category.Anime)) { area -> ThemedButton(area?.title ?: "Alles", { app.searchScope = area }, isProminent = scope == area, label = "In ${area?.title ?: "allem"} suchen") }
+        }
         when {
             query.isEmpty() -> PosterGrid(ideas, {}) {
                 if (app.searches.terms.isNotEmpty()) item("zuletzt", { GridItemSpan(maxLineSpan) }) {
@@ -146,20 +161,21 @@ fun SearchPage() {
                 titles(ideas)
             }
             failure != null && hits.isEmpty() -> Centered { FailureView(failure!!) { retry++ } }
-            finished == query && hits.isEmpty() && people.isEmpty() -> Centered {
-                EmptyView("Zu „$query“ gibt es auf dem Server nichts.") {
+            finished == query && shown.isEmpty() && (people.isEmpty() || scope != null) -> Centered {
+                EmptyView(if (scope == null) "Zu „$query“ gibt es auf dem Server nichts." else "Zu „$query“ gibt es unter „${scope.title}“ nichts.") {
                     Flow {
+                        if (scope != null && hits.isNotEmpty()) ThemedButton("Überall suchen", { app.searchScope = null }, isProminent = true)
                         correction?.let { ThemedButton("Meintest du „$it“?", { use(it) }, isProminent = true) }
                         if (app.wishes.isConnected) ThemedButton("„$query“ wünschen", { open(Route.WishList("„$query“ wünschen", null, query)) }, isProminent = correction == null, symbol = Symbols.Plus)
                     }
                 }
             }
-            spreadFor == query -> PosterGrid(hits, {}) { titles(hits) }
+            spreadFor == query -> PosterGrid(shown, {}) { titles(shown) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (hits.isNotEmpty()) item("vorschläge") {
+                if (shown.isNotEmpty()) item("vorschläge") {
                     ThemedPanel(Modifier.padding(horizontal = metrics.edge).widthIn(max = 720.dp), 8.dp) {
                         Column {
-                            for (item in hits.take(7)) {
+                            for (item in shown.take(7)) {
                                 Suggestion(item, query) {
                                     app.searches.add(item.seriesName ?: item.title)
                                     open(Route.of(item))
@@ -175,7 +191,7 @@ fun SearchPage() {
                 }
                 val genres = SearchRanking.matches(app.titles.genres.map { JellyfinItem(it, it) }, query, 12).map { it.title }
                 if (genres.isNotEmpty()) item("genres") { Box(Modifier.padding(horizontal = metrics.edge)) { Genres(genres, "Genres") { open(Route.Genre(it)) } } }
-                if (people.isNotEmpty()) item("personen") { CastRow(people, "Personen") }
+                if (people.isNotEmpty() && scope == null) item("personen") { CastRow(people, "Personen") }
             }
         }
     }
@@ -204,6 +220,8 @@ private fun Suggestion(item: JellyfinItem, query: String, onOpen: () -> Unit) = 
             )
             val kind = when (item.type) {
                 "Series" -> "Serie"
+                "BoxSet" -> "Sammlung"
+                "Playlist" -> "Playlist"
                 "Episode" -> listOfNotNull(item.seriesName, item.episodeLabel).joinToString(" · ")
                 else -> "Film"
             }

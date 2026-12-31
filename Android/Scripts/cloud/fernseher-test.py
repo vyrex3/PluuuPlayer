@@ -10,7 +10,7 @@ from geraet import Device, adb
 d = Device(sys.argv[1])
 for port in (8097, 5055, 7878):
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
-MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
+MENU = ["Start", "Filme", "Serien", "Anime", "Live-TV", "Favoriten", "Ordner", "Erkunden", "Verbinden", "Downloads", "Suche", "Einstellungen"]
 
 
 def focused():

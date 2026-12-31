@@ -17,13 +17,13 @@ import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.Mix
 import app.pluuu.kit.SleepTimer
+import app.pluuu.kit.files
 import app.pluuu.kit.shuffled
 import app.pluuu.kit.JellyfinMediaSource
 import app.pluuu.kit.LiveProgram
 import app.pluuu.kit.RemoteDevice
 import app.pluuu.kit.Ticks
 import app.pluuu.kit.UserData
-import app.pluuu.kit.versions
 import app.pluuu.player.BuildConfig
 import app.pluuu.player.design.AppTheme
 import app.pluuu.player.design.MascotLook
@@ -144,6 +144,8 @@ class AppModel(context: Context) {
         liveModel = null
         recordingCenter = null
         titles.close()
+        searchScope = null
+        markRequest = null
     }
 
     // Anmeldung
@@ -303,6 +305,42 @@ class AppModel(context: Context) {
         }
     }
 
+    /** Spielt eine Liste der Reihe nach. */
+    fun playAll(items: List<JellyfinItem>) {
+        val first = items.firstOrNull() ?: return
+        mix = Mix(items)
+        play(first, fromBeginning = true)
+    }
+
+    /** Ganze Staffel oder Serie als gesehen oder ungesehen markieren. Davor fragt die App nach. */
+    class MarkRequest(val title: String, val ids: List<String>, val isPlayed: Boolean)
+
+    var markRequest by mutableStateOf<MarkRequest?>(null)
+
+    /** Bereich, in dem die Suche sucht. null: überall. */
+    var searchScope by mutableStateOf<Category?>(null)
+
+    fun setPlayed(isPlayed: Boolean, item: JellyfinItem) {
+        val request = MarkRequest(item.title, listOf(item.id), isPlayed)
+        if (item.kind == ItemKind.Series || item.kind == ItemKind.Season) markRequest = request else mark(request)
+    }
+
+    fun mark(request: MarkRequest) = change { client -> request.ids.forEach { client.setPlayed(request.isPlayed, it) } }
+    fun setFavorite(isFavorite: Boolean, item: JellyfinItem) = change { it.setFavorite(isFavorite, item.id) }
+
+    private fun change(work: suspend (JellyfinClient) -> Unit) {
+        val client = client ?: return
+        scope.launch {
+            try {
+                work(client)
+            } catch (error: JellyfinException) {
+                say("Das hat nicht geklappt: ${Formats.errorText(error)}")
+            }
+            // Auch nach einem Fehler: Ein Teil der Folgen kann schon markiert sein.
+            if (client === this@AppModel.client) libraryChanged()
+        }
+    }
+
     /** Wechselt im Player zu einer Folge, in der Watch Party für alle. */
     fun playEpisode(episode: JellyfinItem) {
         if (episode.id == playback.item?.id) return
@@ -374,7 +412,7 @@ class AppModel(context: Context) {
         val client = client ?: return
         if (isPreparing) return
         isPreparing = true
-        val request = SourceRequest(item, fromBeginning, isDownload, scope.async { client.versions(item.id, codecs.profile) }, device, isRunning, started)
+        val request = SourceRequest(item, fromBeginning, isDownload, scope.async { client.files(item, codecs.profile) }, device, isRunning, started)
         scope.launch {
             // Antwortet der Server sofort und gibt es nur eine Fassung, startet der Film ohne Umweg.
             val versions = withTimeoutOrNull(700) { runCatching { request.versions.await() }.getOrNull() }
@@ -390,10 +428,11 @@ class AppModel(context: Context) {
             if (connect.target?.isSame(request.device) != true) return
             // Läuft diese Quelle dort schon, soll der Film nicht neu beginnen.
             if (request.isRunning && (version == null || version.id == request.playing)) return
-            connect.play(request.item, if (request.isRunning) connect.position() else if (request.fromBeginning) 0.0 else request.item.resumeSeconds, version?.id)
+            connect.play(version?.owner ?: request.item, if (request.isRunning) connect.position() else if (request.fromBeginning) 0.0 else request.item.resumeSeconds, version?.id)
             return request.started()
         }
-        if (request.isDownload) downloads.add(request.item, version) else playRequest = PlayRequest(request.item, request.fromBeginning, version?.id)
+        val item = version?.owner ?: request.item
+        if (request.isDownload) downloads.add(item, version) else playRequest = PlayRequest(item, request.fromBeginning, version?.id)
     }
 
     fun libraryChanged() {
