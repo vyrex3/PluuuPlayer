@@ -89,6 +89,11 @@ Pushes auf `dauer/…` und `tempo/…` starten den Zehn-Minuten-Test und die Sta
 Vorschaubilder beim Spulen, Einschlaf-Timer, „Schaust du noch?“, Ton und Untertitel verschieben, Untertitel im Internet suchen, Zufällig, Trailer und Extras, mehrere Konten. Kern in
 `Extras`, Gründe und Regeln stehen in `Windows/README.md` auf dem Windows-Branch.
 
+## Erweiterte Suche & Entdecken (0.18.0)
+
+Kern in `kit/Catalog.kt` und `core/Catalog.kt`, Ansichten in `CatalogPages.kt`. Regeln stehen in `Windows/README.md`, die Servererweiterung in `Server/`, beides auf dem Windows-Branch. Der Player
+wartet nicht lange genug auf Quellen, die der Server erst beim Öffnen prüft. Deshalb hält `StreamProbe.wake` vorher bis zu zehn Minuten die Leitung.
+
 ## Erkunden
 
 Kataloge von Trakt, Simkl, WeTrakr und AniList mit Merkliste, Vorschlägen und Suche. Aufbau und Vorgaben der Dienste stehen in `Windows/README.md`.
