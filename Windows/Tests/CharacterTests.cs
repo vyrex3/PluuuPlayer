@@ -94,6 +94,36 @@ public class CharacterTests
         Assert.Null(CharacterService.Best("Etwas anderes", null, false, media));
     }
 
+    [Fact]
+    public void WithoutAGenreNameYearAndKindMustFit()
+    {
+        var media = (JsonArray)JsonNode.Parse("""
+            [{"id":1,"format":"TV","seasonYear":2018,"title":{"romaji":"Tensei Shitara","english":"Reincarnated","native":null},"synonyms":[]},
+             {"id":2,"format":"MOVIE","seasonYear":2018,"title":{"romaji":"Kino","english":null,"native":null},"synonyms":[]},
+             {"id":3,"format":"SPECIAL","seasonYear":2016,"title":{"romaji":"Kleeblatt","english":null,"native":null},"synonyms":[]},
+             {"id":4,"format":"TV","seasonYear":2017,"title":{"romaji":"Kleeblatt","english":null,"native":null},"synonyms":[]}]
+            """)!;
+        Assert.Equal(4, CharacterService.Best("Kleeblatt", 2017, false, media, isCertain: false));
+        Assert.Equal(4, CharacterService.Best("Kleeblatt", 2018, false, media, isCertain: false));
+        Assert.Null(CharacterService.Best("Kleeblatt", 2003, false, media, isCertain: false));
+        Assert.Null(CharacterService.Best("Kleeblatt", null, false, media, isCertain: false));
+        Assert.Null(CharacterService.Best("Kleeblatt", 2017, true, media, isCertain: false));
+        // Steht fest, dass es ein Anime ist, reicht der beste Treffer aus demselben Jahr.
+        Assert.Equal((1, 2, null, null), (CharacterService.Closest(2018, false, media), CharacterService.Closest(2018, true, media), CharacterService.Closest(2016, false, media), CharacterService.Closest(null, false, media)));
+    }
+
+    [Theory]
+    [InlineData("""{"Id":"1","Type":"Series"}""", true)]
+    [InlineData("""{"Id":"1","Type":"Series","Genres":["Animation","Komödie"]}""", true)]
+    [InlineData("""{"Id":"1","Type":"Movie","Genres":["Zeichentrick"]}""", true)]
+    [InlineData("""{"Id":"1","Type":"Series","Genres":["Krimi"]}""", false)]
+    [InlineData("""{"Id":"1","Type":"Episode"}""", false)]
+    public void OnlyTitlesWithoutAClearGenreNeedAQuestion(string json, bool couldBe)
+    {
+        var item = System.Text.Json.JsonSerializer.Deserialize<PluuuPlayer.JellyfinKit.JellyfinItem>(json, PluuuPlayer.JellyfinKit.JellyfinJson.Options)!;
+        Assert.Equal((couldBe, false, true), (item.CouldBeAnime, item.IsAnime, item.AsAnime().IsAnime));
+    }
+
     private sealed class WrongAnswer : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>

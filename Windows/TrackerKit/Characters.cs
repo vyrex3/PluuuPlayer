@@ -168,22 +168,30 @@ public sealed class CharacterService(string appVersion, HttpClient? http = null,
         + "description(asHtml:false) } voiceActors(sort:[RELEVANCE,ID]) { name { full } languageV2 image { large } } } }";
 
     /// <param name="ids">Kennungen des Servers, Schlüssel klein geschrieben. „anilist" und „mal" führen sicher zum richtigen Anime.</param>
+    /// <param name="isCertain">Es ist bestimmt ein Anime. Sonst müssen auch Jahr und Art stimmen, denn auch andere Filme heißen so.</param>
     /// <returns>Leer, wenn der Anime nicht sicher zu finden ist.</returns>
-    public async Task<List<AnimeCharacter>> Load(string title, string? otherTitle, int? year, bool isMovie, IReadOnlyDictionary<string, string> ids, CancellationToken cancel = default)
+    public async Task<List<AnimeCharacter>> Load(string title, string? otherTitle, int? year, bool isMovie, IReadOnlyDictionary<string, string> ids, CancellationToken cancel = default, bool isCertain = true)
     {
-        try { return await LoadCore(title, otherTitle, year, isMovie, ids, cancel); }
+        try { return await LoadCore(title, otherTitle, year, isMovie, ids, isCertain, cancel); }
         catch (Exception error) when (error is InvalidOperationException or FormatException or OverflowException or ArgumentException)
         { throw new TrackerException(TrackerFailure.InvalidResponse); }
     }
 
-    private async Task<List<AnimeCharacter>> LoadCore(string title, string? otherTitle, int? year, bool isMovie, IReadOnlyDictionary<string, string> ids, CancellationToken cancel)
+    private async Task<List<AnimeCharacter>> LoadCore(string title, string? otherTitle, int? year, bool isMovie, IReadOnlyDictionary<string, string> ids, bool isCertain, CancellationToken cancel)
     {
         var id = Number(ids, "anilist");
         var mal = Number(ids, "mal") ?? Number(ids, "myanimelist");
         if (id is null && mal is null)
         {
+            JsonArray? first = null;
             foreach (var name in new[] { title, otherTitle }.OfType<string>().Where(name => name.Length > 0).Distinct())
-                if ((id = await Find(name, year, isMovie, cancel)) is not null) break;
+            {
+                var media = await Find(name, cancel);
+                first ??= media;
+                if ((id = Best(name, year, isMovie, media, isCertain)) is not null) break;
+            }
+            // Deutsche Titel kennt AniList nicht immer genau. Steht fest, dass es ein Anime ist, reicht der beste Treffer aus demselben Jahr.
+            if (id is null && isCertain && first is not null) id = Closest(year, isMovie, first);
             if (id is null) return [];
         }
         List<AnimeCharacter> found = [];
@@ -200,20 +208,25 @@ public sealed class CharacterService(string appVersion, HttpClient? http = null,
 
     private static int? Number(IReadOnlyDictionary<string, string> ids, string name) => ids.TryGetValue(name, out var text) && int.TryParse(text, out var number) ? number : null;
 
-    private async Task<int?> Find(string title, int? year, bool isMovie, CancellationToken cancel)
+    private async Task<JsonArray> Find(string title, CancellationToken cancel)
     {
         var data = await Ask("query($t:String){ Page(perPage:10){ media(search:$t,type:ANIME){ id format seasonYear startDate { year } title { romaji english native } synonyms } } }",
             new JsonObject { ["t"] = title }, cancel);
-        return Best(title, year, isMovie, data?["Page"]?["media"] as JsonArray ?? []);
+        return data?["Page"]?["media"] as JsonArray ?? [];
     }
 
+    private static int? Year(JsonNode entry) => entry["seasonYear"]?.GetValue<int?>() ?? entry["startDate"]?["year"]?.GetValue<int?>();
+
+    internal static int? Closest(int? year, bool isMovie, JsonArray media) => year is null ? null : media.OfType<JsonNode>().FirstOrDefault(entry =>
+        Year(entry) == year && entry["format"]?.GetValue<string?>() is { } format && (isMovie ? format == "MOVIE" : format is "TV" or "TV_SHORT" or "ONA"))?["id"]?.GetValue<int>();
+
     /// <summary>Der Anime mit genau diesem Namen. Bei mehreren zählt das Jahr, sonst der älteste, denn der stellt die Figuren vor.</summary>
-    internal static int? Best(string title, int? year, bool isMovie, JsonArray media)
+    internal static int? Best(string title, int? year, bool isMovie, JsonArray media, bool isCertain = true)
     {
         var wanted = AnimeMatcher.Normalized(title);
         var matches = media.OfType<JsonNode>().Where(entry => Names(entry).Any(name => AnimeMatcher.Normalized(name) == wanted)).ToList();
-        int? Year(JsonNode entry) => entry["seasonYear"]?.GetValue<int?>() ?? entry["startDate"]?["year"]?.GetValue<int?>();
         bool IsMovie(JsonNode entry) => entry["format"]?.GetValue<string?>() == "MOVIE";
+        if (!isCertain) matches.RemoveAll(entry => IsMovie(entry) != isMovie || year is not { } wantedYear || Year(entry) is not { } itsYear || Math.Abs(wantedYear - itsYear) > 1);
         return matches.OrderBy(entry => IsMovie(entry) == isMovie ? 0 : 1).ThenBy(entry => year is { } own && Year(entry) is { } other ? Math.Abs(own - other) : 50).ThenBy(entry => Year(entry) ?? 9999)
             .FirstOrDefault()?["id"]?.GetValue<int>();
 

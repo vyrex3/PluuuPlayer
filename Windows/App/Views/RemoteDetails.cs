@@ -153,11 +153,12 @@ internal sealed class RemoteDetails : StackPanel
         if (!string.IsNullOrEmpty(details.Overview)) _about.Child = new ThemedPanel(Ui.Text(details.Overview, 15));
         Update();
         _similar(await Try(_client.Similar(_whole.Id)) ?? []);
-        ShowFigures(await Figures(_whole));
+        ShowFigures(await Figures(_client, _whole));
     }
 
-    private static async Task<List<AnimeCharacter>> Figures(JellyfinItem whole)
+    private static async Task<List<AnimeCharacter>> Figures(JellyfinClient client, JellyfinItem whole)
     {
+        whole = await App.Characters.Recognize(whole, client);
         if (!App.IsAnime(whole)) return [];
         try { return await App.Characters.Load(whole); }
         catch (Exception error) when (error is TrackerException or HttpRequestException or OperationCanceledException) { return []; }

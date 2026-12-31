@@ -22,15 +22,36 @@ public sealed class CharacterCenter
     /// <summary>Eine Übersetzung ist da.</summary>
     public event Action? Translated;
 
-    public async Task<List<AnimeCharacter>> Load(JellyfinItem item)
+    private readonly Dictionary<string, bool> _isAnime = [];
+
+    /// <summary>Kennzeichnet den Titel, falls er ein Anime ist: am Titel selbst, an seiner Mediathek oder, ohne brauchbares Genre, über AniList.</summary>
+    public async Task<JellyfinItem> Recognize(JellyfinItem item, JellyfinClient client)
+    {
+        if (item.IsAnime || item.Kind is not (ItemKind.Movie or ItemKind.Series)) return item;
+        if (!_isAnime.TryGetValue(item.Id, out var isAnime))
+        {
+            isAnime = (await client.Recognized(item)).IsAnime;
+            if (!isAnime && item.CouldBeAnime)
+            {
+                try { isAnime = (await Load(item, isCertain: false)).Count > 0; }
+                catch (Exception error) when (error is TrackerException or HttpRequestException or OperationCanceledException) { return item; }
+            }
+            _isAnime[item.Id] = isAnime;
+        }
+        return isAnime ? item.AsAnime() : item;
+    }
+
+    public async Task<List<AnimeCharacter>> Load(JellyfinItem item, bool isCertain = true)
     {
         if (_known.TryGetValue(item.Id, out var known)) return known;
         var key = "figuren2-" + item.Id;
         if (DiskCache.Age(key) < TimeSpan.FromDays(7) && await DiskCache.Load<List<AnimeCharacter>>(key) is { Count: > 0 } saved) return _known[item.Id] = saved;
         var ids = (item.ProviderIds ?? []).Where(id => !string.IsNullOrEmpty(id.Value)).GroupBy(id => id.Key.ToLowerInvariant()).ToDictionary(group => group.Key, group => group.First().Value!);
-        var found = await _service.Load(TitleMatcher<JellyfinItem>.SeriesTitle(item.Title), item.OriginalTitle, item.ProductionYear, item.Kind == ItemKind.Movie, ids);
+        var found = await _service.Load(TitleMatcher<JellyfinItem>.SeriesTitle(item.Title), item.OriginalTitle, item.ProductionYear, item.Kind == ItemKind.Movie, ids, isCertain: isCertain);
         if (found.Count > 0) DiskCache.Save(key, found);
-        return _known[item.Id] = found;
+        // Ein leeres Ergebnis der vorsichtigen Suche gilt nicht für die genaue.
+        if (found.Count > 0 || isCertain) _known[item.Id] = found;
+        return found;
     }
 
     /// <summary>Deutsch, wenn die Übersetzung schon da ist, sonst der englische Text.</summary>

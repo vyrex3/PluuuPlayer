@@ -67,9 +67,15 @@ public sealed class DetailPage(JellyfinClient client, JellyfinItem item) : Page(
         _failure = null;
         // Zu einer einzelnen Folge gibt es nichts Ähnliches, wohl aber zu ihrer Serie.
         var similar = _similar.Count > 0 ? Task.FromResult(_similar) : Client.Similar(item.Kind == ItemKind.Episode ? item.SeriesId ?? item.Id : item.Id);
-        try { _details = await Client.Item(item.Id); }
+        // Was schon als Anime erkannt ist, bleibt es beim Neuladen.
+        try { _details = await Client.Item(item.Id) is var loaded && _details?.IsAnime == true ? loaded.AsAnime() : loaded; }
         catch (Exception error) { _failure = Formats.ErrorText(error); }
         Refresh();
+        if (_details is { } known && await App.Characters.Recognize(known, Client) is { IsAnime: true } anime && !known.IsAnime && _details == known)
+        {
+            _details = anime;
+            Refresh();
+        }
         if (_bonus is null && item.Kind is ItemKind.Movie or ItemKind.Series)
         {
             _bonus = await Client.Bonus(item.Id);

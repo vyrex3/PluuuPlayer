@@ -77,10 +77,10 @@ public sealed class PlaybackController
     private async void FindAnime(JellyfinItem item, JellyfinClient client)
     {
         IsAnime = item.Kind != ItemKind.Channel && AppModel.Shared.IsAnime(item);
-        if (IsAnime || item.SeriesId is not { } series) return;
+        if (IsAnime || item.Kind == ItemKind.Channel) return;
         try
         {
-            var whole = await client.Item(series);
+            var whole = await AppModel.Shared.Characters.Recognize(await client.Item(item.SeriesId ?? item.Id), client);
             if (Item?.Id != item.Id || !AppModel.Shared.IsAnime(whole)) return;
             IsAnime = true;
             Changed?.Invoke();
@@ -1255,9 +1255,10 @@ public sealed class PlaybackController
         // Folgen tragen ihr Genre meist nur an der Serie.
         if (!isAnime && item is { Kind: ItemKind.Episode, SeriesId: { } seriesId })
         {
-            try { isAnime = (await client.Item(seriesId)).IsAnime; }
+            try { isAnime = (await client.Recognized(await client.Item(seriesId))).IsAnime; }
             catch (JellyfinException) { }
         }
+        else if (!isAnime) isAnime = (await client.Recognized(item)).IsAnime;
         return isAnime ? Upscaling.Anime : settings.Upscaling;
     }
 

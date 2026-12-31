@@ -461,7 +461,7 @@ internal sealed class CharactersTab(PlaybackController playback, JellyfinClient 
         {
             // Eine Folge nennt oft nur ihre Gäste. Die Hauptrollen stehen bei der Serie.
             var details = playback.Details ?? await client.Item(item.Id);
-            var whole = item.SeriesId is { } series ? await client.Item(series) : details;
+            var whole = await Center.Recognize(item.SeriesId is { } series ? await client.Item(series) : details, client);
             _people = [.. (whole.People ?? []).Concat(details.People ?? []).Where(person => person.IsActor).DistinctBy(person => (person.Id, person.Role)).Take(40)];
             Refresh();
             if (AppModel.Shared.IsAnime(whole) || AppModel.Shared.IsAnime(details)) _characters = await Center.Load(whole);

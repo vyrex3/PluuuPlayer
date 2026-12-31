@@ -242,6 +242,18 @@ public sealed partial class JellyfinClient(Uri baseUrl, ClientInfo info, Credent
 
     public Task<JellyfinItem> Item(string id) => Send<JellyfinItem>(HttpMethod.Get, $"/Items/{id}", UserQuery);
 
+    /// <summary>Kennzeichnet einen Titel als Anime, wenn er in einer Mediathek mit „Anime“ im Namen liegt. Manche Server tragen gar kein Genre ein.</summary>
+    public async Task<JellyfinItem> Recognized(JellyfinItem item)
+    {
+        if (item.IsAnime || item.Kind is not (ItemKind.Movie or ItemKind.Series)) return item;
+        try
+        {
+            var above = await Send<List<JellyfinItem>>(HttpMethod.Get, $"/Items/{item.Id}/Ancestors", UserQuery);
+            return above.Any(folder => folder.Title.Contains("anime", StringComparison.OrdinalIgnoreCase)) ? item.AsAnime() : item;
+        }
+        catch (JellyfinException) { return item; }
+    }
+
     public async Task<List<JellyfinItem>> Similar(string itemId, int limit = 16) =>
         (await Page($"/Items/{itemId}/Similar", [("limit", $"{limit}")])).Items.Where(item => item.Id != itemId).ToList();
 

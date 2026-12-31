@@ -110,6 +110,14 @@ public sealed record JellyfinItem
         (Genres ?? []).Concat(Tags ?? []).Any(word => word.Contains("anime", StringComparison.OrdinalIgnoreCase))
         || (ProviderIds ?? []).Any(id => !string.IsNullOrEmpty(id.Value) && id.Key.ToLowerInvariant() is "anilist" or "anidb" or "myanimelist");
 
+    /// <summary>Nichts spricht dagegen: Das Genre fehlt oder heißt nur „Animation“. Dann hilft eine Nachfrage bei AniList.</summary>
+    [JsonIgnore]
+    public bool CouldBeAnime => IsAnime || Kind is ItemKind.Movie or ItemKind.Series
+        && (Genres is not { Count: > 0 } || Genres.Any(genre => genre.Contains("anim", StringComparison.OrdinalIgnoreCase) || genre.Contains("zeichentrick", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Derselbe Titel, als Anime gekennzeichnet.</summary>
+    public JellyfinItem AsAnime() => IsAnime ? this : this with { Tags = [.. Tags ?? [], "Anime"] };
+
     /// <summary>"S2 E5" für Episoden, sonst null.</summary>
     [JsonIgnore]
     public string? EpisodeLabel => Kind != ItemKind.Episode || IndexNumber is not { } episode ? null

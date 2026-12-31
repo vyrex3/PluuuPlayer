@@ -178,10 +178,10 @@ public sealed class TrackerCenter
     {
         try
         {
-            var details = await client.Item(item.Id);
+            var details = await client.Recognized(await client.Item(item.Id));
             if (details.Kind != ItemKind.Episode) return new TrackedItem(details.Title, details.ProductionYear, Ids(details), null, details.IsAnime);
             if (details is not { SeriesId: { } seriesId, ParentIndexNumber: { } season, IndexNumber: { } number }) return null;
-            var series = await client.Item(seriesId);
+            var series = await client.Recognized(await client.Item(seriesId));
             return new TrackedItem(series.Title, series.ProductionYear, Ids(series), new TrackedEpisode(season, number, Ids(details)), series.IsAnime);
         }
         catch (JellyfinException) { return null; }
