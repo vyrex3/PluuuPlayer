@@ -1101,7 +1101,8 @@ def thrones():
     d.find("Weltweit gefunden", 20)
     d.key("BACK")
     d.shot("72 Weltweit gefunden")
-    d.tap("Game of Thrones")
+    # Steht eine Folge schon in Jellyfin, gibt es darüber auch einen Treffer aus der Bibliothek.
+    d.tap("Game of Thrones, 2011, entdecken")
     d.find("S2 E5 abspielen", 20)
     d.shot("73 Serie")
 
