@@ -694,7 +694,7 @@ def panel_series():
 def menu(entry):
     """Schiebt ein Menü im Player hoch, bis der Eintrag da ist, und wählt ihn. Der Player liegt quer."""
     long, short = max(width, height), min(width, height)
-    for _ in range(8):
+    for _ in range(16):
         if entry in d.texts():
             break
         d.swipe(long // 2, short * 7 // 10, long // 2, short * 4 // 10, 900)
