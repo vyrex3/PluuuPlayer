@@ -742,6 +742,7 @@ def big_buffer():
     adb("root", check=False)
     time.sleep(4)
     adb("wait-for-device")
+    print("Speicher der App:", shell(f"ls -la /data/data/{PACKAGE}/cache/voraus; df -h /data; getprop dalvik.vm.heapsize", check=False)[-900:], flush=True)
     wait("Der Film liegt zum Teil auf dem Gerät", lambda: stored() > 60, 40)
     print("Auf dem Gerät:", stored(), "MB", flush=True)
     # Weiter, als der Arbeitsspeicher reicht.

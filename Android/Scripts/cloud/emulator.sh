@@ -23,8 +23,9 @@ films() {
     return
   fi
   # Zwei echte Tonproben aus der Testsammlung von FFmpeg, denn selbst erzeugtes TrueHD entspricht nicht dem von Discs.
+  # Die Datenrate steckt in den Bildern selbst. Füllpakete zwischen den Bildern würde der Player nicht aufheben.
   [[ "$part" = Player && "$test" = handy-test.py ]] && ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=24" -f lavfi -i "sine=frequency=660" -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48 \
-    -c:a aac -f mpegts -muxrate 60M "$RUNNER_TEMP/videos/gross.ts"
+    -b:v 60M -minrate 60M -maxrate 60M -bufsize 30M -x264-params nal-hrd=cbr:filler=1:force-cfr=1 -c:a aac -f mpegts "$RUNNER_TEMP/videos/gross.ts"
   local samples=https://fate-suite.ffmpeg.org films="$RUNNER_TEMP/videos"
   # Der Server dort bricht manchmal mitten im Laden ab.
   local load=(curl -sfL --retry 8 --retry-all-errors --retry-delay 4)
