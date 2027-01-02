@@ -322,7 +322,7 @@ def handover():
     link = d.qr()
     d.shot("h1 QR AniList")
     # Der QR-Code führt auf eine Seite des Fernsehers. Von dort geht es in die App auf dem Handy.
-    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})", link)
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})&los=1", link)
     assert match, f"Der QR-Code führt zu {link}"
     adb("forward", "tcp:8765", f"tcp:{match[1]}")
     page = urllib.request.urlopen(f"http://127.0.0.1:8765/?code={match[2]}").read().decode()

@@ -11,7 +11,7 @@ val clientIds = mapOf(
     "TRAKT_CLIENT_ID" to "XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs",
     "SIMKL_CLIENT_ID" to "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7",
     "WETRAKR_CLIENT_ID" to "3d1f20bd421bcd063b0809a239601283",
-    "ANILIST_CLIENT_ID" to "62534",
+    "ANILIST_CLIENT_ID" to "62802",
     // Kennung mit der Rückadresse https://anilist.co/api/v2/oauth/pin, dann gibt es auch die Anmeldung mit einem kopierten Text. Zurzeit keine.
     "ANILIST_PAGE_ID" to "",
     // MyAnimeList verbietet, diese Kennung zu veröffentlichen. Sie kommt beim Bauen aus den Secrets.
@@ -27,8 +27,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Android nimmt eine neue Fassung nur an, wenn diese Zahl steigt.
-        versionCode = 230
-        versionName = "0.23.0"
+        versionCode = 231
+        versionName = "0.23.1"
         clientIds.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         // Fire TV Sticks rechnen mit 32 Bit, neue Handys mit 64. Die beiden x86-Fassungen brauchen Chromebooks und die Emulatoren.
         ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
