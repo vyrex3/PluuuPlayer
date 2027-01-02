@@ -10,7 +10,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Ziel: erst privat, dann TestFlight, dann App Store, dazu eine Windows-App. Deshalb nur Bibliotheken mit passender Lizenz (kein GPL).
 
 ## Bauen
-- Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3x/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
+- Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
   (`C:\Program Files\GitHub CLI\gh.exe`).
 - Ablauf: Commit mit `[skip ci]` in der Nachricht, `git push`, dann
   `gh workflow run build.yml --ref main -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
@@ -22,7 +22,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 - Weil das Repo öffentlich ist, kosten Builds auf den normalen GitHub-Rechnern nichts. Dafür sieht jeder Code, Verlauf und
   Build-Protokolle: nie Zugangsdaten, Serveradressen oder Persönliches einchecken. Privat wären im Monat nur etwa 190 Mac-Minuten frei.
 - `-f ios=false -f appletv=false` führt nur die schnellen Linux-Tests aus.
-- Startet ein Lauf nicht, zeigt `gh api repos/vyrex3x/PluuuPlayer/check-runs/<Job-ID>/annotations` den Grund.
+- Startet ein Lauf nicht, zeigt `gh api repos/vyrex3/PluuuPlayer/check-runs/<Job-ID>/annotations` den Grund.
 - Commit-Adresse ist die anonyme GitHub-Adresse aus der lokalen Git-Konfiguration.
 - AetherEngine ist auf 7.87.0 festgelegt. API-Fragen immer am Tag 7.87.0 nachsehen, nicht an `main`.
 
@@ -39,7 +39,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI). Aufbau und Forma
 ## Zweiter Weg zum Bauen: Codemagic
 - `codemagic.yaml`, Workflow „iPhone-IPA", kostenlos 250 Minuten im Monat, ein Build braucht etwa 6. Startet von Hand oder mit einem
   Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
-- Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3x/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
+- Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
   Codemagic-Konto des Nutzers.
 - Am Abend des 27.12.2026 bekam das Repo bei GitHub keinen Mac („not acquired by Runner"), Linux-Tests liefen. GitHub bricht dann nach
   15 Minuten ab.

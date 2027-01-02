@@ -50,7 +50,7 @@ struct UpdateView: View {
     var body: some View {
         VStack(spacing: 36) {
             QRCode(text: AppRelease.page.absoluteString, label: "QR-Code zur neuen Version", size: 420)
-            Text("Lade am PC die Apple-TV-Datei und installiere sie wie bisher über die alte Fassung.\ngithub.com/vyrex3x/PluuuPlayer/releases").font(.headline).multilineTextAlignment(.center)
+            Text("Lade am PC die Apple-TV-Datei und installiere sie wie bisher über die alte Fassung.\ngithub.com/vyrex3/PluuuPlayer/releases").font(.headline).multilineTextAlignment(.center)
         }
         .padding(60)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

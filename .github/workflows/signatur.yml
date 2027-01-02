@@ -21,7 +21,7 @@ jobs:
         run: |
           z=$(find "$RUNNER_TEMP/zsign" -name zsign -type f -perm -u+x | head -1); id -un
           for name in iPhone AppleTV; do
-            curl -sSfLo "$name.ipa" "https://github.com/vyrex3x/PluuuPlayer/releases/latest/download/PluuuPlayer-$name.ipa"
+            curl -sSfLo "$name.ipa" "https://github.com/vyrex3/PluuuPlayer/releases/latest/download/PluuuPlayer-$name.ipa"
             # Erst entpacken, dabei bleibt ein Schreibschutz erhalten. Daran scheiterte 0.19.0.
             mkdir "$name"; unzip -q "$name.ipa" -d "$name"
             "$z" -a -f -o "$name-ordner.ipa" "$name/Payload/PluuuPlayer.app" > "$name.log" 2>&1 && echo "gut $name" || { echo "FEHLER $name"; tail -20 "$name.log"; bad=1; }

@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// Die neueste veröffentlichte Version bei GitHub.
 public struct AppRelease: Decodable, Equatable, Sendable {
-    public static let page = URL(string: "https://github.com/vyrex3x/PluuuPlayer/releases/latest")!
+    public static let page = URL(string: "https://github.com/vyrex3/PluuuPlayer/releases/latest")!
 
     public let tag: String
     public var version: String { tag.hasPrefix("v") ? String(tag.dropFirst()) : tag }
@@ -25,7 +25,7 @@ public struct AppRelease: Decodable, Equatable, Sendable {
     }
 
     public static func latest(session: URLSession = .shared) async throws -> AppRelease {
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/vyrex3x/PluuuPlayer/releases/latest")!)
+        var request = URLRequest(url: URL(string: "https://api.github.com/repos/vyrex3/PluuuPlayer/releases/latest")!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
