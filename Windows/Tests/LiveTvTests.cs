@@ -216,8 +216,23 @@ public class LiveTvTests
     }
 
     [Fact]
+    public void QualityTellsWhatArrives()
+    {
+        var uhd = new JellyfinMediaSource { MediaStreams = [new JellyfinStream { Type = "Video", Width = 3840, Height = 1606 }] };
+        Assert.Equal([(3840, 1606), (3840, 1606), (2582, 1080), (1720, 720)], new[] { StreamQuality.Original, StreamQuality.Uhd, StreamQuality.FullHd, StreamQuality.Hd }.Select(quality => quality.Size(uhd)!.Value));
+        Assert.Null(StreamQuality.Hd.Size(null));
+        var smaller = Plan(Large.Replace("25000000", "60000000"), new StreamOptions(StreamQuality.Uhd));
+        Assert.Equal(StreamMethod.Transcode, Ways(smaller)[0]);
+        Assert.Equal("Dein Server verkleinert jetzt auf 4K · 25 Mbit/s.", smaller.QualityNote(StreamQuality.Uhd, StreamMethod.Transcode, true));
+        Assert.Null(smaller.QualityNote(StreamQuality.Uhd, StreamMethod.Transcode, false));
+        Assert.Equal("Der Server konnte gerade nicht verkleinern. Es läuft das Original.", smaller.QualityNote(StreamQuality.Uhd, StreamMethod.Server, false));
+        Assert.Equal("Es läuft das Original.", Plan(Large).QualityNote(StreamQuality.Original, StreamMethod.Server, true));
+    }
+
+    [Fact]
     public void QualityNames()
     {
+        Assert.Equal("4K · 40 Mbit/s", StreamQuality.UhdHigh.Title());
         Assert.Equal("Original (Direct Play)", StreamQuality.Original.Title());
         Assert.Equal("720p · 5 Mbit/s", StreamQuality.Hd.Title());
         Assert.Equal(4.5, StreamQuality.FullHd.GigabytesPerHour());

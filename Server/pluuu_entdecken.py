@@ -5,6 +5,7 @@ Verbindet eine Jellyfin-Anmeldung mit dem Katalog von Seerr und stößt beim Abs
 Schlüssel für Seerr, Radarr und Sonarr bleiben hier. Der Dienst sucht selbst keine Dateien, das machen Jellyfin, Radarr und Sonarr mit dem vorhandenen Abrufdienst.
 """
 import datetime
+import difflib
 import hashlib
 import json
 import os
@@ -46,7 +47,7 @@ def plain(text):
 def parse(query):
     """Zerlegt eine Eingabe in Titel, Jahr, Kennung und Folge."""
     query = (query or "").strip()
-    found = {"title": query, "year": None, "tmdb": None, "tvdb": None, "season": None, "episode": None, "absolute": None}
+    found = {"title": query, "year": None, "tmdb": None, "tvdb": None, "season": None, "episode": None, "absolute": None, "whole": None}
     if match := re.fullmatch(r"(tmdb|tvdb)\s*[:# ]\s*(\d{1,9})", query, re.I):
         found[match[1].lower()] = int(match[2])
         return found
@@ -60,6 +61,9 @@ def parse(query):
         for pattern in (r"(.+?) (?:folge|episode|ep) 0*(\d{1,4})", r"(.+?) 0*(\d{1,3})"):
             if (match := re.fullmatch(pattern, text)) and int(match[2]):
                 found.update(title=match[1], absolute=int(match[2]))
+                if not re.search(r" (?:folge|episode|ep) \d+$", text):
+                    # „Cars 3“ oder „Naruto 27“? Das zeigt erst die Suche.
+                    found["whole"] = query
                 break
     if match := re.fullmatch(r"(.+?)\s*[( ]((?:19|20)\d\d)\)?", found["title"]):
         found.update(title=match[1].strip(), year=int(match[2]))
@@ -72,6 +76,20 @@ def rank(item, title, year):
     wanted = plain(title)
     place = 0 if wanted in names else 1 if any(name.startswith(wanted + " ") for name in names) else 2 if any(wanted in name for name in names) else 3
     return (place, 0 if not year or item.get("year") == year else 1)
+
+
+def closeness(item, title):
+    """Wie ähnlich ein Titel der Eingabe ist, von 0 bis 1. Für Tippfehler: „gozilla vs kong“ meint „Godzilla vs. Kong“."""
+    wanted, best = words(title), 0
+    for name in (item["title"], item.get("originalTitle")):
+        have = words(name)
+        if not have or not wanted:
+            continue
+        whole = difflib.SequenceMatcher(None, " ".join(wanted), " ".join(have)).ratio()
+        # Jedes Wort der Eingabe muss ungefähr im Titel stehen, sonst passt „King Kong“ auch zu „Hong Kong“.
+        every = all(any(word == other or len(word) > 3 and difflib.SequenceMatcher(None, word, other).ratio() >= 0.75 for other in have) for word in wanted)
+        best = max(best, whole if every or whole >= 0.85 else 0)
+    return best
 
 
 def year_of(date):
@@ -150,6 +168,7 @@ class Jellyfin:
         self.service = Service(settings["JELLYFIN_URL"])
         self.discover = settings.get("ENTDECKEN_BIBLIOTHEKEN", "Entdecken")
         self.cache = Cache(200)
+        self.titles = {}
 
     @staticmethod
     def header(token):
@@ -181,7 +200,7 @@ class Jellyfin:
             self.cache.drop(key)
 
         def load():
-            found = {}
+            found, titles = {}, set()
             for view in (self.get(user, "/UserViews") or {}).get("Items", []):
                 if view.get("CollectionType") not in (None, "", "movies", "tvshows", "mixed", "unknown"):
                     continue
@@ -194,6 +213,7 @@ class Jellyfin:
                         "enableTotalRecordCount": "false", "sortBy": "SortName", "startIndex": start, "limit": 1000}) or {}).get("Items", [])
                     for item in items:
                         kind = "movie" if item.get("Type") == "Movie" else "tv"
+                        titles.add(item.get("Name") or "")
                         for name, value in (item.get("ProviderIds") or {}).items():
                             place = (kind, name.lower(), str(value))
                             if place not in found or is_checked and not found[place][1]:
@@ -201,8 +221,14 @@ class Jellyfin:
                     start += len(items)
                     if len(items) < 1000 or start >= 50_000:
                         break
+            self.titles[user.id] = titles
             return found
         return self.cache.get(key, 60, load)
+
+    def names(self, user):
+        """Alle Titel, die dieser Benutzer sieht. Hilft beim Verbessern von Tippfehlern."""
+        self.index(user)
+        return self.titles.get(user.id, ())
 
     def find(self, user, wanted, is_fresh=False):
         """(Kennung in Jellyfin, schon geprüft?) oder None. Bei Serien die eine Folge, ohne Folge die Serie selbst."""
@@ -315,7 +341,21 @@ class Catalog:
         except Problem:
             return None
 
-    def search(self, query, page):
+    def similar_names(self, title, names):
+        """Die Suche von TMDB verzeiht keinen Tippfehler. Deshalb fragt das hier mit verbesserten Wörtern und mit je einem Wort weniger nach und behält nur, was der Eingabe ähnelt."""
+        typed = words(title)
+        known = sorted({word for name in names() or () for word in words(name) if len(word) > 3})
+        better = [word if len(word) < 4 or word in known else next(iter(difflib.get_close_matches(word, known, 1, 0.8)), word) for word in typed]
+        tries = [" ".join(better)] if better != typed else []
+        if len(typed) > 1:
+            tries += [" ".join(typed[:index] + typed[index + 1:]) for index in range(min(len(typed), 6))]
+            tries += sorted((word for word in typed if len(word) > 3), key=len)[:3]
+        found = self.workers.map(lambda text: self.quietly(lambda: self.page("/search", 1, query=text)[0]) or [], dict.fromkeys(tries))
+        items = {(item["type"], item["tmdbId"]): item for page in found for item in page}.values()
+        rated = [(closeness(item, title), item) for item in items]
+        return [item for close, item in sorted(rated, key=lambda entry: -entry[0]) if close]
+
+    def search(self, query, page, names=tuple):
         wanted = parse(query)
         if wanted["tmdb"] or wanted["tvdb"]:
             items, more = self.page("/search", 1, query=f"tmdb:{wanted['tmdb']}" if wanted["tmdb"] else f"tvdb:{wanted['tvdb']}")
@@ -324,12 +364,32 @@ class Catalog:
             return wanted, [], False
         items, more = self.page("/search", page, query=wanted["title"])
         if wanted["year"] and page == 1 and not any(item["year"] == wanted["year"] for item in items):
-            # Die Zahl kann auch zum Titel gehören, wie bei „Blade Runner 2049“.
+            # Die Zahl kann auch zum Titel gehören, wie bei „Blade Runner 2049“. Sonst steht der Film aus diesem Jahr weiter hinten.
             items = self.page("/search", 1, query=f"{wanted['title']} {wanted['year']}")[0] + items
+            for further in range(2, 4) if more else ():
+                if any(item["year"] == wanted["year"] and rank(item, wanted["title"], None)[0] < 3 for item in items):
+                    break
+                items += (self.quietly(lambda: self.page("/search", further, query=wanted["title"])) or ([],))[0]
+        if page == 1 and (len(items) < 5 or not any(rank(item, wanted["title"], None)[0] < 3 for item in items)):
+            items += self.similar_names(wanted["title"], names)
         if wanted["episode"] or wanted["absolute"]:
             items = [item for item in items if item["type"] == "tv"]
+        if wanted["whole"]:
+            # Zuerst, was genau so heißt, dann die Serie mit diesem Namen, danach die übrigen Filme, die TMDB mit der Zahl findet, wie „John Wick: Kapitel 4“.
+            films, further = self.page("/search", page, query=wanted["whole"])
+            films = [item for item in films if item["type"] == "movie"]
+            if not films and page == 1:
+                films = [item for item in self.similar_names(wanted["whole"], names) if item["type"] == "movie"]
+            first = [item for item in films if rank(item, wanted["whole"], None)[0] < 2]
+            shows = sorted(items, key=lambda item: rank(item, wanted["title"], None))
+            named = [item for item in shows if rank(item, wanted["title"], None)[0] == 0]
+            return wanted, list({(item["type"], item["tmdbId"]): item for item in first + named + films + shows}.values()), more or further
         items = list({(item["type"], item["tmdbId"]): item for item in items}.values())
-        return wanted, sorted(items, key=lambda item: rank(item, wanted["title"], wanted["year"])) if page == 1 else items, more
+
+        def order(item):
+            place, other = rank(item, wanted["title"], wanted["year"])
+            return place, other, -closeness(item, wanted["title"]) if place == 3 else 0
+        return wanted, sorted(items, key=order) if page == 1 else items, more
 
     def details(self, kind, id):
         data = self.get(f"/{kind}/{id}", {"language": "de"}) or {}
@@ -725,10 +785,10 @@ class App:
                 items, more = self.catalog.row(name, page, self.jellyfin.liked(user) if name in ("film-tipps", "serien-tipps", "fuer-dich") else [])
                 return {"items": self.mark(user, self.catalog.allowed(user, [dict(item) for item in items])), "hasMore": more}
             case ("GET", "search"):
-                wanted, items, more = self.catalog.search(query.get("query", "")[:200], page)
+                wanted, items, more = self.catalog.search(query.get("query", "")[:200], page, lambda: Catalog.quietly(lambda: self.jellyfin.names(user)))
                 items = self.mark(user, self.catalog.allowed(user, [dict(item) for item in items]))
                 place = (wanted["season"], wanted["episode"]) if wanted["episode"] else None
-                if wanted["absolute"] and items and rank(items[0], wanted["title"], None)[0] == 0:
+                if wanted["absolute"] and items and items[0]["type"] == "tv" and rank(items[0], wanted["title"], None)[0] == 0:
                     details = Catalog.quietly(lambda: self.catalog.details("tv", items[0]["tmdbId"])) or {}
                     place = Catalog.quietly(lambda: self.arr.absolute(details.get("tvdbId"), wanted["absolute"]))
                 return {"items": items, "hasMore": more, "episode": {"season": place[0], "episode": place[1]} if place else None}

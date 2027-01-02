@@ -92,7 +92,7 @@ public static class SettingTitles
 
     public static string Title(this BufferSize size) => size switch
     {
-        BufferSize.Small => "Klein", BufferSize.Normal => "Normal", BufferSize.Large => "Groß", _ => "Sehr groß",
+        BufferSize.Small => "Klein, etwa 20 Sekunden", BufferSize.Normal => "Normal, etwa eine Minute", BufferSize.Large => "Groß, etwa 3 Minuten", _ => "Sehr groß, etwa 10 Minuten",
     };
 
     /// <summary>Arbeitsspeicher in Megabyte und Sekunden, die vor dem ersten Bild da sein müssen.</summary>
@@ -100,6 +100,22 @@ public static class SettingTitles
     {
         BufferSize.Small => (60, 1), BufferSize.Normal => (200, 2), BufferSize.Large => (500, 5), _ => (1000, 12),
     };
+
+    /// <summary>
+    /// So viel lädt der Player voraus. Ein großer Film braucht für dieselbe Zeit ein Vielfaches, deshalb zählt die Datenrate. Was nicht in den Arbeitsspeicher passt, liegt auf
+    /// der Festplatte. Dort wächst die Datei, bis der Film zu Ende ist, deshalb muss er ganz darauf passen.
+    /// </summary>
+    /// <param name="bitrate">Bit je Sekunde, null: unbekannt.</param>
+    /// <param name="length">Länge des Films in Sekunden.</param>
+    /// <param name="free">Freier Platz auf der Festplatte in Byte.</param>
+    public static (long Megabytes, int Seconds, bool UsesDisk) Need(this BufferSize size, double? bitrate, double length, long free)
+    {
+        var seconds = size switch { BufferSize.Small => 20, BufferSize.Normal => 60, BufferSize.Large => 180, _ => 600 };
+        var (memory, bytes) = ((long)size.Limits().Megabytes, (bitrate ?? 0) / 8);
+        var wanted = (long)(bytes * seconds / 1_048_576);
+        if (wanted <= Math.Max(memory, 600)) return (Math.Max(memory, wanted), 0, false);
+        return length > 0 && free > bytes * length * 1.2 + 5e9 ? (memory, seconds, true) : (Math.Min(wanted, 1200), 0, false);
+    }
 
     public static string Title(this DtsOutput output) => output switch
     {
