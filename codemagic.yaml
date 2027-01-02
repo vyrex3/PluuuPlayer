@@ -12,7 +12,7 @@ workflows:
         TRAKT_CLIENT_ID: "XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs"
         SIMKL_CLIENT_ID: "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7"
         WETRAKR_CLIENT_ID: "3d1f20bd421bcd063b0809a239601283"
-        ANILIST_CLIENT_ID: "61885"
+        ANILIST_CLIENT_ID: "62534"
         SYSTEM: iOS
         GERAET: iphoneos
     triggering:
@@ -58,7 +58,7 @@ workflows:
         TRAKT_CLIENT_ID: "XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs"
         SIMKL_CLIENT_ID: "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7"
         WETRAKR_CLIENT_ID: "3d1f20bd421bcd063b0809a239601283"
-        ANILIST_CLIENT_ID: "61885"
+        ANILIST_CLIENT_ID: "62534"
         SYSTEM: tvOS
         GERAET: appletvos
   # Beide Apps auf einem Rechner. Das spart Minuten, weil Xcode die Pakete nur einmal holt. Scheitert eine, baut er die andere trotzdem.

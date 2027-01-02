@@ -22,7 +22,8 @@ settings:
     SIMKL_CLIENT_ID: ""
     WETRAKR_CLIENT_ID: ""
     ANILIST_CLIENT_ID: ""
-    ANILIST_PAGE_ID: "62534"
+    # Kennung mit der Rückadresse https://anilist.co/api/v2/oauth/pin, dann gibt es auch die Anmeldung mit einem kopierten Text. Zurzeit keine.
+    ANILIST_PAGE_ID: ""
     MAL_CLIENT_ID: ""
 
 packages:
