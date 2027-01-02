@@ -11,7 +11,7 @@ workflows:
         # Öffentliche App-Kennungen, keine Geheimnisse. Sie stecken in jeder IPA.
         TRAKT_CLIENT_ID: "XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs"
         SIMKL_CLIENT_ID: "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7"
-        ANILIST_CLIENT_ID: "61885"
+        ANILIST_CLIENT_ID: "62534"
     triggering:
       events:
         - tag
