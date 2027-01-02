@@ -2,7 +2,7 @@
 # Startet auf dem Cloud-Rechner einen Emulator, dazu Testfilme und den Beispielserver, und führt eine Prüfung aus.
 # Aufruf: bash Android/Scripts/cloud/emulator.sh <Systemabbild> <Gerät> <Prüfung.py> <APK> <Ausgabe> [Teil]
 set -euo pipefail
-image=$1 profile=$2 test=$3 apk=$4 output=$5
+image=$1 profile=$2 test=$3 apk=$4 output=$5 part=${6:-}
 here="$(cd "$(dirname "$0")" && pwd)"
 export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 mkdir -p "$output" "$ANDROID_AVD_HOME" "$RUNNER_TEMP/videos"
@@ -23,6 +23,8 @@ films() {
     return
   fi
   # Zwei echte Tonproben aus der Testsammlung von FFmpeg, denn selbst erzeugtes TrueHD entspricht nicht dem von Discs.
+  [[ "$part" = Player && "$test" = handy-test.py ]] && ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=24" -f lavfi -i "sine=frequency=660" -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48 \
+    -c:a aac -f mpegts -muxrate 60M "$RUNNER_TEMP/videos/gross.ts"
   local samples=https://fate-suite.ffmpeg.org films="$RUNNER_TEMP/videos"
   # Der Server dort bricht manchmal mitten im Laden ab.
   local load=(curl -sfL --retry 8 --retry-all-errors --retry-delay 4)

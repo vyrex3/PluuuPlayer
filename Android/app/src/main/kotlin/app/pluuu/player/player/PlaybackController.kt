@@ -58,6 +58,7 @@ import app.pluuu.kit.LosslessAudio
 import app.pluuu.kit.MediaBadges
 import app.pluuu.kit.PlaybackPlan
 import app.pluuu.kit.RemoteChoice
+import app.pluuu.kit.RangeSupport
 import app.pluuu.kit.RemoteReport
 import app.pluuu.kit.SharedHttp
 import app.pluuu.kit.SoundClip
@@ -93,6 +94,7 @@ import java.util.Locale
 import app.pluuu.player.core.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async

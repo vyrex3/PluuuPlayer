@@ -701,6 +701,51 @@ def menu(entry):
     d.tap(entry)
 
 
+def big_buffer():
+    """Ein Film mit 60 MBit/s passt nicht in den Arbeitsspeicher. Mit großem Puffer liegt der Rest auf dem Gerät, und der Player spielt von dort weiter."""
+    def open_menu():
+        d.key("MEDIA_PAUSE")
+        if "Mehr" not in d.texts():
+            shell(f"input tap {max(width, height) // 3} {min(width, height) // 3}")
+            time.sleep(1)
+        d.tap("Mehr")
+    def stored():
+        found = re.match(r"(\d+)", shell(f"du -sk /data/data/{PACKAGE}/cache/voraus", check=False).strip())
+        return int(found[1]) // 1024 if found else 0
+    d.tap("Suche", last=True)
+    time.sleep(1)
+    if "Abspielen" in d.texts():
+        d.key("BACK")
+        time.sleep(1)
+    d.type(0, "stille")
+    d.find("Stille Wasser", 20)
+    time.sleep(2)
+    d.key("BACK")
+    d.tap("Stille Wasser")
+    d.tap("Abspielen", 20)
+    d.watch()
+    open_menu()
+    menu("Groß, etwa 3 Minuten")
+    time.sleep(1)
+    d.key("BACK")
+    time.sleep(2)
+    if "Abspielen" not in d.texts():
+        d.key("BACK")
+    d.tap("Abspielen" if "Abspielen" in d.texts() else "Von vorn", 20)
+    d.watch()
+    adb("root", check=False)
+    time.sleep(4)
+    adb("wait-for-device")
+    wait("Der Film liegt zum Teil auf dem Gerät", lambda: stored() > 60, 40)
+    print("Auf dem Gerät:", stored(), "MB", flush=True)
+    # Weiter, als der Arbeitsspeicher reicht.
+    wait("Der Film läuft vom Gerät weiter", lambda: d.player()[1] > 62, 90)
+    d.watch()
+    d.shot("20 Großer Puffer")
+    d.key("BACK", "BACK")
+    wait("Danach ist der Platz wieder frei", lambda: stored() < 30, 20)
+
+
 def disc():
     """Eine Datei direkt von einer Blu-ray (m2ts) kann Android nicht selbst lesen. Dann wandelt der Server sie um, und der Film läuft trotzdem."""
     d.tap("Suche", last=True)
@@ -1243,4 +1288,5 @@ else:
     d.check("Datei von einer Blu-ray", disc)
     d.check("Schärfer hochrechnen", sharpening)
     d.check("Downloads", downloads)
+    d.check("Puffer bei großen Filmen", big_buffer)
 d.finish()
