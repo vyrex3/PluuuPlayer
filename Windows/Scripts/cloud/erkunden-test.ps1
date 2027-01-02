@@ -91,12 +91,9 @@ try {
     Test-Shown 'Zurück zu den Folgen' 'Folgen', 'Charaktere'
     # Die beiden dunklen Designs, je mit Startseite und einer Titelseite
     Use-App 'click:Einstellungen' 'wait:1200' 'click:Tracker' 'wait:900' "shot:$Output\o1 Tracker.png" 'click:AniList' 'wait:900'
-    # Der zweite Weg zu AniList: einen kopierten Text einsetzen. Was nicht passt, lehnt die App ab.
-    if ((Get-Names) -contains 'Abmelden') { Use-App 'click:Abmelden' 'wait:900' }
-    Use-App 'set:Text einsetzen=kurz' 'click:3. Mit Text anmelden' 'wait:900'
-    Test-That 'Ein halber Text wird abgelehnt' (@((Get-Names) -match 'Das ist nicht der ganze Text').Count -ge 1)
-    Use-App 'set:Text einsetzen=https://anilist.co/api/v2/oauth/pin#access_token=demo-tracker&token_type=Bearer' "shot:$Output\o1 AniList.png" 'click:3. Mit Text anmelden' 'wait:2500'
-    Test-Shown 'Mit dem kopierten Text ist AniList angemeldet' 'Angemeldet', 'Abmelden'
+    # Den Weg mit dem kopierten Text gibt es nur mit einer eigenen Kennung dafür. Ohne sie darf er nicht dastehen.
+    Use-App "shot:$Output\o1 AniList.png"
+    Test-That 'AniList bietet nur die Anmeldung im Browser an' (@((Get-Names) -match 'Text einsetzen|Klappt das nicht').Count -eq 0)
     Use-App 'click:Zurück' 'wait:900' 'click:Omniphile' 'wait:1200' "shot:$Output\o2 Omniphile.png"
     Test-Shown 'Omniphile erklärt den Weg über Trakt' 'Omniphile', '1. Trakt ist hier angemeldet'
     Use-App 'click:Zurück' 'wait:700' 'click:Zurück' 'wait:900' 'click:Aussehen' 'wait:1200'

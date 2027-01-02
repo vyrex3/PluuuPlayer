@@ -44,7 +44,7 @@ jobs:
         run: dotnet run --project Windows\Tests -c Release
       - name: App und nachgebautes Discord bauen
         run: |
-          dotnet build Windows\App -c Release -p:DiscordClientId=42 -p:AniListPageId=1; if ($LASTEXITCODE) { exit 1 }
+          dotnet build Windows\App -c Release -p:DiscordClientId=42; if ($LASTEXITCODE) { exit 1 }
           dotnet publish Windows\Scripts\cloud\discord_server.cs -c Release -p:PublishAot=false -o $env:RUNNER_TEMP\discord; exit $LASTEXITCODE
       - name: Figur und Animationen
         run: |
