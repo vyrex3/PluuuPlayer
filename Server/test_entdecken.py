@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pluuu_entdecken as entdecken
@@ -110,6 +111,19 @@ class Server(unittest.TestCase):
         self.assertEqual(self.get("search?query=Naruto%2060")["episode"], {"season": 2, "episode": 3})
         self.assertEqual([item["tmdbId"] for item in self.get("search?query=Sturmwarnung%201998")["items"]], [9002, 9001])
         self.assertEqual(self.get("search?query=Blade%20Runner%202049")["items"][0]["tmdbId"], 9003)
+
+    def test_forgives_typos(self):
+        for typed in ("seeungheuer vs kong", "Seeungeheuer vs Kong", "seungeheuer kong", "kong seeungeheuer"):
+            self.assertEqual(self.get("search?query=" + urllib.parse.quote(typed))["items"][0]["tmdbId"], 9007, typed)
+        # Das eine Wort kennt die Erweiterung aus Jellyfin.
+        self.assertEqual(self.get("search?query=Nordlich%20")["items"][0]["tmdbId"], 1001)
+        self.assertEqual(self.get("search?query=Nortlicht")["items"][0]["tmdbId"], 1001)
+        self.assertEqual(self.get("search?query=Xyzzy%20Quux")["items"], [])
+
+    def test_numbers_belong_to_films_too(self):
+        self.assertEqual([item["tmdbId"] for item in self.get("search?query=Flitzer%203")["items"]], [9009])
+        self.assertEqual(self.get("search?query=Flitzer%203")["episode"], None)
+        self.assertEqual(self.get("search?query=Naruto%2060")["items"][0]["tmdbId"], 46260)
 
     def test_library_is_marked(self):
         self.assertEqual(self.get("search?query=Nordlicht")["items"][0]["library"], "checked")

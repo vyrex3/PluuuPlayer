@@ -338,6 +338,10 @@ class Server(BaseHTTPRequestHandler):
             if id == "m6" and has_video("scheibe.m2ts"):
                 return self.reply({"PlaySessionId": "p", "MediaSources": [{"Id": "scheibe", "Name": "Kometenjahr", "Path": "/filme/Kometenjahr/BDMV/STREAM/00001.m2ts", "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "m2ts", "RunTimeTicks": 90 * TICKS, **converted,
                     "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 1280, "Height": 720}, {"Index": 1, "Type": "Audio", "Codec": "ac3", "Channels": 6, "Language": "ger"}]}]})
+            if id == "m5" and has_video("gross.ts"):
+                # Ein Film, der nicht in den Arbeitsspeicher passt, wie eine Blu-ray in 4K.
+                return self.reply({"PlaySessionId": "p", "MediaSources": [{"Id": "gross", "Name": "4K Remux", "Size": os.path.getsize(os.path.join(options.videos, "gross.ts")), "Protocol": "File", "SupportsDirectPlay": isDirect,
+                    "Container": "ts", "RunTimeTicks": 90 * TICKS, **converted, "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264", "Width": 640, "Height": 360}]}]})
             path = os.path.join(options.videos, "film.mkv")
             size = os.path.getsize(path) if os.path.isfile(path) else 0
             source = {"Id": "s", "Name": "1080p German", "Size": size, "Protocol": "File", "SupportsDirectPlay": isDirect, "Container": "mkv", "RunTimeTicks": 90 * TICKS, **converted,
@@ -455,7 +459,7 @@ class Server(BaseHTTPRequestHandler):
             if has_video("sender.ts"):
                 return self.channel("sender.ts")
         if parts[0] == "Videos":
-            return self.video({"dts": "dts.mkv", "scheibe": "scheibe.m2ts", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
+            return self.video({"dts": "dts.mkv", "gross": "gross.ts", "scheibe": "scheibe.m2ts", "a": "hdr.mkv", "b": "hdr.mkv", "d": "klein.mkv"}.get(query.get("mediaSourceId", [""])[0], "film.mkv"))
         everything = ADDED + MOVIES + SERIES + ANIME + EPISODES + SECOND + ANIME_EPISODES + COLLECTIONS + PLAYLISTS + NARUTO + NARUTO_EPISODES["na"] + NARUTO_EPISODES["nb"]
         if path == "UserViews":
             return self.page(LIBRARIES)

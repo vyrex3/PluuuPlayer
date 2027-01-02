@@ -40,6 +40,15 @@ public sealed record PlaybackPlan(
     /// <summary>Gewünscht war eine umgewandelte Fassung, der Server bietet aber keine an.</summary>
     public bool LacksTranscode { get; init; }
 
+    /// <summary>Was über die Qualität zu sagen ist, sobald der Titel läuft.</summary>
+    /// <param name="isAsked">Jemand hat sie gerade umgestellt und will wissen, was daraus wurde.</param>
+    public string? QualityNote(StreamQuality quality, StreamMethod method, bool isAsked) =>
+        method == StreamMethod.Transcode ? isAsked && quality != StreamQuality.Original ? $"Dein Server verkleinert jetzt auf {quality.Title()}." : null
+        : LacksTranscode ? "Der Server kann diesen Titel nicht verkleinern. Es läuft das Original."
+        : PrefersTranscode && method != StreamMethod.Local && !quality.Fits(Source) ? "Der Server konnte gerade nicht verkleinern. Es läuft das Original."
+        : !isAsked ? null
+        : quality == StreamQuality.Original ? "Es läuft das Original." : "Diese Datei ist schon klein genug. Es läuft das Original.";
+
     /// <summary>
     /// Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
     /// spulen kann. Sonst ist die umgewandelte Fassung besser, denn darin gehen Spulen und Tonspur-Wechsel.

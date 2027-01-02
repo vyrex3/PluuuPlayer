@@ -23,7 +23,7 @@ def show(id, tvdb, title, year, seasons, age="16", **extra):
 
 
 ANIME = {"originalLanguage": "ja", "genres": [{"id": 16, "name": "Animation"}]}
-MOVIES = [movie(1001, "Nordlicht", 2025), movie(9001, "Sturmwarnung", 2024), movie(9002, "Sturmwarnung", 1998), movie(9003, "Blade Runner 2049", 2017, "16"), movie(9004, "Ohne Freigabe", 2023, None), movie(9005, "Übermorgen", TODAY.year + 1), movie(9006, "Nirgends zu finden", 2020)]
+MOVIES = [movie(1001, "Nordlicht", 2025), movie(9001, "Sturmwarnung", 2024), movie(9002, "Sturmwarnung", 1998), movie(9003, "Blade Runner 2049", 2017, "16"), movie(9004, "Ohne Freigabe", 2023, None), movie(9005, "Übermorgen", TODAY.year + 1), movie(9006, "Nirgends zu finden", 2020), movie(9007, "Seeungeheuer vs. Kong", 2021), movie(9008, "Kong: Insel", 2017), movie(9009, "Flitzer 3", 2017), movie(9010, "Flitzer", 2006)]
 SHOWS = [show(1399, 121361, "Game of Thrones", 2011, [10, 10, 10]), show(31910, 79824, "Naruto Shippuden", 2007, [32], "12", **ANIME), show(46260, 78857, "Naruto", 2002, [57, 43], "12", **ANIME), show(70881, 295685, "Boruto: Naruto Next Generations", 2017, [52], "12", **ANIME)]
 
 

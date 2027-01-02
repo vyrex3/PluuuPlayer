@@ -4,7 +4,10 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 `Windows/README.md` und auf dem Branch `android` in `Android/README.md`.
 
 ## Hier geht es weiter (Stand 31.12.2026)
-**0.21.0 (`versionCode` 210, in Arbeit seit 2.1.2027):** MyAnimeList ist freigeschaltet. Die Kennung hat der Nutzer angelegt (Typ iOS, kein Secret). **MyAnimeList verbietet, sie zu veröffentlichen:** nie ins Repo, in Protokolle oder in den Chat.
+**0.22.0 (`versionCode` 220, 2.1.2027):** 4K beim Verkleinern und ehrliche Anzeige, nächste Folge vorbereitet, Knopf „Auf anderem Gerät“ auf iPhone und iPad, Puffer in Minuten statt Megabyte, Qualität für unterwegs. Regeln in `Windows/README.md`.
+Die Suche der Erweiterung verzeiht Tippfehler und wirft bei „Cars 3“ keine Filme mehr weg. Mit Zustimmung des Nutzers am 2.1.2027 auf seinem Server eingespielt, alter Stand daneben als `pluuu_entdecken.py.vor-suche`.
+Offen: Ob sein Server 4K schnell genug verkleinern kann, und wie sich alles auf seinen Geräten verhält.
+**0.21.0 (`versionCode` 210, veröffentlicht am 2.1.2027):** MyAnimeList ist freigeschaltet. Die Kennung hat der Nutzer angelegt (Typ iOS, kein Secret). **MyAnimeList verbietet, sie zu veröffentlichen:** nie ins Repo, in Protokolle oder in den Chat.
 Sie liegt in `Dokumente\Pluuu Player Schlüssel\myanimelist.txt` und als GitHub-Secret `MAL_CLIENT_ID`. Windows nimmt sie in `paket.ps1`, Android aus dem Secret, bei Apple setzt sie `Scripts/ipa-packen.py <alt> <neu> <Datei>` erst beim Packen ein.
 **Das GitHub-Konto heißt seit 1.1.2027 `vyrex3` (vorher `vyrex3x`).** Alte Links leiten weiter, solange niemand den alten Namen belegt. Fassungen bis 0.20.1 suchen dort noch nach Updates.
 **0.20.1 (`versionCode` 201)** behebt: Der Abrufdienst des Nutzers trägt Anime ohne Genre in die Mediathek „Anime“ ein, deshalb fehlten am iPhone und Apple TV die Charaktere (Meldung vom 31.12.2026).

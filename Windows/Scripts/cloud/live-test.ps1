@@ -97,7 +97,7 @@ try {
     }
 
     Test-Part 'Qualität' {
-        Use-App 'click:Einstellungen' 'wait:1500' 'pick:Qualität beim Schauen=720p · 5 Mbit/s' 'pick:Puffer=Groß' 'wait:600' "shot:$Output\q1 Einstellungen.png" 'click:Filme' 'wait:2000' 'click:Das Uhrwerk, 2021' 'wait:1500' "shot:$Output\q2 Film.png"
+        Use-App 'click:Einstellungen' 'wait:1500' 'pick:Qualität beim Schauen=720p · 5 Mbit/s' 'pick:Puffer=Groß, etwa 3 Minuten' 'wait:600' "shot:$Output\q1 Einstellungen.png" 'click:Filme' 'wait:2000' 'click:Das Uhrwerk, 2021' 'wait:1500' "shot:$Output\q2 Film.png"
         Test-Shown 'Die Qualität steht neben „Abspielen“' 'Qualität beim Schauen'
         Use-App 'click:Abspielen'
         Test-That 'Der Server wandelt den Film um' (Wait-Until { (Get-Reports | Where-Object { $_.ItemId -eq 'm7' -and $_.PlayMethod -eq 'Transcode' }) } 25)

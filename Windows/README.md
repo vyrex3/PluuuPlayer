@@ -264,6 +264,11 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - Die Installationsdatei ist nicht signiert. Windows warnt deshalb beim ersten Start („Weitere Informationen“, „Trotzdem ausführen“).
 - Keine automatischen Updates. Velopack kann das, es fehlt nur eine Adresse für neue Fassungen.
 - Downloads laufen nur, solange die App offen ist. Beim nächsten Start gehen sie an derselben Stelle weiter.
+- **Kleiner streamen (0.22.0):** Stufen stehen in `StreamQuality`, neu sind zwei für 4K. `Size` sagt, wie groß das Bild ankommt, `QualityNote`, was nach dem Umstellen daraus wurde. Im Player steht „4K → 1080p“ und „Verkleinert“.
+- **Nächste Folge (0.22.0):** `PrepareNext` holt kurz nach dem Start die nächste Folge und in den letzten zehn Minuten auch ihre Quelle samt Probe. Die Vorbereitung gilt einmal und 15 Minuten, danach fragt die App frisch.
+- **Puffer (0.22.0):** Zählt Sekunden, nicht Megabyte (`BufferSize.Need`). Große Filme liegen auf der Festplatte. libmpv beachtet dort `demuxer-max-bytes` nicht und gibt Platz erst am Ende frei (gemessen),
+  deshalb begrenzt `cache-secs`, und der ganze Film muss darauf passen. Android lädt dafür mit `ReadAhead` auf den Gerätespeicher. Am Apple TV hebt die Engine ihre Grenze von 2 GB erst ab 151 Stücken auf.
+- **Suche der Erweiterung (0.22.0):** TMDB verzeiht keine Tippfehler, „gozilla vs kong“ findet dort nichts. `similar_names` fragt mit je einem Wort weniger nach. Eine Zahl am Ende kann eine Folge oder ein Filmtitel sein („Cars 3“), beides wird gesucht.
 - **MyAnimeList (0.21.0):** Die Kennung darf laut MyAnimeList nicht öffentlich stehen. `paket.ps1` liest sie aus einer Datei auf dem PC, ohne sie steht dort „noch nicht freigeschaltet“.
   Am Fernseher meldet man sich über Pluuu Player auf dem Handy an (`Handover`). Der Fernseher bekommt eine eigene Anmeldung samt Erneuerung (`sharesSignIn`), sonst melden sich beide Geräte gegenseitig ab.
 - Vor einer Veröffentlichung prüfen, ob libmpv wirklich keine GPL-Teile enthält, oder es selbst bauen. Der Anbieter gibt dafür keine Garantie.

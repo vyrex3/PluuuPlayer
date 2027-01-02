@@ -195,7 +195,7 @@ public sealed class PlaybackController
             // gpu-next beherrscht HDR10 und rechnet Dolby Vision um.
             ("vo", "gpu-next"), ("gpu-api", "d3d11"), ("hwdec", "auto-safe"), ("target-colorspace-hint", "auto"),
             ("idle", "yes"), ("keep-open", "yes"), ("force-window", "no"), ("ao", Output), ("audio-channels", "auto-safe"), ("volume-max", "100"),
-            ("cache", "yes"), ("demuxer-max-bytes", "200MiB"), ("demuxer-max-back-bytes", "100MiB"), ("network-timeout", "30"),
+            ("cache", "yes"), ("demuxer-cache-dir", Folders.Create(Path.Combine(Folders.Cache, "Vorrat"))), ("demuxer-max-bytes", "200MiB"), ("demuxer-max-back-bytes", "100MiB"), ("network-timeout", "30"),
             // Ohne Prüfung des Zertifikats könnte jemand im selben Netz das Token mitlesen.
             ("tls-verify", "yes"), ("user-agent", $"PluuuPlayer/{AppInfo.Version}"),
             ("subs-fallback", "no"), ("sub-auto", "no"), ("sub-font", "Segoe UI"), ("sub-bold", "yes"), ("sub-ass-override", "no"),
@@ -361,11 +361,15 @@ public sealed class PlaybackController
     /// <summary>Wechselt auf eine andere Fassung des Films und bleibt an derselben Stelle.</summary>
     public Task SelectVersion(string? id) => id == Plan?.Source.Id ? Task.CompletedTask : Open(id, null, new TranscodeSelection(), Position);
 
+    /// <summary>Die Qualität wurde gerade umgestellt. Sobald es läuft, steht da, was daraus wurde.</summary>
+    private bool _asksAboutQuality;
+
     /// <summary>Wechselt zwischen Original und einer kleineren Fassung und bleibt an derselben Stelle.</summary>
     public Task SetQuality(StreamQuality quality)
     {
         if (quality == Quality) return Task.CompletedTask;
         Quality = quality;
+        _asksAboutQuality = true;
         return Active?.Method == StreamMethod.Local ? Task.CompletedTask : Open(IsLive ? null : Plan?.Source.Id, null, new TranscodeSelection(), Position);
     }
 
@@ -390,9 +394,12 @@ public sealed class PlaybackController
             // Der Anschluss vom letzten Sender muss erst frei sein. Viele Anbieter erlauben nur einen zur selben Zeit.
             if (item.Kind == ItemKind.Channel) await Task.WhenAny(Reported, Task.Delay(4000));
             if (current != _generation) return;
-            var plan = local ?? await RequestPlan(client, item, version, like, selection, new StreamOptions(Quality), current);
+            // Die nächste Folge hat die App schon vorbereitet, während die letzte noch lief.
+            var ready = local is null && version is null && selection == new TranscodeSelection() ? await TakePreparation(item, like) : null;
+            if (current != _generation) return;
+            var plan = local ?? ready?.Plan ?? await RequestPlan(client, item, version, like, selection, new StreamOptions(Quality), current);
             if (plan is null) return;
-            var support = plan.Source.IsLive || _isPatient ? [] : await StreamProbe.Support(plan.Candidates);
+            var support = ready is not null ? ready.Support : plan.Source.IsLive || _isPatient ? [] : await StreamProbe.Support(plan.Candidates);
             if (current != _generation) return;
             Plan = plan;
             var candidates = plan.Ordered(support);
@@ -404,7 +411,14 @@ public sealed class PlaybackController
             {
                 if (await Attempt(mpv, plan, candidate, position, client, current) is not { } isRunning) return;
                 if (!isRunning) continue;
-                if (plan.LacksTranscode) Say("Der Server kann diesen Titel nicht verkleinern. Es läuft das Original.");
+                if (item.Kind != ItemKind.Channel && plan.QualityNote(Quality, candidate.Method, _asksAboutQuality) is { } note) Say(note);
+                _asksAboutQuality = false;
+                return;
+            }
+            // Vielleicht ist die vorbereitete Quelle inzwischen abgelaufen. Dann noch einmal ganz frisch.
+            if (ready is not null)
+            {
+                await Open(null, like, selection, position);
                 return;
             }
             // Letzter Ausweg: Der Server soll den Titel in das Format umwandeln, das überall läuft.
@@ -512,8 +526,13 @@ public sealed class PlaybackController
         // Beim Fernsehen lässt sich so weit zurückspulen, wie der Zwischenspeicher reicht, etwa zehn Minuten.
         mpv.Set("demuxer-max-back-bytes", isLive ? "600MiB" : "100MiB");
         // Der Puffer: so viel lädt der Player voraus, und so viele Sekunden müssen da sein, bevor es losgeht oder nach einem Aussetzer weitergeht.
-        var (megabytes, startSeconds) = Buffer.Limits();
+        var startSeconds = Buffer.Limits().StartSeconds;
+        var (megabytes, seconds, usesDisk) = Need(plan, candidate.Method);
         mpv.Set("demuxer-max-bytes", $"{megabytes}MiB");
+        mpv.Set("cache-on-disk", usesDisk);
+        // Auf der Festplatte zählt libmpv keine Megabyte, dort begrenzt nur die Zeit. 0: ohne Grenze.
+        mpv.Set("cache-secs", seconds > 0 ? seconds : 3_600_000);
+        _isOnDisk = usesDisk;
         mpv.Set("cache-pause-initial", candidate.Method != StreamMethod.Local);
         // Einem Sender fehlt die Zukunft, er kann nur wenig vorhalten.
         mpv.Set("cache-pause-wait", isLive ? Math.Min(startSeconds, 4) : startSeconds);
@@ -569,6 +588,7 @@ public sealed class PlaybackController
         _mpv?.Command("stop");
         (Item, Plan, Active, Failure, Notice, IsFinished, _isOpening) = (null, null, null, null, null, false, false);
         (Details, Chapters, HasChapters, _fileChapters) = (null, [], false, []);
+        (_preparation, _upcoming) = (null, null);
         Stopped?.Invoke();
     }
 
@@ -644,10 +664,70 @@ public sealed class PlaybackController
         Changed?.Invoke();
     }
 
+    // Nächste Folge vorbereiten
+
+    private sealed record Ready(PlaybackPlan Plan, Dictionary<StreamCandidate, RangeSupport> Support);
+
+    /// <summary>Wege zur nächsten Folge, geholt und geprüft, während die laufende noch spielt.</summary>
+    private sealed record Preparation(string Item, string? Like, StreamQuality Quality, DateTime Since, Task<Ready?> Result)
+    {
+        /// <summary>Adressen von Online-Quellen gelten nicht ewig.</summary>
+        public bool IsFresh => DateTime.UtcNow - Since < TimeSpan.FromMinutes(15);
+    }
+
+    private (string After, JellyfinItem Item)? _upcoming;
+    private Preparation? _preparation;
+    private DateTime _searchedNext;
+
+    /// <summary>Läuft mit der Uhr des Films mit. Kurz nach dem Start sucht es die nächste Folge, in den letzten zehn Minuten auch ihre Quelle.</summary>
+    private void PrepareNext()
+    {
+        if (Item is not { } item || _client is not { } client || IsPaused || IsFinished || Duration <= 0 || Active is null or { Method: StreamMethod.Local }) return;
+        var mix = AppModel.Shared.Mix is { } known && known.Contains(item.Id) ? known : null;
+        if (item.Kind != ItemKind.Episode && mix is null) return;
+        var next = mix is not null ? mix.After(item.Id) : _upcoming is { } upcoming && upcoming.After == item.Id ? upcoming.Item : null;
+        if (next is null)
+        {
+            if (mix is null && DateTime.UtcNow - _searchedNext > TimeSpan.FromMinutes(1)) SearchNext(item, client);
+            return;
+        }
+        if (Duration - Position > 600 || Offline?.Plan(next) is not null) return;
+        var like = next.SeriesId is not null && next.SeriesId == item.SeriesId ? Plan?.Source : null;
+        if (_preparation is { IsFresh: true } ready && ready.Item == next.Id && ready.Like == like?.Id && ready.Quality == Quality) return;
+        _preparation = new Preparation(next.Id, like?.Id, Quality, DateTime.UtcNow, Prepare(client, next, like, Quality));
+    }
+
+    private async void SearchNext(JellyfinItem item, JellyfinClient client)
+    {
+        _searchedNext = DateTime.UtcNow;
+        try { if (await client.NextEpisode(item) is { } found && Item?.Id == item.Id) _upcoming = (item.Id, found); }
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException) { /* In einer Minute noch einmal. */ }
+    }
+
+    private static async Task<Ready?> Prepare(JellyfinClient client, JellyfinItem next, JellyfinMediaSource? like, StreamQuality quality)
+    {
+        try
+        {
+            var plan = await client.PlaybackPlan(next.Id, null, like, new TranscodeSelection(), new StreamOptions(quality));
+            return plan.Source.IsLive ? null : new Ready(plan, await StreamProbe.Support(plan.Candidates));
+        }
+        // Dann fragt die App erst beim Umschalten.
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Jede Vorbereitung gilt nur einmal.</summary>
+    private async Task<Ready?> TakePreparation(JellyfinItem item, JellyfinMediaSource? like)
+    {
+        var known = _preparation;
+        _preparation = null;
+        return known is { IsFresh: true } && known.Item == item.Id && known.Like == like?.Id && known.Quality == Quality ? await known.Result : null;
+    }
+
     public async Task<JellyfinItem?> NextEpisode()
     {
         if (Item is not { } item || _client is not { } client) return null;
         if (AppModel.Shared.Mix is { } mix && mix.Contains(item.Id)) return mix.After(item.Id);
+        if (_upcoming is { } known && known.After == item.Id) return known.Item;
         try { return await client.NextEpisode(item); }
         catch (JellyfinException) { return Offline?.EpisodeAfter(item); }
     }
@@ -877,8 +957,29 @@ public sealed class PlaybackController
     public void SetBuffer(BufferSize size)
     {
         Buffer = size;
-        _mpv?.Set("demuxer-max-bytes", $"{size.Limits().Megabytes}MiB");
+        if (Plan is { } plan && Active is { } active && Item is not null)
+        {
+            var (megabytes, seconds, usesDisk) = Need(plan, active.Method);
+            // Wo der Vorrat liegt, steht fest, sobald der Film offen ist. Wechselt das, öffnet er sich an derselben Stelle neu.
+            if (usesDisk != _isOnDisk && !IsLive) _ = Open(plan.Source.Id, null, Selection, Position);
+            else
+            {
+                _mpv?.Set("demuxer-max-bytes", $"{megabytes}MiB");
+                _mpv?.Set("cache-secs", seconds > 0 ? seconds : 3_600_000);
+            }
+        }
         Changed?.Invoke();
+    }
+
+    private bool _isOnDisk;
+
+    private (long Megabytes, int Seconds, bool UsesDisk) Need(PlaybackPlan plan, StreamMethod method)
+    {
+        if (plan.Source.IsLive || method is StreamMethod.Local or StreamMethod.Transcode) return (Buffer.Limits().Megabytes, 0, false);
+        long free = 0;
+        try { free = new DriveInfo(Path.GetPathRoot(Folders.Cache)!).AvailableFreeSpace; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { /* Dann bleibt alles im Arbeitsspeicher. */ }
+        return Buffer.Need(plan.Source.TotalBitrate, Duration, free);
     }
 
     private void ApplyAudio(Mpv mpv)
@@ -1078,15 +1179,28 @@ public sealed class PlaybackController
 
     public string SourceTitle => Active?.Method switch
     {
-        StreamMethod.Remote => "Original, direkt", StreamMethod.Server => "Original vom Server", StreamMethod.Transcode => "Vom Server umgewandelt",
+        StreamMethod.Remote => "Original, direkt", StreamMethod.Server => "Original vom Server", StreamMethod.Transcode => Quality == StreamQuality.Original || IsLive ? "Vom Server umgewandelt" : $"Vom Server verkleinert auf {Quality.Title()}",
         StreamMethod.Local => "Auf diesem PC", _ => "–",
     };
+
+    private bool IsSmaller => IsTranscoding && !IsLive && Quality != StreamQuality.Original;
+
+    /// <summary>Verkleinert der Server, stehen beide Größen da: „4K → 1080p“.</summary>
+    private string? PictureLabel
+    {
+        get
+        {
+            var arriving = MediaBadges.Resolution(_videoSize.Width, _videoSize.Height);
+            var original = IsTranscoding && Plan?.Source.VideoStream is { } stream ? MediaBadges.Resolution(stream.Width ?? 0, stream.Height ?? 0) : null;
+            return original is not null && arriving is not null && original != arriving ? $"{original} → {arriving}" : arriving;
+        }
+    }
 
     /// <summary>Kurze Angaben für den Player, zum Beispiel ["4K", "Dolby Vision", "Blu-ray Remux", "Dolby Atmos", "62 MBit/s"].</summary>
     public IReadOnlyList<string> FormatLabels => !HasPicture ? [] : new[]
     {
-        MediaBadges.Resolution(_videoSize.Width, _videoSize.Height), VideoFormat, IsTranscoding || Plan is null ? null : new VersionInfo(Plan.Source).Release, AudioFormat,
-        ActiveAudio?.IsLossless == true && !IsTranscoding ? "Lossless" : null, MediaBadges.Megabits(IsTranscoding ? Rate : Plan?.Source.TotalBitrate ?? Rate),
+        PictureLabel, IsSmaller ? "Verkleinert" : IsTranscoding && !IsLive ? "Umgewandelt" : null, VideoFormat, IsTranscoding || Plan is null ? null : new VersionInfo(Plan.Source).Release, AudioFormat,
+        ActiveAudio?.IsLossless == true && !IsTranscoding ? "Lossless" : null, IsSmaller ? $"bis {Quality.Title().Split(" · ")[^1]}" : MediaBadges.Megabits(IsTranscoding ? Rate : Plan?.Source.TotalBitrate ?? Rate),
     }.OfType<string>().ToList();
 
     private double Number(string name) => _numbers.GetValueOrDefault(name) is { } text && double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : 0;
@@ -1128,6 +1242,7 @@ public sealed class PlaybackController
                 if (_retries > 0 && DateTime.UtcNow - _retriedAt > TimeSpan.FromMinutes(1)) _retries = 0;
                 // In der Watch Party springt niemand von selbst.
                 if (Wishes is null && !IsPaused && Skippable is { } part && Mode(part.Kind) == SkipMode.Automatic && !_skipped.Contains(part)) JumpOver(part);
+                PrepareNext();
                 TimeChanged?.Invoke();
                 return;
             case "video-bitrate" or "audio-bitrate" or "cache-speed" or "container-fps" or "hwdec-current" or "video-format" or "demuxer-cache-duration":
