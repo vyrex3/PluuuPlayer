@@ -54,7 +54,7 @@ struct SettingsView: View {
             } footer: {
                 ListNote("""
                 Original spielt die Datei unverändert ab (Direct Play). Kleinere Fassungen rechnet dein Server während des Schauens aus, \
-                das spart Datenvolumen: 5 Mbit/s sind höchstens 2,25 GB pro Stunde. Ein großer Puffer hilft gegen Aussetzer und braucht so lange freien Speicher, bei 4K bis zu 1,5 GB.
+                das spart Datenvolumen: 5 Mbit/s sind höchstens 2,25 GB pro Stunde. Ein großer Puffer hilft gegen Aussetzer und braucht so lange freien Speicher, höchstens ein Viertel davon.
                 """)
             }
             .themedRows()
