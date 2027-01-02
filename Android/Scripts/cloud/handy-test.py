@@ -1221,19 +1221,26 @@ def catalog_missing():
 def update():
     """Es gibt nichts Neues. Danach hält sich die App für uralt, lädt die echte Datei von GitHub und übergibt sie an Android."""
     # GitHub lässt ohne Anmeldung nur 60 Fragen in der Stunde zu, und viele Testrechner teilen sich eine Adresse. Dann sagt diese Prüfung nichts über die App.
-    try:
-        urllib.request.urlopen("https://api.github.com/repos/vyrex3/PluuuPlayer/releases/latest", timeout=20).close()
-    except urllib.error.HTTPError as error:
-        if error.code not in (403, 429):
-            raise
-        return print(f"    NICHT GEPRÜFT: GitHub lehnt diesen Testrechner gerade ab ({error.code})", flush=True)
+    def left():
+        """Wie viele Fragen GitHub diesem Rechner noch erlaubt. Diese hier zählt nicht mit."""
+        return json.load(urllib.request.urlopen("https://api.github.com/rate_limit", timeout=20))["resources"]["core"]["remaining"]
+    print("    GitHub erlaubt noch", left(), flush=True)
+    if left() < 6:
+        return print("    NICHT GEPRÜFT: GitHub lehnt diesen Testrechner gerade ab", flush=True)
     d.tap("Start")
     d.tap("Einstellungen")
     d.find("Aussehen")
     up(6)
     reveal("Nach neuer Version suchen")
     d.tap("Nach neuer Version suchen")
-    d.find("Du hast die neueste Version.", 30)
+    try:
+        d.find("Du hast die neueste Version.", 30)
+    except AssertionError:
+        rest = left()
+        print("    GitHub erlaubt danach noch", rest, flush=True)
+        if rest == 0:
+            return print("    NICHT GEPRÜFT: Andere Testrechner mit derselben Adresse haben die Fragen verbraucht", flush=True)
+        raise
     shell("settings put global pluuu_version 0.1.0")
     try:
         d.stop()
