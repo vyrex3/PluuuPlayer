@@ -8,7 +8,7 @@ namespace PluuuPlayer.Core;
 public sealed class UpdateCenter
 {
     private sealed record Saved { public string Asked { get; init; } = ""; }
-    private const string Address = "https://github.com/vyrex3x/PluuuPlayer/releases/latest/download", Key = "aktualisierung";
+    private const string Address = "https://github.com/vyrex3/PluuuPlayer/releases/latest/download", Key = "aktualisierung";
     /// <summary>Bei Prüfungen ein Ordner mit einer neueren Fassung. Dann fragt die App auch nicht nach.</summary>
     private static readonly string? Stage = Folders.IsTest ? Environment.GetEnvironmentVariable("PLUUU_UPDATES") : null;
 

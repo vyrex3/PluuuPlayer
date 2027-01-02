@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wartet unter Windows (Git Bash) auf einen Cloud-Build und lädt IPA, Screenshots oder Fehlerprotokoll nach Builds/<Run-ID>.
 # Aufruf: bash Scripts/wait-build.sh <Run-ID>
-GH="/c/Program Files/GitHub CLI/gh.exe"; R=vyrex3x/PluuuPlayer; ID=$1; D="Builds/$ID"
+GH="/c/Program Files/GitHub CLI/gh.exe"; R=vyrex3/PluuuPlayer; ID=$1; D="Builds/$ID"
 # Bricht die Verbindung kurz ab, endet `watch` zu früh. Deshalb zählt erst ein bestätigtes "completed".
 for _ in $(seq 60); do
   "$GH" run watch "$ID" --repo $R --interval 15 > /dev/null 2>&1

@@ -5,6 +5,7 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 
 ## Hier geht es weiter (Stand 31.12.2026)
 **0.21.0 (`versionCode` 210, in Arbeit seit 2.1.2027):** MyAnimeList ist freigeschaltet. Die Kennung hat der Nutzer angelegt (Typ iOS, kein Secret). **MyAnimeList verbietet, sie zu veröffentlichen:** nie ins Repo, in Protokolle oder in den Chat.
+**Das GitHub-Konto heißt seit 1.1.2027 `vyrex3` (vorher `vyrex3x`).** Alte Links leiten weiter, solange niemand den alten Namen belegt. Fassungen bis 0.20.1 suchen dort noch nach Updates.
 Sie liegt in `Dokumente\Pluuu Player Schlüssel\myanimelist.txt` und als GitHub-Secret `MAL_CLIENT_ID`. Windows nimmt sie in `paket.ps1`, Android aus dem Secret, bei Apple setzt sie `Scripts/ipa-packen.py <alt> <neu> <Datei>` erst beim Packen ein.
 **0.20.1 (`versionCode` 201)** behebt: Der Abrufdienst des Nutzers trägt Anime ohne Genre in die Mediathek „Anime“ ein, deshalb fehlten am iPhone und Apple TV die Charaktere (Meldung vom 31.12.2026).
 **0.20.0** (`versionCode` 200): Charaktere wie bei AniList in Fernbedienung und Player, Hochskalieren aus der Ferne, AniList am Fernseher ohne App. Regeln in `Windows/README.md`.
@@ -128,7 +129,7 @@ gibt es nur sechs Läufe, vier sind verbraucht. Das Einführungsfenster rechts v
 - Ziel: erst privat, dann TestFlight, dann App Store, dazu eine Windows-App. Deshalb nur Bibliotheken mit passender Lizenz (kein GPL).
 
 ## Bauen
-- Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3x/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
+- Hier lässt sich nichts kompilieren. Gebaut wird bei GitHub Actions: **öffentliches** Repo `vyrex3/PluuuPlayer` (bis 27.12.2026 `JellyPlayer`, privat), `gh` ist angemeldet
   (`C:\Program Files\GitHub CLI\gh.exe`).
 - Ablauf: Commit mit `[skip ci]` in der Nachricht, `git push`, dann
   `gh workflow run build.yml --ref ios-0.10.0 -f screenshots=false -f appletv=false` und `bash Scripts/wait-build.sh <Run-ID>` im Hintergrund.
@@ -140,7 +141,7 @@ gibt es nur sechs Läufe, vier sind verbraucht. Das Einführungsfenster rechts v
 - Weil das Repo öffentlich ist, kosten Builds auf den normalen GitHub-Rechnern nichts. Dafür sieht jeder Code, Verlauf und
   Build-Protokolle: nie Zugangsdaten, Serveradressen oder Persönliches einchecken. Privat wären im Monat nur etwa 190 Mac-Minuten frei.
 - `-f ios=false -f appletv=false` führt nur die schnellen Linux-Tests aus.
-- Startet ein Lauf nicht, zeigt `gh api repos/vyrex3x/PluuuPlayer/check-runs/<Job-ID>/annotations` den Grund.
+- Startet ein Lauf nicht, zeigt `gh api repos/vyrex3/PluuuPlayer/check-runs/<Job-ID>/annotations` den Grund.
 - Commit-Adresse ist die anonyme GitHub-Adresse aus der lokalen Git-Konfiguration.
 - AetherEngine ist auf 7.87.0 festgelegt. API-Fragen immer am Tag 7.87.0 nachsehen, nicht an `main`.
 
@@ -166,7 +167,7 @@ gibt es nur sechs Läufe, vier sind verbraucht. Das Einführungsfenster rechts v
 ## Zweiter Weg zum Bauen: Codemagic
 - `codemagic.yaml`, Workflows „iPhone-IPA" und „Apple-TV-IPA", kostenlos 250 Minuten im Monat, ein Build braucht etwa 8. Startet von Hand im Chrome
   des Nutzers (vorher fragen) oder mit einem Tag `bau-…` (dafür muss in Codemagic erst ein Webhook angelegt werden).
-- Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3x/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
+- Ob ein Lauf geklappt hat, zeigt `gh api repos/vyrex3/PluuuPlayer/commits/<Commit>/check-runs`. An die IPA kommt man nur im
   Codemagic-Konto des Nutzers.
 - Workflow „iPhone und Apple TV“ baut beide Apps in einem Lauf und meldet alle Fehler auf einmal, „Neue Bilder“ macht nur Bilder der neuen Ansichten (Liste `NUR` in
   `codemagic.yaml`). Beides spart Minuten.
