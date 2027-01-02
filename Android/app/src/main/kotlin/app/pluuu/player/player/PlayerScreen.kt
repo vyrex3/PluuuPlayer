@@ -710,7 +710,7 @@ private fun TrackMenu(app: AppModel, playback: PlaybackController, menu: Menu, o
             Menu.More -> {
                 if (playback.active?.method != StreamMethod.Local) {
                     Title("Qualität")
-                    StreamQuality.entries.forEachIndexed { index, quality -> Choice(quality.description, quality == app.settings.quality, index == 0) { playback.changeQuality(quality) } }
+                    StreamQuality.entries.forEachIndexed { index, quality -> Choice(quality.description, quality == app.quality, index == 0) { playback.changeQuality(quality) } }
                 }
                 Title("Tempo")
                 listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->

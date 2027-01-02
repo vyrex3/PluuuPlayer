@@ -17,6 +17,7 @@ import app.pluuu.kit.JellyfinException
 import app.pluuu.kit.JellyfinItem
 import app.pluuu.kit.Mix
 import app.pluuu.kit.SleepTimer
+import app.pluuu.kit.StreamQuality
 import app.pluuu.kit.files
 import app.pluuu.kit.shuffled
 import app.pluuu.kit.JellyfinMediaSource
@@ -290,6 +291,13 @@ class AppModel(context: Context) {
         val start = startSeconds ?: 0.0
         playRequest = PlayRequest(item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = Ticks.from(start))), fromBeginning = start < 1, versionId = version)
     }
+
+    /** Qualität, die gerade gilt: im Mobilfunk die für unterwegs, falls eine eingestellt ist. */
+    var quality: StreamQuality
+        get() = settings.mobileQuality?.takeIf { downloads.isMobile } ?: settings.quality
+        set(value) {
+            settings = if (settings.mobileQuality != null && downloads.isMobile) settings.copy(mobileQuality = value) else settings.copy(quality = value)
+        }
 
     fun playNext() {
         if (party.next()) return

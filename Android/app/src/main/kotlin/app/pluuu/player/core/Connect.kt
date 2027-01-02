@@ -65,8 +65,8 @@ class ConnectCenter(private val app: AppModel, private val scope: CoroutineScope
                 app.say("Lautsprecher: ${order.layout.title}")
             }
             is PluuuOrder.Quality -> {
-                if (order.quality == app.settings.quality) return
-                if (isWatching) playback.changeQuality(order.quality) else app.settings = app.settings.copy(quality = order.quality)
+                if (order.quality == app.quality) return
+                if (isWatching) playback.changeQuality(order.quality) else app.quality = order.quality
                 app.say("Qualität: ${order.quality.title}")
             }
             is PluuuOrder.Upscaling -> {

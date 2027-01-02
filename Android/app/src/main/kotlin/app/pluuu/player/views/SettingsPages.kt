@@ -193,6 +193,8 @@ fun SettingsRoot() {
                 "Ein großer Puffer überbrückt Aussetzer im Netz, der Film startet dann etwas später.",
         ) {
             PickerRow("Qualität beim Schauen", StreamQuality.entries, settings.quality, { it.title }) { value -> change { it.copy(quality = value) } }
+            // Ein Fernseher hängt nie am Mobilfunk.
+            if (!LocalIsTv.current) PickerRow("Unterwegs, im Mobilfunk", listOf<StreamQuality?>(null) + StreamQuality.entries, settings.mobileQuality, { it?.title ?: "Wie zu Hause" }) { value -> change { it.copy(mobileQuality = value) } }
             PickerRow("Puffer", BufferSize.entries, settings.buffer, { it.title }) { value -> change { it.copy(buffer = value) } }
         }
         Section(

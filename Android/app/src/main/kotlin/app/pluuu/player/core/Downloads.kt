@@ -190,6 +190,10 @@ class DownloadCenter(private val context: Context, private val app: AppModel) {
             return !app.settings.downloadsOnlyOnWifi || found.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         }
 
+    /** Ob das Gerät über Mobilfunk oder einen Hotspot im Netz ist. */
+    val isMobile: Boolean
+        get() = network.getNetworkCapabilities(network.activeNetwork)?.let { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } == true
+
     /** Ob gerade wirklich etwas lädt. Wer nur auf WLAN wartet, braucht keinen Hinweis von Android. */
     val isRunning: Boolean get() = running.isNotEmpty()
 

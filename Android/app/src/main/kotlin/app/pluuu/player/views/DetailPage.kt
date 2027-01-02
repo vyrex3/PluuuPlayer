@@ -286,15 +286,15 @@ private fun PlayButtons(item: JellyfinItem, modifier: Modifier) {
             Modifier.focusRequester(focus), isProminent = true, symbol = if (app.connect.target != null) Symbols.Cast else if (app.party.isActive) Symbols.People else Symbols.Play, place = "abspielen",
         )
         if (resume > 5) ThemedButton("Von vorn", { app.play(item, fromBeginning = true) })
-        ThemedButton(app.settings.quality.title, { choosesQuality = true }, symbol = Symbols.Sliders, label = "Qualität beim Schauen: ${app.settings.quality.title}", place = "qualität")
+        ThemedButton(app.quality.title, { choosesQuality = true }, symbol = Symbols.Sliders, label = "Qualität beim Schauen: ${app.quality.title}", place = "qualität")
         PlayedButton(item)
         FavoriteButton(item)
         DownloadButton(item)
         TrailerButton(item)
     }
-    if (choosesQuality) ChoiceDialog("Qualität beim Schauen", StreamQuality.entries, app.settings.quality, { it.description }, { choosesQuality = false }) {
+    if (choosesQuality) ChoiceDialog("Qualität beim Schauen", StreamQuality.entries, app.quality, { it.description }, { choosesQuality = false }) {
         choosesQuality = false
-        app.settings = app.settings.copy(quality = it)
+        app.quality = it
     }
     // Beim ersten Öffnen steht die Auswahl auf „Abspielen“. Kommt man zurück, geht sie dahin, wo sie war.
     val memory = LocalFocusMemory.current

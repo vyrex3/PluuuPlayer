@@ -25,6 +25,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -379,7 +380,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
             val way = active ?: trying
             spec.withAdditionalHeaders(own ?: way?.headers?.filterKeys { it != "Authorization" }.orEmpty())
         }
-        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, network), DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
+        upstream = network
+        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, if (size.usesStorage) ahead.reading(network) else network), DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
         val player = ExoPlayer.Builder(context, renderers).setMediaSourceFactory(sources).setLoadControl(buffer).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK).build()
@@ -497,8 +499,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
 
     /** Wechselt zwischen Original und einer kleineren Fassung und bleibt an derselben Stelle. */
     fun changeQuality(quality: StreamQuality) {
-        if (quality == app.settings.quality) return
-        app.settings = app.settings.copy(quality = quality)
+        if (quality == app.quality) return
+        app.quality = quality
         asksAboutQuality = true
         if (active?.method != StreamMethod.Local) open(if (isLive) null else plan?.source?.id, null, TranscodeSelection(), if (isLive) 0.0 else position)
     }
@@ -682,6 +684,8 @@ class PlaybackController(private val context: Context, private val app: AppModel
         // Eine umgewandelte Fassung beginnt an der gewünschten Stelle, denn der Server erzeugt sie erst beim Abrufen.
         player.setMediaItem(media.build(), if (position > 5 && !plan.source.isLive) (position * 1000).toLong() else C.TIME_UNSET)
         player.playWhenReady = !startsPaused
+        val isFile = way.method != StreamMethod.Transcode && way.method != StreamMethod.Local && !plan.source.isLive && !way.isPlaylist
+        ahead.begin(way.url.takeIf { isFile && app.settings.buffer.usesStorage })
         sharpen(player, plan)
         player.prepare()
         return waiting.await()
@@ -694,6 +698,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         loading?.cancel()
         finishReporting()
         ticking?.cancel()
+        ahead.stop()
         preparation?.result?.cancel()
         preparation = null
         upcoming = null
@@ -770,7 +775,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
         val player = player ?: return
         if (loading?.isActive == true) return
         position = player.currentPosition / 1000.0
-        buffered = player.bufferedPosition / 1000.0
+        // Ohne Angabe der Datenrate nimmt die App 40 MBit/s an.
+        val bytesPerSecond = (plan?.source?.totalBitrate ?: 40e6) / 8
+        upstream?.takeIf { active != null }?.let { ahead.update(it, isFull = !player.isLoading, wantedBytes = (bytesPerSecond * app.settings.buffer.seconds).toLong()) }
+        buffered = (player.bufferedPosition / 1000.0 + ahead.stored / bytesPerSecond).let { if (duration > 0) minOf(it, duration) else it }
         // In einer Watch Party springt niemand allein. Dort bleibt es beim Knopf.
         if (wishes == null && active != null && !isPaused) skippable?.takeIf { mode(it.kind) == SkipMode.Automatic && skipped.add(it) }?.let(::jumpOver)
         // Läuft es wieder eine Weile, darf die nächste Störung von vorn zählen.
@@ -789,7 +797,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
     private var preparation: Preparation? = null
     private var searchedNext = 0L
 
-    private fun streamOptions() = StreamOptions(app.settings.quality, serverConvertsDts = app.settings.dts == DtsOutput.DolbyDigital)
+    private val ahead = ReadAhead(context, app.scope)
+    private var upstream: DataSource.Factory? = null
+
+    private fun streamOptions() = StreamOptions(app.quality, serverConvertsDts = app.settings.dts == DtsOutput.DolbyDigital)
 
     /** Läuft viermal in der Sekunde mit. Kurz nach dem Start sucht es die nächste Folge, in den letzten zehn Minuten auch ihre Quelle. */
     private fun prepareNext() {
@@ -986,7 +997,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         return RemoteReport(
             device, item.id, formatLabels, facts["Bild"], facts["Ton"], facts["Datei"], sourceTitle + if (isSharpened) " · hochgerechnet" else "", if (isTranscoding) served(sounds, sound) else own(audioTracks),
             if (subtitles.isEmpty()) emptyList() else listOf(RemoteChoice(if (isTranscoding) "s-1" else "-1", "Aus", subtitles.none { it.isOn })) + subtitles,
-            if (isLive) emptyList() else chapters.map { RemoteReport.Part(it.start, it.title) }, app.settings.quality.name, app.settings.shape.layout.name,
+            if (isLive) emptyList() else chapters.map { RemoteReport.Part(it.start, it.title) }, app.quality.name, app.settings.shape.layout.name,
             listOf(false, true).map { RemoteChoice(if (it) SHARPER else PLAIN, scaling(it), it == app.settings.sharpens) },
             if (isSharpened) "Das Bild wird gerade hochgerechnet." else if (app.settings.sharpens) "Bei diesem Titel nicht nötig oder nicht möglich." else null,
         )
@@ -1059,10 +1070,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
             // Verkleinert der Server, stehen beide Größen da: „4K → 1080p“.
             val original = source?.videoStream?.takeIf { isTranscoding }?.let { MediaBadges.resolution(it.width ?: 0, it.height ?: 0) }
             val size = if (original != null && arriving != null && original != arriving) "$original → $arriving" else arriving
-            val isSmaller = isTranscoding && !isLive && app.settings.quality != StreamQuality.Original
+            val isSmaller = isTranscoding && !isLive && app.quality != StreamQuality.Original
             return listOfNotNull(
                 size, if (isSmaller) "Verkleinert" else if (isTranscoding && !isLive) "Umgewandelt" else null, dynamicRange, source?.takeIf { !isTranscoding }?.let { VersionInfo(it).release }, audioLabel, if (audioTracks.firstOrNull { it.isSelected }?.isLossless == true) "Lossless" else null,
-                if (isSmaller) "bis ${app.settings.quality.title.substringAfter(" · ")}" else source?.takeIf { !isTranscoding }?.let { MediaBadges.megabits(it.totalBitrate) },
+                if (isSmaller) "bis ${app.quality.title.substringAfter(" · ")}" else source?.takeIf { !isTranscoding }?.let { MediaBadges.megabits(it.totalBitrate) },
             )
         }
 
@@ -1090,7 +1101,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         get() = when (active?.method) {
             StreamMethod.Remote -> "Original, direkt"
             StreamMethod.Server -> "Original vom Server"
-            StreamMethod.Transcode -> if (isLive || app.settings.quality == StreamQuality.Original) "Vom Server umgewandelt" else "Vom Server verkleinert auf ${app.settings.quality.title}"
+            StreamMethod.Transcode -> if (isLive || app.quality == StreamQuality.Original) "Vom Server umgewandelt" else "Vom Server verkleinert auf ${app.quality.title}"
             StreamMethod.Local -> "Auf diesem Gerät"
             null -> "–"
         }
