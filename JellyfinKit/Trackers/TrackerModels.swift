@@ -31,6 +31,8 @@ public enum TrackerService: String, Codable, CaseIterable, Identifiable, Sendabl
     /// Diese Dienste bestätigen einen Code auf ihrer Seite, die reinen Anime-Dienste kehren selbst zur App zurück.
     public var usesDeviceCode: Bool { !tracksOnlyAnime }
     public var tracksOnlyAnime: Bool { self == .aniList || self == .myAnimeList }
+    /// Ob sich Handy und Fernseher eine Anmeldung teilen können. MyAnimeList erneuert sie monatlich, zwei Geräte mit derselben würden sich gegenseitig abmelden.
+    public var sharesSignIn: Bool { self != .myAnimeList }
 }
 
 public struct TrackerToken: Codable, Equatable, Sendable {

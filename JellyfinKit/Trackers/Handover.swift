@@ -49,15 +49,17 @@ public struct Handover: Equatable, Sendable {
         let service: String
         let token: String
         let until: Int?
+        /// Damit erneuert der Fernseher die Anmeldung selbst.
+        var refresh: String?
     }
 
     func message(_ token: TrackerToken) throws -> Data {
-        try JSONEncoder().encode(Message(service: service.rawValue.lowercased(), token: token.accessToken, until: token.expiresAt.map { Int($0.timeIntervalSince1970) }))
+        try JSONEncoder().encode(Message(service: service.rawValue.lowercased(), token: token.accessToken, until: token.expiresAt.map { Int($0.timeIntervalSince1970) }, refresh: token.refreshToken))
     }
 
     func token(from message: Data) -> TrackerToken? {
         guard let found = try? JSONDecoder().decode(Message.self, from: message), found.service == service.rawValue.lowercased(), !found.token.isEmpty else { return nil }
-        return TrackerToken(accessToken: found.token, expiresAt: found.until.map { Date(timeIntervalSince1970: Double($0)) })
+        return TrackerToken(accessToken: found.token, refreshToken: found.refresh, expiresAt: found.until.map { Date(timeIntervalSince1970: Double($0)) })
     }
 
     /// Base64 mit Zeichen, die auch in einer Adresse stehen dürfen.

@@ -28,6 +28,13 @@ final class HandoverTests: XCTestCase {
         for broken in ["", "abc", "kein Base64!", String(message.dropLast(4)), String(message.reversed())] { XCTAssertNil(screen.open(broken), broken) }
     }
 
+    func testMyAnimeListCanRenewItself() throws {
+        let screen = Handover(service: .myAnimeList, deviceId: "tv-1", deviceName: "Küche")
+        let token = TrackerToken(accessToken: "kurz", refreshToken: "lang", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(screen.open(try XCTUnwrap(Handover(link: screen.link)).seal(token)), token)
+        XCTAssertEqual([TrackerService.aniList, .myAnimeList].map(\.sharesSignIn), [true, false])
+    }
+
     func testIgnoresOtherLinks() throws {
         for link in ["pluuuplayer://anilist#access_token=x", "https://tv?dienst=anilist", "pluuuplayer://tv?dienst=anilist&geraet=tv&schluessel=kurz", "pluuuplayer://tv?dienst=netflix&geraet=tv&schluessel=\(key)"] {
             XCTAssertNil(Handover(link: try XCTUnwrap(URL(string: link))), link)

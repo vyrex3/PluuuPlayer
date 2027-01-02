@@ -119,7 +119,7 @@ final class TrackerCenter {
     static var aniListPage: URL? { aniListPageID.flatMap { URL(string: "https://anilist.co/api/v2/oauth/authorize?client_id=\($0)&response_type=token") } }
 
     /// Kennung, unter der Pluuu Player beim Dienst registriert ist. Kommt beim Bauen aus den Repository-Variablen.
-    /// Sie ist öffentlich und kein Geheimnis. Fehlt sie, ist der Dienst in dieser Fassung nicht verfügbar.
+    /// Die von MyAnimeList darf nicht öffentlich stehen, `Scripts/ipa-packen.py` setzt sie erst beim Packen ein. Fehlt sie, ist der Dienst in dieser Fassung nicht verfügbar.
     static func clientID(_ service: TrackerService) -> String? {
         let ids = Bundle.main.infoDictionary?["TrackerClientIDs"] as? [String: String]
         return ids?[service.rawValue].flatMap { $0.isEmpty ? nil : $0 }

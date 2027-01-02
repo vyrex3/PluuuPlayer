@@ -121,15 +121,13 @@ struct TrackerView: View {
                     #if os(tvOS)
                     waiting(for: handover)
                     #endif
-                } else if service.usesDeviceCode || Self.hasBrowser || service == .aniList {
+                } else {
                     Button(action: signIn) {
                         Label("Bei \(service.title) anmelden", systemImage: "person.crop.circle.badge.checkmark")
                     }
                     .buttonStyle(.themedProminent)
                     .disabled(connection != nil)
                     .frame(maxWidth: .infinity)
-                } else {
-                    Text("Das geht am Apple TV noch nicht.")
                 }
             } footer: {
                 ListNote(service.tracksOnlyAnime
@@ -290,14 +288,6 @@ struct TrackerView: View {
     }
     #endif
 
-    private static var hasBrowser: Bool {
-        #if os(iOS)
-        return true
-        #else
-        return false
-        #endif
-    }
-
     private func signIn() {
         guard connection == nil else { return }
         failure = nil
@@ -398,13 +388,15 @@ struct HandoverSheet: View {
     @State private var failure: String?
 
     private var service: String { handover.service.title }
+    /// Dieses Handy ist schon angemeldet und kann das weitergeben.
+    private var isKnown: Bool { handover.service.sharesSignIn && app.trackers.isConnected(handover.service) }
 
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: isDone ? "checkmark.circle.fill" : "tv.fill").font(.system(size: 60, weight: .black)).contentTransition(.symbolEffect(.replace))
             Text(isDone ? "Fertig" : "Am Fernseher anmelden").font(.system(.title, weight: .black)).themedLettering()
             Text(isDone ? "„\(handover.deviceName)“ ist jetzt bei \(service) angemeldet."
-                : app.trackers.isConnected(handover.service) ? "Deine Anmeldung bei \(service) von diesem Handy auf „\(handover.deviceName)“ übernehmen?"
+                : isKnown ? "Deine Anmeldung bei \(service) von diesem Handy auf „\(handover.deviceName)“ übernehmen?"
                 : "Melde dich hier bei \(service) an. „\(handover.deviceName)“ übernimmt es dann.")
             if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").font(.callout.bold()) }
             if isDone {
@@ -412,7 +404,7 @@ struct HandoverSheet: View {
             } else if app.client == nil {
                 Text("Melde dich dafür zuerst in dieser App bei deinem Jellyfin-Server an.").font(.callout.bold())
             } else {
-                Button(app.trackers.isConnected(handover.service) ? "Übernehmen" : "Bei \(service) anmelden", action: send).buttonStyle(.themedProminent).disabled(isWorking)
+                Button(isKnown ? "Übernehmen" : "Bei \(service) anmelden", action: send).buttonStyle(.themedProminent).disabled(isWorking)
                 if isWorking { ProgressView() }
                 Button("Abbrechen") { dismiss() }.buttonStyle(.themed)
             }
@@ -429,10 +421,14 @@ struct HandoverSheet: View {
         (isWorking, failure) = (true, nil)
         Task {
             do {
-                if !app.trackers.isConnected(handover.service) {
-                    app.trackers.connect(handover.service, with: try await webAuthenticationSession.signIn(to: app.trackers.client(for: handover.service)))
+                let service = handover.service
+                var token: TrackerToken?
+                if !service.sharesSignIn || !app.trackers.isConnected(service) { token = try await webAuthenticationSession.signIn(to: app.trackers.client(for: service)) }
+                if service.sharesSignIn {
+                    if let token { app.trackers.connect(service, with: token) }
+                    token = try await app.trackers.token(for: service)
                 }
-                guard let token = try await app.trackers.token(for: handover.service) else { throw TrackerError.signedOut }
+                guard let token else { throw TrackerError.signedOut }
                 guard let device = try await client.devices().first(where: { $0.deviceId == handover.deviceId }) else {
                     throw PartyError("Der Fernseher ist gerade nicht erreichbar. Er muss am selben Jellyfin-Server angemeldet sein und den Code noch zeigen.")
                 }
