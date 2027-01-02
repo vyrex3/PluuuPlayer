@@ -5,8 +5,8 @@ Jellyfin-Player für iPhone, iPad und Apple TV (Swift/SwiftUI), dazu Windows (C#
 
 ## Hier geht es weiter (Stand 31.12.2026)
 **0.21.0 (`versionCode` 210, in Arbeit seit 2.1.2027):** MyAnimeList ist freigeschaltet. Die Kennung hat der Nutzer angelegt (Typ iOS, kein Secret). **MyAnimeList verbietet, sie zu veröffentlichen:** nie ins Repo, in Protokolle oder in den Chat.
-**Das GitHub-Konto heißt seit 1.1.2027 `vyrex3` (vorher `vyrex3x`).** Alte Links leiten weiter, solange niemand den alten Namen belegt. Fassungen bis 0.20.1 suchen dort noch nach Updates.
 Sie liegt in `Dokumente\Pluuu Player Schlüssel\myanimelist.txt` und als GitHub-Secret `MAL_CLIENT_ID`. Windows nimmt sie in `paket.ps1`, Android aus dem Secret, bei Apple setzt sie `Scripts/ipa-packen.py <alt> <neu> <Datei>` erst beim Packen ein.
+**Das GitHub-Konto heißt seit 1.1.2027 `vyrex3` (vorher `vyrex3x`).** Alte Links leiten weiter, solange niemand den alten Namen belegt. Fassungen bis 0.20.1 suchen dort noch nach Updates.
 **0.20.1 (`versionCode` 201)** behebt: Der Abrufdienst des Nutzers trägt Anime ohne Genre in die Mediathek „Anime“ ein, deshalb fehlten am iPhone und Apple TV die Charaktere (Meldung vom 31.12.2026).
 **0.20.0** (`versionCode` 200): Charaktere wie bei AniList in Fernbedienung und Player, Hochskalieren aus der Ferne, AniList am Fernseher ohne App. Regeln in `Windows/README.md`.
 **0.19.0 liegt auf denselben drei Branches wie 0.18.0** (`versionCode` 190) und bringt: Hinweis auf neue Versionen (Regeln in `Windows/README.md` unter „Neue Versionen“), Geduld bei ungeprüften Quellen aus den
