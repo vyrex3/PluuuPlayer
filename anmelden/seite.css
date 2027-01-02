@@ -1,0 +1,5 @@
+body{font:17px system-ui,sans-serif;background:#5b2ee0;color:#fff;max-width:480px;margin:auto;padding:36px 22px}
+h1{font-size:28px;margin:0 0 18px}
+a{display:block;margin:22px 0;padding:16px;border-radius:14px;background:#ffd23f;color:#1b1033;font-weight:700;text-align:center;text-decoration:none}
+a[hidden]{display:none}
+.klein{font-size:14px;opacity:.85;margin-top:34px}
