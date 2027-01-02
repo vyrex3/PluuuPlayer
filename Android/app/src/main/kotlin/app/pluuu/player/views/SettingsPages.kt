@@ -604,8 +604,11 @@ private fun TrackerPage(service: TrackerService) {
                 "Der Fernseher erreicht ${service.name} gerade nicht."
             }
         }
-        own.start()
-        page = own
+        // Die Seite im Heimnetz braucht einen Text zum Einsetzen, den gibt es nur bei AniList. Sonst geht es über Pluuu Player auf dem Handy.
+        if (service == TrackerService.AniList) {
+            own.start()
+            page = own
+        }
         handover = shown
         app.trackers.handover = shown
         try {
@@ -662,7 +665,6 @@ private fun TrackerPage(service: TrackerService) {
                     }
                 }
                 !app.trackers.isAvailable(service) -> TextRow("${service.name} ist in dieser Version noch nicht freigeschaltet.")
-                isTv && !service.usesDeviceCode && service != TrackerService.AniList -> TextRow("${service.name} braucht zum Anmelden einen Browser. Das geht am Handy, am Fernseher noch nicht.")
                 job == null -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { ThemedButton(signInLabel, ::signIn, isProminent = true, symbol = Symbols.PersonCheck) }
                 isTv -> Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(26.dp), Alignment.CenterVertically) {
                     val (known, phone, own) = Triple(code, handover, page)

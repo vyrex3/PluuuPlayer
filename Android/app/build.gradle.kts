@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Client-IDs sind öffentlich. Leere Felder zeigt die App als „noch nicht freigeschaltet".
+// Client-IDs sind öffentlich, außer der von MyAnimeList. Leere Felder zeigt die App als „noch nicht freigeschaltet".
 val clientIds = mapOf(
     "TRAKT_CLIENT_ID" to "XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs",
     "SIMKL_CLIENT_ID" to "c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7",
@@ -14,7 +14,8 @@ val clientIds = mapOf(
     "ANILIST_CLIENT_ID" to "61885",
     // Endet mit einem Text zum Kopieren, für den Fernseher und falls der Rücksprung in die App nicht klappt: zweite Kennung mit der Rückadresse https://anilist.co/api/v2/oauth/pin
     "ANILIST_PAGE_ID" to "62534",
-    "MAL_CLIENT_ID" to "",
+    // MyAnimeList verbietet, diese Kennung zu veröffentlichen. Sie kommt beim Bauen aus den Secrets.
+    "MAL_CLIENT_ID" to System.getenv("MAL_CLIENT_ID").orEmpty(),
 )
 
 android {
@@ -26,8 +27,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Android nimmt eine neue Fassung nur an, wenn diese Zahl steigt.
-        versionCode = 201
-        versionName = "0.20.1"
+        versionCode = 210
+        versionName = "0.21.0"
         clientIds.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         // Fire TV Sticks rechnen mit 32 Bit, neue Handys mit 64. Die beiden x86-Fassungen brauchen Chromebooks und die Emulatoren.
         ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

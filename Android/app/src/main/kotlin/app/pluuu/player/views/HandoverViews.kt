@@ -39,16 +39,17 @@ fun HandoverDialog(handover: Handover) {
     var isDone by remember(handover) { mutableStateOf(false) }
     var failure by remember(handover) { mutableStateOf<String?>(null) }
     val (service, screen) = handover.service.name to handover.deviceName
-    val isKnown = app.trackers.isConnected(handover.service)
+    val isKnown = handover.service.sharesSignIn && app.trackers.isConnected(handover.service)
     fun send() {
         isWorking = true
         failure = null
         scope.launch {
             try {
-                if (!app.trackers.isConnected(handover.service)) {
-                    app.trackers.connect(handover.service, app.trackers.signInWithBrowser(handover.service) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } })
-                }
-                val token = app.trackers.token(handover.service) ?: throw TrackerException(TrackerFailure.SignedOut)
+                suspend fun signIn() = app.trackers.signInWithBrowser(handover.service) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+                val token = if (handover.service.sharesSignIn) {
+                    if (!app.trackers.isConnected(handover.service)) app.trackers.connect(handover.service, signIn())
+                    app.trackers.token(handover.service) ?: throw TrackerException(TrackerFailure.SignedOut)
+                } else signIn()
                 val device = client.devices().firstOrNull { it.deviceId == handover.deviceId }
                 if (device == null) failure = "Der Fernseher ist gerade nicht erreichbar. Er muss am selben Jellyfin-Server angemeldet sein und den Code noch zeigen."
                 else {

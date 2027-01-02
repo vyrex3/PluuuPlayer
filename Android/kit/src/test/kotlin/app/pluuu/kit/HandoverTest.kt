@@ -34,6 +34,15 @@ class HandoverTest {
     }
 
     @Test
+    fun myAnimeListCanRenewItself() {
+        val screen = Handover(TrackerService.MyAnimeList, "tv-1", "Küche")
+        val token = TrackerToken("kurz", "lang", 1_800_000_000)
+        assertEquals(token, screen.open(Handover.read(screen.link)!!.seal(token)))
+        assertFalse(TrackerService.MyAnimeList.sharesSignIn)
+        assertTrue(TrackerService.AniList.sharesSignIn)
+    }
+
+    @Test
     fun ignoresOtherLinks() {
         for (link in listOf("pluuuplayer://anilist#access_token=x", "https://tv?dienst=anilist", "pluuuplayer://tv?dienst=anilist&geraet=tv&schluessel=kurz", "pluuuplayer://tv?dienst=netflix&geraet=tv&schluessel=$key")) {
             assertNull(link, Handover.read(link))

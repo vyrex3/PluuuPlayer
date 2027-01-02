@@ -19,7 +19,11 @@ import kotlinx.serialization.json.Json
  */
 class Handover(val service: TrackerService, val deviceId: String, val deviceName: String, private val key: ByteArray = random(32)) {
     @Serializable
-    private data class Message(@SerialName("service") val service: String = "", @SerialName("token") val token: String = "", @SerialName("until") val until: Long? = null)
+    private data class Message(
+        @SerialName("service") val service: String = "", @SerialName("token") val token: String = "", @SerialName("until") val until: Long? = null,
+        /** Damit erneuert der Fernseher die Anmeldung selbst. */
+        @SerialName("refresh") val refresh: String? = null,
+    )
 
     /** Inhalt des QR-Codes. Das Handy öffnet damit Pluuu Player. */
     val link: String
@@ -28,7 +32,7 @@ class Handover(val service: TrackerService, val deviceId: String, val deviceName
 
     fun seal(token: TrackerToken): String {
         val nonce = random(12)
-        val message = Json.encodeToString(Message.serializer(), Message(service.name.lowercase(), token.accessToken, token.expiresAt))
+        val message = Json.encodeToString(Message.serializer(), Message(service.name.lowercase(), token.accessToken, token.expiresAt, token.refreshToken))
         return text(nonce + cipher(Cipher.ENCRYPT_MODE, nonce).doFinal(message.toByteArray()))
     }
 
@@ -36,7 +40,7 @@ class Handover(val service: TrackerService, val deviceId: String, val deviceName
     fun open(text: String): TrackerToken? = try {
         val data = coder.decode(text)
         val message = Json.decodeFromString(Message.serializer(), cipher(Cipher.DECRYPT_MODE, data.copyOf(12)).doFinal(data, 12, data.size - 12).decodeToString())
-        if (message.service == service.name.lowercase() && message.token.isNotEmpty()) TrackerToken(message.token, expiresAt = message.until) else null
+        if (message.service == service.name.lowercase() && message.token.isNotEmpty()) TrackerToken(message.token, message.refresh, message.until) else null
     } catch (_: GeneralSecurityException) {
         null
     } catch (_: SerializationException) {

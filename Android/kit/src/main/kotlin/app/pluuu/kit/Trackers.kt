@@ -43,6 +43,9 @@ enum class TrackerService {
 
     val tracksOnlyAnime: Boolean get() = this == AniList || this == MyAnimeList
 
+    /** Ob sich Handy und Fernseher eine Anmeldung teilen können. MyAnimeList erneuert sie monatlich, zwei Geräte mit derselben würden sich gegenseitig abmelden. */
+    val sharesSignIn: Boolean get() = this != MyAnimeList
+
     /** Diese Dienste bestätigen einen Code auf ihrer Seite, die reinen Anime-Dienste kehren selbst zur App zurück. */
     val usesDeviceCode: Boolean get() = !tracksOnlyAnime
 
