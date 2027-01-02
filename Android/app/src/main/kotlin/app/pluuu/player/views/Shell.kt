@@ -209,7 +209,7 @@ fun RootView(app: AppModel, isStill: Boolean, isInPicture: Boolean, askForNotifi
     }
     CompositionLocalProvider(
         LocalApp provides app, LocalTheme provides theme, LocalMascot provides app.mascot, LocalIsTv provides app.codecs.isTv, LocalIsStill provides (isStill || request != null),
-        LocalInk provides theme.colors.background.text, LocalOwnKeyboard provides (app.settings.usesOwnKeyboard && (app.codecs.isTv || LocalConfiguration.current.smallestScreenWidthDp < 600)),
+        LocalInk provides theme.colors.background.text, LocalOwnKeyboard provides ((app.settings.ownKeyboard ?: (app.settings.usesOwnKeyboard || app.codecs.isTv)) && (app.codecs.isTv || LocalConfiguration.current.smallestScreenWidthDp < 600)),
     ) {
         Box(Modifier.fillMaxSize()) {
             Backdrop(theme, isStill || request != null)

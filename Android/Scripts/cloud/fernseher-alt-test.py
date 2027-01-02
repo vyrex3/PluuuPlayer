@@ -18,6 +18,13 @@ def login():
     d.start()
     time.sleep(8)
     # Das Eingabefeld ist gleich ausgewählt.
+    d.key("DPAD_CENTER")
+    time.sleep(2)
+    d.key("DPAD_UP", "DPAD_CENTER")
+    d.shot("00 Tastatur")
+    d.key("BACK")
+    time.sleep(1)
+    d.key("DEL")
     for part in ("127.", "0.0.", "1:80", "97"):
         shell(f"input text '{part}'")
         time.sleep(0.5)

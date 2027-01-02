@@ -5,7 +5,7 @@ import sys
 import time
 import urllib.request
 
-from geraet import Device, adb
+from geraet import Device, adb, shell
 
 d = Device(sys.argv[1])
 for port in (8097, 5055, 7878, 8790):
@@ -51,6 +51,17 @@ def login():
     d.shot("01 Anmeldung")
     walk("DPAD_DOWN", "Eingabefeld", 4)
     d.shot("02 Feld ausgewählt")
+    # Wie mit der Fernbedienung am Fire TV: Die Auswahltaste öffnet die Tastatur, und was man dort wählt, steht im Feld.
+    d.key("DPAD_CENTER")
+    d.find("Leerzeichen", 10)
+    assert focused() == "q", f"Ausgewählt ist „{focused()}“ statt der ersten Taste."
+    d.key("DPAD_UP", "DPAD_CENTER", "DPAD_RIGHT", "DPAD_CENTER")
+    d.shot("02 Tastatur")
+    d.key("BACK")
+    time.sleep(1)
+    typed = next(node["text"] for node in d.nodes() if node["field"])
+    assert typed == "12", f"Getippt war „12“, im Feld steht „{typed}“."
+    d.key("DEL", "DEL")
     d.write("127.0.0.1:8097")
     walk("DPAD_DOWN", "Verbinden", 4)
     d.key("DPAD_CENTER")
@@ -312,6 +323,33 @@ def keyboard():
     area("Einstellungen")
     d.key("DPAD_RIGHT")
     # Die Seite merkt sich, wo man zuletzt war. Das kann darüber oder darunter liegen.
+    try:
+        walk("DPAD_DOWN", "Tastatur", 40)
+    except AssertionError:
+        walk("DPAD_UP", "Tastatur", 40)
+    d.key("DPAD_CENTER")
+    d.find("Vom Gerät", 10)
+    walk("DPAD_UP", "Vom Gerät", 3)
+    d.key("DPAD_CENTER")
+    time.sleep(1)
+    area("Suche")
+    d.key("DPAD_RIGHT")
+    for _ in range(7):
+        if any(node["field"] and node["focused"] for node in d.nodes()):
+            break
+        d.key("DPAD_UP")
+    d.key("DPAD_CENTER")
+    time.sleep(3)
+    # Ohne Verbindung zum Feld nennt Android hier die Art 0, und kein Buchstabe käme an.
+    state = shell("dumpsys input_method")
+    kinds = re.findall(r"inputType=0x([0-9a-f]+)", state)
+    print("Tastatur des Geräts:", re.findall(r"mInputShown=\w+", state)[:1], kinds[:4], flush=True)
+    d.shot("26 Tastatur des Geräts")
+    assert "mInputShown=true" in state and any(int(kind, 16) for kind in kinds), "Die Tastatur des Geräts ist nicht mit dem Feld verbunden."
+    d.key("BACK")
+    time.sleep(1)
+    area("Einstellungen")
+    d.key("DPAD_RIGHT")
     try:
         walk("DPAD_DOWN", "Tastatur", 40)
     except AssertionError:

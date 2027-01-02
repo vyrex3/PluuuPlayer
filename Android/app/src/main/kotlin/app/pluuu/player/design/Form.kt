@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -302,6 +303,16 @@ fun Field(
     if (usesOwn) LaunchedEffect(interaction) { interaction.interactions.collect { if (it is PressInteraction.Release) isTyping = true } }
     if (isTyping) AppKeyboard(state, hint, isSecret, { isTyping = false; onAction?.invoke() }) { isTyping = false }
     // Mit der Fernbedienung wandert man über Felder hinweg. Die Tastatur öffnet sich erst mit der Auswahltaste.
+    // Dafür darf das Feld sie beim Auswählen nicht selbst öffnen, verbindet sich dann aber auch nicht mit ihr. Sie ginge auf, und nichts käme an. Erst diese Angabe
+    // verbindet beide.
+    var opensKeyboard by remember { mutableStateOf(false) }
+    LaunchedEffect(isFocused) { if (!isFocused) opensKeyboard = false }
+    LaunchedEffect(opensKeyboard) {
+        if (opensKeyboard) {
+            withFrameNanos { }
+            screenKeyboard?.show()
+        }
+    }
     val remoteKeys = Modifier.onPreviewKeyEvent { event ->
         when (event.key) {
             Key.DirectionUp, Key.DirectionDown -> {
@@ -309,7 +320,7 @@ fun Field(
                 true
             }
             Key.DirectionCenter -> {
-                if (event.type == KeyEventType.KeyUp) if (usesOwn) isTyping = true else screenKeyboard?.show()
+                if (event.type == KeyEventType.KeyUp) if (usesOwn) isTyping = true else if (opensKeyboard) screenKeyboard?.show() else opensKeyboard = true
                 true
             }
             else -> false
@@ -323,7 +334,7 @@ fun Field(
         ) {
             if (symbol != null) Icon(symbol, 20.dp)
             val inner = Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint }.then(if (isTv) remoteKeys else Modifier)
-            val options = if (isTv) keyboard.copy(showKeyboardOnFocus = false) else keyboard
+            val options = if (isTv) keyboard.copy(showKeyboardOnFocus = opensKeyboard && !usesOwn) else keyboard
             val action = onAction?.let { act -> KeyboardActionHandler { act() } }
             val (style, cursor) = textStyle(16.sp, FontWeight.SemiBold, ink) to SolidColor(theme.colors.accent.color)
             val decorator = TextFieldDecorator { field ->

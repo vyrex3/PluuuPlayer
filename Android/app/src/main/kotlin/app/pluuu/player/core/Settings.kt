@@ -87,8 +87,10 @@ data class PlayerSettings(
     val stats: StatsMode = StatsMode.Off,
     /** Rechnet kleine Videos mit Lanczos hoch statt dem Gerät. */
     val sharpens: Boolean = false,
-    /** Tippt mit der Tastatur der App statt mit der des Geräts. */
+    /** Wahl aus Fassungen vor 0.22. Gilt noch, wenn sie eingeschaltet war. */
     val usesOwnKeyboard: Boolean = false,
+    /** Tippt mit der Tastatur der App statt mit der des Geräts. null: am Fernseher ja, sonst nein. */
+    val ownKeyboard: Boolean? = null,
 ) {
     companion object {
         val askSteps = listOf(0, 3, 4, 6, 10)

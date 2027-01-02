@@ -233,7 +233,7 @@ fun SettingsRoot() {
             PickerRow("Anzeige über dem Film", StatsMode.entries, settings.stats, { it.title }) { value -> change { it.copy(stats = value) } }
         }
         if (canChooseKeyboard()) Section(null, "Die Tastatur der App liegt unten und lässt die Treffer darüber frei.") {
-            PickerRow("Tastatur", listOf(false, true), settings.usesOwnKeyboard, { if (it) "Von Pluuu Player" else "Vom Gerät" }) { value -> change { it.copy(usesOwnKeyboard = value) } }
+            PickerRow("Tastatur", listOf(false, true), settings.ownKeyboard ?: (settings.usesOwnKeyboard || LocalIsTv.current), { if (it) "Von Pluuu Player" else "Vom Gerät" }) { value -> change { it.copy(ownKeyboard = value) } }
         }
         Section("Untertitel und Wiedergabe") {
             PickerRow("Untertitel", languages, settings.subtitleLanguage, { language(it, "Aus") }) { value -> change { it.copy(subtitleLanguage = value) } }
