@@ -209,10 +209,10 @@ private struct QualityMenu: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        @Bindable var settings = app.settings
-        let quality = settings.values.quality
+        @Bindable var app = app
+        let quality = app.watchQuality
         Menu {
-            Picker("Qualität beim Schauen", selection: $settings.values.quality) {
+            Picker("Qualität beim Schauen", selection: $app.watchQuality) {
                 ForEach(StreamQuality.allCases) { Text($0.description).tag($0) }
             }
         } label: {

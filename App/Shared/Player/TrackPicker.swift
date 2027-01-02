@@ -81,7 +81,7 @@ struct TrackPicker: View {
             Section {
                 ForEach(StreamQuality.allCases) { option in
                     row(option.description, isSelected: option == playback.quality) {
-                        app.settings.values.quality = option
+                        app.watchQuality = option
                         Task { await playback.setQuality(option) }
                     }
                 }
@@ -105,7 +105,7 @@ struct TrackPicker: View {
             ListNote("Puffer")
         } footer: {
             ListNote(playback.isLive || isTranscoding ? "Bei Sendern und umgewandelten Filmen bestimmt der Server, wie viel im Voraus kommt. Die Wahl gilt ab dem nächsten Film."
-                : "So viel lädt die App im Voraus. Mehr hilft gegen Aussetzer und braucht so lange freien Speicher.")
+                : "So viel lädt die App im Voraus, höchstens ein Viertel des freien Speichers. Mehr hilft gegen Aussetzer. Wie viel gerade da ist, steht unter „Anzeige“ bei „Netz“.")
         }
     }
 

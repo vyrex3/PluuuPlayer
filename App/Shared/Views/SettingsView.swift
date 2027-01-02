@@ -40,6 +40,12 @@ struct SettingsView: View {
                 Picker("Qualität beim Schauen", selection: $settings.values.quality) {
                     ForEach(StreamQuality.allCases) { Text($0.title).tag($0) }
                 }
+                #if os(iOS)
+                Picker("Unterwegs, im Mobilfunk", selection: $settings.values.mobileQuality) {
+                    Text("Wie zu Hause").tag(StreamQuality?.none)
+                    ForEach(StreamQuality.allCases) { Text($0.title).tag(StreamQuality?.some($0)) }
+                }
+                #endif
                 Picker("Puffer", selection: $settings.values.buffer) {
                     ForEach(BufferSize.allCases) { Text($0.title).tag($0) }
                 }

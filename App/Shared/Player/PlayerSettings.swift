@@ -65,7 +65,8 @@ enum BufferSize: String, Codable, CaseIterable, Identifiable {
         case .small: 5
         case .normal: nil
         case .large: 45
-        case .huge: 150
+        // Ab 151 Stücken hebt die Engine ihre Grenze von 2 GB auf. Bei großen 4K-Filmen wären das sonst nur drei Minuten.
+        case .huge: 151
         case .whole: Int.max
         }
     }
@@ -283,6 +284,8 @@ final class PlayerSettings {
         var usesOwnKeyboard = false
         /// Alles außer dem Original rechnet der Server vorher kleiner.
         var quality = StreamQuality.original
+        /// Im Mobilfunk. nil: wie zu Hause.
+        var mobileQuality: StreamQuality?
         var buffer = BufferSize.normal
         /// Leer: Standardspur der Datei.
         var audioLanguage = ""

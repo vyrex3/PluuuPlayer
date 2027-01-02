@@ -71,6 +71,8 @@ final class AppModel {
     var markRequest: MarkRequest?
     /// Ein Fernseher möchte sich mit diesem Handy bei einem Dienst anmelden.
     var handover: HandoverRequest?
+    /// Ob das Gerät gerade über Mobilfunk oder einen Hotspot im Netz ist.
+    let network = NetworkWatch()
     /// Neuer Titel für den Player, der schon offen ist.
     private(set) var switchRequest: PlayRequest?
     /// Sender, auf den gerade umgeschaltet wurde. Sein Name steht kurz im Bild.
@@ -261,7 +263,7 @@ final class AppModel {
             settings.values.shape.layout = layout
             say("Lautsprecher: \(layout.title)")
         case .quality(let quality):
-            settings.values.quality = quality
+            watchQuality = quality
             if isWatching { Task { await playback.setQuality(quality) } }
             say("Qualität: \(quality.title)")
         case .upscaling(let id):
@@ -583,8 +585,17 @@ final class AppModel {
     var playbackValues: PlayerSettings.Values {
         var values = settings.values
         if catalog.isOn, values.audioLanguage.isEmpty { values.audioLanguage = "de" }
+        values.quality = watchQuality
         return values
     }
+
+    /// Qualität, die gerade gilt: im Mobilfunk die für unterwegs, falls eine eingestellt ist.
+    var watchQuality: StreamQuality {
+        get { usesMobileQuality ? settings.values.mobileQuality ?? settings.values.quality : settings.values.quality }
+        set { if usesMobileQuality { settings.values.mobileQuality = newValue } else { settings.values.quality = newValue } }
+    }
+
+    private var usesMobileQuality: Bool { network.isMobile && settings.values.mobileQuality != nil }
 
     /// Sucht eine Quelle zu einem Titel aus dem Katalog und zeigt dabei, wie weit der Server ist.
     func playFromCatalog(_ item: CatalogItem, season: Int? = nil, episode: Int? = nil) {

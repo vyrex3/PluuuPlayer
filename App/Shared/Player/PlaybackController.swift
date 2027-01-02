@@ -1032,7 +1032,8 @@ final class PlaybackController: ObservableObject {
         if let rate = stream?.averageFrameRate ?? now?.observedFps, rate > 0 { frames = rate.formatted(.number.precision(.fractionLength(0 ... 3))) + " Bilder/s" }
         if let pipeline = engine.activeAudioDecoder { sound = pipeline.contains("→") ? "vom Gerät umgewandelt" : "unverändert" }
         if let speed = rate(now?.networkThroughputMbps) { arriving = speed + " kommen an" }
-        if let seconds = now?.forwardBufferSeconds { ahead = "\(Int(seconds)) Sekunden im Voraus" }
+        // Der Player selbst hält nur wenige Sekunden. Der große Vorrat liegt auf dem Gerät, und den zählt die Uhr der Engine mit.
+        if let seconds = [now?.forwardBufferSeconds, engine.clock.bufferedPosition - engine.clock.currentTime].compactMap({ $0 }).max(), seconds >= 0 { ahead = "\(Int(seconds)) Sekunden im Voraus" }
         if let bytes = now?.cachedBytes, bytes > 0 { loaded = "\(bytes / 1_000_000) MB geladen" }
         if let count = now?.droppedFrameCount, count > 0 { lost = "\(count) Bilder verloren" }
 
