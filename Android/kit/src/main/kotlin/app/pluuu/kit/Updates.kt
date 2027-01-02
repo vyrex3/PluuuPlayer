@@ -32,7 +32,7 @@ data class AppRelease(@SerialName("tag_name") val tag: String, val assets: List<
             val response = SharedHttp.newCall(Request.Builder().url("https://api.github.com/repos/$REPO/releases/latest").header("Accept", "application/vnd.github+json").build()).await()
             val isGood = response.isSuccessful
             val text = response.text()
-            if (!isGood) throw java.io.IOException("GitHub")
+            if (!isGood) throw java.io.IOException("GitHub ${response.code}")
             return parse(text)
         }
     }

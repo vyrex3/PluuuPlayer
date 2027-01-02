@@ -27,4 +27,13 @@ class UpdatesTest {
         assertNull(found.asset("b.apk"))
         assertEquals("0.19.0", found.version)
     }
+
+    /** Ob sich die echte Antwort von GitHub lesen lässt. Nur mit „[live]“ im Titel. */
+    @Test
+    fun readsTheRealAnswer() = kotlinx.coroutines.runBlocking {
+        org.junit.Assume.assumeTrue(System.getenv("PLUUU_LIVE") == "1")
+        val found = AppRelease.latest()
+        println("GitHub nennt ${found.version} mit ${found.assets.size} Dateien")
+        assertTrue(found.asset("PluuuPlayer-Android.apk") != null)
+    }
 }

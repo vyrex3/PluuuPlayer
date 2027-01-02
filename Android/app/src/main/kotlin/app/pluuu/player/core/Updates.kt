@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -49,7 +50,15 @@ class UpdateCenter(private val context: Context, private val scope: CoroutineSco
     fun look(isAsked: Boolean = false) {
         if (isAsked) message = "Wird gesucht …"
         scope.launch {
-            val found = attempt { AppRelease.latest() }
+            val found = attempt {
+                try {
+                    AppRelease.latest()
+                } catch (error: Exception) {
+                    // Ohne den Grund lässt sich im Nachhinein nicht sagen, ob GitHub, das Netz oder die App schuld war.
+                    if (error !is CancellationException) Log.w("PluuuUpdate", "${error::class.java.simpleName}: ${error.message?.take(300)}")
+                    throw error
+                }
+            }
             release = found?.takeIf { it.isNewerThan(current) && it.asset(FILE) != null }
             message = if (!isAsked || release != null) null else if (found == null) "GitHub antwortet gerade nicht." else "Du hast die neueste Version."
             val version = release?.version
