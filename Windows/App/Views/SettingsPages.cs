@@ -91,7 +91,7 @@ public sealed class SettingsPage(JellyfinClient client) : Page(client)
                 App.Catalog.IsOn ? Form.Link(Symbols.Server, "Servererweiterung", () => Open(new CatalogConnectPage(Client)),
                     note: App.Catalog.IsReachable switch { true => "Verbunden", false => App.Catalog.Failure, _ => "Wird geprüft …" }, isChecked: App.Catalog.IsReachable == true) : null),
             Form.Section("Liederkennung", null, Form.Link(Symbols.Music, "Welches Lied läuft?", () => Open(new SongPage(Client)))),
-            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr und AniList anmelden (Omniphile läuft über Trakt) oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
+            Form.Section("Verbinden", "Bei Trakt, Simkl, WeTrakr, AniList und MyAnimeList anmelden (Omniphile läuft über Trakt) oder in Discord zeigen, was du gerade schaust. Steuern können dich nur Geräte, die am selben Server mit deinem Benutzer angemeldet sind.",
                 Form.Toggle("Andere Geräte dürfen diese App steuern", settings.AllowsControl, value => Change(known => known with { AllowsControl = value })),
                 Form.Link(Symbols.Clipboard, "Tracker", () => Open(new TrackersPage(Client))),
                 Form.Link(Symbols.Plus, "Seerr, Radarr und Sonarr", () => Open(new WishConnectPage(Client)), note: "Filme und Serien wünschen", isChecked: App.Wishes.IsConnected),

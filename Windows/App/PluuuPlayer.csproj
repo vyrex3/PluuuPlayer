@@ -15,7 +15,7 @@
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
 
-  <!-- Kennungen, unter denen Pluuu Player bei den Trackern und Discord registriert ist. Sie sind öffentlich, siehe README. -->
+  <!-- Kennungen, unter denen Pluuu Player bei den Trackern und Discord registriert ist. Sie sind öffentlich, siehe README. Nur die von MyAnimeList nicht, sie kommt aus Scripts/paket.ps1. -->
   <PropertyGroup>
     <TraktClientId Condition="'$(TraktClientId)' == ''">XTOVYuVxwbRN2IEl8QXc5WdhKLV1I9Bhac51AcDdVZs</TraktClientId>
     <SimklClientId Condition="'$(SimklClientId)' == ''">c4e66a54c09332768eeb0da1397edd7e757b4fa7739106b7d41c698cf4e45dc7</SimklClientId>

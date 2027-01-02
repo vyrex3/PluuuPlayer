@@ -6,6 +6,10 @@ $dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue).Source
 if (-not $dotnet) { $dotnet = "$env:ProgramFiles\dotnet\dotnet.exe" }
 function Invoke-Step([string]$name, [scriptblock]$step) { "== $name"; & $step; if ($LASTEXITCODE) { throw "$name ist fehlgeschlagen." } }
 
+# MyAnimeList verbietet, diese Kennung zu veröffentlichen. Sie liegt deshalb nur auf dem PC. Ohne sie zeigt die App „noch nicht freigeschaltet“.
+$malFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Pluuu Player Schlüssel\myanimelist.txt'
+if (Test-Path $malFile) { $env:MalClientId = [IO.File]::ReadAllText($malFile).Trim() } else { Write-Warning 'Die Kennung von MyAnimeList fehlt.' }
+
 Push-Location $root
 try {
     & "$PSScriptRoot\get-libmpv.ps1"

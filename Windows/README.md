@@ -264,5 +264,6 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - Die Installationsdatei ist nicht signiert. Windows warnt deshalb beim ersten Start („Weitere Informationen“, „Trotzdem ausführen“).
 - Keine automatischen Updates. Velopack kann das, es fehlt nur eine Adresse für neue Fassungen.
 - Downloads laufen nur, solange die App offen ist. Beim nächsten Start gehen sie an derselben Stelle weiter.
-- MyAnimeList ist wie auf dem iPhone noch nicht freigeschaltet.
+- **MyAnimeList (0.21.0):** Die Kennung darf laut MyAnimeList nicht öffentlich stehen. `paket.ps1` liest sie aus einer Datei auf dem PC, ohne sie steht dort „noch nicht freigeschaltet“.
+  Am Fernseher meldet man sich über Pluuu Player auf dem Handy an (`Handover`). Der Fernseher bekommt eine eigene Anmeldung samt Erneuerung (`sharesSignIn`), sonst melden sich beide Geräte gegenseitig ab.
 - Vor einer Veröffentlichung prüfen, ob libmpv wirklich keine GPL-Teile enthält, oder es selbst bauen. Der Anbieter gibt dafür keine Garantie.
