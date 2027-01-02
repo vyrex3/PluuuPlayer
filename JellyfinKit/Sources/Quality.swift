@@ -2,7 +2,7 @@ import Foundation
 
 /// Wie groß der Film beim Schauen sein darf. Alles außer dem Original rechnet der Server vorher kleiner.
 public enum StreamQuality: String, Codable, CaseIterable, Identifiable, Sendable {
-    case original, fullHDHigh, fullHD, hd, sd, mini
+    case original, uhdHigh, uhd, fullHDHigh, fullHD, hd, sd, mini
 
     public var id: Self { self }
 
@@ -10,6 +10,8 @@ public enum StreamQuality: String, Codable, CaseIterable, Identifiable, Sendable
     var limits: (bitrate: Int, height: Int) {
         switch self {
         case .original: (DeviceProfile.maxBitrate, .max)
+        case .uhdHigh: (40_000_000, 2160)
+        case .uhd: (25_000_000, 2160)
         case .fullHDHigh: (20_000_000, 1080)
         case .fullHD: (10_000_000, 1080)
         case .hd: (5_000_000, 720)
@@ -19,7 +21,7 @@ public enum StreamQuality: String, Codable, CaseIterable, Identifiable, Sendable
     }
 
     public var title: String {
-        self == .original ? "Original (Direct Play)" : "\(limits.height)p · \(limits.bitrate / 1_000_000) Mbit/s"
+        self == .original ? "Original (Direct Play)" : "\(limits.height == 2160 ? "4K" : "\(limits.height)p") · \(limits.bitrate / 1_000_000) Mbit/s"
     }
 
     /// Was eine Stunde höchstens verbraucht, in Gigabyte.
@@ -32,6 +34,12 @@ public enum StreamQuality: String, Codable, CaseIterable, Identifiable, Sendable
         while text.hasSuffix("0") { text.removeLast() }
         if text.hasSuffix(",") { text.removeLast() }
         return "\(title) · höchstens \(text) GB pro Stunde"
+    }
+
+    /// So groß kommt das Bild an, wenn der Server es auf diese Stufe verkleinert. nil, wenn er die Größe der Datei nicht kennt.
+    public func size(of source: JellyfinMediaSource?) -> (width: Int, height: Int)? {
+        guard let stream = source?.videoStream, let width = stream.width, let height = stream.height, width > 0, height > 0 else { return nil }
+        return height - 8 <= limits.height ? (width, height) : (width * limits.height / height / 2 * 2, limits.height)
     }
 
     /// Ob die Datei schon klein genug ist. Weiß der Server es nicht, gilt sie als zu groß.

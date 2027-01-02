@@ -165,6 +165,9 @@ final class PlaybackController: ObservableObject {
             .store(in: &subscriptions)
     }
 
+    /// Die Qualität wurde gerade umgestellt. Sobald es läuft, steht da, was daraus wurde.
+    private var asksAboutQuality = false
+
     /// Der Server prüft die Quelle erst, wenn sie jemand öffnet.
     @ObservationIgnored private var isPatient = false
 
@@ -270,6 +273,7 @@ final class PlaybackController: ObservableObject {
     private func mode(of kind: SkipKind) -> SkipMode { kind.isAtEnd ? settings.outro : settings.intro }
 
     private func watchParts() {
+        prepareNext()
         var part: SkipPart?
         if item != nil, !isFinished, !isOpening, engine.hasFirstFrameReadyForDisplay { part = SkipParts.current(parts, at: engine.clock.currentTime) }
         if let found = part, mode(of: found.kind) == .off { part = nil }
@@ -320,6 +324,7 @@ final class PlaybackController: ObservableObject {
     func setQuality(_ newValue: StreamQuality) async {
         guard newValue != quality else { return }
         quality = newValue
+        asksAboutQuality = true
         guard item != nil, active?.method != .local else { return }
         await open(version: currentVersion, selection: TranscodeSelection(), at: reportedPosition)
     }
@@ -358,7 +363,10 @@ final class PlaybackController: ObservableObject {
             func request(_ version: String?, like previous: JellyfinMediaSource?, _ options: StreamOptions) async throws -> PlaybackPlan? {
                 try await requestPlan(of: item, client: client, version: version, like: previous, selection: selection, options: options, current: current)
             }
-            let answer: PlaybackPlan? = if let local { local } else { try await request(version, like: previous, StreamOptions(quality: quality)) }
+            // Die nächste Folge hat die App schon vorbereitet, während die letzte noch lief.
+            let ready = local == nil && version == nil && selection == TranscodeSelection() ? await takePreparation(for: item, like: previous) : nil
+            guard current == generation, !Task.isCancelled else { return }
+            let answer: PlaybackPlan? = if let known = local ?? ready?.plan { known } else { try await request(version, like: previous, StreamOptions(quality: quality)) }
             guard let plan = answer else { return }
             if isPatient, let first = plan.candidates.first(where: { $0.method != .transcode && $0.method != .local }) {
                 // Die Engine wartet nicht lange genug. Deshalb hält die App selbst die Leitung, bis der Server die Quelle geprüft hat.
@@ -368,7 +376,7 @@ final class PlaybackController: ObservableObject {
                 isPatient = false
             }
             var support: [StreamCandidate: RangeSupport] = [:]
-            if !plan.source.isLive { support = await StreamProbe.support(for: plan.candidates) }
+            if let ready { support = ready.support } else if !plan.source.isLive { support = await StreamProbe.support(for: plan.candidates) }
             guard current == generation, !Task.isCancelled else { return }
             self.plan = plan
             engine.setNowPlayingInfo(nowPlayingInfo(for: item))
@@ -389,12 +397,15 @@ final class PlaybackController: ObservableObject {
             for candidate in candidates {
                 switch await attempt(candidate, of: plan, at: position, client: client, current: current) {
                 case .running:
-                    if plan.lacksTranscode { say("Der Server kann diesen Titel nicht verkleinern. Es läuft das Original.") }
+                    if !isChannel, let note = plan.qualityNote(quality, method: candidate.method, isAsked: asksAboutQuality) { say(note) }
+                    asksAboutQuality = false
                     return
                 case .overtaken: return
                 case .failed(let error): lastError = error
                 }
             }
+            // Vielleicht ist die vorbereitete Quelle inzwischen abgelaufen. Dann noch einmal ganz frisch.
+            if ready != nil { return await open(version: nil, like: previous, selection: selection, at: position) }
             // Letzter Ausweg: Der Server soll den Titel in das Format umwandeln, das überall läuft.
             if local == nil {
                 await releaseChannel()?.value
@@ -515,6 +526,8 @@ final class PlaybackController: ObservableObject {
         plan = nil
         (details, chapters, hasChapters, fileChapters) = (nil, [], false, [])
         skipWatch?.cancel()
+        preparation?.task.cancel()
+        (preparation, upcoming) = (nil, nil)
         upscalingGuard?.cancel()
         (parts, serverParts, skippable) = ([], [], nil)
         active = nil
@@ -597,8 +610,68 @@ final class PlaybackController: ObservableObject {
     func nextEpisode() async -> JellyfinItem? {
         guard let item, let client else { return nil }
         if let mix, mix.contains(item.id) { return mix.item(after: item.id) }
+        if let upcoming, upcoming.after == item.id { return upcoming.item }
         if let next = try? await client.nextEpisode(after: item) { return next }
         return offline?.episode(after: item)
+    }
+
+    // MARK: - Nächste Folge vorbereiten
+
+    /// Wege zur nächsten Folge, geholt und geprüft, während die laufende noch spielt.
+    private struct Preparation {
+        typealias Result = (plan: PlaybackPlan, support: [StreamCandidate: RangeSupport])
+        let item: String
+        let like: String?
+        let quality: StreamQuality
+        let since = Date.now
+        let task: Task<Result?, Never>
+
+        /// Adressen von Online-Quellen gelten nicht ewig.
+        var isFresh: Bool { -since.timeIntervalSinceNow < 900 }
+    }
+
+    private var upcoming: (after: String, item: JellyfinItem)?
+    private var preparation: Preparation?
+    private var searchesNext = false
+    private var searchedNext = Date.distantPast
+
+    /// Läuft zweimal in der Sekunde mit. Kurz nach dem Start sucht es die nächste Folge, in den letzten zehn Minuten auch ihre Quelle.
+    private func prepareNext() {
+        guard let item, let client, item.kind == .episode || mix?.contains(item.id) == true, !isOpening, !isFinished, engine.state == .playing, active?.method != .local else { return }
+        let left = duration - engine.clock.currentTime
+        guard duration > 0 else { return }
+        let next = mix?.contains(item.id) == true ? mix?.item(after: item.id) : upcoming?.after == item.id ? upcoming?.item : nil
+        guard let next else {
+            guard !searchesNext, mix?.contains(item.id) != true, -searchedNext.timeIntervalSinceNow > 60 else { return }
+            (searchesNext, searchedNext) = (true, .now)
+            Task {
+                let found = try? await client.nextEpisode(after: item)
+                searchesNext = false
+                if let found, self.item?.id == item.id { upcoming = (item.id, found) }
+            }
+            return
+        }
+        guard left < 600, offline?.plan(for: next) == nil else { return }
+        let like = next.seriesId != nil && next.seriesId == item.seriesId ? plan?.source : nil
+        if let preparation, preparation.item == next.id, preparation.like == like?.id, preparation.quality == quality, preparation.isFresh { return }
+        preparation?.task.cancel()
+        let quality = self.quality
+        preparation = Preparation(item: next.id, like: like?.id, quality: quality, task: Task {
+            guard let plan = try? await client.playbackPlan(itemId: next.id, like: like, options: StreamOptions(quality: quality)), !plan.source.isLive, !Task.isCancelled else { return nil }
+            let support = await StreamProbe.support(for: plan.candidates)
+            return (plan: plan, support: support)
+        })
+    }
+
+    /// Jede Vorbereitung gilt nur einmal.
+    private func takePreparation(for item: JellyfinItem, like previous: JellyfinMediaSource?) async -> Preparation.Result? {
+        guard let known = preparation else { return nil }
+        preparation = nil
+        guard known.item == item.id, known.like == previous?.id, known.quality == quality, known.isFresh else {
+            known.task.cancel()
+            return nil
+        }
+        return await known.task.value
     }
 
     // MARK: - Steuerung
@@ -913,6 +986,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private var pictureSize: (width: Int, height: Int) {
+        // Was der Server verkleinert, kommt als Playlist. Dort nennt die Engine keine oder noch die alte Größe.
+        if isTranscoding, let size = quality.size(of: plan?.source) { return size }
         let known = (Int(engine.sourceVideoWidth), Int(engine.sourceVideoHeight)), stream = plan?.source.videoStream
         return known.0 > 0 ? known : (stream?.width ?? 0, stream?.height ?? 0)
     }
@@ -923,8 +998,14 @@ final class PlaybackController: ObservableObject {
         let isLossless = LosslessAudio.isShown(losslessState, pipeline: engine.activeAudioDecoder ?? ""), size = pictureSize
         let source = isTranscoding ? nil : plan?.source
         let measured = engine.liveTelemetry?.averageBitrateMbps.map { $0 * 1_000_000 }
-        let resolution = MediaBadges.resolution(width: size.width, height: size.height), release = source.flatMap { VersionInfo($0).release }
-        let labels: [String?] = [resolution, videoFormatLabel, release, audioFormat?.label, isLossless ? "Lossless" : nil, MediaBadges.megabits(source?.totalBitrate ?? measured)]
+        // Verkleinert der Server, stehen beide Größen da: „4K → 1080p“.
+        let arriving = MediaBadges.resolution(width: size.width, height: size.height), stream = plan?.source.videoStream
+        let original = isTranscoding ? MediaBadges.resolution(width: stream?.width ?? 0, height: stream?.height ?? 0) : nil
+        let resolution = original != nil && arriving != nil && original != arriving ? "\(original!) → \(arriving!)" : arriving
+        let way = !isTranscoding || isLive ? nil : quality == .original ? "Umgewandelt" : "Verkleinert"
+        let limit = isTranscoding && quality != .original ? quality.title.components(separatedBy: " · ").last.map { "bis \($0)" } : nil
+        let release = source.flatMap { VersionInfo($0).release }
+        let labels: [String?] = [resolution, way, videoFormatLabel, release, audioFormat?.label, isLossless ? "Lossless" : nil, limit ?? MediaBadges.megabits(source?.totalBitrate ?? measured)]
         return labels.compactMap { $0 }
     }
 
@@ -955,7 +1036,7 @@ final class PlaybackController: ObservableObject {
         if let bytes = now?.cachedBytes, bytes > 0 { loaded = "\(bytes / 1_000_000) MB geladen" }
         if let count = now?.droppedFrameCount, count > 0 { lost = "\(count) Bilder verloren" }
 
-        add("Bild", picture, stream?.codec?.uppercased(), videoFormatLabel, frames)
+        add("Bild", picture, isTranscoding ? nil : stream?.codec?.uppercased(), videoFormatLabel, frames)
         add("Ton", audioFormat?.label, activeAudioTrack.flatMap { MediaBadges.channelLayout($0.channels) }, sound)
         add("Datei", release, source?.container?.split(separator: ",").first?.uppercased(), MediaBadges.megabits(source?.totalBitrate).map { $0 + " im Schnitt" })
         add("Jetzt", rate(now?.instantBitrateMbps))
@@ -969,7 +1050,7 @@ final class PlaybackController: ObservableObject {
         switch active?.method {
         case .remote: "Original, direkt"
         case .server: "Original vom Server"
-        case .transcode: "Vom Server umgewandelt"
+        case .transcode: quality == .original || isLive ? "Vom Server umgewandelt" : "Vom Server verkleinert auf \(quality.title)"
         case .local: "Auf diesem Gerät"
         case nil: "–"
         }
@@ -1041,12 +1122,17 @@ final class PlaybackController: ObservableObject {
         for item: JellyfinItem, client: JellyfinClient, settings: PlayerSettings.Values
     ) async -> Upscaling {
         guard settings.detectsAnime, settings.upscaling != .off else { return settings.upscaling }
+        if let known = knownAnime[item.seriesId ?? item.id] { return known && !settings.upscaling.isAnime ? .anime : settings.upscaling }
         var whole = item
         // Folgen tragen ihr Genre meist nur an der Serie.
         if item.kind == .episode, let seriesId = item.seriesId, let series = try? await client.item(seriesId) { whole = series }
         let isAnime = item.isAnime ? true : await client.recognized(whole).isAnime
+        if item.kind != .episode || whole.id != item.id { knownAnime[item.seriesId ?? item.id] = isAnime }
         return isAnime && !settings.upscaling.isAnime ? .anime : settings.upscaling
     }
+
+    /// Erspart bei der nächsten Folge die Frage, ob die Serie ein Anime ist.
+    private var knownAnime: [String: Bool] = [:]
 
     private func nowPlayingInfo(for item: JellyfinItem) -> [String: Any] {
         var info: [String: Any] = [MPMediaItemPropertyTitle: item.title]

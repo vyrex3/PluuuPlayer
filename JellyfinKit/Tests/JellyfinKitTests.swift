@@ -757,7 +757,23 @@ final class JellyfinKitTests: XCTestCase {
         XCTAssertEqual((forced["CodecProfiles"] as? [Any])?.count, 0)
     }
 
+    func testQualityTellsWhatArrives() throws {
+        let uhd = try decode(JellyfinMediaSource.self, #"{"MediaStreams":[{"Type":"Video","Width":3840,"Height":1606}]}"#)
+        func size(_ quality: StreamQuality) -> [Int] { quality.size(of: uhd).map { [$0.width, $0.height] } ?? [] }
+        XCTAssertEqual([size(.original), size(.uhd), size(.fullHD), size(.hd)], [[3840, 1606], [3840, 1606], [2582, 1080], [1720, 720]])
+        XCTAssertNil(StreamQuality.hd.size(of: nil))
+
+        let large = #""Protocol":"File","Bitrate":60000000,"TranscodingUrl":"/videos/c/master.m3u8","MediaStreams":[{"Type":"Video","Height":2160}]"#
+        let smaller = try plan(large, StreamOptions(quality: .uhd))
+        XCTAssertEqual(ways(smaller), [.transcode, .server])
+        XCTAssertEqual(smaller.qualityNote(.uhd, method: .transcode, isAsked: true), "Dein Server verkleinert jetzt auf 4K · 25 Mbit/s.")
+        XCTAssertNil(smaller.qualityNote(.uhd, method: .transcode, isAsked: false))
+        XCTAssertEqual(smaller.qualityNote(.uhd, method: .server, isAsked: false), "Der Server konnte gerade nicht verkleinern. Es läuft das Original.")
+        XCTAssertEqual(try plan(large).qualityNote(.original, method: .server, isAsked: true), "Es läuft das Original.")
+    }
+
     func testQualityNames() {
+        XCTAssertEqual(StreamQuality.uhdHigh.description, "4K · 40 Mbit/s · höchstens 18 GB pro Stunde")
         XCTAssertEqual(StreamQuality.original.description, "Original (Direct Play)")
         XCTAssertEqual(StreamQuality.fullHD.description, "1080p · 10 Mbit/s · höchstens 4,5 GB pro Stunde")
         XCTAssertEqual(StreamQuality.fullHDHigh.description, "1080p · 20 Mbit/s · höchstens 9 GB pro Stunde")

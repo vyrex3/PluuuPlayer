@@ -13,6 +13,7 @@ struct PlayerControls: View {
     @Environment(AppModel.self) private var app
     @State private var isVisible = true
     @State private var showsTracks = false
+    @State private var showsDevices = false
     @State private var panel: PlayerTab?
     /// Der Knopf zum Überspringen bleibt zehn Sekunden von selbst stehen, danach nur mit der Bedienung.
     @State private var offersSkip = false
@@ -84,12 +85,13 @@ struct PlayerControls: View {
         .persistentSystemOverlays(.hidden)
         .task(id: lastTouch) {
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, engine.state == .playing, !showsTracks, panel == nil else { return }
+            guard !Task.isCancelled, engine.state == .playing, !showsTracks, !showsDevices, panel == nil else { return }
             withAnimation(.easeInOut(duration: 0.3)) { isVisible = false }
         }
         .sheet(isPresented: $showsTracks, onDismiss: touched) {
             TrackPicker(playback: playback, engine: engine).presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showsDevices, onDismiss: touched) { HandOffSheet().presentationDetents([.medium, .large]) }
         .sheet(item: $panel, onDismiss: touched) { tab in
             if let client = app.client { PlayerPanel(playback: playback, engine: engine, client: client, book: book, chosen: tab).presentationDetents([.medium, .large]) }
         }
@@ -143,14 +145,6 @@ struct PlayerControls: View {
                 if let subtitle { Text(subtitle).font(.caption.bold()).opacity(0.8).lineLimit(1) }
             }
             Spacer(minLength: 0)
-            if let devices = app.connect.devices, !devices.isEmpty {
-                Menu {
-                    Section("Dort weiterschauen") {
-                        ForEach(devices) { device in Button(device.name, systemImage: device.symbol) { app.handOver(to: device) } }
-                    }
-                } label: { symbol("airplayvideo") }
-                .accessibilityLabel("Auf einem anderen Gerät weiterschauen")
-            }
             if playback.isPictureInPicturePossible {
                 button("Bild in Bild", "pip.enter") { playback.startPictureInPicture() }
             }
@@ -181,6 +175,15 @@ struct PlayerControls: View {
         if playback.item?.kind == .episode { tabs.insert((.episodes, "list.bullet"), at: 0) }
         if playback.isAnime, playback.item?.kind != .channel { tabs.insert((.characters, "person.2.fill"), at: playback.item?.kind == .episode ? 1 : 0) }
         return ScrollView(.horizontal) { HStack(spacing: 4) {
+            Button {
+                touched()
+                showsDevices = true
+            } label: {
+                Label("Auf anderem Gerät", systemImage: "tv.and.mediabox.fill").font(.system(.footnote, weight: .heavy)).lineLimit(1)
+                    .padding(.horizontal, 8).frame(minHeight: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(SquishButtonStyle())
+            .accessibilityLabel("Auf einem anderen Gerät weiterschauen")
             ForEach(tabs, id: \.0) { tab, symbol in
                 Button {
                     touched()
@@ -218,6 +221,44 @@ struct PlayerControls: View {
             .font(.system(size: 18 * look.buttonSize.scale, weight: .bold))
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+    }
+}
+
+/// Ein Tipp auf ein Gerät, und der Film läuft dort an derselben Stelle weiter. Dieses hier wird zur Fernbedienung.
+private struct HandOffSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Wo soll es weitergehen?").font(.title2.weight(.black))
+                if let devices = app.connect.devices {
+                    ForEach(devices) { device in
+                        Button {
+                            dismiss()
+                            app.handOver(to: device)
+                        } label: {
+                            Label(device.name, systemImage: device.symbol).font(.headline.weight(.heavy)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.themedProminent)
+                    }
+                    if devices.isEmpty { Text("Gerade ist kein anderes Gerät da. Öffne Pluuu Player auf dem Fernseher, iPad oder PC und melde dich dort mit demselben Benutzer an.") }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .themedPage()
+        // Wer die App am Fernseher jetzt erst öffnet, taucht gleich von selbst auf.
+        .task {
+            while !Task.isCancelled {
+                await app.connect.look()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 }
 

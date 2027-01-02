@@ -83,6 +83,8 @@ extension StreamQuality {
     public var remoteName: String {
         switch self {
         case .original: "Original"
+        case .uhdHigh: "UhdHigh"
+        case .uhd: "Uhd"
         case .fullHDHigh: "FullHdHigh"
         case .fullHD: "FullHd"
         case .hd: "Hd"

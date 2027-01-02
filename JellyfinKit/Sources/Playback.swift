@@ -78,6 +78,16 @@ public struct PlaybackPlan: Sendable {
         self.externalSubtitles = externalSubtitles
     }
 
+    /// Was über die Qualität zu sagen ist, sobald der Titel läuft.
+    /// - Parameter isAsked: Jemand hat sie gerade umgestellt und will wissen, was daraus wurde.
+    public func qualityNote(_ quality: StreamQuality, method: StreamCandidate.Method, isAsked: Bool) -> String? {
+        if method == .transcode { return isAsked && quality != .original ? "Dein Server verkleinert jetzt auf \(quality.title)." : nil }
+        if lacksTranscode { return "Der Server kann diesen Titel nicht verkleinern. Es läuft das Original." }
+        if prefersTranscode, method != .local { return "Der Server konnte gerade nicht verkleinern. Es läuft das Original." }
+        guard isAsked else { return nil }
+        return quality == .original ? "Es läuft das Original." : "Diese Datei ist schon klein genug. Es läuft das Original."
+    }
+
     /// Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
     /// spulen kann. Sonst ist die umgewandelte Fassung besser, denn darin gehen Spulen und Tonspur-Wechsel.
     public func ordered(by support: [StreamCandidate: RangeSupport]) -> [StreamCandidate] {
