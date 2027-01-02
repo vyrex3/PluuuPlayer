@@ -24,7 +24,7 @@ data class AppRelease(@SerialName("tag_name") val tag: String, val assets: List<
     }
 
     companion object {
-        const val REPO = "vyrex3x/PluuuPlayer"
+        const val REPO = "vyrex3/PluuuPlayer"
         private val json = Json { ignoreUnknownKeys = true }
         private fun numbers(text: String) = text.split('.').map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
         fun parse(text: String): AppRelease = json.decodeFromString(serializer(), text)

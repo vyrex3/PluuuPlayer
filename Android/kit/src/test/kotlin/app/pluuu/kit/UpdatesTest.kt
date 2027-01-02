@@ -22,7 +22,7 @@ class UpdatesTest {
 
     @Test
     fun onlyFilesFromTheOwnPageCount() {
-        val found = AppRelease.parse("""{"tag_name":"v0.19.0","draft":false,"assets":[{"name":"a.apk","browser_download_url":"https://github.com/vyrex3x/PluuuPlayer/releases/download/v0.19.0/a.apk","size":5,"digest":"sha256:ab"},{"name":"b.apk","browser_download_url":"https://boese.example/b.apk"}]}""")
+        val found = AppRelease.parse("""{"tag_name":"v0.19.0","draft":false,"assets":[{"name":"a.apk","browser_download_url":"https://github.com/vyrex3/PluuuPlayer/releases/download/v0.19.0/a.apk","size":5,"digest":"sha256:ab"},{"name":"b.apk","browser_download_url":"https://boese.example/b.apk"}]}""")
         assertEquals("sha256:ab", found.asset("a.apk")?.digest)
         assertNull(found.asset("b.apk"))
         assertEquals("0.19.0", found.version)
