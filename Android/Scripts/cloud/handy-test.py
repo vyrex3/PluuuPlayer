@@ -712,6 +712,12 @@ def big_buffer():
     def stored():
         found = re.match(r"(\d+)", shell(f"du -sk /data/data/{PACKAGE}/cache/voraus", check=False).strip())
         return int(found[1]) // 1024 if found else 0
+    # Davor lief noch ein geladener Film.
+    for _ in range(4):
+        if "Suche" in d.texts():
+            break
+        d.key("BACK")
+        time.sleep(2)
     d.tap("Suche", last=True)
     time.sleep(1)
     if "Abspielen" in d.texts():
