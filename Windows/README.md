@@ -269,6 +269,8 @@ Kern in `Extras` (C#, Kotlin, Swift, gleiche Tests). Die Ideen stammen aus dem V
 - **Puffer (0.22.0):** Zählt Sekunden, nicht Megabyte (`BufferSize.Need`). Große Filme liegen auf der Festplatte. libmpv beachtet dort `demuxer-max-bytes` nicht und gibt Platz erst am Ende frei (gemessen),
   deshalb begrenzt `cache-secs`, und der ganze Film muss darauf passen. Android lädt dafür mit `ReadAhead` auf den Gerätespeicher. Am Apple TV hebt die Engine ihre Grenze von 2 GB erst ab 151 Stücken auf.
 - **Suche der Erweiterung (0.22.0):** TMDB verzeiht keine Tippfehler, „gozilla vs kong“ findet dort nichts. `similar_names` fragt mit je einem Wort weniger nach. Eine Zahl am Ende kann eine Folge oder ein Filmtitel sein („Cars 3“), beides wird gesucht.
+- **Anmelden am Fernseher (0.23.0):** Der QR-Code führt auf eine Seite des Fernsehers, die schickt das Handy über `vyrex3.github.io/PluuuPlayer/anmelden/` zum Dienst. Die merkt sich im Browser den Fernseher, nimmt die Antwort an
+  und ruft ihn damit auf. Sie schickt nur an Adressen im eigenen Netz. Der Prüfwert (`code_verifier`) bleibt auf dem Fernseher, ohne ihn ist die Antwort wertlos. AniList kehrt jetzt immer über diese Seite zurück, auch auf Handy und PC.
 - **MyAnimeList (0.21.0):** Die Kennung darf laut MyAnimeList nicht öffentlich stehen. `paket.ps1` liest sie aus einer Datei auf dem PC, ohne sie steht dort „noch nicht freigeschaltet“.
   Am Fernseher meldet man sich über Pluuu Player auf dem Handy an (`Handover`). Der Fernseher bekommt eine eigene Anmeldung samt Erneuerung (`sharesSignIn`), sonst melden sich beide Geräte gegenseitig ab.
 - Vor einer Veröffentlichung prüfen, ob libmpv wirklich keine GPL-Teile enthält, oder es selbst bauen. Der Anbieter gibt dafür keine Garantie.
