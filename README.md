@@ -3,6 +3,8 @@
 Jellyfin-Player für iPhone, iPad und Apple TV. Spielt die Originaldateien vom Server direkt ab, ohne Transcoding.
 Name und Kennung stehen in `project.yml`.
 
+Die Samsung-TV-Fassung (Tizen, TizenBrew) liegt in [`tizen/`](tizen/README.md).
+
 ## Aufbau
 
 | Ordner | Inhalt |
