@@ -22,9 +22,11 @@ class SignInPageTest {
         return (if (connection.responseCode < 400) connection.inputStream else connection.errorStream).bufferedReader().readText()
     }
 
+    private val authorize = "https://myanimelist.net/v1/oauth2/authorize?client_id=x&state=s"
+
     private fun page(signIn: String? = "https://dienst.example/anmelden?a=1&b=2", accept: suspend (String) -> String?): Pair<SignInPage, CoroutineScope> {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        return SignInPage("AniList", "Wohn<zimmer", signIn, "pluuuplayer://tv?dienst=anilist&geraet=1", scope, accept).also { it.start() } to scope
+        return SignInPage("AniList", "Wohn<zimmer", authorize, signIn, "pluuuplayer://tv?dienst=anilist&geraet=1", scope, accept, "192.168.1.20").also { it.start() } to scope
     }
 
     @Test
@@ -60,6 +62,28 @@ class SignInPageTest {
     }
 
     @Test
+    fun sendsThePhoneToTheServiceAndTakesTheAnswer() {
+        val received = mutableListOf<String>()
+        val (page, scope) = page(signIn = null) { null.also { _ -> received += it } }
+        try {
+            fun next(query: String) = (URL("http://127.0.0.1:${page.port}/$query").openConnection() as HttpURLConnection).run {
+                instanceFollowRedirects = false
+                getHeaderField("Location")
+            }
+            val way = "${TrackerService.PAGE}#an=192.168.1.20:${page.port}&code=${page.code}&weiter=" + URLEncoder.encode(authorize, "UTF-8")
+            assertEquals(way, next("?code=${page.code}&los=1"))
+            // Ohne den Code vom Fernseher geht es nirgends hin.
+            assertEquals(null, next("?los=1"))
+            assertTrue(way.replace("&", "&amp;") in ask(page.port, "?code=${page.code}"))
+            assertTrue("Fertig" in ask(page.port, "?code=${page.code}&text=" + URLEncoder.encode("code=ab%2Bc&state=s", "UTF-8")))
+            assertEquals(listOf("code=ab%2Bc&state=s"), received)
+        } finally {
+            page.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun stopsAfterTooManyGuesses() {
         val (page, scope) = page { null }
         try {
@@ -77,7 +101,7 @@ class SignInPageTest {
         val (page, scope) = page(signIn = null) { null }
         try {
             val steps = ask(page.port, "?code=${page.code}")
-            assertTrue("brauchst du Pluuu Player" in steps)
+            assertTrue("Oder mit Pluuu Player" in steps)
             assertFalse("textarea" in steps.substringAfter("</style>"))
         } finally {
             page.close()

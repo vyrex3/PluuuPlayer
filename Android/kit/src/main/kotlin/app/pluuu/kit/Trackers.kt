@@ -34,7 +34,7 @@ enum class TrackerService {
      * Adresse, zu der die Anmeldeseite zurückkehrt. Muss genau so beim Dienst registriert sein. Trakt lässt nur https zu und
      * kehrt nie dorthin zurück, verlangt die Adresse beim Erneuern des Tokens aber trotzdem. Simkl und WeTrakr brauchen keine.
      */
-    internal val redirectUrl: String
+    val redirectUrl: String
         get() = when (this) {
             Trakt -> "https://trakt.tv"
             AniList, MyAnimeList -> "$CALLBACK_SCHEME://${name.lowercase()}"
@@ -51,6 +51,9 @@ enum class TrackerService {
 
     companion object {
         const val CALLBACK_SCHEME = "pluuuplayer"
+
+        /** Seite im Internet, zu der die Dienste nach der Anmeldung am Handy zurückkehren. Sie reicht die Antwort an den Fernseher im selben Netz weiter. Liegt auf dem Branch gh-pages. */
+        const val PAGE = "https://vyrex3.github.io/PluuuPlayer/anmelden/"
     }
 }
 
@@ -180,14 +183,14 @@ class TrackerClient(internal val service: TrackerService, clientId: String, inte
     // Anmelden im Browser (AniList, MyAnimeList)
 
     // MyAnimeList unterstützt nur das Verfahren "plain".
-    fun authorizationUrl(verifier: String, state: String): String =
+    fun authorizationUrl(verifier: String, state: String, returnTo: String = service.redirectUrl): String =
         if (service == TrackerService.AniList) "https://anilist.co/api/v2/oauth/authorize?" + form("client_id" to clientId, "response_type" to "token")
         else "https://myanimelist.net/v1/oauth2/authorize?" + form(
-            "response_type" to "code", "client_id" to clientId, "state" to state, "redirect_uri" to service.redirectUrl, "code_challenge" to verifier,
+            "response_type" to "code", "client_id" to clientId, "state" to state, "redirect_uri" to returnTo, "code_challenge" to verifier,
             "code_challenge_method" to "plain",
         )
 
-    suspend fun tokenFromCallback(url: String, verifier: String, state: String): TrackerToken {
+    suspend fun tokenFromCallback(url: String, verifier: String, state: String, returnTo: String = service.redirectUrl): TrackerToken {
         val values = callbackValues(url)
         if (values["error"] == "access_denied") throw TrackerException(TrackerFailure.Denied)
         if (service == TrackerService.AniList) {
@@ -198,7 +201,7 @@ class TrackerClient(internal val service: TrackerService, clientId: String, inte
         val (json, status) = send(
             formRequest(
                 "https://myanimelist.net/v1/oauth2/token", "client_id" to clientId, "grant_type" to "authorization_code", "code" to code,
-                "redirect_uri" to service.redirectUrl, "code_verifier" to verifier,
+                "redirect_uri" to returnTo, "code_verifier" to verifier,
             ),
         )
         if (status != 200) throw if (status == 401) TrackerException(TrackerFailure.NotRegistered) else TrackerException(TrackerFailure.Http, status)

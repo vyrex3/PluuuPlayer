@@ -3,6 +3,8 @@ import json
 import re
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 from geraet import Device, adb, shell
@@ -264,7 +266,7 @@ def trackers():
     time.sleep(1)
     d.shot("24 QR AniList")
     found = d.qr()
-    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})", found)
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})&los=1", found)
     assert match and match[2] in d.texts(), f"Der QR-Code führt zu {found}, zu sehen ist {d.texts()}"
     # So sieht das Handy die Seite des Fernsehers.
     adb("forward", "tcp:8765", f"tcp:{match[1]}")
@@ -280,7 +282,7 @@ def trackers():
     assert focused() == "Bei AniList anmelden", f"Nach dem Abbrechen ist „{focused()}“ ausgewählt."
     d.key("DPAD_CENTER")
     d.find("Oder öffne am Handy", 10)
-    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})", d.qr())
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})&los=1", d.qr())
     adb("forward", "tcp:8765", f"tcp:{match[1]}")
     answer = urllib.request.urlopen("http://127.0.0.1:8765/", f"code={match[2]}&text=demo-tracker".encode()).read().decode()
     assert "Fertig" in answer, f"Das Handy bekommt {answer}"
@@ -293,12 +295,33 @@ def trackers():
     d.find("Bei MyAnimeList anmelden", 10)
     walk("DPAD_DOWN", "Bei MyAnimeList anmelden", 3)
     d.key("DPAD_CENTER")
-    d.find("Es öffnet sich Pluuu Player auf dem Handy", 10)
+    d.find("Oder öffne am Handy", 10)
     time.sleep(1)
     d.shot("24 QR MyAnimeList")
     found = d.qr()
-    assert found.startswith("pluuuplayer://tv?dienst=myanimelist&"), f"Der QR-Code führt zu {found}"
-    d.key("DPAD_CENTER") if focused() == "Abbrechen" else None
+    match = re.fullmatch(r"http://[\d.]+:(\d+)/\?code=(\d{4})&los=1", found)
+    assert match, f"Der QR-Code führt zu {found}"
+    adb("forward", "tcp:8765", f"tcp:{match[1]}")
+    # Wie das Handy: erst zum Dienst, dann mit dessen Antwort zurück zum Fernseher.
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_):
+            return None
+    try:
+        urllib.request.build_opener(Stay).open(f"http://127.0.0.1:8765/?code={match[2]}&los=1")
+        raise AssertionError("Die Seite schickt das Handy nicht weiter.")
+    except urllib.error.HTTPError as answer:
+        way = answer.headers["Location"]
+    page, _, rest = way.partition("#")
+    values = {key: value[0] for key, value in urllib.parse.parse_qs(rest).items()}
+    assert page == "https://vyrex3.github.io/PluuuPlayer/anmelden/" and values["code"] == match[2], f"Es geht zu {way}"
+    asked = {key: value[0] for key, value in urllib.parse.parse_qs(urllib.parse.urlsplit(values["weiter"]).query).items()}
+    assert asked["redirect_uri"] == page and asked["response_type"] == "code", f"Gefragt wird {asked}"
+    wrong = urllib.request.urlopen(f"http://127.0.0.1:8765/?code={match[2]}&text=" + urllib.parse.quote("code=demo&state=falsch", safe="")).read().decode()
+    assert "Fertig" not in wrong, "Eine fremde Antwort wurde angenommen."
+    done = urllib.request.urlopen(f"http://127.0.0.1:8765/?code={match[2]}&text=" + urllib.parse.quote(f"code=demo&state={asked['state']}", safe="")).read().decode()
+    assert "Fertig" in done, f"Das Handy bekommt {done}"
+    d.find("Angemeldet", 15)
+    d.shot("24 MyAnimeList angemeldet")
     d.key("BACK")
     d.find("Omniphile", 10)
     walk("DPAD_UP", "Trakt", 6)

@@ -127,6 +127,9 @@ def answer(method, host, path, query, body, signed):
     query = {key: values[0] for key, values in parse_qs(query).items()}
     if host == "api.audd.io":
         return 200, SONG, {}
+    if host == "myanimelist.net" and path == "v1/oauth2/token":
+        fits = body.get("redirect_uri") == "https://vyrex3.github.io/PluuuPlayer/anmelden/" and body.get("code") == "demo" and len(body.get("code_verifier", "")) >= 43
+        return (200, {"access_token": "demo-tracker", "refresh_token": "demo-neu", "expires_in": 2415600}, {}) if fits else (400, {"error": "invalid_request", "gesendet": sorted(body)}, {})
     if "oauth" in path:
         return *device(path, body), {}
     if host == "api.trakt.tv":

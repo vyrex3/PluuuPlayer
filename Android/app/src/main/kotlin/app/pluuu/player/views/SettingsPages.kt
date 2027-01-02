@@ -125,6 +125,7 @@ import app.pluuu.player.design.themedFrame
 import app.pluuu.player.player.SeekTrack
 import app.pluuu.player.player.TransportButtons
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -598,19 +599,25 @@ private fun TrackerPage(service: TrackerService) {
     suspend fun waitForPhone() {
         val shown = Handover(service, app.info.deviceId, app.info.device)
         val client = app.trackers.client(service)
-        val own = SignInPage(service.name, app.info.device, signIn, shown.link, scope) { text ->
-            val token = TrackerToken(text)
+        val (verifier, state) = TrackerClient.makeVerifier() to UUID.randomUUID().toString()
+        val authorize = if (service.usesDeviceCode) null else client.authorizationUrl(verifier, state, TrackerService.PAGE)
+        suspend fun connect(token: TrackerToken) = withContext(Dispatchers.Main) { app.trackers.connect(service, token) }
+        val own = SignInPage(service.name, app.info.device, authorize, signIn, shown.link, scope, { text ->
             try {
-                if (!client.accepts(token)) "${service.name} nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz." else null.also { withContext(Dispatchers.Main) { app.trackers.connect(service, token) } }
+                if (service == TrackerService.MyAnimeList) {
+                    connect(client.tokenFromCallback("${TrackerService.PAGE}?$text", verifier, state, TrackerService.PAGE))
+                    return@SignInPage null
+                }
+                val token = TrackerToken(text)
+                if (!client.accepts(token)) "${service.name} nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz." else null.also { connect(token) }
             } catch (_: IOException) {
                 "Der Fernseher erreicht ${service.name} gerade nicht."
+            } catch (error: TrackerException) {
+                error.message
             }
-        }
-        // Die Seite im Heimnetz braucht einen Text zum Einsetzen, den gibt es nur bei AniList. Sonst geht es über Pluuu Player auf dem Handy.
-        if (service == TrackerService.AniList) {
-            own.start()
-            page = own
-        }
+        })
+        own.start()
+        page = own
         handover = shown
         app.trackers.handover = shown
         try {
@@ -672,7 +679,7 @@ private fun TrackerPage(service: TrackerService) {
                     val (known, phone, own) = Triple(code, handover, page)
                     // Ohne Heimnetz bleibt der Weg über Pluuu Player auf dem Handy.
                     val address = remember(own) { own?.let { SignInPage.localAddress()?.let { host -> "$host:${own.port}" } } }
-                    (known?.scanUrl ?: address?.let { "http://$it/?code=${own?.code}" } ?: phone?.link)?.let { QrCode(it, "QR-Code zum Anmelden bei ${service.name}") }
+                    (known?.scanUrl ?: address?.let { "http://$it/?code=${own?.code}&los=1" } ?: phone?.link)?.let { QrCode(it, "QR-Code zum Anmelden bei ${service.name}") }
                     Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
                         if (known != null) {
                             Words("Scanne den Code mit der Kamera deines Handys und bestätige dort die Anmeldung.", weight = FontWeight.ExtraBold)

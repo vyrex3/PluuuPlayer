@@ -7,6 +7,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.net.URLEncoder
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,13 +15,16 @@ import kotlinx.coroutines.launch
 
 /**
  * Kleine Seite, die der Fernseher selbst im Heimnetz anbietet, solange er auf eine Anmeldung wartet. Das Handy öffnet sie im Browser, eine App braucht es dafür nicht.
- * AniList kennt nämlich keinen Code zum Eintippen wie Trakt. Es zeigt nach der Anmeldung einen langen Text, und den nimmt diese Seite an.
- * @param signIn Adresse zum Anmelden beim Dienst. null: In dieser Fassung geht es nur über die App auf dem Handy.
+ * AniList und MyAnimeList kennen nämlich keinen Code zum Eintippen wie Trakt. Der Weg: Diese Seite schickt das Handy über [TrackerService.PAGE] zum Dienst, und die bringt die Antwort hierher
+ * zurück. Klappt das nicht, nimmt sie bei AniList auch einen kopierten Text an.
+ * @param authorize Anmeldeseite des Dienstes, die zu [TrackerService.PAGE] zurückkehrt.
+ * @param signIn Anmeldeseite, die mit einem Text zum Kopieren endet. null: gibt es bei diesem Dienst nicht.
  * @param appLink Öffnet stattdessen Pluuu Player auf dem Handy.
  * @param accept Prüft den Text und meldet, was nicht stimmt. null: angenommen.
  */
 class SignInPage(
-    private val service: String, private val deviceName: String, private val signIn: String?, private val appLink: String, private val scope: CoroutineScope, private val accept: suspend (String) -> String?,
+    private val service: String, private val deviceName: String, private val authorize: String?, private val signIn: String?, private val appLink: String, private val scope: CoroutineScope, private val accept: suspend (String) -> String?,
+    private val host: String? = localAddress(),
 ) {
     /** Steht auf dem Fernseher. So nimmt die Seite nur an, wer davor sitzt. */
     val code: String = "%04d".format(Random.nextInt(10_000))
@@ -31,6 +35,9 @@ class SignInPage(
         ServerSocket(0)
     }
     val port: Int get() = socket.localPort
+
+    /** Der Weg über die Seite im Internet. Hinter dem „#“, damit GitHub nichts davon erfährt. */
+    private val way: String? get() = if (authorize == null || host == null) null else "${TrackerService.PAGE}#an=$host:$port&code=$code&weiter=${URLEncoder.encode(authorize, "UTF-8")}"
 
     fun start() {
         scope.launch(Dispatchers.IO) {
@@ -72,9 +79,12 @@ class SignInPage(
                 tries++
                 askForCode("Dieser Code steht nicht auf dem Fernseher.")
             }
-            method != "POST" || values["text"].isNullOrBlank() -> steps("")
+            // So kommt es aus dem QR-Code: gleich weiter zum Dienst.
+            values["los"] != null && way != null -> return answer(visitor, 302, "", way)
+            values["text"].isNullOrBlank() -> steps("")
             else -> {
-                val text = tokenIn(values["text"].orEmpty())
+                val sent = values["text"].orEmpty()
+                val text = if (Regex("(^|&)code=").containsMatchIn(sent) && "state=" in sent) sent else tokenIn(sent)
                 val problem = if (text != null) accept(text) else "Das ist nicht der ganze Text. Kopiere alles, was $service anzeigt."
                 if (problem == null) page("<h2>Fertig</h2><p>„${safe(deviceName)}“ ist jetzt bei $service angemeldet. Du kannst diese Seite schließen.</p>") else steps(problem)
             }
@@ -88,11 +98,12 @@ class SignInPage(
 
     private fun steps(problem: String): String {
         val app = "<a class=second href=\"${safe(appLink)}\">In Pluuu Player öffnen</a>"
-        if (signIn == null) return page("<p>Dafür brauchst du Pluuu Player auf diesem Handy, angemeldet am selben Jellyfin-Server.</p>$app")
+        val main = way?.let { "<p>Melde dich an, danach ist der Fernseher von selbst verbunden.</p><a href=\"${safe(it)}\">Bei $service anmelden</a>" }.orEmpty()
+        if (signIn == null) return page("${note(problem)}$main<p class=small>Oder mit Pluuu Player auf diesem Handy, angemeldet am selben Jellyfin-Server:</p>$app")
         return page(
-            "${note(problem)}<ol><li>Melde dich bei $service an.<a href=\"${safe(signIn)}\" target=_blank>Bei $service anmelden</a></li><li>$service zeigt dir danach einen langen Text. Kopiere ihn ganz.</li>" +
+            "${note(problem)}$main<details><summary>Klappt das nicht?</summary><ol><li>Melde dich bei $service an.<a href=\"${safe(signIn)}\" target=_blank>Bei $service anmelden</a></li><li>$service zeigt dir danach einen langen Text. Kopiere ihn ganz.</li>" +
                 "<li>Komm hierher zurück und setz ihn ein:<form method=post><input type=hidden name=code value=$code><textarea name=text rows=4 placeholder=\"Text einsetzen\"></textarea><button>An den Fernseher schicken</button></form></li></ol>" +
-                "<p class=small>Hast du Pluuu Player auf diesem Handy, geht es auch ohne Kopieren:</p>$app",
+                "<p class=small>Hast du Pluuu Player auf diesem Handy, geht es auch ohne Kopieren:</p>$app</details>",
         )
     }
 
@@ -101,13 +112,13 @@ class SignInPage(
     private fun page(content: String) = """<!doctype html><html lang=de><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Pluuu Player</title><style>
 body{font:17px system-ui,sans-serif;background:#5b2ee0;color:#fff;margin:0;padding:28px 22px;max-width:520px;margin:auto}h1{font-size:26px}li{margin:0 0 22px}
 a,button{display:block;box-sizing:border-box;width:100%;margin-top:12px;padding:15px;border:0;border-radius:14px;background:#ffd23f;color:#1b1033;font:700 17px system-ui;text-align:center;text-decoration:none}
-a.second{background:#7a55ee;color:#fff}input,textarea{box-sizing:border-box;width:100%;margin-top:12px;padding:13px;border:0;border-radius:12px;font:17px system-ui}.bad{background:#fff;color:#a3122b;padding:12px;border-radius:12px;font-weight:700}.small{opacity:.85;font-size:15px}
+a.second{background:#7a55ee;color:#fff}input,textarea{box-sizing:border-box;width:100%;margin-top:12px;padding:13px;border:0;border-radius:12px;font:17px system-ui}.bad{background:#fff;color:#a3122b;padding:12px;border-radius:12px;font-weight:700}.small{opacity:.85;font-size:15px}details{margin-top:28px}summary{font-weight:700}
 </style><h1>$service auf „${safe(deviceName)}“</h1>$content</html>"""
 
-    private fun answer(visitor: Socket, status: Int, page: String) {
+    private fun answer(visitor: Socket, status: Int, page: String, next: String? = null) {
         val data = page.toByteArray()
         visitor.getOutputStream().apply {
-            write("HTTP/1.1 $status OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${data.size}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 $status OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${data.size}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n${next?.let { "Location: $it\r\n" }.orEmpty()}Connection: close\r\n\r\n".toByteArray())
             write(data)
             flush()
         }
