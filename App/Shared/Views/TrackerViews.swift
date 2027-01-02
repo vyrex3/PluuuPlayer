@@ -220,7 +220,7 @@ struct TrackerView: View {
 
     private func waiting(for handover: Handover) -> some View {
         HStack(spacing: 60) {
-            QRCode(text: page.map { "http://\($0.address)/?code=\($0.code)" } ?? handover.link.absoluteString, label: "QR-Code zum Anmelden bei \(service.title)", size: 440)
+            QRCode(text: page.map { "http://\($0.address)/?code=\($0.code)&los=1" } ?? handover.link.absoluteString, label: "QR-Code zum Anmelden bei \(service.title)", size: 440)
             VStack(alignment: .leading, spacing: 18) {
                 if let page {
                     Text("Scanne den Code mit der Kamera deines Handys. Handy und Apple TV müssen im selben WLAN sein.").font(.headline)
@@ -339,14 +339,22 @@ struct TrackerView: View {
     #if os(tvOS)
     /// Das Handy öffnet eine Seite dieses Apple TV. Dort meldet man sich beim Dienst an und setzt den Text ein, den er zeigt.
     private func openPage(_ client: TrackerClient, _ handover: Handover) async -> SignInServer? {
-        guard service == .aniList else { return nil }
-        let signIn = TrackerCenter.aniListPage?.absoluteString
-        let own = SignInPage(service: service.title, deviceName: app.clientInfo.device, signIn: signIn, appLink: handover.link.absoluteString) { [trackers = app.trackers, title = service.title, service] text in
-            let token = TrackerToken(accessToken: text)
+        let signIn = service == .aniList ? TrackerCenter.aniListPage?.absoluteString : nil
+        let verifier = TrackerClient.makeVerifier(), state = UUID().uuidString, target = TrackerService.page
+        let authorize = client.authorizationURL(verifier: verifier, state: state, returnTo: target).absoluteString
+        let own = SignInPage(service: service.title, deviceName: app.clientInfo.device, authorize: authorize, signIn: signIn, appLink: handover.link.absoluteString) { [trackers = app.trackers, title = service.title, service] text in
             do {
+                if service == .myAnimeList {
+                    guard let answer = URL(string: "\(target)?\(text)") else { return "Die Antwort von \(title) ist unvollständig. Starte die Anmeldung am Apple TV neu." }
+                    await trackers.connect(service, with: try await client.token(fromCallback: answer, verifier: verifier, state: state, returnTo: target))
+                    return nil
+                }
+                let token = TrackerToken(accessToken: text)
                 guard try await client.accepts(token) else { return "\(title) nimmt diesen Text nicht an. Kopiere ihn noch einmal ganz." }
                 await trackers.connect(service, with: token)
                 return nil
+            } catch let error as TrackerError {
+                return error.localizedDescription
             } catch {
                 return "Der Apple TV erreicht \(title) gerade nicht."
             }

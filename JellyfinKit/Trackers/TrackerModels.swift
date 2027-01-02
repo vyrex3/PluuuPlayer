@@ -27,6 +27,8 @@ public enum TrackerService: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 
     public static let callbackScheme = "pluuuplayer"
+    /// Seite im Internet, zu der die Dienste nach der Anmeldung am Handy zurückkehren. Sie reicht die Antwort an den Fernseher im selben Netz weiter. Liegt auf dem Branch gh-pages.
+    public static let page = "https://vyrex3.github.io/PluuuPlayer/anmelden/"
 
     /// Diese Dienste bestätigen einen Code auf ihrer Seite, die reinen Anime-Dienste kehren selbst zur App zurück.
     public var usesDeviceCode: Bool { !tracksOnlyAnime }

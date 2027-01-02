@@ -84,7 +84,7 @@ final class PlayerExtrasTests: XCTestCase {
 
     func testSignInPage() async {
         let taken = Taken()
-        let page = SignInPage(service: "AniList", deviceName: "Apple TV <1>", signIn: "https://anilist.co/a?b=1&c=2", appLink: "pluuuplayer://tv?x", code: "0427") { text in
+        let page = SignInPage(service: "AniList", deviceName: "Apple TV <1>", authorize: "https://anilist.co/x?y=1&z=2", signIn: "https://anilist.co/a?b=1&c=2", appLink: "pluuuplayer://tv?x", code: "0427") { text in
             await taken.keep(text)
             return text == "falsch.falsch" ? "AniList nimmt diesen Text nicht an." : nil
         }
@@ -104,6 +104,16 @@ final class PlayerExtrasTests: XCTestCase {
         XCTAssertTrue(done.contains("Fertig"))
         let last = await taken.last
         XCTAssertEqual(last, "abc.def-ghi")
+        // Aus dem QR-Code geht es gleich zum Dienst, und dessen Antwort kommt als gewöhnlicher Aufruf zurück.
+        let early = await ask("/?code=0427&los=1")
+        XCTAssertFalse(early.contains("Location:"))
+        await page.opened(at: "192.168.1.20:8765")
+        let next = await ask("/?code=0427&los=1")
+        XCTAssertTrue(next.contains("Location: https://vyrex3.github.io/PluuuPlayer/anmelden/#an=192.168.1.20:8765&code=0427&weiter=https%3A%2F%2Fanilist%2Eco%2Fx%3Fy%3D1%26z%3D2\r\n"), next)
+        let back = await ask("/?code=0427&text=code%3Dab%252Bc%26state%3Ds")
+        XCTAssertTrue(back.contains("Fertig"))
+        let answer = await taken.last
+        XCTAssertEqual(answer, "code=ab%2Bc&state=s")
         let missing = await ask("/andere")
         XCTAssertTrue(missing.hasPrefix("HTTP/1.1 404"))
         // Nach acht falschen Codes ist Schluss, auch mit dem richtigen.

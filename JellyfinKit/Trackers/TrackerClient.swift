@@ -113,7 +113,7 @@ public struct TrackerClient: Sendable {
         return String((0 ..< 96).map { _ in letters.randomElement()! })
     }
 
-    public func authorizationURL(verifier: String, state: String) -> URL {
+    public func authorizationURL(verifier: String, state: String, returnTo: String? = nil) -> URL {
         var components: URLComponents
         if service == .aniList {
             components = URLComponents(string: "https://anilist.co/api/v2/oauth/authorize")!
@@ -127,7 +127,7 @@ public struct TrackerClient: Sendable {
                 URLQueryItem(name: "response_type", value: "code"),
                 URLQueryItem(name: "client_id", value: clientID),
                 URLQueryItem(name: "state", value: state),
-                URLQueryItem(name: "redirect_uri", value: service.redirectURL),
+                URLQueryItem(name: "redirect_uri", value: returnTo ?? service.redirectURL),
                 URLQueryItem(name: "code_challenge", value: verifier),
                 // MyAnimeList unterstützt nur dieses Verfahren.
                 URLQueryItem(name: "code_challenge_method", value: "plain"),
@@ -136,7 +136,7 @@ public struct TrackerClient: Sendable {
         return components.url!
     }
 
-    public func token(fromCallback url: URL, verifier: String, state: String) async throws -> TrackerToken {
+    public func token(fromCallback url: URL, verifier: String, state: String, returnTo: String? = nil) async throws -> TrackerToken {
         let values = Self.callbackValues(url)
         if values["error"] == "access_denied" { throw TrackerError.denied }
         if service == .aniList {
@@ -147,7 +147,7 @@ public struct TrackerClient: Sendable {
         guard let code = values["code"], values["state"] == state else { throw TrackerError.invalidResponse }
         let (data, status) = try await send(formRequest("https://myanimelist.net/v1/oauth2/token", [
             ("client_id", clientID), ("grant_type", "authorization_code"), ("code", code),
-            ("redirect_uri", service.redirectURL), ("code_verifier", verifier),
+            ("redirect_uri", returnTo ?? service.redirectURL), ("code_verifier", verifier),
         ]))
         guard status == 200 else { throw status == 401 ? TrackerError.notRegistered : TrackerError.http(status) }
         return try token(from: data)

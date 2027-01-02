@@ -18,7 +18,10 @@ final class SignInServer {
         guard let host = localAddress() else { return nil }
         // Ist der gewohnte Anschluss belegt, tut es jeder andere.
         for port in [NWEndpoint.Port(integerLiteral: 8765), .any] {
-            if let (listener, number) = await open(port, page) { return SignInServer(address: "\(host):\(number)", listener: listener) }
+            if let (listener, number) = await open(port, page) {
+                await page.opened(at: "\(host):\(number)")
+                return SignInServer(address: "\(host):\(number)", listener: listener)
+            }
         }
         return nil
     }
