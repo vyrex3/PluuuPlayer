@@ -273,7 +273,7 @@ def trackers():
     page = urllib.request.urlopen(f"http://127.0.0.1:8765/?code={match[2]}").read().decode()
     (d.output / "24 Seite fürs Handy.html").write_text(page, encoding="utf-8")
     assert "pluuuplayer://tv?dienst=anilist" in page, f"Auf der Seite fehlt der Weg über die App: {page}"
-    assert "client_id=62534" in page and "Text einsetzen" in page, f"Auf der Seite fehlt die Anmeldung ohne App: {page}"
+    assert "client_id%3D62534" in page and "PluuuPlayer/anmelden/#an=" in page, f"Auf der Seite fehlt die Anmeldung ohne App: {page}"
     # Sonst läge das Menü über dem QR-Code.
     assert focused() == "Abbrechen", f"Ausgewählt ist „{focused()}“ statt „Abbrechen“."
     d.key("DPAD_CENTER")
