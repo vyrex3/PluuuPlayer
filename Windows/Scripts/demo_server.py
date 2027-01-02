@@ -126,6 +126,7 @@ VERSIONS = [
 # Was während einer Prüfung dazukommt: /eintragen?art=tv&tmdb=1399&titel=…&staffel=2&folge=5
 ADDED = []
 REPORTS = []
+GONE = []
 FAVORITES = set()
 # Intro und Abspann der zweiten Folge, in Sekunden. Zu allen anderen weiß der Server nichts.
 SEGMENTS = {"x2": (("Intro", 10, 40), ("Outro", 70, 90)), "y1": (("Intro", 5, 20), ("Outro", 60, 80))}
@@ -215,7 +216,7 @@ class Server(BaseHTTPRequestHandler):
     def video(self, name):
         time.sleep(max(0, HANGS["bis"] - time.time()))
         path = os.path.join(options.videos, name)
-        if not options.videos or not os.path.isfile(path):
+        if not options.videos or not os.path.isfile(path) or name in GONE:
             return self.reply({}, 404)
         size = os.path.getsize(path)
         match = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
@@ -239,6 +240,8 @@ class Server(BaseHTTPRequestHandler):
             left = end - start + 1
             try:
                 while left > 0 and (data := file.read(min(1 << 18, left))):
+                    if name in GONE:
+                        raise ConnectionError
                     self.wfile.write(data)
                     left -= len(data)
                     time.sleep(options.bremse)
@@ -418,6 +421,10 @@ class Server(BaseHTTPRequestHandler):
         if path == "QuickConnect/Connect":
             secret = query["secret"][0]
             return self.reply({"Secret": secret, "Code": "482913", "Authenticated": time.time() - float(secret) > 25})
+        if path == "film-weg":
+            # Ab jetzt liefert der Server den großen Film nicht mehr, auch nicht über offene Verbindungen.
+            GONE.append("gross.ts")
+            return self.reply(True)
         if path == "berichte":
             return self.reply(REPORTS)
         if path == "favoriten":

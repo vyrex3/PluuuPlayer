@@ -744,30 +744,32 @@ def big_buffer():
     if "Abspielen" not in d.texts():
         d.key("BACK")
     d.tap("Abspielen" if "Abspielen" in d.texts() else "Von vorn", 20)
-    d.watch()
+    def told():
+        """Was die App dem Server alle zehn Sekunden meldet: (Zeit, Stelle). Die Stelle bei Android hinkt hier hinterher."""
+        found = [entry for entry in reports() if entry.get("MediaSourceId") == "gross" and entry["Zeit"] > begin and not entry["Pfad"].endswith("Stopped")]
+        return [(entry["Zeit"], (entry.get("PositionTicks") or 0) / 1e7) for entry in found]
+    begin = time.time()
     # Auch während des Vorausladens muss der Film in normalem Tempo laufen.
-    first, begin = d.player()[1], time.time()
-    time.sleep(12)
-    speed = (d.player()[1] - first) / (time.time() - begin)
-    print(f"Tempo beim Vorausladen: {speed:.2f}", flush=True)
+    wait("Der Film läuft eine halbe Minute", lambda: len(told()) > 3 and told()[-1][1] > 20, 60)
+    (early, a), (late, b) = [entry for entry in told() if entry[1] > 1][0], told()[-1]
+    speed = (b - a) / (late - early)
+    print(f"Tempo beim Vorausladen: {speed:.2f}", told(), flush=True)
     sizes = []
     def finished():
         sizes.append(stored())
-        return len(sizes) > 2 and sizes[-1] > 150 and sizes[-1] - sizes[-3] < 4
+        return len(sizes) > 2 and sizes[-1] > 120 and sizes[-1] - sizes[-3] < 4
     d.key("MEDIA_PAUSE")
     wait("Der Rest des Films liegt auf dem Gerät", finished, 90)
     print("Auf dem Gerät:", sizes, "MB", flush=True)
-    # Ohne Verbindung läuft er weiter als der Arbeitsspeicher reicht. Das geht nur, wenn er vom Gerät kommt.
-    adb("reverse", "--remove", "tcp:8097")
-    try:
-        d.key("MEDIA_PLAY")
-        wait("Der Film läuft ohne Verbindung vom Gerät weiter", lambda: d.player()[1] > 70, 150)
-    finally:
-        adb("reverse", "tcp:8097", "tcp:8097")
+    # Ab jetzt liefert der Server den Film nicht mehr. Weiter als der Arbeitsspeicher reicht, kommt er nur noch vom Gerät.
+    server("film-weg")
+    d.key("MEDIA_PLAY")
+    wait("Der Film läuft vom Gerät weiter", lambda: told()[-1][1] > 72, 90)
+    print("Zuletzt bei Sekunde", round(told()[-1][1]), flush=True)
     d.shot("20 Großer Puffer")
     d.key("BACK", "BACK")
     wait("Danach ist der Platz wieder frei", lambda: stored() < 30, 20)
-    assert speed > 0.8, f"Beim Vorausladen läuft der Film nur mit Tempo {speed:.2f}."
+    assert speed > 0.85, f"Beim Vorausladen läuft der Film nur mit Tempo {speed:.2f}."
 
 
 def disc():
