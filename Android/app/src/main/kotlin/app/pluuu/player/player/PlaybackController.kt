@@ -779,7 +779,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         position = player.currentPosition / 1000.0
         // Ohne Angabe der Datenrate nimmt die App 40 MBit/s an.
         val bytesPerSecond = (plan?.source?.totalBitrate ?: 40e6) / 8
-        upstream?.takeIf { active != null }?.let { ahead.update(it, isFull = !player.isLoading, wantedBytes = (bytesPerSecond * app.settings.buffer.seconds).toLong()) }
+        upstream?.takeIf { active != null }?.let { ahead.update(it, isFull = !player.isLoading, wantedBytes = (bytesPerSecond * app.settings.buffer.seconds).toLong(), bytesPerSecond) }
         buffered = (player.bufferedPosition / 1000.0 + ahead.stored / bytesPerSecond).let { if (duration > 0) minOf(it, duration) else it }
         // In einer Watch Party springt niemand allein. Dort bleibt es beim Knopf.
         if (wishes == null && active != null && !isPaused) skippable?.takeIf { mode(it.kind) == SkipMode.Automatic && skipped.add(it) }?.let(::jumpOver)

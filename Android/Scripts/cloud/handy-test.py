@@ -712,6 +712,12 @@ def big_buffer():
     def stored():
         found = re.match(r"(\d+)", shell(f"du -sk /data/data/{PACKAGE}/cache/voraus", check=False).strip())
         return int(found[1]) // 1024 if found else 0
+    # Nur so lässt sich in den Ordner der App sehen. Danach sind die Wege zum Beispielserver neu anzulegen.
+    adb("root", check=False)
+    time.sleep(5)
+    adb("wait-for-device")
+    for port in (8097, 5055, 7878, 8989):
+        adb("reverse", f"tcp:{port}", f"tcp:{port}", check=False)
     # Davor lief noch ein geladener Film.
     for _ in range(4):
         if "Suche" in d.texts():
@@ -739,18 +745,29 @@ def big_buffer():
         d.key("BACK")
     d.tap("Abspielen" if "Abspielen" in d.texts() else "Von vorn", 20)
     d.watch()
-    adb("root", check=False)
-    time.sleep(4)
-    adb("wait-for-device")
-    print("Speicher der App:", shell(f"ls -la /data/data/{PACKAGE}/cache/voraus; df -h /data; getprop dalvik.vm.heapsize", check=False)[-900:], flush=True)
-    wait("Der Film liegt zum Teil auf dem Gerät", lambda: stored() > 60, 40)
-    print("Auf dem Gerät:", stored(), "MB", flush=True)
-    # Weiter, als der Arbeitsspeicher reicht.
-    wait("Der Film läuft vom Gerät weiter", lambda: d.player()[1] > 62, 90)
-    d.watch()
+    # Auch während des Vorausladens muss der Film in normalem Tempo laufen.
+    first, begin = d.player()[1], time.time()
+    time.sleep(12)
+    speed = (d.player()[1] - first) / (time.time() - begin)
+    print(f"Tempo beim Vorausladen: {speed:.2f}", flush=True)
+    sizes = []
+    def finished():
+        sizes.append(stored())
+        return len(sizes) > 2 and sizes[-1] > 150 and sizes[-1] - sizes[-3] < 4
+    d.key("MEDIA_PAUSE")
+    wait("Der Rest des Films liegt auf dem Gerät", finished, 90)
+    print("Auf dem Gerät:", sizes, "MB", flush=True)
+    # Ohne Verbindung läuft er weiter als der Arbeitsspeicher reicht. Das geht nur, wenn er vom Gerät kommt.
+    adb("reverse", "--remove", "tcp:8097")
+    try:
+        d.key("MEDIA_PLAY")
+        wait("Der Film läuft ohne Verbindung vom Gerät weiter", lambda: d.player()[1] > 70, 150)
+    finally:
+        adb("reverse", "tcp:8097", "tcp:8097")
     d.shot("20 Großer Puffer")
     d.key("BACK", "BACK")
     wait("Danach ist der Platz wieder frei", lambda: stored() < 30, 20)
+    assert speed > 0.8, f"Beim Vorausladen läuft der Film nur mit Tempo {speed:.2f}."
 
 
 def disc():

@@ -2,6 +2,7 @@ package app.pluuu.player.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -13,9 +14,11 @@ import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -75,23 +78,30 @@ class ReadAhead(private val context: Context, private val scope: CoroutineScope)
     /**
      * Läuft mit der Uhr des Players mit.
      * @param isFull Der Player hat so viel geladen, wie in den Arbeitsspeicher passt.
+     * @param bytesPerSecond Datenrate des Films.
      */
-    fun update(upstream: DataSource.Factory, isFull: Boolean, wantedBytes: Long) {
+    fun update(upstream: DataSource.Factory, isFull: Boolean, wantedBytes: Long, bytesPerSecond: Double) {
         val uri = address ?: return
         if (job?.isActive == true || !isFull || isAtEnd) return
-        job = scope.launch(Dispatchers.IO) {
+        job = scope.launch(quiet) {
             val (cache, name) = cache(context) to key(uri)
             val from = reached
             // Was schon gesehen ist, macht Platz. Ein Stück davor bleibt fürs Zurückspulen.
             for (span in cache.getCachedSpans(name).toList()) if (span.position + span.length < from - KEPT) cache.removeSpan(span)
             val ahead = cache.getCachedLength(name, from, Long.MAX_VALUE).coerceAtLeast(0)
             stored = ahead
-            if (ahead >= minOf(wantedBytes, folder(context).usableSpace / 4)) return@launch
+            if (ahead >= minOf(wantedBytes, folder(context).usableSpace / 4)) {
+                delay(2000)
+                return@launch
+            }
+            val begin = System.currentTimeMillis()
             val source = CacheDataSource.Factory().setCache(cache).setCacheKeyFactory(keys).setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
             val spec = DataSpec.Builder().setUri(Uri.parse(uri)).setPosition(from + ahead).setLength(PIECE).build()
             try {
                 CacheWriter(source, spec, null, null).also { writer = it }.cache()
                 stored = ahead + PIECE
+                // Ungebremst nähme das Laden und Schreiben dem Player auf kleinen Geräten die Rechenzeit weg, und der Film ruckelte.
+                delay((PIECE / (bytesPerSecond * 2.5) * 1000).toLong() - (System.currentTimeMillis() - begin))
             } catch (_: InterruptedException) {
                 // Gestoppt.
             } catch (_: IOException) {
@@ -106,7 +116,8 @@ class ReadAhead(private val context: Context, private val scope: CoroutineScope)
         writer?.cancel()
         writer = null
         val last = job
-        job = scope.launch(Dispatchers.IO) {
+        last?.cancel()
+        job = scope.launch(quiet) {
             last?.join()
             val cache = cache(context)
             for (name in cache.keys.toList()) cache.removeResource(name)
@@ -114,7 +125,16 @@ class ReadAhead(private val context: Context, private val scope: CoroutineScope)
     }
 
     private companion object {
-        const val PIECE = 24L * 1024 * 1024
+        const val PIECE = 8L * 1024 * 1024
+
+        /** Ein einzelner Faden, der allem anderen den Vortritt lässt. */
+        val quiet = Executors.newSingleThreadExecutor { work ->
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                work.run()
+            }, "voraus").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+
         const val KEPT = 60L * 1024 * 1024
         private var shared: SimpleCache? = null
 
