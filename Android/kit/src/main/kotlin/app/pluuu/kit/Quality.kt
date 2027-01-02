@@ -6,15 +6,21 @@ import kotlinx.serialization.Serializable
 /** Wie groß der Film beim Schauen sein darf. Alles außer dem Original rechnet der Server vorher kleiner. */
 @Serializable
 enum class StreamQuality(val bitrate: Int, val height: Int) {
-    Original(DeviceProfile.MAX_BITRATE, Int.MAX_VALUE), FullHdHigh(20_000_000, 1080), FullHd(10_000_000, 1080), Hd(5_000_000, 720), Sd(2_000_000, 480), Mini(1_000_000, 360);
+    Original(DeviceProfile.MAX_BITRATE, Int.MAX_VALUE), UhdHigh(40_000_000, 2160), Uhd(25_000_000, 2160), FullHdHigh(20_000_000, 1080), FullHd(10_000_000, 1080), Hd(5_000_000, 720), Sd(2_000_000, 480), Mini(1_000_000, 360);
 
-    val title: String get() = if (this == Original) "Original (Direct Play)" else "${height}p · ${bitrate / 1_000_000} Mbit/s"
+    val title: String get() = if (this == Original) "Original (Direct Play)" else "${if (height == 2160) "4K" else "${height}p"} · ${bitrate / 1_000_000} Mbit/s"
 
     /** Was eine Stunde höchstens verbraucht, in Gigabyte. */
     val gigabytesPerHour: Double? get() = if (this == Original) null else bitrate * 3600.0 / 8 / 1_000_000_000
 
     /** Name samt Verbrauch, für die Auswahl. */
     val description: String get() = gigabytesPerHour?.let { "$title · höchstens ${"%.2f".format(Locale.GERMANY, it).trimEnd('0').trimEnd(',')} GB pro Stunde" } ?: title
+
+    /** So groß kommt das Bild an, wenn der Server es auf diese Stufe verkleinert. null, wenn er die Größe der Datei nicht kennt. */
+    fun size(source: JellyfinMediaSource?): Pair<Int, Int>? {
+        val (wide, high) = (source?.videoStream?.width ?: 0) to (source?.videoStream?.height ?: 0)
+        return if (wide <= 0 || high <= 0) null else if (high <= height.toLong() + 8) wide to high else (wide.toLong() * height / high / 2 * 2).toInt() to height
+    }
 
     /** Ob die Datei schon klein genug ist. Weiß der Server es nicht, gilt sie als zu groß. */
     fun fits(source: JellyfinMediaSource): Boolean {

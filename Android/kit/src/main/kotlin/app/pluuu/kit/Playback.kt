@@ -55,6 +55,19 @@ data class PlaybackPlan(
     val lacksTranscode: Boolean = false,
 ) {
     /**
+     * Was über die Qualität zu sagen ist, sobald der Titel läuft.
+     * @param isAsked Jemand hat sie gerade umgestellt und will wissen, was daraus wurde.
+     */
+    fun qualityNote(quality: StreamQuality, method: StreamMethod, isAsked: Boolean): String? = when {
+        method == StreamMethod.Transcode -> if (isAsked && quality != StreamQuality.Original) "Dein Server verkleinert jetzt auf ${quality.title}." else null
+        lacksTranscode -> if (quality.fits(source)) "Der Server kann DTS nicht umwandeln. Der Ton läuft als PCM." else "Der Server kann diesen Titel nicht verkleinern. Es läuft das Original."
+        prefersTranscode && method != StreamMethod.Local && !quality.fits(source) -> "Der Server konnte gerade nicht verkleinern. Es läuft das Original."
+        !isAsked -> null
+        quality == StreamQuality.Original -> "Es läuft das Original."
+        else -> "Diese Datei ist schon klein genug. Es läuft das Original."
+    }
+
+    /**
      * Bringt die Wege in die Reihenfolge, in der sie versucht werden. Das Original gewinnt, solange man darin
      * spulen kann. Sonst ist die umgewandelte Fassung besser, denn darin gehen Spulen und Tonspur-Wechsel.
      */

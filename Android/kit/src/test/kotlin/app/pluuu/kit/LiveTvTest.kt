@@ -206,7 +206,21 @@ class LiveTvTest {
     }
 
     @Test
+    fun qualityTellsWhatArrives() {
+        val uhd = JellyfinMediaSource(mediaStreams = listOf(JellyfinStream(type = "Video", width = 3840, height = 1606)))
+        assertEquals(listOf(3840 to 1606, 3840 to 1606, 2582 to 1080, 1720 to 720), listOf(StreamQuality.Original, StreamQuality.Uhd, StreamQuality.FullHd, StreamQuality.Hd).map { it.size(uhd) })
+        assertEquals(null, StreamQuality.Hd.size(null))
+        val smaller = plan(large.replace("25000000", "60000000"), StreamOptions(StreamQuality.Uhd))
+        assertEquals(StreamMethod.Transcode, ways(smaller)[0])
+        assertEquals("Dein Server verkleinert jetzt auf 4K · 25 Mbit/s.", smaller.qualityNote(StreamQuality.Uhd, StreamMethod.Transcode, true))
+        assertEquals(null, smaller.qualityNote(StreamQuality.Uhd, StreamMethod.Transcode, false))
+        assertEquals("Der Server konnte gerade nicht verkleinern. Es läuft das Original.", smaller.qualityNote(StreamQuality.Uhd, StreamMethod.Server, false))
+        assertEquals("Es läuft das Original.", plan(large).qualityNote(StreamQuality.Original, StreamMethod.Server, true))
+    }
+
+    @Test
     fun qualityNames() {
+        assertEquals("4K · 40 Mbit/s · höchstens 18 GB pro Stunde", StreamQuality.UhdHigh.description)
         assertEquals("Original (Direct Play)", StreamQuality.Original.description)
         assertEquals("1080p · 10 Mbit/s · höchstens 4,5 GB pro Stunde", StreamQuality.FullHd.description)
         assertEquals("1080p · 20 Mbit/s · höchstens 9 GB pro Stunde", StreamQuality.FullHdHigh.description)

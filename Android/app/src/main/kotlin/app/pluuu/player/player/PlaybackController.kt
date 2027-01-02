@@ -431,6 +431,9 @@ class PlaybackController(private val context: Context, private val app: AppModel
     /** Der Server prüft die Quelle erst, wenn sie jemand öffnet. */
     private var isPatient = false
 
+    /** Die Qualität wurde gerade umgestellt. Sobald es läuft, steht da, was daraus wurde. */
+    private var asksAboutQuality = false
+
     fun start(item: JellyfinItem, version: String? = null, fromBeginning: Boolean = false, isPatient: Boolean = false) {
         val client = app.client ?: return
         this.isPatient = isPatient
@@ -496,6 +499,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
     fun changeQuality(quality: StreamQuality) {
         if (quality == app.settings.quality) return
         app.settings = app.settings.copy(quality = quality)
+        asksAboutQuality = true
         if (active?.method != StreamMethod.Local) open(if (isLive) null else plan?.source?.id, null, TranscodeSelection(), if (isLive) 0.0 else position)
     }
 
@@ -534,8 +538,10 @@ class PlaybackController(private val context: Context, private val app: AppModel
             try {
                 // Der Anschluss vom letzten Sender muss erst frei sein. Viele Anbieter erlauben nur einen zur selben Zeit.
                 if (item.kind == ItemKind.Channel) withTimeoutOrNull(4000) { released?.join() }
-                val options = StreamOptions(app.settings.quality, serverConvertsDts = app.settings.dts == DtsOutput.DolbyDigital)
-                val plan = local ?: request(client, item, version, like, selection, options)
+                val options = streamOptions()
+                // Die nächste Folge hat die App schon vorbereitet, während die letzte noch lief.
+                val ready = if (local == null && version == null && selection == TranscodeSelection()) takePreparation(item, like, options) else null
+                val plan = local ?: ready?.first ?: request(client, item, version, like, selection, options)
                 val sleeping = if (isPatient && local == null) plan.candidates.firstOrNull { it.method != StreamMethod.Transcode && it.method != StreamMethod.Local } else null
                 if (sleeping != null) {
                     // Der Player wartet nicht lange genug. Deshalb hält die App selbst die Leitung, bis der Server die Quelle geprüft hat.
@@ -543,16 +549,19 @@ class PlaybackController(private val context: Context, private val app: AppModel
                     StreamProbe.wake(sleeping)
                     isPatient = false
                 }
-                val support = if (plan.source.isLive || local != null) emptyMap() else StreamProbe.support(plan.candidates)
+                val support = if (ready != null) ready.second else if (plan.source.isLive || local != null) emptyMap() else StreamProbe.support(plan.candidates)
                 this@PlaybackController.plan = plan
                 var ways = plan.ordered(support)
                 // Eine Auswahl für den Server gilt nur in dessen umgewandelter Fassung.
                 if (selection != TranscodeSelection()) ways.filter { it.method == StreamMethod.Transcode }.takeIf { it.isNotEmpty() }?.let { ways = it }
                 for (way in ways) {
                     if (!runs(player, plan, way, item, position, client)) continue
-                    if (plan.lacksTranscode) say(if (options.quality.fits(plan.source)) "Der Server kann DTS nicht umwandeln. Der Ton läuft als PCM." else "Der Server kann diesen Titel nicht verkleinern. Es läuft das Original.")
+                    if (item.kind != ItemKind.Channel) plan.qualityNote(options.quality, way.method, asksAboutQuality)?.let(::say)
+                    asksAboutQuality = false
                     return@launch
                 }
+                // Vielleicht ist die vorbereitete Quelle inzwischen abgelaufen. Dann noch einmal ganz frisch.
+                if (ready != null) return@launch open(null, like, selection, position)
                 // Letzter Ausweg: Der Server soll den Titel in das Format umwandeln, das überall läuft.
                 if (local == null) {
                     releaseChannel()
@@ -685,6 +694,9 @@ class PlaybackController(private val context: Context, private val app: AppModel
         loading?.cancel()
         finishReporting()
         ticking?.cancel()
+        preparation?.result?.cancel()
+        preparation = null
+        upcoming = null
         session?.release()
         session = null
         player?.release()
@@ -765,11 +777,60 @@ class PlaybackController(private val context: Context, private val app: AppModel
         if (retries > 0 && System.currentTimeMillis() - retriedAt > 60_000) retries = 0
     }
 
+    /** Wege zur nächsten Folge, geholt und geprüft, während die laufende noch spielt. */
+    private class Preparation(val item: String, val like: String?, val options: StreamOptions, val result: Deferred<Pair<PlaybackPlan, Map<StreamCandidate, RangeSupport>>?>) {
+        private val since = System.currentTimeMillis()
+
+        /** Adressen von Online-Quellen gelten nicht ewig. */
+        val isFresh get() = System.currentTimeMillis() - since < 900_000
+    }
+
+    private var upcoming: Pair<String, JellyfinItem>? = null
+    private var preparation: Preparation? = null
+    private var searchedNext = 0L
+
+    private fun streamOptions() = StreamOptions(app.settings.quality, serverConvertsDts = app.settings.dts == DtsOutput.DolbyDigital)
+
+    /** Läuft viermal in der Sekunde mit. Kurz nach dem Start sucht es die nächste Folge, in den letzten zehn Minuten auch ihre Quelle. */
+    private fun prepareNext() {
+        val (item, client) = (item ?: return) to (client ?: return)
+        val isMixed = app.mix?.contains(item.id) == true
+        if (item.kind != ItemKind.Episode && !isMixed || isPaused || isFinished || duration <= 0 || active == null || active?.method == StreamMethod.Local) return
+        val next = if (isMixed) app.mix?.after(item.id) ?: return else upcoming?.takeIf { it.first == item.id }?.second
+        if (next == null) {
+            if (System.currentTimeMillis() - searchedNext < 60_000) return
+            searchedNext = System.currentTimeMillis()
+            app.scope.launch {
+                val found = attempt { client.nextEpisode(item) } ?: return@launch
+                if (this@PlaybackController.item?.id == item.id) upcoming = item.id to found
+            }
+            return
+        }
+        if (duration - position > 600 || app.downloads.plan(next) != null) return
+        val (like, options) = plan?.source?.takeIf { next.seriesId != null && next.seriesId == item.seriesId } to streamOptions()
+        if (preparation?.let { it.item == next.id && it.like == like?.id && it.options == options && it.isFresh } == true) return
+        preparation?.result?.cancel()
+        preparation = Preparation(next.id, like?.id, options, app.scope.async {
+            val plan = attempt { client.playbackPlan(next.id, app.codecs.profile, null, like, TranscodeSelection(), options) }
+            if (plan == null || plan.source.isLive) null else plan to StreamProbe.support(plan.candidates)
+        })
+    }
+
+    /** Jede Vorbereitung gilt nur einmal. */
+    private suspend fun takePreparation(item: JellyfinItem, like: JellyfinMediaSource?, options: StreamOptions): Pair<PlaybackPlan, Map<StreamCandidate, RangeSupport>>? {
+        val known = preparation ?: return null
+        preparation = null
+        if (known.item == item.id && known.like == like?.id && known.options == options && known.isFresh) return known.result.await()
+        known.result.cancel()
+        return null
+    }
+
     private fun tick() {
         if (ticking?.isActive == true) return
         ticking = app.scope.launch {
             while (true) {
                 read()
+                prepareNext()
                 delay(250)
             }
         }
@@ -802,6 +863,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
     suspend fun nextEpisode(): JellyfinItem? {
         val (item, client) = (item ?: return null) to (client ?: return null)
         app.mix?.let { if (item.id in it) return it.after(item.id) }
+        upcoming?.takeIf { it.first == item.id }?.let { return it.second }
         return try {
             client.nextEpisode(item)
         } catch (_: JellyfinException) {
@@ -993,10 +1055,14 @@ class PlaybackController(private val context: Context, private val app: AppModel
         get() {
             if (!hasPicture) return emptyList()
             val source = plan?.source
-            val size = videoSize.takeIf { it.width > 0 }?.let { MediaBadges.resolution(it.width, it.height) }
+            val arriving = videoSize.takeIf { it.width > 0 }?.let { MediaBadges.resolution(it.width, it.height) }
+            // Verkleinert der Server, stehen beide Größen da: „4K → 1080p“.
+            val original = source?.videoStream?.takeIf { isTranscoding }?.let { MediaBadges.resolution(it.width ?: 0, it.height ?: 0) }
+            val size = if (original != null && arriving != null && original != arriving) "$original → $arriving" else arriving
+            val isSmaller = isTranscoding && !isLive && app.settings.quality != StreamQuality.Original
             return listOfNotNull(
-                size, dynamicRange, source?.let { VersionInfo(it).release }, audioLabel, if (audioTracks.firstOrNull { it.isSelected }?.isLossless == true) "Lossless" else null,
-                source?.takeIf { !isTranscoding }?.let { MediaBadges.megabits(it.totalBitrate) },
+                size, if (isSmaller) "Verkleinert" else if (isTranscoding && !isLive) "Umgewandelt" else null, dynamicRange, source?.takeIf { !isTranscoding }?.let { VersionInfo(it).release }, audioLabel, if (audioTracks.firstOrNull { it.isSelected }?.isLossless == true) "Lossless" else null,
+                if (isSmaller) "bis ${app.settings.quality.title.substringAfter(" · ")}" else source?.takeIf { !isTranscoding }?.let { MediaBadges.megabits(it.totalBitrate) },
             )
         }
 
@@ -1024,7 +1090,7 @@ class PlaybackController(private val context: Context, private val app: AppModel
         get() = when (active?.method) {
             StreamMethod.Remote -> "Original, direkt"
             StreamMethod.Server -> "Original vom Server"
-            StreamMethod.Transcode -> "Vom Server umgewandelt"
+            StreamMethod.Transcode -> if (isLive || app.settings.quality == StreamQuality.Original) "Vom Server umgewandelt" else "Vom Server verkleinert auf ${app.settings.quality.title}"
             StreamMethod.Local -> "Auf diesem Gerät"
             null -> "–"
         }
